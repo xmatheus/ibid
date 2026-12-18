@@ -1,10 +1,10 @@
 //! A visão de um projeto: os itens vigentes agrupados por tipo.
 
-use crate::ids::{ClaimId, EntityId};
+use crate::ids::EntityId;
 use crate::model::{Claim, ClaimKind};
 use crate::ports::{Store, StoreError};
-use crate::state::{Standing, standing};
-use std::collections::{HashMap, HashSet};
+use crate::state::Standing;
+use crate::usecases::standings;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProjectView {
@@ -33,29 +33,6 @@ pub fn project_view(mut current: Vec<Claim>) -> ProjectView {
     v
 }
 
-/// Estado de cada item dado. `standing` ignora relação cujo `from` não conhece:
-/// carrega antes quem substituiu ou concluiu, mesmo vindo de outro projeto.
-pub(crate) async fn standings<S: Store>(
-    store: &S,
-    claims: &[Claim],
-) -> Result<HashMap<ClaimId, Standing>, StoreError> {
-    let mut pool = claims.to_vec();
-    let ids: Vec<ClaimId> = pool.iter().map(|c| c.id).collect();
-    let relations = store.relations_touching(&ids).await?;
-    let mut known: HashSet<ClaimId> = ids.into_iter().collect();
-    let mut loaded = HashSet::new();
-    for r in &relations {
-        if !known.contains(&r.from) && loaded.insert(r.message) {
-            for c in store.claims_of_message(r.message).await? {
-                if known.insert(c.id) {
-                    pool.push(c);
-                }
-            }
-        }
-    }
-    Ok(standing(&pool, &relations, &store.retractions().await?))
-}
-
 /// Itens vigentes do projeto (já com as fusões), agrupados.
 pub async fn load_project<S: Store>(
     store: &S,
@@ -73,7 +50,7 @@ pub async fn load_project<S: Store>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::{DeviceId, MessageId};
+    use crate::ids::{ClaimId, DeviceId, MessageId};
     use crate::model::Author;
     use chrono::{DateTime, Duration, NaiveDate, Utc};
 
@@ -132,10 +109,12 @@ mod tests {
 
     #[test]
     fn view_orders_by_created_at_not_by_input_or_id() {
-        let (a, b) = (
+        let (a, mut b) = (
             claim(ClaimKind::Fact, "primeiro", 1, None),
             claim(ClaimKind::Fact, "segundo", 2, None),
         );
+        // O mais novo tem o id menor: ordenar por id daria o contrário.
+        b.id = ClaimId::new(t0() - Duration::days(1));
         assert_eq!(
             texts(&project_view(vec![b, a]).facts),
             ["primeiro", "segundo"]

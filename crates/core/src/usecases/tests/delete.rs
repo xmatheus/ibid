@@ -61,6 +61,9 @@ fn purge_returns_only_attachments_nobody_else_keeps() {
         vec![("image/png".into(), vec![9u8])],
     ))
     .unwrap();
+    let expected = block_on(store.message(own)).unwrap().attachments[0]
+        .sha256
+        .clone();
     assert!(block_on(purge(&store, &clock, shared)).unwrap().is_empty());
-    assert_eq!(block_on(purge(&store, &clock, own)).unwrap().len(), 1);
+    assert_eq!(block_on(purge(&store, &clock, own)).unwrap(), [expected]);
 }

@@ -1,10 +1,11 @@
 //! Busca das afirmações antigas oferecidas ao modelo como candidatas.
 
+use super::standings;
 use crate::candidates::{CANDIDATE_CAP, pick_candidates};
 use crate::ids::ClaimId;
 use crate::model::{Claim, Entity, Message};
 use crate::ports::{Store, StoreError};
-use crate::state::current_claims;
+use crate::state::Standing;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
@@ -40,25 +41,12 @@ pub(super) async fn gather_candidates<S: Store>(
         store.search_text(&query, CANDIDATE_CAP * 3).await?
     };
 
-    // `standing` ignora relação cujo `from` não conhece: carrega quem substituiu/concluiu.
-    let mut pool: Vec<Claim> = by_entity.iter().chain(&by_text).cloned().collect();
-    let ids: Vec<ClaimId> = pool.iter().map(|c| c.id).collect();
-    let relations = store.relations_touching(&ids).await?;
-    let mut known: HashSet<ClaimId> = ids.into_iter().collect();
-    let mut loaded = HashSet::new();
-    for r in &relations {
-        if !known.contains(&r.from) && loaded.insert(r.message) {
-            for c in store.claims_of_message(r.message).await? {
-                if known.insert(c.id) {
-                    pool.push(c);
-                }
-            }
-        }
-    }
-    let retractions = store.retractions().await?;
-    let current: HashSet<ClaimId> = current_claims(&pool, &relations, &retractions)
-        .iter()
-        .map(|c| c.id)
+    let pool: Vec<Claim> = by_entity.iter().chain(&by_text).cloned().collect();
+    let st = standings(store, &pool).await?;
+    let current: HashSet<ClaimId> = st
+        .into_iter()
+        .filter(|(_, s)| *s == Standing::Current)
+        .map(|(id, _)| id)
         .collect();
     let keep = |v: Vec<Claim>| -> Vec<Claim> {
         v.into_iter().filter(|c| current.contains(&c.id)).collect()

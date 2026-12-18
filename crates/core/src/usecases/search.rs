@@ -1,7 +1,7 @@
 //! Busca por texto nas afirmações.
 
+use super::standings;
 use crate::ports::{Hit, Store, StoreError};
-use crate::project_view::standings;
 use crate::state::Standing;
 
 /// Mais novos primeiro. Sem `include_superseded` só volta o que está vigente; com ele voltam

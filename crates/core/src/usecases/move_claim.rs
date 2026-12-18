@@ -1,9 +1,9 @@
 //! Mover um item para outro projeto: o "editar à mão" de um sistema só de inserção.
 
+use super::standings;
 use crate::ids::{ClaimId, EntityId, RelationId};
-use crate::model::{Author, Claim, EntityKind, Relation, RelationKind};
+use crate::model::{Author, Claim, Entity, EntityKind, Relation, RelationKind};
 use crate::ports::{Clock, Store, StoreError};
-use crate::project_view::standings;
 use crate::state::Standing;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +13,8 @@ pub enum MoveError {
     /// O item já está nesse projeto.
     SameProject,
     NotAProject,
+    /// O item não está no projeto de origem.
+    NotInProject,
     Store(StoreError),
 }
 
@@ -22,21 +24,38 @@ impl From<StoreError> for MoveError {
     }
 }
 
-/// Grava um item novo, igual ao antigo mas do usuário e no projeto de destino, e uma relação
-/// `Supersedes` do novo para o antigo, numa gravação só. Devolve o id do item novo.
+/// O projeto vivo em que `e` acabou: a própria entidade, ou aquela em que foi fundida.
+async fn survivor<S: Store>(store: &S, e: &Entity) -> Result<EntityId, StoreError> {
+    Ok(store
+        .entity_by_name(EntityKind::Project, &e.name)
+        .await?
+        .map_or(e.id, |x| x.id))
+}
+
+async fn project<S: Store>(store: &S, id: EntityId) -> Result<Entity, MoveError> {
+    let e = store.entity(id).await?.ok_or(StoreError::NotFound)?;
+    if e.kind == EntityKind::Project {
+        Ok(e)
+    } else {
+        Err(MoveError::NotAProject)
+    }
+}
+
+/// Grava um item novo, igual ao antigo mas do usuário, com o projeto `from` trocado por `to`
+/// (as outras entidades ficam, em ordem), e uma relação `Supersedes` do novo para o antigo,
+/// numa gravação só. Devolve o id do item novo. Fusões valem nos dois projetos.
 pub async fn move_claim<S: Store, C: Clock>(
     store: &S,
     clock: &C,
     claim: ClaimId,
-    to_project: EntityId,
+    from: EntityId,
+    to: EntityId,
 ) -> Result<ClaimId, MoveError> {
     let old = store.claim(claim).await?.ok_or(StoreError::NotFound)?;
-    let target = store
-        .entity(to_project)
-        .await?
-        .ok_or(StoreError::NotFound)?;
-    if target.kind != EntityKind::Project {
-        return Err(MoveError::NotAProject);
+    let from = survivor(store, &project(store, from).await?).await?;
+    let to = survivor(store, &project(store, to).await?).await?;
+    if from == to {
+        return Err(MoveError::SameProject);
     }
     if standings(store, std::slice::from_ref(&old))
         .await?
@@ -45,32 +64,28 @@ pub async fn move_claim<S: Store, C: Clock>(
     {
         return Err(MoveError::NotCurrent);
     }
-    // Segue fusões dos dois lados.
-    if store
-        .claims_of_entity(to_project)
-        .await?
-        .iter()
-        .any(|c| c.id == old.id)
-    {
-        return Err(MoveError::SameProject);
-    }
-    // O projeto de destino ocupa o lugar do primeiro projeto antigo; os outros projetos saem.
-    let mut entities = Vec::new();
-    let mut placed = false;
+    // Cada entidade do item, com o projeto vivo em que cai (None se não é projeto).
+    let mut resolved = Vec::new();
     for &e in &old.entities {
-        let is_project = store
-            .entity(e)
-            .await?
-            .is_some_and(|x| x.kind == EntityKind::Project);
-        if !is_project {
+        let alive = match store.entity(e).await? {
+            Some(x) if x.kind == EntityKind::Project => Some(survivor(store, &x).await?),
+            _ => None,
+        };
+        resolved.push((e, alive));
+    }
+    if !resolved.iter().any(|(_, a)| *a == Some(from)) {
+        return Err(MoveError::NotInProject);
+    }
+    let has_to = resolved.iter().any(|(_, a)| *a == Some(to));
+    let mut entities = Vec::new();
+    let mut placed = has_to;
+    for (e, alive) in resolved {
+        if alive != Some(from) {
             entities.push(e);
         } else if !placed {
-            entities.push(to_project);
+            entities.push(to);
             placed = true;
         }
-    }
-    if !placed {
-        entities.push(to_project);
     }
     let now = clock.now();
     let new = Claim {

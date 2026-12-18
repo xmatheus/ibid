@@ -647,6 +647,8 @@ fn search_finds_by_word_and_by_accentless_word<S: Store>(s: S) {
         assert_eq!(s.search_text("migração", 0).await, Ok(vec![]));
         assert_eq!(s.search_text("banco", 10).await.unwrap().len(), 2);
         assert_eq!(s.search_text("banco", 1).await.unwrap().len(), 1);
+        // Limite sem teto: o adaptador não pode quebrar ao convertê-lo.
+        assert_eq!(s.search_text("banco", usize::MAX).await.unwrap().len(), 2);
     })
 }
 
@@ -1060,6 +1062,14 @@ fn add_entity_rejects_a_reused_id<S: Store>(s: S) {
     })
 }
 
+/// `new` com o id de `old`: colide com um item que já existe.
+fn same_id_of(old: &Claim, new: &Claim) -> Claim {
+    Claim {
+        id: old.id,
+        ..new.clone()
+    }
+}
+
 fn supersede_claim_is_atomic<S: Store>(s: S) {
     block_on(async {
         let inbox = entity(EntityKind::Project, "inbox");
@@ -1126,6 +1136,15 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         };
         assert_eq!(
             s.supersede_claim(&unknown_entity, &rel).await,
+            Err(StoreError::NotFound)
+        );
+        only(vec![old.clone()], vec![]).await;
+
+        // Causas de NotFound e de Conflict juntas: vale NotFound.
+        let mut both = to_nowhere.clone();
+        both.kind = RelationKind::Relates;
+        assert_eq!(
+            s.supersede_claim(&same_id_of(&old, &new), &both).await,
             Err(StoreError::NotFound)
         );
         only(vec![old.clone()], vec![]).await;
@@ -1212,7 +1231,18 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
             ..rel.clone()
         };
         s.supersede_claim(&again, &second_relation).await.unwrap();
-        after(vec![old, new, again]).await;
+        after(vec![old.clone(), new.clone(), again.clone()]).await;
+
+        // Apagar a mensagem leva junto o item novo e as relações dele.
+        let at = t("2026-12-18T15:00:00Z");
+        s.purge_message(m.id, at).await.unwrap();
+        assert_eq!(s.claim(new.id).await, Ok(None));
+        assert_eq!(s.claim(old.id).await, Ok(None));
+        assert_eq!(s.search_text("transferência", 10).await, Ok(vec![]));
+        assert_eq!(
+            s.relations_touching(&[old.id, new.id, again.id]).await,
+            Ok(vec![])
+        );
     })
 }
 

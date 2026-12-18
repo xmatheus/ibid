@@ -51,3 +51,25 @@ fn search_hides_superseded_unless_asked() {
             .is_empty()
     );
 }
+
+#[test]
+fn search_marks_retracted_and_pending_hits() {
+    let (store, clock) = setup();
+    let model = replying(&[Ok(QUESTION)]);
+    let (pending_msg, _) = asked(&store, &clock, &model);
+    let done = send(&store, &clock, "#notas. Remarcar a apresentação com o João");
+    let raw = one_claim("task", "Remarcar a apresentação do João", Some("notas"));
+    block_on(structure_next(&store, &replying(&[Ok(&raw)]), &clock)).unwrap();
+    clock.advance(60);
+    block_on(crate::usecases::undo_message(&store, &clock, done)).unwrap();
+
+    let hits = block_on(search(&store, "apresentação", true, 10)).unwrap();
+    let by_msg = |m: MessageId| hits.iter().find(|h| h.claim.message == m).unwrap().standing;
+    assert_eq!(by_msg(done), Standing::Retracted);
+    assert!(matches!(by_msg(pending_msg), Standing::Pending(_)));
+    assert!(
+        block_on(search(&store, "apresentação", false, 10))
+            .unwrap()
+            .is_empty()
+    );
+}

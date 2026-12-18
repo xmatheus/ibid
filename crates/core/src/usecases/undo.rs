@@ -1,10 +1,11 @@
 //! Desfazer e refazer o que uma mensagem produziu.
 
+use super::standings;
 use crate::ids::{ClaimId, MessageId, QuestionId, RetractionId};
 use crate::model::{Author, Claim, Relation, Retraction, RetractionTarget};
 use crate::ports::{Clock, Store, StoreError};
-use crate::state::{Standing, active_retractions, standing};
-use std::collections::HashSet;
+use crate::state::{Standing, active_retractions};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoError {
@@ -26,7 +27,7 @@ pub async fn undo_message<S: Store, C: Clock>(
     id: MessageId,
 ) -> Result<Vec<RetractionId>, UndoError> {
     let g = Graph::load(store, id).await?;
-    let st = standing(&g.pool, &g.relations, &g.retractions);
+    let st = &g.st;
     let own: HashSet<ClaimId> = g.own.iter().map(|c| c.id).collect();
     for c in &g.own {
         if let Some(Standing::SupersededBy(by) | Standing::ConcludedBy(by)) = st.get(&c.id)
@@ -111,8 +112,7 @@ pub async fn redo_message<S: Store, C: Clock>(
 /// Os itens da mensagem e o que `standing` precisa para julgá-los.
 struct Graph {
     own: Vec<Claim>,
-    /// `own` mais os itens de outras mensagens que são `from` de relações com eles.
-    pool: Vec<Claim>,
+    st: HashMap<ClaimId, Standing>,
     relations: Vec<Relation>,
     retractions: Vec<Retraction>,
 }
@@ -123,18 +123,11 @@ impl Graph {
         let own = store.claims_of_message(id).await?;
         let ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
         let relations = store.relations_touching(&ids).await?;
-        // `standing` ignora relação cujo `from` não conhece.
-        let mut pool = own.clone();
-        let mut loaded = HashSet::from([id]);
-        for r in &relations {
-            if !ids.contains(&r.from) && loaded.insert(r.message) {
-                pool.extend(store.claims_of_message(r.message).await?);
-            }
-        }
+        let st = standings(store, &own).await?;
         let retractions = store.retractions().await?;
         Ok(Self {
             own,
-            pool,
+            st,
             relations,
             retractions,
         })

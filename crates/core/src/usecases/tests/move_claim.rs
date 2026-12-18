@@ -1,10 +1,16 @@
 use super::*;
 use crate::model::{ClaimKind, RelationKind};
-use crate::project_view::{load_project, standings};
-use crate::usecases::{MoveError, move_claim, undo_message};
+use crate::project_view::load_project;
+use crate::usecases::standings;
+use crate::usecases::{MoveError, create_project, merge, move_claim, undo_message};
 
 /// Uma tarefa com prazo ligada a "inbox" e a uma pessoa; devolve a mensagem, o item e os projetos.
 fn in_inbox() -> (MemStore, FixedClock, MessageId, Claim, Entity, Entity) {
+    in_projects(&["inbox"])
+}
+
+/// Como `in_inbox`, mas ligada aos projetos dados (que já existem, ou são criados aqui).
+fn in_projects(names: &[&str]) -> (MemStore, FixedClock, MessageId, Claim, Entity, Entity) {
     let (store, clock) = setup();
     let inbox = Entity {
         id: EntityId::new(clock.now()),
@@ -15,8 +21,17 @@ fn in_inbox() -> (MemStore, FixedClock, MessageId, Claim, Entity, Entity) {
     let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
         .unwrap()
         .unwrap();
-    let raw = r#"{"claims":[{"label":"c1","kind":"task","text":"Enviar a proposta de ação ao João","entities":[{"kind":"project","name":"inbox"},{"kind":"person","name":"João"}],"due":"2026-12-25","needs_answer":false}],"relations":[],"question":null}"#;
-    let model = replying(&[Ok(raw)]);
+    for n in names.iter().filter(|n| **n != "inbox" && **n != "notas") {
+        block_on(create_project(&store, &clock, n)).unwrap();
+    }
+    let projects: String = names
+        .iter()
+        .map(|n| format!(r#"{{"kind":"project","name":"{n}"}},"#))
+        .collect();
+    let raw = format!(
+        r#"{{"claims":[{{"label":"c1","kind":"task","text":"Enviar a proposta de ação ao João","entities":[{projects}{{"kind":"person","name":"João"}}],"due":"2026-12-25","needs_answer":false}}],"relations":[],"question":null}}"#
+    );
+    let model = replying(&[Ok(&raw)]);
     let msg = send(&store, &clock, "Enviar a proposta de ação ao João");
     block_on(structure_next(&store, &model, &clock)).unwrap();
     let old = block_on(store.claims_of_message(msg)).unwrap().remove(0);
@@ -28,7 +43,7 @@ fn moving_from_inbox_supersedes_with_user_as_author() {
     let (store, clock, msg, old, inbox, notas) = in_inbox();
     assert!(old.entities.contains(&inbox.id));
     clock.advance(60);
-    let new_id = block_on(move_claim(&store, &clock, old.id, notas.id)).unwrap();
+    let new_id = block_on(move_claim(&store, &clock, old.id, inbox.id, notas.id)).unwrap();
 
     let new = block_on(store.claim(new_id)).unwrap().unwrap();
     assert_ne!(new.id, old.id);
@@ -74,7 +89,7 @@ fn move_refuses_same_project_not_current_and_non_project_target() {
     clock.advance(60);
     let claims_before = || block_on(store.claims_of_message(msg)).unwrap().len();
     assert_eq!(
-        block_on(move_claim(&store, &clock, old.id, inbox.id)),
+        block_on(move_claim(&store, &clock, old.id, inbox.id, inbox.id)),
         Err(MoveError::SameProject)
     );
     let person = old
@@ -84,22 +99,22 @@ fn move_refuses_same_project_not_current_and_non_project_target() {
         .find(|&e| e != inbox.id)
         .unwrap();
     assert_eq!(
-        block_on(move_claim(&store, &clock, old.id, person)),
+        block_on(move_claim(&store, &clock, old.id, inbox.id, person)),
         Err(MoveError::NotAProject)
     );
     let ghost = ClaimId::new(clock.now());
     assert_eq!(
-        block_on(move_claim(&store, &clock, ghost, notas.id)),
+        block_on(move_claim(&store, &clock, ghost, inbox.id, notas.id)),
         Err(MoveError::Store(StoreError::NotFound))
     );
     assert_eq!(claims_before(), 1);
 
     // Substituído: o original deixou de ser vigente.
     clock.advance(60);
-    block_on(move_claim(&store, &clock, old.id, notas.id)).unwrap();
+    block_on(move_claim(&store, &clock, old.id, inbox.id, notas.id)).unwrap();
     clock.advance(60);
     assert_eq!(
-        block_on(move_claim(&store, &clock, old.id, notas.id)),
+        block_on(move_claim(&store, &clock, old.id, inbox.id, notas.id)),
         Err(MoveError::NotCurrent)
     );
     assert_eq!(claims_before(), 2);
@@ -107,13 +122,114 @@ fn move_refuses_same_project_not_current_and_non_project_target() {
 
 #[test]
 fn move_refuses_a_retracted_claim() {
-    let (store, clock, msg, old, _, notas) = in_inbox();
+    let (store, clock, msg, old, inbox, notas) = in_inbox();
     clock.advance(60);
     block_on(undo_message(&store, &clock, msg)).unwrap();
     clock.advance(60);
     assert_eq!(
-        block_on(move_claim(&store, &clock, old.id, notas.id)),
+        block_on(move_claim(&store, &clock, old.id, inbox.id, notas.id)),
         Err(MoveError::NotCurrent)
     );
     assert_eq!(block_on(store.claims_of_message(msg)).unwrap().len(), 1);
+}
+
+fn project(store: &MemStore, name: &str) -> Entity {
+    block_on(store.entity_by_name(EntityKind::Project, name))
+        .unwrap()
+        .unwrap()
+}
+
+fn tasks_of(store: &MemStore, p: &Entity) -> Vec<String> {
+    let v = block_on(load_project(store, p.id)).unwrap();
+    v.open_tasks.into_iter().map(|c| c.text).collect()
+}
+
+#[test]
+fn move_replaces_only_the_source_project_and_keeps_the_others() {
+    let (store, clock, _, old, inbox, notas) = in_projects(&["inbox", "notas"]);
+    let c = block_on(create_project(&store, &clock, "migração")).unwrap();
+    clock.advance(60);
+    // O item está em inbox e notas; sai de inbox para migração. Notas e a pessoa ficam, em ordem.
+    let new = block_on(move_claim(&store, &clock, old.id, inbox.id, c)).unwrap();
+    let new = block_on(store.claim(new)).unwrap().unwrap();
+    let expected: Vec<EntityId> = old
+        .entities
+        .iter()
+        .map(|&e| if e == inbox.id { c } else { e })
+        .collect();
+    assert_eq!(new.entities, expected);
+    assert_eq!(tasks_of(&store, &notas), std::slice::from_ref(&old.text));
+    assert_eq!(tasks_of(&store, &project(&store, "migração")), [old.text]);
+    assert!(tasks_of(&store, &inbox).is_empty());
+}
+
+#[test]
+fn move_into_a_project_the_claim_is_already_in_leaves_no_duplicate() {
+    let (store, clock, _, old, inbox, notas) = in_projects(&["inbox", "notas"]);
+    clock.advance(60);
+    let new = block_on(move_claim(&store, &clock, old.id, inbox.id, notas.id)).unwrap();
+    let new = block_on(store.claim(new)).unwrap().unwrap();
+    let expected: Vec<EntityId> = old
+        .entities
+        .iter()
+        .copied()
+        .filter(|&e| e != inbox.id)
+        .collect();
+    assert_eq!(new.entities, expected);
+    assert_eq!(tasks_of(&store, &notas).len(), 1);
+    assert!(tasks_of(&store, &inbox).is_empty());
+}
+
+#[test]
+fn move_requires_the_claim_to_be_in_the_source_project() {
+    let (store, clock, msg, old, _, notas) = in_inbox();
+    let outro = block_on(create_project(&store, &clock, "migração")).unwrap();
+    clock.advance(60);
+    assert_eq!(
+        block_on(move_claim(&store, &clock, old.id, notas.id, outro)),
+        Err(MoveError::NotInProject)
+    );
+    assert_eq!(block_on(store.claims_of_message(msg)).unwrap().len(), 1);
+}
+
+#[test]
+fn move_follows_merges_for_same_project_and_for_the_target() {
+    let (store, clock, _, old, inbox, notas) = in_inbox();
+    clock.advance(60);
+    let alias = block_on(create_project(&store, &clock, "caixa")).unwrap();
+    block_on(merge(&store, &clock, alias, inbox.id)).unwrap();
+    // `alias` virou `inbox`: o item já está lá.
+    assert_eq!(
+        block_on(move_claim(&store, &clock, old.id, inbox.id, alias)),
+        Err(MoveError::SameProject)
+    );
+    assert_eq!(
+        block_on(move_claim(&store, &clock, old.id, alias, inbox.id)),
+        Err(MoveError::SameProject)
+    );
+    // Destino fundido em `notas`: grava `notas`, não o nome antigo.
+    let velho = block_on(create_project(&store, &clock, "velho")).unwrap();
+    block_on(merge(&store, &clock, velho, notas.id)).unwrap();
+    clock.advance(60);
+    let new = block_on(move_claim(&store, &clock, old.id, inbox.id, velho)).unwrap();
+    let new = block_on(store.claim(new)).unwrap().unwrap();
+    assert!(new.entities.contains(&notas.id) && !new.entities.contains(&velho));
+}
+
+#[test]
+fn move_refuses_a_pending_claim() {
+    let (store, clock) = setup();
+    let model = replying(&[Ok(QUESTION)]);
+    let (msg, _) = asked(&store, &clock, &model);
+    let pending = block_on(store.claims_of_message(msg))
+        .unwrap()
+        .into_iter()
+        .find(|c| c.pending_on.is_some())
+        .expect("item pendente");
+    let notas = project(&store, "notas");
+    let outro = block_on(create_project(&store, &clock, "migração")).unwrap();
+    assert_eq!(
+        block_on(move_claim(&store, &clock, pending.id, notas.id, outro)),
+        Err(MoveError::NotCurrent)
+    );
 }

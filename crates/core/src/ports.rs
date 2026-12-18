@@ -132,7 +132,8 @@ pub trait Store {
     /// Uma transação: grava o item novo e a relação. Fora de lote do modelo: a mensagem
     /// de `new` pode já estar organizada. NotFound se `relation.to`, `new.message` ou uma
     /// entidade de `new` não existe. Conflict se o id de `new` ou da relação já existe,
-    /// `relation.from != new.id` ou `relation.kind` não é Supersedes. Erro: nada muda.
+    /// `relation.from != new.id` ou `relation.kind` não é Supersedes. Se uma causa de NotFound
+    /// coincide com uma de Conflict, vale NotFound. Erro: nada muda.
     async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError>;
     async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError>;
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError>;

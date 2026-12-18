@@ -8,6 +8,7 @@ mod gather;
 mod move_claim;
 mod question;
 mod search;
+mod standing;
 mod structure;
 #[cfg(test)]
 mod tests;
@@ -19,5 +20,6 @@ pub use entities::{MergeError, NameError, create_project, merge};
 pub use move_claim::{MoveError, move_claim};
 pub use question::{answer, dismiss};
 pub use search::search;
+pub(crate) use standing::standings;
 pub use structure::{StructureOutcome, retry, structure_next};
 pub use undo::{UndoError, redo_message, undo_message};
