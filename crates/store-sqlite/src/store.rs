@@ -1,0 +1,636 @@
+//! A porta `Store` sobre o SQLite.
+
+use crate::codec::*;
+use crate::merges::*;
+use crate::rows::*;
+use crate::{SqliteStore, attachments};
+use chrono::{DateTime, Utc};
+use ibid_core::ids::{
+    ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId, RetractionId,
+};
+use ibid_core::model::{
+    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation,
+    RelationKind, Retraction, RetractionTarget,
+};
+use ibid_core::ports::{AskedQuestion, Resolution, Store, StoreError, StructureBatch};
+use rusqlite::types::Type;
+use rusqlite::{OptionalExtension, params, params_from_iter};
+use std::collections::HashSet;
+use uuid::Uuid;
+
+impl Store for SqliteStore {
+    fn device(&self) -> DeviceId {
+        self.device
+    }
+
+    async fn add_message(
+        &self,
+        m: &Message,
+        attachments: &[(AttachmentRef, Vec<u8>)],
+    ) -> Result<(), StoreError> {
+        let mut names = m
+            .attachments
+            .iter()
+            .chain(attachments.iter().map(|(a, _)| a));
+        if let Some(a) = names.find(|a| !attachments::valid_name(&a.sha256)) {
+            return Err(StoreError::Backend(format!(
+                "nome de anexo inválido: {:?}",
+                a.sha256
+            )));
+        }
+        self.write(|c| {
+            if message_exists(c, m.id)? {
+                return Err(StoreError::Conflict.into());
+            }
+            c.execute(
+                "INSERT INTO messages (id, device_id, text, sent_at) VALUES (?1, ?2, ?3, ?4)",
+                params![m.id.0, m.device.0, m.text, ts(m.sent_at)],
+            )?;
+            for (a, bytes) in attachments {
+                // Mesmo sha256, mesmo conteúdo: o arquivo só é escrito na primeira vez.
+                let fresh = c.execute(
+                    "INSERT OR IGNORE INTO attachments (sha256, device_id) VALUES (?1, ?2)",
+                    params![a.sha256, self.device.0],
+                )?;
+                if fresh == 1 {
+                    // Renomeado antes do commit: linha gravada implica arquivo no lugar.
+                    attachments::write(&self.files, &a.sha256, bytes)?;
+                }
+            }
+            for (i, a) in m.attachments.iter().enumerate() {
+                c.execute(
+                    "INSERT INTO message_attachments (message_id, position, sha256, mime, device_id) \
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![m.id.0, i as i64, a.sha256, a.mime, m.device.0],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn attachment(&self, sha256: &str) -> Result<Vec<u8>, StoreError> {
+        self.with(|c| {
+            if !exists(c, "SELECT 1 FROM attachments WHERE sha256 = ?1", [sha256])? {
+                return Err(StoreError::NotFound.into());
+            }
+            Ok(attachments::read(&self.files, sha256)?)
+        })
+    }
+
+    async fn message(&self, id: MessageId) -> Result<Message, StoreError> {
+        self.with(|c| load_message(c, id))
+    }
+
+    async fn message_state(&self, id: MessageId) -> Result<MessageState, StoreError> {
+        self.with(|c| {
+            if !message_exists(c, id)? {
+                return Err(StoreError::NotFound.into());
+            }
+            state(c, id)
+        })
+    }
+
+    async fn set_message_state(
+        &self,
+        id: MessageId,
+        s: MessageState,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| {
+            if !message_exists(c, id)? {
+                return Err(StoreError::NotFound.into());
+            }
+            insert_state(c, self.device, id, s, at)
+        })
+    }
+
+    async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError> {
+        self.with(|c| {
+            let waiting = word(&MessageState::Waiting)?;
+            let id = c
+                .query_row(
+                    "SELECT m.id FROM messages m WHERE COALESCE((SELECT s.state FROM message_status s \
+                     WHERE s.message_id = m.id ORDER BY s.at DESC, s.seq DESC LIMIT 1), ?1) = ?1 \
+                     ORDER BY m.sent_at, m.rowid LIMIT 1",
+                    [waiting],
+                    |r| Ok(MessageId(r.get(0)?)),
+                )
+                .optional()?;
+            id.map(|id| load_message(c, id)).transpose()
+        })
+    }
+
+    async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {
+        self.write(|c| {
+            if !message_exists(c, b.message)? {
+                return Err(StoreError::NotFound.into());
+            }
+            let allowed = match b.answers {
+                // Lote comum não retrata: retratações só no complemento de uma resposta.
+                None => {
+                    b.retractions.is_empty()
+                        && !exists(
+                            c,
+                            "SELECT 1 FROM claims WHERE message_id = ?1",
+                            [b.message.0],
+                        )?
+                        && !exists(
+                            c,
+                            "SELECT 1 FROM questions WHERE message_id = ?1",
+                            [b.message.0],
+                        )?
+                }
+                Some(q) => {
+                    let asked: MessageId = c
+                        .query_row(
+                            "SELECT message_id FROM questions WHERE id = ?1",
+                            [q.0],
+                            |r| Ok(MessageId(r.get(0)?)),
+                        )
+                        .optional()?
+                        .ok_or(StoreError::NotFound)?;
+                    asked == b.message
+                        && exists(
+                            c,
+                            "SELECT 1 FROM question_resolutions WHERE question_id = ?1 \
+                             AND answer IS NOT NULL",
+                            [q.0],
+                        )?
+                        && !exists(
+                            c,
+                            "SELECT 1 FROM question_followups WHERE question_id = ?1",
+                            [q.0],
+                        )?
+                }
+            };
+            let foreign = b.claims.iter().any(|x| x.message != b.message)
+                || b.question.iter().any(|q| q.message != b.message);
+            let mut taken = false;
+            for e in &b.new_entities {
+                taken = taken || entity_taken(c, e)?;
+            }
+            if !allowed || foreign || taken {
+                return Err(StoreError::Conflict.into());
+            }
+            check_retractions(c, &b.retractions, Some(b))?;
+            for r in &b.relations {
+                for id in [r.from, r.to] {
+                    if !b.claims.iter().any(|x| x.id == id)
+                        && !exists(c, "SELECT 1 FROM claims WHERE id = ?1", [id.0])?
+                    {
+                        return Err(StoreError::NotFound.into());
+                    }
+                }
+            }
+            for &id in b.claims.iter().flat_map(|x| &x.entities) {
+                if !b.new_entities.iter().any(|e| e.id == id)
+                    && !exists(c, "SELECT 1 FROM entities WHERE id = ?1", [id.0])?
+                {
+                    return Err(StoreError::NotFound.into());
+                }
+            }
+            for e in &b.new_entities {
+                insert_entity(c, self.device, e)?;
+            }
+            if let Some(q) = &b.question {
+                c.execute(
+                    "INSERT INTO questions (id, device_id, message_id, text, options_json) \
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        q.id.0,
+                        self.device.0,
+                        q.message.0,
+                        q.text,
+                        serde_json::to_string(&q.options)?
+                    ],
+                )?;
+            }
+            for claim in &b.claims {
+                insert_claim(c, claim)?;
+            }
+            for r in &b.relations {
+                insert_relation(c, self.device, r)?;
+            }
+            for r in &b.retractions {
+                insert_retraction(c, self.device, r)?;
+            }
+            if let Some(q) = b.answers {
+                c.execute(
+                    "INSERT INTO question_followups (question_id, device_id) VALUES (?1, ?2)",
+                    params![q.0, self.device.0],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn add_entity(&self, e: &Entity) -> Result<(), StoreError> {
+        self.write(|c| {
+            if entity_taken(c, e)? {
+                return Err(StoreError::Conflict.into());
+            }
+            insert_entity(c, self.device, e)
+        })
+    }
+
+    async fn entity_by_name(
+        &self,
+        kind: EntityKind,
+        name: &str,
+    ) -> Result<Option<Entity>, StoreError> {
+        self.with(|c| {
+            let found: Option<EntityId> = c
+                .query_row(
+                    "SELECT id FROM entities WHERE kind = ?1 AND name_key = ?2",
+                    params![word(&kind)?, name.to_lowercase()],
+                    |r| Ok(EntityId(r.get(0)?)),
+                )
+                .optional()?;
+            match found {
+                Some(id) => load_entity(c, Merges::load(c)?.resolve(id)),
+                None => Ok(None),
+            }
+        })
+    }
+
+    /// Sem as que foram fundidas em outra.
+    async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError> {
+        self.with(|c| {
+            let merges = Merges::load(c)?;
+            let mut st =
+                c.prepare("SELECT id, kind, name FROM entities WHERE kind = ?1 ORDER BY rowid")?;
+            let all: Vec<Entity> = st
+                .query_map([word(&kind)?], entity_row)?
+                .collect::<Result<_, _>>()?;
+            Ok(all
+                .into_iter()
+                .filter(|e| merges.resolve(e.id) == e.id)
+                .collect())
+        })
+    }
+
+    async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError> {
+        self.with(|c| load_entity(c, id))
+    }
+
+    async fn merge_entities(
+        &self,
+        from: EntityId,
+        into: EntityId,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| {
+            for id in [from, into] {
+                if !exists(c, "SELECT 1 FROM entities WHERE id = ?1", [id.0])? {
+                    return Err(StoreError::NotFound.into());
+                }
+            }
+            // Ciclo: a cadeia a partir de `into` já chega em `from` (inclui from == into).
+            if Merges::load(c)?.chain(into).contains(&from) {
+                return Err(StoreError::Conflict.into());
+            }
+            c.execute(
+                "INSERT INTO entity_merges (from_id, into_id, device_id, at) VALUES (?1, ?2, ?3, ?4)",
+                params![from.0, into.0, self.device.0, ts(at)],
+            )?;
+            Ok(())
+        })
+    }
+
+    async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError> {
+        self.with(|c| {
+            let merges = Merges::load(c)?;
+            let target = merges.resolve(e);
+            let mut st = c.prepare("SELECT id FROM entities")?;
+            let ids: Vec<Uuid> = st
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<Uuid>, _>>()?
+                .into_iter()
+                .filter(|&id| merges.resolve(EntityId(id)) == target)
+                .collect();
+            if ids.is_empty() {
+                return Ok(vec![]);
+            }
+            claims(
+                c,
+                &format!(
+                    "WHERE EXISTS (SELECT 1 FROM claim_entities ce WHERE ce.claim_id = c.id \
+                     AND ce.entity_id IN ({})) ORDER BY c.rowid",
+                    placeholders(ids.len())
+                ),
+                params_from_iter(ids),
+            )
+        })
+    }
+
+    async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
+        self.with(|c| Ok(claims(c, "WHERE c.id = ?1", [id.0])?.pop()))
+    }
+
+    async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError> {
+        self.with(|c| claims(c, "WHERE c.message_id = ?1 ORDER BY c.rowid", [m.0]))
+    }
+
+    async fn relations_touching(&self, ids: &[ClaimId]) -> Result<Vec<Relation>, StoreError> {
+        if ids.is_empty() {
+            return Ok(vec![]);
+        }
+        self.with(|c| {
+            let list = placeholders(ids.len());
+            let mut st = c.prepare(&format!(
+                "SELECT id, kind, from_claim, to_claim, message_id, created_at FROM relations \
+                 WHERE from_claim IN ({list}) OR to_claim IN ({list}) ORDER BY rowid"
+            ))?;
+            let out = st
+                .query_map(params_from_iter(ids.iter().map(|id| id.0)), |r| {
+                    Ok(Relation {
+                        id: RelationId(r.get(0)?),
+                        kind: get_word::<RelationKind>(r, 1)?,
+                        from: ClaimId(r.get(2)?),
+                        to: ClaimId(r.get(3)?),
+                        message: MessageId(r.get(4)?),
+                        created_at: get_ts(r, 5)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            Ok(out)
+        })
+    }
+
+    async fn retractions(&self) -> Result<Vec<Retraction>, StoreError> {
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT id, target_kind, target_id, at, author_provider, author_model \
+                 FROM retractions ORDER BY rowid",
+            )?;
+            let out = st
+                .query_map([], |r| {
+                    let kind: String = r.get(1)?;
+                    let id: Uuid = r.get(2)?;
+                    let target = match kind.as_str() {
+                        "claim" => RetractionTarget::Claim(ClaimId(id)),
+                        "relation" => RetractionTarget::Relation(RelationId(id)),
+                        "retraction" => RetractionTarget::Retraction(RetractionId(id)),
+                        _ => return Err(rusqlite::Error::InvalidColumnType(1, kind, Type::Text)),
+                    };
+                    Ok(Retraction {
+                        id: RetractionId(r.get(0)?),
+                        target,
+                        at: get_ts(r, 3)?,
+                        author: get_author(r, 4)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            Ok(out)
+        })
+    }
+
+    async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError> {
+        self.write(|c| {
+            check_retractions(c, rs, None)?;
+            rs.iter()
+                .try_for_each(|r| insert_retraction(c, self.device, r))
+        })
+    }
+
+    async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError> {
+        self.write(|c| {
+            // Toda causa de NotFound antes de qualquer causa de Conflict.
+            let mut known = exists(c, "SELECT 1 FROM claims WHERE id = ?1", [relation.to.0])?
+                && message_exists(c, new.message)?;
+            for e in &new.entities {
+                known = known && exists(c, "SELECT 1 FROM entities WHERE id = ?1", [e.0])?;
+            }
+            if !known {
+                return Err(StoreError::NotFound.into());
+            }
+            if relation.from != new.id || relation.kind != RelationKind::Supersedes {
+                return Err(StoreError::Conflict.into());
+            }
+            // Ids repetidos: a chave primária dá Conflict.
+            insert_claim(c, new)?;
+            insert_relation(c, self.device, relation)
+        })
+    }
+
+    async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError> {
+        let Some(expr) = match_expr(query) else {
+            return Ok(vec![]);
+        };
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.with(|c| {
+            claims(
+                c,
+                "JOIN search s ON s.ref = c.id WHERE search MATCH ?1 ORDER BY c.rowid LIMIT ?2",
+                params![expr, limit],
+            )
+        })
+    }
+
+    async fn question(&self, id: QuestionId) -> Result<Question, StoreError> {
+        self.with(|c| {
+            Ok(c.query_row(
+                "SELECT id, message_id, text, options_json FROM questions WHERE id = ?1",
+                [id.0],
+                question_row,
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound)?)
+        })
+    }
+
+    async fn open_questions(&self) -> Result<Vec<Question>, StoreError> {
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT q.id, q.message_id, q.text, q.options_json FROM questions q \
+                 JOIN messages m ON m.id = q.message_id \
+                 WHERE NOT EXISTS (SELECT 1 FROM question_resolutions r WHERE r.question_id = q.id) \
+                 ORDER BY m.sent_at, q.rowid",
+            )?;
+            let out = st.query_map([], question_row)?.collect::<Result<_, _>>()?;
+            Ok(out)
+        })
+    }
+
+    async fn questions_of_message(&self, m: MessageId) -> Result<Vec<AskedQuestion>, StoreError> {
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT q.id, q.message_id, q.text, q.options_json, r.question_id IS NOT NULL, \
+                 r.answer, f.question_id IS NOT NULL FROM questions q \
+                 LEFT JOIN question_resolutions r ON r.question_id = q.id \
+                 LEFT JOIN question_followups f ON f.question_id = q.id \
+                 WHERE q.message_id = ?1 ORDER BY q.rowid",
+            )?;
+            let out = st
+                .query_map([m.0], |r| {
+                    let resolved: bool = r.get(4)?;
+                    let answer: Option<String> = r.get(5)?;
+                    let followed_up: bool = r.get(6)?;
+                    Ok(AskedQuestion {
+                        question: question_row(r)?,
+                        resolution: resolved.then_some(match answer {
+                            Some(text) => Resolution::Answered { text, followed_up },
+                            None => Resolution::Dismissed,
+                        }),
+                    })
+                })?
+                .collect::<Result<_, _>>()?;
+            Ok(out)
+        })
+    }
+
+    async fn resolve_question(
+        &self,
+        id: QuestionId,
+        answer: Option<&str>,
+        retractions: &[Retraction],
+        next: MessageState,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| {
+            let message: MessageId = c
+                .query_row(
+                    "SELECT message_id FROM questions WHERE id = ?1",
+                    [id.0],
+                    |r| Ok(MessageId(r.get(0)?)),
+                )
+                .optional()?
+                .ok_or(StoreError::NotFound)?;
+            if exists(
+                c,
+                "SELECT 1 FROM question_resolutions WHERE question_id = ?1",
+                [id.0],
+            )? {
+                return Err(StoreError::Conflict.into());
+            }
+            check_retractions(c, retractions, None)?;
+            c.execute(
+                "INSERT INTO question_resolutions (question_id, device_id, answer, at) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![id.0, self.device.0, answer, ts(at)],
+            )?;
+            for r in retractions {
+                insert_retraction(c, self.device, r)?;
+            }
+            insert_state(c, self.device, message, next, at)
+        })
+    }
+
+    async fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {
+        self.with(|c| {
+            Ok(c.query_row(
+                "SELECT value FROM settings WHERE key = ?1 ORDER BY at DESC, seq DESC LIMIT 1",
+                [key],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })
+    }
+
+    async fn set_setting(
+        &self,
+        key: &str,
+        value: &str,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| {
+            c.execute(
+                "INSERT INTO settings (key, value, device_id, at) VALUES (?1, ?2, ?3, ?4)",
+                params![key, value, self.device.0, ts(at)],
+            )?;
+            Ok(())
+        })
+    }
+
+    async fn purge_message(
+        &self,
+        id: MessageId,
+        at: DateTime<Utc>,
+    ) -> Result<Vec<String>, StoreError> {
+        let orphans = self.write(|c| {
+            let gone = load_message(c, id)?;
+            let ids = |sql: &str| -> R<HashSet<Uuid>> {
+                let mut st = c.prepare(sql)?;
+                let v = st
+                    .query_map([id.0], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                Ok(v)
+            };
+            let claims = ids("SELECT id FROM claims WHERE message_id = ?1")?;
+            let relations = ids("SELECT r.id FROM relations r WHERE r.message_id = ?1 \
+                 OR r.from_claim IN (SELECT id FROM claims WHERE message_id = ?1) \
+                 OR r.to_claim IN (SELECT id FROM claims WHERE message_id = ?1)")?;
+            // Em cascata: some também a retratação que mirava outra retratação apagada.
+            let mut st = c.prepare("SELECT id, target_kind, target_id FROM retractions")?;
+            let all: Vec<(Uuid, String, Uuid)> = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            let mut retractions: HashSet<Uuid> = HashSet::new();
+            loop {
+                let before = retractions.len();
+                for (rid, kind, t) in &all {
+                    let dangling = match kind.as_str() {
+                        "claim" => claims.contains(t),
+                        "relation" => relations.contains(t),
+                        _ => retractions.contains(t),
+                    };
+                    if dangling {
+                        retractions.insert(*rid);
+                    }
+                }
+                if retractions.len() == before {
+                    break;
+                }
+            }
+
+            for r in &retractions {
+                c.execute("DELETE FROM retractions WHERE id = ?1", [r])?;
+            }
+            for r in &relations {
+                c.execute("DELETE FROM relations WHERE id = ?1", [r])?;
+            }
+            for claim in &claims {
+                c.execute("DELETE FROM search WHERE ref = ?1", [claim])?;
+                c.execute("DELETE FROM claim_entities WHERE claim_id = ?1", [claim])?;
+            }
+            c.execute("DELETE FROM claims WHERE message_id = ?1", [id.0])?;
+            let questions = "SELECT id FROM questions WHERE message_id = ?1";
+            c.execute(
+                &format!("DELETE FROM question_followups WHERE question_id IN ({questions})"),
+                [id.0],
+            )?;
+            c.execute(
+                &format!("DELETE FROM question_resolutions WHERE question_id IN ({questions})"),
+                [id.0],
+            )?;
+            c.execute("DELETE FROM questions WHERE message_id = ?1", [id.0])?;
+            c.execute("DELETE FROM message_status WHERE message_id = ?1", [id.0])?;
+            c.execute(
+                "DELETE FROM message_attachments WHERE message_id = ?1",
+                [id.0],
+            )?;
+            let mut orphans: Vec<String> = Vec::new();
+            for a in gone.attachments {
+                if !orphans.contains(&a.sha256)
+                    && !exists(
+                        c,
+                        "SELECT 1 FROM message_attachments WHERE sha256 = ?1",
+                        [&a.sha256],
+                    )?
+                {
+                    c.execute("DELETE FROM attachments WHERE sha256 = ?1", [&a.sha256])?;
+                    orphans.push(a.sha256);
+                }
+            }
+            c.execute("DELETE FROM messages WHERE id = ?1", [id.0])?;
+            c.execute(
+                "INSERT INTO purges (device_id, at) VALUES (?1, ?2)",
+                params![self.device.0, ts(at)],
+            )?;
+            Ok(orphans)
+        })?;
+        // Depois do commit: as linhas já sumiram; um arquivo que sobrar é inalcançável.
+        let _ = self.remove_files(&orphans);
+        Ok(orphans)
+    }
+}
