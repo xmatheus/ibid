@@ -54,9 +54,13 @@ fn state(store: &MemStore, id: MessageId) -> MessageState {
 }
 
 mod capture;
+mod delete;
+mod entities;
 mod question;
+mod search;
 mod structure;
 mod undo;
+mod view;
 
 /// Textos dos itens vigentes do projeto `notas`.
 fn current_of_notas(store: &MemStore) -> Vec<String> {

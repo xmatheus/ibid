@@ -2,14 +2,20 @@
 
 mod batch;
 mod capture;
+mod delete;
+mod entities;
 mod gather;
 mod question;
+mod search;
 mod structure;
 #[cfg(test)]
 mod tests;
 mod undo;
 
 pub use capture::capture;
+pub use delete::purge;
+pub use entities::{MergeError, NameError, create_project, merge};
 pub use question::{answer, dismiss};
+pub use search::search;
 pub use structure::{StructureOutcome, retry, structure_next};
 pub use undo::{UndoError, redo_message, undo_message};

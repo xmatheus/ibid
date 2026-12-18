@@ -1,0 +1,105 @@
+use super::*;
+use crate::project_view::load_project;
+use crate::usecases::{MergeError, NameError, create_project, merge};
+
+fn person(clock: &FixedClock, name: &str) -> Entity {
+    clock.advance(1);
+    Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Person,
+        name: name.into(),
+    }
+}
+
+#[test]
+fn project_names_are_unique_ignoring_case_and_inbox_is_reserved() {
+    let (store, clock) = setup();
+    clock.advance(60);
+    let id = block_on(create_project(&store, &clock, "  Migração  ")).unwrap();
+    let saved = block_on(store.entity_by_name(EntityKind::Project, "migração"))
+        .unwrap()
+        .unwrap();
+    assert_eq!((saved.id, saved.name.as_str()), (id, "Migração"));
+    for taken in ["MIGRAÇÃO", "Notas", " notas "] {
+        assert_eq!(
+            block_on(create_project(&store, &clock, taken)),
+            Err(NameError::Taken)
+        );
+    }
+    assert_eq!(
+        block_on(create_project(&store, &clock, " \t")),
+        Err(NameError::Empty)
+    );
+    for reserved in [INBOX_NAME, " Inbox "] {
+        assert_eq!(
+            block_on(create_project(&store, &clock, reserved)),
+            Err(NameError::Reserved)
+        );
+    }
+    // Nome de um projeto fundido também está tomado.
+    clock.advance(60);
+    let outro = block_on(create_project(&store, &clock, "Ação")).unwrap();
+    block_on(merge(&store, &clock, outro, id)).unwrap();
+    assert_eq!(
+        block_on(create_project(&store, &clock, "ação")),
+        Err(NameError::Taken)
+    );
+}
+
+#[test]
+fn merged_project_shows_claims_of_both() {
+    let (store, clock) = setup();
+    let first = one_claim("fact", "Banco: Postgres", Some("notas"));
+    let second = one_claim("fact", "Plano da migração", Some("migração"));
+    let model = replying(&[Ok(&first), Ok(&second)]);
+    send(&store, &clock, "Banco do #notas: Postgres.");
+    send(&store, &clock, "#migração. Plano da migração");
+    // O modelo não cria projetos: o usuário cria "migração" antes de organizar.
+    clock.advance(60);
+    let mig = block_on(create_project(&store, &clock, "migração")).unwrap();
+    for _ in 0..2 {
+        block_on(structure_next(&store, &model, &clock)).unwrap();
+    }
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap();
+    clock.advance(60);
+    block_on(merge(&store, &clock, mig, notas.id)).unwrap();
+    let view = block_on(load_project(&store, notas.id)).unwrap();
+    let texts: Vec<_> = view.facts.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(texts, ["Banco: Postgres", "Plano da migração"]);
+    assert_eq!(
+        block_on(store.entities(EntityKind::Project)).unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn merge_refuses_different_kinds_unknown_entities_and_self_merge() {
+    let (store, clock) = setup();
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap();
+    let joao = person(&clock, "João");
+    let maria = person(&clock, "Maria");
+    block_on(store.add_entity(&joao)).unwrap();
+    block_on(store.add_entity(&maria)).unwrap();
+    assert_eq!(
+        block_on(merge(&store, &clock, joao.id, notas.id)),
+        Err(MergeError::KindMismatch)
+    );
+    assert_eq!(
+        block_on(merge(&store, &clock, joao.id, joao.id)),
+        Err(MergeError::Store(StoreError::Conflict))
+    );
+    let ghost = person(&clock, "Fantasma");
+    assert_eq!(
+        block_on(merge(&store, &clock, ghost.id, joao.id)),
+        Err(MergeError::Store(StoreError::NotFound))
+    );
+    block_on(merge(&store, &clock, maria.id, joao.id)).unwrap();
+    assert_eq!(
+        block_on(merge(&store, &clock, joao.id, maria.id)),
+        Err(MergeError::Store(StoreError::NotFound))
+    );
+}
