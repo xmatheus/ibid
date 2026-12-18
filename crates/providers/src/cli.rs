@@ -1,25 +1,91 @@
-//! Fronteira de processo: sem shell, prompt só por stdin, tempo limite com kill + wait.
+//! Fronteira de processo: sem shell, prompt só por stdin, ambiente e cwd isolados,
+//! tempo limite que mata o grupo de processos inteiro.
 
 use ibid_core::ports::StructurerError;
+use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+const ERROR_TEXT_CAP: usize = 2000;
+
+pub(crate) struct Output {
+    pub ok: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Diretório vazio só nosso, em vez do cwd do usuário (o CLI descobre CLAUDE.md, git e arquivos a partir dele).
+pub(crate) fn isolated_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ibid-providers-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// Variáveis que não podem chegar ao CLI: o produto usa o login da assinatura, e uma chave de API herdada
+/// moveria a cobrança; as `CLAUDE*` descrevem a sessão que nos chamou.
+fn is_stripped(name: &str) -> bool {
+    name.starts_with("CLAUDECODE")
+        || name.starts_with("CLAUDE_CODE_")
+        || name == "ANTHROPIC_API_KEY"
+        || name == "ANTHROPIC_AUTH_TOKEN"
+}
+
+/// Roda e devolve só o stdout; saída ≠ 0 vira erro com o stderr.
 pub(crate) fn run(
     program: &Path,
     args: &[String],
     stdin: &str,
     timeout: Duration,
 ) -> Result<String, StructurerError> {
-    let mut child = spawn(program, args).map_err(|e| match e.kind() {
+    let o = run_raw(program, args, stdin, timeout, &isolated_dir(), &[])?;
+    if o.ok {
+        Ok(o.stdout)
+    } else {
+        Err(classify_failure(&o.stderr))
+    }
+}
+
+/// `extra_env`: variáveis a acrescentar antes da limpeza (existe para os testes provarem a limpeza).
+pub(crate) fn run_raw(
+    program: &Path,
+    args: &[String],
+    stdin: &str,
+    timeout: Duration,
+    cwd: &Path,
+    extra_env: &[(&str, &str)],
+) -> Result<Output, StructurerError> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0);
+    for (k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    let names: Vec<OsString> = std::env::vars_os()
+        .map(|(k, _)| k)
+        .chain(extra_env.iter().map(|(k, _)| OsString::from(k)))
+        .collect();
+    for k in names {
+        if k.to_str().is_some_and(is_stripped) {
+            cmd.env_remove(k);
+        }
+    }
+    let mut child = cmd.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
             StructurerError::Unavailable
         }
-        _ => StructurerError::Failed(e.to_string()),
+        _ => StructurerError::Failed(cap(&e.to_string())),
     })?;
 
+    let deadline = Instant::now() + timeout;
     let mut sin = child.stdin.take().expect("stdin piped");
     let bytes = stdin.as_bytes().to_vec();
     // Thread própria: o filho pode não ler tudo (ou travar) sem prender o chamador.
@@ -29,54 +95,57 @@ pub(crate) fn run(
     let out = drain(child.stdout.take().expect("stdout piped"));
     let err = drain(child.stderr.take().expect("stderr piped"));
 
-    let deadline = Instant::now() + timeout;
+    let timed_out = |child: &mut Child| {
+        kill_group(child);
+        StructurerError::Timeout
+    };
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(StructurerError::Timeout);
-            }
+            Ok(None) if Instant::now() >= deadline => return Err(timed_out(&mut child)),
             Ok(None) => thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Err(StructurerError::Failed(e.to_string())),
+            Err(e) => return Err(StructurerError::Failed(cap(&e.to_string()))),
         }
     };
-    let out = out.join().unwrap_or_default();
-    let err = err.join().unwrap_or_default();
-    if status.success() {
-        Ok(String::from_utf8_lossy(&out).into_owned())
-    } else {
-        Err(classify_failure(&String::from_utf8_lossy(&err)))
-    }
+    // Um neto que herdou o pipe não pode segurar a leitura além do prazo.
+    let left = |d: Instant| d.saturating_duration_since(Instant::now());
+    let (Ok(out), Ok(err)) = (
+        out.recv_timeout(left(deadline)),
+        err.recv_timeout(left(deadline)),
+    ) else {
+        return Err(timed_out(&mut child));
+    };
+    Ok(Output {
+        ok: status.success(),
+        stdout: String::from_utf8_lossy(&out).into_owned(),
+        stderr: String::from_utf8_lossy(&err).into_owned(),
+    })
 }
 
-/// ETXTBSY: outro thread ainda tem o executável aberto para escrita (acontece com scripts recém-gravados).
-fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child> {
-    let mut tries = 0;
-    loop {
-        let r = Command::new(program)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn();
-        match r {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 20 => {
-                tries += 1;
-                thread::sleep(Duration::from_millis(20));
-            }
-            r => return r,
-        }
-    }
+/// Mata o grupo (o filho é líder do próprio grupo) e recolhe o filho. `unsafe` é proibido no workspace,
+/// então o sinal vai pelo programa `kill`.
+fn kill_group(child: &mut Child) {
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
-fn drain(mut r: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+fn drain(mut r: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = r.read_to_end(&mut buf);
-        buf
-    })
+        let _ = tx.send(buf);
+    });
+    rx
+}
+
+pub(crate) fn cap(s: &str) -> String {
+    s.trim().chars().take(ERROR_TEXT_CAP).collect()
 }
 
 /// Rede ou login fora do ar não é falha da resposta: é provedor indisponível.
@@ -94,6 +163,6 @@ pub(crate) fn classify_failure(message: &str) -> StructurerError {
     if needles.iter().any(|n| m.contains(n)) {
         StructurerError::Unavailable
     } else {
-        StructurerError::Failed(message.trim().to_string())
+        StructurerError::Failed(cap(message))
     }
 }

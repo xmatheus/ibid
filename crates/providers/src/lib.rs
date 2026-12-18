@@ -1,7 +1,6 @@
 //! Adaptadores da porta `Structurer` que chamam o CLI de modelo já instalado.
 //!
-//! Só o Claude Code está habilitado: opencode e cursor-agent não têm modo sem
-//! ferramentas confirmado pelo `--help` (ver `ProviderKind::unsupported_reason`).
+//! Só o Claude Code está habilitado (ver `ProviderKind::unsupported_reason`).
 
 mod claude;
 mod cli;
@@ -11,7 +10,7 @@ use ibid_core::ports::{Structurer, StructurerError};
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub use detect::{Detected, detect};
+pub use detect::{Detected, detect, detect_in};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
@@ -51,7 +50,7 @@ impl ProviderKind {
     }
 }
 
-/// Modelos oferecidos. Claude: lista fixa; os demais não têm adaptador habilitado.
+/// Modelos oferecidos. Claude: lista fixa; os demais não têm adaptador habilitado (`Unavailable`).
 pub fn models(kind: ProviderKind) -> Result<Vec<String>, StructurerError> {
     match kind {
         ProviderKind::Claude => Ok(["sonnet", "haiku", "opus"].map(String::from).to_vec()),
@@ -69,6 +68,10 @@ pub struct CliStructurer {
 impl CliStructurer {
     pub fn new(kind: ProviderKind, model: &str) -> Self {
         Self::with_program(kind, kind.program(), model)
+    }
+
+    pub fn from_detected(d: &Detected, model: &str) -> Self {
+        Self::with_program(d.kind, d.path.clone(), model)
     }
 
     /// Para usar um caminho específico (ou um executável falso nos testes).
@@ -89,19 +92,32 @@ impl CliStructurer {
 
 impl Structurer for CliStructurer {
     async fn complete(&self, prompt: &str, _images: &[Vec<u8>]) -> Result<String, StructurerError> {
-        if let Some(reason) = self.kind.unsupported_reason() {
-            return Err(StructurerError::Failed(format!("unsupported: {reason}")));
+        if self.kind.unsupported_reason().is_some() {
+            return Err(StructurerError::Unavailable);
         }
         let args = claude::claude_args(&self.model);
-        let out = cli::run(&self.program, &args, prompt, self.timeout)?;
-        claude::claude_text(&out)
+        let o = cli::run_raw(
+            &self.program,
+            &args,
+            prompt,
+            self.timeout,
+            &cli::isolated_dir(),
+            &[],
+        )?;
+        if o.ok {
+            return claude::claude_text(&o.stdout);
+        }
+        // Saída ≠ 0: o envelope em stdout traz o motivo; sem ele, o stderr.
+        let reason = claude::claude_error_reason(&o.stdout).unwrap_or(o.stderr);
+        Err(cli::classify_failure(&reason))
     }
 
     fn identity(&self) -> (String, String) {
         (self.kind.name().to_string(), self.model.clone())
     }
 
-    /// `claude --help` só documenta texto em `-p`; imagem exigiria stream-json não documentado.
+    /// `--input-format stream-json` existe, mas o esquema da mensagem não está no help:
+    /// imagens ficam desligadas até serem conferidas com uma chamada real.
     fn accepts_images(&self) -> bool {
         false
     }

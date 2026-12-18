@@ -3,7 +3,20 @@
 use crate::cli::classify_failure;
 use ibid_core::ports::StructurerError;
 
-// `--tools ""` = "none" e `--strict-mcp-config` = ignora MCPs configurados (claude --help, 2.1.353).
+/// Texto neutro: o modelo não roda sob o prompt de agente de código.
+const SYSTEM_PROMPT: &str =
+    "Você é um assistente que só converte texto em JSON. Responda apenas com o JSON pedido.";
+
+// Flags conferidas em `claude --help` (2.1.353):
+// --tools ""            "Built-in tools to make available: "" for none"
+// --strict-mcp-config   "Only use built-in MCP servers and those from --mcp-config"
+// --safe-mode           "all customizations (CLAUDE.md, skills, installed plugins, hooks, MCP servers, ...) disabled ... Auth ... work normally"
+// --disable-slash-commands "Disable all skills and commands"
+// --no-chrome           "Turn off Claude in Chrome"
+// --no-session-persistence "Don't save sessions to disk"
+// --permission-prompts none "anything that would prompt is denied automatically"
+// --system-prompt       "System prompt to use for the session"
+// Sem --bare: "OAuth and keychain are never read" quebraria o login da assinatura.
 pub(crate) fn claude_args(model: &str) -> Vec<String> {
     [
         "-p",
@@ -12,11 +25,31 @@ pub(crate) fn claude_args(model: &str) -> Vec<String> {
         "--tools",
         "",
         "--strict-mcp-config",
+        "--safe-mode",
+        "--disable-slash-commands",
+        "--no-chrome",
+        "--no-session-persistence",
+        "--permission-prompts",
+        "none",
+        "--system-prompt",
+        SYSTEM_PROMPT,
         "--output-format",
         "json",
     ]
     .map(String::from)
     .to_vec()
+}
+
+/// O motivo de um envelope `is_error: true`, se `stdout` for um.
+pub(crate) fn claude_error_reason(stdout: &str) -> Option<String> {
+    let v: serde_json::Value =
+        serde_json::from_str(stdout.trim_start_matches('\u{feff}').trim()).ok()?;
+    v.get("is_error")?.as_bool()?.then(|| {
+        v.get("result")
+            .and_then(|r| r.as_str())
+            .unwrap_or("claude: error envelope")
+            .to_string()
+    })
 }
 
 /// Extrai o campo `result` do envelope JSON.

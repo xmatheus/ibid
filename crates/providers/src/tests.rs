@@ -1,11 +1,20 @@
 use crate::claude::{claude_args, claude_text};
-use crate::cli::run;
+use crate::cli::{isolated_dir, run, run_raw};
+use crate::detect_in;
 use crate::{CliStructurer, ProviderKind, models};
 use ibid_core::ports::{Structurer, StructurerError};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+static SPAWN: Mutex<()> = Mutex::new(());
+
+/// Serializa os testes que gravam e executam scripts (evita ETXTBSY: fork com o script ainda aberto).
+fn lock() -> MutexGuard<'static, ()> {
+    SPAWN.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn fixture(name: &str) -> String {
     fs::read_to_string(
@@ -20,6 +29,7 @@ fn fixture(name: &str) -> String {
 fn fake(dir: &Path, body: &str) -> PathBuf {
     let p = dir.join("fake-cli");
     let d = dir.display();
+    let body = body.replace("{D}", &d.to_string());
     fs::write(
         &p,
         format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{d}/argv'\ncat > '{d}/stdin'\n{body}\n"),
@@ -35,6 +45,7 @@ fn structurer(p: &Path) -> CliStructurer {
 
 #[test]
 fn run_returns_stdout() {
+    let _g = lock();
     let args = ["-c".to_string(), "cat".to_string()];
     let out = run(Path::new("sh"), &args, "ação", Duration::from_secs(5)).unwrap();
     assert_eq!(out, "ação");
@@ -42,6 +53,7 @@ fn run_returns_stdout() {
 
 #[test]
 fn run_times_out_and_kills_the_child() {
+    let _g = lock();
     let args = ["-c".to_string(), "exec sleep 5".to_string()];
     let t = Instant::now();
     let r = run(Path::new("sh"), &args, "", Duration::from_millis(200));
@@ -51,6 +63,7 @@ fn run_times_out_and_kills_the_child() {
 
 #[test]
 fn missing_program_is_unavailable() {
+    let _g = lock();
     let r = run(
         Path::new("/nonexistent/ibid-cli"),
         &[],
@@ -62,6 +75,7 @@ fn missing_program_is_unavailable() {
 
 #[test]
 fn nonzero_exit_is_failed_with_stderr() {
+    let _g = lock();
     let args = ["-c".to_string(), "echo quebrou >&2; exit 3".to_string()];
     let r = run(Path::new("sh"), &args, "", Duration::from_secs(5));
     assert_eq!(r, Err(StructurerError::Failed("quebrou".into())));
@@ -69,12 +83,40 @@ fn nonzero_exit_is_failed_with_stderr() {
 
 #[test]
 fn login_or_network_stderr_is_unavailable() {
+    let _g = lock();
     let args = [
         "-c".to_string(),
         "echo 'Not logged in' >&2; exit 1".to_string(),
     ];
     let r = run(Path::new("sh"), &args, "", Duration::from_secs(5));
     assert_eq!(r, Err(StructurerError::Unavailable));
+}
+
+/// Literal de propósito: mudar uma flag de segurança obriga a editar este teste.
+const EXPECTED_ARGV_SONNET: [&str; 16] = [
+    "-p",
+    "--model",
+    "sonnet",
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--safe-mode",
+    "--disable-slash-commands",
+    "--no-chrome",
+    "--no-session-persistence",
+    "--permission-prompts",
+    "none",
+    "--system-prompt",
+    SYSTEM_PROMPT_FOR_TEST,
+    "--output-format",
+    "json",
+];
+const SYSTEM_PROMPT_FOR_TEST: &str =
+    "Você é um assistente que só converte texto em JSON. Responda apenas com o JSON pedido.";
+
+#[test]
+fn claude_args_are_exactly_the_isolated_set() {
+    assert_eq!(claude_args("sonnet"), EXPECTED_ARGV_SONNET);
 }
 
 #[test]
@@ -123,6 +165,7 @@ fn claude_text_tolerates_bom_and_keeps_fence_for_the_parser() {
 
 #[test]
 fn complete_sends_prompt_on_stdin_and_exact_args() {
+    let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let envelope = fixture("claude-envelope-synthetic-ok.json");
     let p = fake(dir.path(), &format!("printf '%s' '{envelope}'"));
@@ -134,12 +177,13 @@ fn complete_sends_prompt_on_stdin_and_exact_args() {
         prompt.as_bytes()
     );
     let argv = fs::read_to_string(dir.path().join("argv")).unwrap();
-    let expected = claude_args("sonnet").join("\n") + "\n";
-    assert_eq!(argv, expected);
+    assert_eq!(argv, EXPECTED_ARGV_SONNET.join("\n") + "\n");
+    assert!(!argv.contains("migração"), "o prompt não pode ir no argv");
 }
 
 #[test]
 fn complete_maps_exit_missing_and_hang() {
+    let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let failing = fake(dir.path(), "echo boom >&2; exit 2");
     let r = pollster::block_on(structurer(&failing).complete("x", &[]));
@@ -165,11 +209,11 @@ fn complete_maps_exit_missing_and_hang() {
 fn unsupported_providers_never_run() {
     for k in [ProviderKind::OpenCode, ProviderKind::Cursor] {
         let s = CliStructurer::with_program(k, "/bin/false", "m");
-        assert!(matches!(
+        assert_eq!(
             pollster::block_on(s.complete("x", &[])),
-            Err(StructurerError::Failed(_))
-        ));
-        assert!(models(k).is_err());
+            Err(StructurerError::Unavailable)
+        );
+        assert_eq!(models(k), Err(StructurerError::Unavailable));
     }
     assert_eq!(
         models(ProviderKind::Claude).unwrap(),
@@ -188,4 +232,149 @@ fn real_claude_structures_a_note() {
     );
     let raw = pollster::block_on(s.complete(&prompt, &[])).unwrap();
     ibid_core::response::parse_response(&raw, 0, &["notas", "inbox"]).unwrap();
+}
+
+#[test]
+fn child_runs_in_an_empty_dir_and_without_claude_or_api_key_env() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let p = fake(dir.path(), "pwd > '{D}/pwd'; env > '{D}/env'; echo ok").to_owned();
+    let cwd = isolated_dir();
+    let extra = [
+        ("CLAUDECODE", "1"),
+        ("CLAUDE_CODE_ENTRYPOINT", "x"),
+        ("ANTHROPIC_API_KEY", "k"),
+        ("ANTHROPIC_AUTH_TOKEN", "t"),
+        ("IBID_KEEP", "1"),
+    ];
+    let o = run_raw(&p, &[], "", Duration::from_secs(5), &cwd, &extra).unwrap();
+    assert!(o.ok);
+    let seen = fs::read_to_string(dir.path().join("pwd")).unwrap();
+    assert_eq!(
+        fs::canonicalize(seen.trim()).unwrap(),
+        fs::canonicalize(&cwd).unwrap()
+    );
+    assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0);
+    assert_ne!(
+        fs::canonicalize(&cwd).unwrap(),
+        fs::canonicalize(".").unwrap()
+    );
+    let env = fs::read_to_string(dir.path().join("env")).unwrap();
+    for gone in [
+        "CLAUDECODE",
+        "CLAUDE_CODE_",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+    ] {
+        assert!(!env.lines().any(|l| l.starts_with(gone)), "{gone} vazou");
+    }
+    assert!(env.lines().any(|l| l == "IBID_KEEP=1"));
+}
+
+fn gone(pid: &str) -> bool {
+    for _ in 0..40 {
+        match fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Err(_) => return true,
+            Ok(s) if s.contains(") Z") => return true,
+            Ok(_) => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    false
+}
+
+#[test]
+fn timeout_kills_grandchildren_too() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let p = fake(dir.path(), "sleep 30 &\necho $! > '{D}/sleeper'\nwait");
+    let t = Instant::now();
+    let r = run(&p, &[], "", Duration::from_millis(300));
+    assert_eq!(r, Err(StructurerError::Timeout));
+    assert!(t.elapsed() < Duration::from_secs(2));
+    let pid = fs::read_to_string(dir.path().join("sleeper")).unwrap();
+    assert!(gone(pid.trim()), "o sleeper {pid} sobreviveu");
+}
+
+#[test]
+fn grandchild_holding_the_pipe_cannot_block_past_the_timeout() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let p = fake(dir.path(), "sleep 30 &\necho $! > '{D}/sleeper'\nexit 0");
+    let t = Instant::now();
+    let r = run(&p, &[], "", Duration::from_millis(300));
+    assert_eq!(r, Err(StructurerError::Timeout));
+    assert!(t.elapsed() < Duration::from_secs(2));
+    let pid = fs::read_to_string(dir.path().join("sleeper")).unwrap();
+    assert!(gone(pid.trim()));
+}
+
+#[test]
+fn nonzero_exit_prefers_the_error_envelope_on_stdout() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let envelope = fixture("claude-envelope-synthetic-error.json");
+    let p = fake(
+        dir.path(),
+        &format!("printf '%s' '{envelope}'; echo ruído >&2; exit 1"),
+    );
+    let r = pollster::block_on(structurer(&p).complete("x", &[]));
+    assert!(matches!(r, Err(StructurerError::Failed(m)) if m.contains("selected model")));
+}
+
+#[test]
+fn error_text_is_capped() {
+    let _g = lock();
+    let args = [
+        "-c".to_string(),
+        "head -c 5000 /dev/zero | tr '\\0' 'a' >&2; exit 1".to_string(),
+    ];
+    let Err(StructurerError::Failed(m)) = run(Path::new("sh"), &args, "", Duration::from_secs(5))
+    else {
+        panic!()
+    };
+    assert_eq!(m.chars().count(), 2000);
+}
+
+#[test]
+fn stdout_larger_than_64k_is_read_fully() {
+    let _g = lock();
+    let args = [
+        "-c".to_string(),
+        "head -c 300000 /dev/zero | tr '\\0' 'a'".to_string(),
+    ];
+    let out = run(Path::new("sh"), &args, "", Duration::from_secs(5)).unwrap();
+    assert_eq!(out.len(), 300000);
+}
+
+#[test]
+fn non_executable_file_is_unavailable() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("plain");
+    fs::write(&p, "oi").unwrap();
+    assert_eq!(
+        run(&p, &[], "", Duration::from_secs(1)),
+        Err(StructurerError::Unavailable)
+    );
+}
+
+#[test]
+fn detect_in_finds_supported_skips_missing_and_unsupported() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["claude", "opencode", "cursor-agent"] {
+        let p = dir.path().join(name);
+        fs::write(&p, "#!/bin/sh\necho '9.9 (fake)'\n").unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let found = detect_in(&[dir.path().to_path_buf()]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, ProviderKind::Claude);
+    assert_eq!(found[0].path, dir.path().join("claude"));
+    assert_eq!(found[0].version, "9.9 (fake)");
+    let s = CliStructurer::from_detected(&found[0], "haiku");
+    assert_eq!(s.identity(), ("claude".to_string(), "haiku".to_string()));
+
+    let empty = tempfile::tempdir().unwrap();
+    assert!(detect_in(&[empty.path().to_path_buf()]).is_empty());
 }
