@@ -1,0 +1,15 @@
+[package]
+name = "ibid-providers"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ibid-core = { version = "0.1.0", path = "../core" }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+pollster = "1.0.3"
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"result":"{\"claims\":[{\"label\":\"c1\",\"kind\":\"decision\",\"text\":\"Banco: SQLite (migração não é só ação)\",\"entities\":[{\"kind\":\"project\",\"name\":\"notas\"}],\"due\":null,\"needs_answer\":false}],\"relations\":[],\"question\":null}","session_id":"synthetic"}
