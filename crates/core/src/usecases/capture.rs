@@ -1,5 +1,5 @@
 use crate::ids::MessageId;
-use crate::model::{AttachmentRef, Message, MessageState};
+use crate::model::{AttachmentRef, Message};
 use crate::ports::{Clock, Store, StoreError};
 use sha2::{Digest, Sha256};
 
@@ -32,9 +32,7 @@ pub async fn capture<S: Store, C: Clock>(
         sent_at: now,
         attachments: attachments.iter().map(|(a, _)| a.clone()).collect(),
     };
+    // Uma escrita só: mensagem sem registro de estado é Waiting pelo contrato da Store.
     store.add_message(&message, &attachments).await?;
-    store
-        .set_message_state(message.id, MessageState::Waiting, now)
-        .await?;
     Ok(message.id)
 }

@@ -5,7 +5,7 @@ use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation, Retraction,
 };
 use crate::state::Standing;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {
@@ -45,6 +45,8 @@ pub struct Hit {
 
 pub trait Clock {
     fn now(&self) -> DateTime<Utc>;
+    /// A data no fuso do usuário naquele instante ("sexta" é a sexta dele, não a do UTC).
+    fn local_date(&self, at: DateTime<Utc>) -> NaiveDate;
 }
 
 pub trait Structurer {

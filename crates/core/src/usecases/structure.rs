@@ -1,4 +1,4 @@
-use crate::candidates::{CANDIDATE_CAP, pick_candidates};
+use super::gather::gather_candidates;
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId};
 use crate::model::{
     Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, Question, Relation,
@@ -6,11 +6,9 @@ use crate::model::{
 };
 use crate::ports::{Clock, Store, StoreError, StructureBatch, Structurer, StructurerError};
 use crate::prompt::{DEFAULT_PROMPT, PromptInput, build_prompt};
-use crate::response::{DraftEntity, DraftTarget, parse_response};
-use crate::state::current_claims;
+use crate::response::{Draft, DraftEntity, DraftTarget, parse_response};
 use chrono::{DateTime, Utc};
-use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StructureOutcome {
@@ -46,7 +44,122 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         }
     }
     let candidates = gather_candidates(store, &message, &tagged).await?;
+    let today = clock.local_date(message.sent_at);
+    let (prompt, projects) = assemble_prompt(store, &message, &tagged, &candidates, today).await?;
 
+    let mut images = Vec::new();
+    if model.accepts_images() {
+        for a in &message.attachments {
+            match store.attachment(&a.sha256).await {
+                Ok(bytes) => images.push(bytes),
+                // Anexo sumido não trava a fila: organiza sem ele.
+                Err(StoreError::NotFound) => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    let raw = match model.complete(&prompt, &images).await {
+        Ok(raw) => raw,
+        Err(e) => {
+            let why = match e {
+                StructurerError::Unavailable => StructureFailure::ProviderUnavailable,
+                StructurerError::Timeout => StructureFailure::Timeout,
+                StructurerError::Failed(_) => StructureFailure::InvalidResponse,
+            };
+            return fail(store, id, why, clock.now()).await;
+        }
+    };
+    let project_refs: Vec<&str> = projects.iter().map(String::as_str).collect();
+    let Ok(draft) = parse_response(&raw, candidates.len(), &project_refs) else {
+        return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
+    };
+
+    let now = clock.now();
+    let (provider, model_name) = model.identity();
+    let author = Author::Model {
+        provider,
+        model: model_name,
+    };
+    let Some(batch) = to_batch(store, draft, &candidates, id, author, now).await? else {
+        return fail(store, id, StructureFailure::InvalidResponse, now).await;
+    };
+    let question_id = batch.question.as_ref().map(|q| q.id);
+    let claim_ids = batch.claims.iter().map(|c| c.id).collect();
+    match store.commit_batch(&batch).await {
+        Ok(()) => {
+            let state = if question_id.is_some() {
+                MessageState::AwaitingAnswer
+            } else {
+                MessageState::Structured
+            };
+            store.set_message_state(id, state, now).await?;
+            Ok(StructureOutcome::Stored {
+                message: id,
+                claims: claim_ids,
+                question: question_id,
+            })
+        }
+        Err(StoreError::Conflict) => {
+            let open = store
+                .open_questions()
+                .await?
+                .iter()
+                .any(|q| q.message == id);
+            let stored = open || !store.claims_of_message(id).await?.is_empty();
+            if !stored {
+                // Conflito por outro motivo (ex.: nome de entidade tomado): segue tentável.
+                return fail(store, id, StructureFailure::InvalidResponse, now).await;
+            }
+            // Outra execução já gravou os itens desta mensagem: só acerta o estado.
+            let state = if open {
+                MessageState::AwaitingAnswer
+            } else {
+                MessageState::Structured
+            };
+            store.set_message_state(id, state, now).await?;
+            Ok(StructureOutcome::Nothing)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Volta uma mensagem Unstructured para Waiting; outro estado é `Conflict`.
+pub async fn retry<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    id: MessageId,
+) -> Result<(), StoreError> {
+    match store.message_state(id).await? {
+        MessageState::Unstructured(_) => {
+            store
+                .set_message_state(id, MessageState::Waiting, clock.now())
+                .await
+        }
+        _ => Err(StoreError::Conflict),
+    }
+}
+
+async fn fail<S: Store>(
+    store: &S,
+    id: MessageId,
+    why: StructureFailure,
+    at: DateTime<Utc>,
+) -> Result<StructureOutcome, StoreError> {
+    store
+        .set_message_state(id, MessageState::Unstructured(why), at)
+        .await?;
+    Ok(StructureOutcome::Failed { message: id, why })
+}
+
+/// O prompt e a lista de projetos que o modelo pode usar (sempre com o inbox).
+async fn assemble_prompt<S: Store>(
+    store: &S,
+    message: &Message,
+    tagged: &[Entity],
+    candidates: &[Claim],
+    today: chrono::NaiveDate,
+) -> Result<(String, Vec<String>), StoreError> {
     let mut names: HashMap<EntityId, String> = HashMap::new();
     let mut projects: Vec<String> = Vec::new();
     let mut people: Vec<String> = Vec::new();
@@ -101,40 +214,23 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         candidates: &named,
         message: &message.text,
         answer: None,
-        today: message.sent_at.date_naive(),
+        today,
     });
+    Ok((prompt, projects))
+}
 
-    let mut images = Vec::new();
-    if model.accepts_images() {
-        for a in &message.attachments {
-            images.push(store.attachment(&a.sha256).await?);
-        }
-    }
-
-    let raw = match model.complete(&prompt, &images).await {
-        Ok(raw) => raw,
-        Err(e) => {
-            let why = match e {
-                StructurerError::Unavailable => StructureFailure::ProviderUnavailable,
-                StructurerError::Timeout => StructureFailure::Timeout,
-                StructurerError::Failed(_) => StructureFailure::InvalidResponse,
-            };
-            return fail(store, id, why, clock.now()).await;
-        }
-    };
-    let Ok(draft) = parse_response(&raw, candidates.len(), &project_refs) else {
-        return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
-    };
-
-    let now = clock.now();
-    let (provider, model_name) = model.identity();
-    let author = Author::Model {
-        provider,
-        model: model_name,
-    };
+/// Transforma a resposta validada no lote a gravar; `None` se algo não se resolve.
+async fn to_batch<S: Store>(
+    store: &S,
+    draft: Draft,
+    candidates: &[Claim],
+    message: MessageId,
+    author: Author,
+    now: DateTime<Utc>,
+) -> Result<Option<StructureBatch>, StoreError> {
     let question = draft.question.map(|q| Question {
         id: QuestionId::new(now),
-        message: id,
+        message,
         text: q.text,
         options: q.options,
     });
@@ -146,7 +242,7 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         let mut entities = Vec::new();
         for e in &d.entities {
             let Some(eid) = resolve_entity(store, &mut new_entities, e, now).await? else {
-                return fail(store, id, StructureFailure::InvalidResponse, now).await;
+                return Ok(None);
             };
             if !entities.contains(&eid) {
                 entities.push(eid);
@@ -155,7 +251,7 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         claims.push(Claim {
             id: ClaimId::new(now),
             device: store.device(),
-            message: id,
+            message,
             kind: d.kind,
             text: d.text.clone(),
             entities,
@@ -181,176 +277,59 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         };
         // parse_response já valida os rótulos; isto só evita pânico.
         let (Some(from), Some(to)) = (by_label(&r.from), to) else {
-            return fail(store, id, StructureFailure::InvalidResponse, now).await;
+            return Ok(None);
         };
         relations.push(Relation {
             id: RelationId::new(now),
             kind: r.kind,
             from,
             to,
-            message: id,
+            message,
             created_at: now,
         });
     }
 
-    let claim_ids = claims.iter().map(|c| c.id).collect();
-    let batch = StructureBatch {
-        message: id,
+    Ok(Some(StructureBatch {
+        message,
         claims,
         new_entities,
         relations,
         question,
-    };
-    match store.commit_batch(&batch).await {
-        Ok(()) => {
-            let state = if question_id.is_some() {
-                MessageState::AwaitingAnswer
-            } else {
-                MessageState::Structured
-            };
-            store.set_message_state(id, state, now).await?;
-            Ok(StructureOutcome::Stored {
-                message: id,
-                claims: claim_ids,
-                question: question_id,
-            })
-        }
-        // Outra execução já gravou os itens desta mensagem: só acerta o estado.
-        Err(StoreError::Conflict) => {
-            let open = store
-                .open_questions()
-                .await?
-                .iter()
-                .any(|q| q.message == id);
-            let state = if open {
-                MessageState::AwaitingAnswer
-            } else {
-                MessageState::Structured
-            };
-            store.set_message_state(id, state, now).await?;
-            Ok(StructureOutcome::Nothing)
-        }
-        Err(e) => Err(e),
-    }
-}
-
-/// Volta uma mensagem Unstructured para Waiting; outro estado é `Conflict`.
-pub async fn retry<S: Store, C: Clock>(
-    store: &S,
-    clock: &C,
-    id: MessageId,
-) -> Result<(), StoreError> {
-    match store.message_state(id).await? {
-        MessageState::Unstructured(_) => {
-            store
-                .set_message_state(id, MessageState::Waiting, clock.now())
-                .await
-        }
-        _ => Err(StoreError::Conflict),
-    }
-}
-
-async fn fail<S: Store>(
-    store: &S,
-    id: MessageId,
-    why: StructureFailure,
-    at: DateTime<Utc>,
-) -> Result<StructureOutcome, StoreError> {
-    store
-        .set_message_state(id, MessageState::Unstructured(why), at)
-        .await?;
-    Ok(StructureOutcome::Failed { message: id, why })
+    }))
 }
 
 /// Marcações `#projeto` e `@pessoa`: letras, dígitos, `_`, `.`, `-`; sem `.`/`-` no fim.
-fn tags(text: &str) -> Vec<(EntityKind, String)> {
+/// Só começam no início do texto ou depois de algo que não é letra nem dígito (`a@b.com` não vale);
+/// só dígitos (`#123`) ficam de fora: issues chegam com o plano do GitHub.
+pub(super) fn tags(text: &str) -> Vec<(EntityKind, String)> {
     let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(i) = rest.find(['#', '@']) {
-        let kind = if rest[i..].starts_with('#') {
+    let mut from = 0;
+    while let Some(off) = text[from..].find(['#', '@']) {
+        let at = from + off;
+        let after = &text[at + 1..];
+        let end = after
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-')))
+            .unwrap_or(after.len());
+        from = at + 1 + end;
+        if text[..at]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+        {
+            continue;
+        }
+        let name = after[..end].trim_end_matches(['.', '-']);
+        if name.is_empty() || name.chars().all(char::is_numeric) {
+            continue;
+        }
+        let kind = if text[at..].starts_with('#') {
             EntityKind::Project
         } else {
             EntityKind::Person
         };
-        let after = &rest[i + 1..];
-        let end = after
-            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-')))
-            .unwrap_or(after.len());
-        let name = after[..end].trim_end_matches(['.', '-']);
-        if !name.is_empty() {
-            out.push((kind, name.to_owned()));
-        }
-        rest = &after[end..];
+        out.push((kind, name.to_owned()));
     }
     out
-}
-
-/// As 8 palavras distintas mais longas (3+ letras), separadas por espaço.
-fn search_query(text: &str) -> String {
-    let mut words: Vec<String> = Vec::new();
-    for w in text.split(|c: char| !c.is_alphanumeric()) {
-        let w = w.to_lowercase();
-        if w.chars().count() >= 3 && !words.contains(&w) {
-            words.push(w);
-        }
-    }
-    words.sort_by_key(|w| std::cmp::Reverse(w.chars().count()));
-    words.truncate(8);
-    words.join(" ")
-}
-
-/// Itens vigentes ligados às entidades marcadas, depois os achados pelo texto.
-async fn gather_candidates<S: Store>(
-    store: &S,
-    message: &Message,
-    tagged: &[Entity],
-) -> Result<Vec<Claim>, StoreError> {
-    let mut by_entity = Vec::new();
-    for e in tagged {
-        by_entity.extend(store.claims_of_entity(e.id).await?);
-    }
-    let by_text = store
-        .search_text(&search_query(&message.text), CANDIDATE_CAP)
-        .await?;
-
-    // `standing` ignora relação cujo `from` não conhece: carrega quem substituiu/concluiu.
-    let mut pool: Vec<Claim> = by_entity.iter().chain(&by_text).cloned().collect();
-    let ids: Vec<ClaimId> = pool.iter().map(|c| c.id).collect();
-    let relations = store.relations_touching(&ids).await?;
-    let mut known: HashSet<ClaimId> = ids.into_iter().collect();
-    let mut loaded = HashSet::new();
-    for r in &relations {
-        if !known.contains(&r.from) && loaded.insert(r.message) {
-            for c in store.claims_of_message(r.message).await? {
-                if known.insert(c.id) {
-                    pool.push(c);
-                }
-            }
-        }
-    }
-    let retractions = store.retractions().await?;
-    let current: HashSet<ClaimId> = current_claims(&pool, &relations, &retractions)
-        .iter()
-        .map(|c| c.id)
-        .collect();
-    let keep = |v: Vec<Claim>| -> Vec<Claim> {
-        v.into_iter().filter(|c| current.contains(&c.id)).collect()
-    };
-    let (by_entity, by_text) = (keep(by_entity), keep(by_text));
-
-    let mut sent_at_of = HashMap::new();
-    for c in by_entity.iter().chain(&by_text) {
-        if let Entry::Vacant(slot) = sent_at_of.entry(c.message) {
-            slot.insert(store.message(c.message).await?.sent_at);
-        }
-    }
-    Ok(pick_candidates(
-        by_entity,
-        by_text,
-        &sent_at_of,
-        message.sent_at,
-        CANDIDATE_CAP,
-    ))
 }
 
 /// Projeto: só existente, ou o inbox criado sob demanda (`None` = desconhecido).

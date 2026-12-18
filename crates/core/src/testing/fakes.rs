@@ -1,11 +1,14 @@
 use crate::ports::{Clock, Structurer, StructurerError};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDate, Utc};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-/// Relógio parado; só anda com `advance`.
+/// Relógio parado; só anda com `advance`. Fuso UTC, salvo `with_offset`.
 #[derive(Debug)]
-pub struct FixedClock(Mutex<DateTime<Utc>>);
+pub struct FixedClock {
+    now: Mutex<DateTime<Utc>>,
+    offset: FixedOffset,
+}
 
 impl FixedClock {
     /// `rfc3339` inválido é erro do teste: entra em pânico.
@@ -13,17 +16,30 @@ impl FixedClock {
         let t = DateTime::parse_from_rfc3339(rfc3339)
             .expect("FixedClock::at: data RFC 3339")
             .to_utc();
-        Self(Mutex::new(t))
+        Self {
+            now: Mutex::new(t),
+            offset: FixedOffset::east_opt(0).expect("UTC"),
+        }
+    }
+
+    /// Fuso do usuário, em segundos a leste do UTC (-3h = `-10800`). Fora de ±24h entra em pânico.
+    pub fn with_offset(mut self, secs: i32) -> Self {
+        self.offset = FixedOffset::east_opt(secs).expect("FixedClock::with_offset: fuso válido");
+        self
     }
 
     pub fn advance(&self, secs: i64) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) += Duration::seconds(secs);
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) += Duration::seconds(secs);
     }
 }
 
 impl Clock for FixedClock {
     fn now(&self) -> DateTime<Utc> {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+        *self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn local_date(&self, at: DateTime<Utc>) -> NaiveDate {
+        at.with_timezone(&self.offset).date_naive()
     }
 }
 
@@ -101,6 +117,12 @@ mod tests {
         let c = FixedClock::at("2026-12-18T14:02:00Z");
         c.advance(60);
         assert_eq!(c.now().to_rfc3339(), "2026-12-18T14:03:00+00:00");
+        let late = DateTime::parse_from_rfc3339("2026-12-19T01:30:00Z")
+            .unwrap()
+            .to_utc();
+        assert_eq!(c.local_date(late).to_string(), "2026-12-19");
+        let brt = FixedClock::at("2026-12-18T14:02:00Z").with_offset(-3 * 3600);
+        assert_eq!(brt.local_date(late).to_string(), "2026-12-18");
 
         let s = FakeStructurer::replying(vec![Ok("{}"), Err(StructurerError::Unavailable)]);
         assert_eq!(pollster::block_on(s.complete("ação", &[])), Ok("{}".into()));

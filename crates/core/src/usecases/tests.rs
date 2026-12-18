@@ -1,9 +1,13 @@
 use super::*;
-use crate::ids::{DeviceId, EntityId, MessageId};
-use crate::model::{Entity, EntityKind, INBOX_NAME, MessageState, StructureFailure};
-use crate::ports::{Clock, Store, StoreError, StructurerError};
+use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
+use crate::model::{
+    AttachmentRef, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, Question,
+    Relation, Retraction, StructureFailure,
+};
+use crate::ports::{Clock, Store, StoreError, StructureBatch, StructurerError};
 use crate::state::{Standing, current_claims, standing};
 use crate::testing::{FakeStructurer, FixedClock, MemStore};
+use chrono::{DateTime, Utc};
 use pollster::block_on;
 
 const DECISION: &str = include_str!("../../tests/fixtures/responses/ok_decision_supersedes.json");
@@ -336,4 +340,321 @@ fn images_go_only_to_models_that_accept_them() {
     let seeing = replying(&[Ok(&reply)]).accepting_images();
     block_on(structure_next(&store, &seeing, &clock)).unwrap();
     assert_eq!(seeing.images_received(), vec![2]);
+}
+
+#[test]
+fn conflict_from_another_cause_keeps_message_retryable() {
+    let (store, clock) = setup();
+    let maria = Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Person,
+        name: "Maria".into(),
+    };
+    // Outra execução cria "Maria" entre a resolução das entidades e o commit.
+    let store = SpyStore::over(store).sneaking_in(maria);
+    let reply = r#"{"claims":[{"label":"c1","kind":"task","text":"Pedir a ação à Maria","entities":[{"kind":"person","name":"Maria"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+    let model = replying(&[Ok(reply), Ok(reply)]);
+    let id = block_on(capture(&store, &clock, "pedir a ação à Maria", vec![])).unwrap();
+
+    assert_eq!(
+        block_on(structure_next(&store, &model, &clock)),
+        Ok(StructureOutcome::Failed {
+            message: id,
+            why: StructureFailure::InvalidResponse
+        })
+    );
+    assert!(block_on(store.claims_of_message(id)).unwrap().is_empty());
+    clock.advance(1);
+    block_on(retry(&store, &clock, id)).unwrap();
+    let again = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(matches!(again, StructureOutcome::Stored { ref claims, .. } if claims.len() == 1));
+    assert_eq!(
+        block_on(store.entities(EntityKind::Person)).unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn today_is_the_users_local_date() {
+    let (store, _) = setup();
+    // 22:30 de sexta em Brasília (UTC-3) já é sábado no UTC.
+    let clock = FixedClock::at("2026-12-19T01:30:00Z").with_offset(-3 * 3600);
+    let reply = one_claim("task", "Remarcar a migração", None);
+    let model = replying(&[Ok(&reply)]);
+    block_on(capture(
+        &store,
+        &clock,
+        "remarcar a migração para sexta",
+        vec![],
+    ))
+    .unwrap();
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(model.calls()[0].contains("Hoje: 2026-12-18 (sexta-feira)"));
+}
+
+#[test]
+fn image_only_message_skips_text_search() {
+    let (store, clock) = setup();
+    let store = SpyStore::over(store);
+    let reply = one_claim("fact", "Lousa da migração", None);
+    let model = replying(&[Ok(&reply)]);
+    block_on(capture(
+        &store,
+        &clock,
+        "",
+        vec![("image/png".into(), vec![7; 4])],
+    ))
+    .unwrap();
+    let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(matches!(outcome, StructureOutcome::Stored { .. }));
+    assert!(store.searches().is_empty(), "{:?}", store.searches());
+}
+
+#[test]
+fn missing_attachment_does_not_block_the_queue() {
+    let (store, clock) = setup();
+    let mut store = SpyStore::over(store);
+    store.lose_blobs = true;
+    let reply = one_claim("fact", "Lousa da migração", None);
+    let model = replying(&[Ok(&reply)]).accepting_images();
+    let id = block_on(capture(
+        &store,
+        &clock,
+        "foto da lousa",
+        vec![("image/png".into(), vec![7; 4])],
+    ))
+    .unwrap();
+    let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(matches!(outcome, StructureOutcome::Stored { message, .. } if message == id));
+    assert_eq!(model.images_received(), vec![0]);
+}
+
+#[test]
+fn tags_need_a_boundary_and_skip_numbers() {
+    use super::structure::tags;
+    let got = tags("#notas, fala com @joão.silva. e-mail a@b.com, issue #123, (#ação-2) x#y");
+    assert_eq!(
+        got,
+        vec![
+            (EntityKind::Project, "notas".to_owned()),
+            (EntityKind::Person, "joão.silva".to_owned()),
+            (EntityKind::Project, "ação-2".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn superseded_candidate_stays_hidden_when_its_successor_is_not_found() {
+    let (store, clock) = setup();
+    let old = one_claim("decision", "Banco: Postgres", Some("notas"));
+    // Sucessor sem entidade e com palavras que a 3ª mensagem não usa.
+    let successor = r#"{"claims":[{"label":"c1","kind":"decision","text":"Usar SQLite","entities":[],"due":null,"needs_answer":false}],"relations":[{"kind":"supersedes","from":"c1","to":"k1"}],"question":null}"#;
+    let third = one_claim("task", "Revisar a ação", Some("notas"));
+    let model = replying(&[Ok(&old), Ok(successor), Ok(&third)]);
+    send(&store, &clock, "#notas banco: Postgres");
+    send(&store, &clock, "banco agora é SQLite");
+    send(&store, &clock, "#notas revisar a ação");
+    for _ in 0..3 {
+        let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+        assert!(matches!(outcome, StructureOutcome::Stored { .. }));
+    }
+    let calls = model.calls();
+    assert!(calls[1].contains("k1 [decision] (notas) Banco: Postgres"));
+    assert!(
+        calls[2].contains("Candidatas:\n\nMensagem:"),
+        "{}",
+        calls[2]
+    );
+}
+
+#[test]
+fn default_prompt_setting_overrides_the_builtin() {
+    let (store, clock) = setup();
+    block_on(store.set_setting(
+        "default_prompt",
+        "Organize a nota; não é só listar.",
+        clock.now(),
+    ))
+    .unwrap();
+    let reply = one_claim("fact", "Migração adiada", None);
+    let model = replying(&[Ok(&reply)]);
+    send(&store, &clock, "migração adiada");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    let prompt = &model.calls()[0];
+    assert!(
+        prompt.starts_with("Organize a nota; não é só listar.\n\nHoje:"),
+        "{prompt}"
+    );
+}
+
+#[test]
+fn project_prompt_is_appended_for_tagged_projects() {
+    let (store, clock) = setup();
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap();
+    let key = format!("project_prompt:{}", notas.id.0.hyphenated());
+    block_on(store.set_setting(&key, "Use termos de migração.", clock.now())).unwrap();
+    let reply = one_claim("fact", "Migração adiada", Some("notas"));
+    let model = replying(&[Ok(&reply)]);
+    send(&store, &clock, "#notas migração adiada");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(model.calls()[0].contains("\n\nProjeto notas: Use termos de migração.\n\nHoje:"));
+}
+
+#[test]
+fn failed_model_call_is_invalid_response() {
+    let (store, clock) = setup();
+    let model = replying(&[Err(StructurerError::Failed("saída estranha".into()))]);
+    let id = send(&store, &clock, "não é só isso");
+    assert_eq!(
+        block_on(structure_next(&store, &model, &clock)),
+        Ok(StructureOutcome::Failed {
+            message: id,
+            why: StructureFailure::InvalidResponse
+        })
+    );
+}
+
+/// MemStore com espiões: registra buscas, pode perder anexos e criar uma entidade logo antes do commit.
+struct SpyStore {
+    inner: MemStore,
+    searches: std::sync::Mutex<Vec<String>>,
+    sneak_in: std::sync::Mutex<Option<Entity>>,
+    lose_blobs: bool,
+}
+
+impl SpyStore {
+    fn over(inner: MemStore) -> Self {
+        Self {
+            inner,
+            searches: Default::default(),
+            sneak_in: Default::default(),
+            lose_blobs: false,
+        }
+    }
+
+    fn sneaking_in(self, e: Entity) -> Self {
+        *self.sneak_in.lock().unwrap() = Some(e);
+        self
+    }
+
+    fn searches(&self) -> Vec<String> {
+        self.searches.lock().unwrap().clone()
+    }
+}
+
+impl Store for SpyStore {
+    fn device(&self) -> DeviceId {
+        self.inner.device()
+    }
+    async fn add_message(
+        &self,
+        m: &Message,
+        a: &[(AttachmentRef, Vec<u8>)],
+    ) -> Result<(), StoreError> {
+        self.inner.add_message(m, a).await
+    }
+    async fn attachment(&self, sha256: &str) -> Result<Vec<u8>, StoreError> {
+        if self.lose_blobs {
+            return Err(StoreError::NotFound);
+        }
+        self.inner.attachment(sha256).await
+    }
+    async fn message(&self, id: MessageId) -> Result<Message, StoreError> {
+        self.inner.message(id).await
+    }
+    async fn message_state(&self, id: MessageId) -> Result<MessageState, StoreError> {
+        self.inner.message_state(id).await
+    }
+    async fn set_message_state(
+        &self,
+        id: MessageId,
+        s: MessageState,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.set_message_state(id, s, at).await
+    }
+    async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError> {
+        self.inner.oldest_waiting().await
+    }
+    async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {
+        let sneak = self.sneak_in.lock().unwrap().take();
+        if let Some(e) = sneak {
+            self.inner.add_entity(&e).await?;
+        }
+        self.inner.commit_batch(b).await
+    }
+    async fn add_entity(&self, e: &Entity) -> Result<(), StoreError> {
+        self.inner.add_entity(e).await
+    }
+    async fn entity_by_name(
+        &self,
+        kind: EntityKind,
+        name: &str,
+    ) -> Result<Option<Entity>, StoreError> {
+        self.inner.entity_by_name(kind, name).await
+    }
+    async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError> {
+        self.inner.entities(kind).await
+    }
+    async fn merge_entities(
+        &self,
+        from: EntityId,
+        into: EntityId,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.merge_entities(from, into, at).await
+    }
+    async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError> {
+        self.inner.claims_of_entity(e).await
+    }
+    async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError> {
+        self.inner.claims_of_message(m).await
+    }
+    async fn relations_touching(&self, claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError> {
+        self.inner.relations_touching(claims).await
+    }
+    async fn retractions(&self) -> Result<Vec<Retraction>, StoreError> {
+        self.inner.retractions().await
+    }
+    async fn add_retraction(&self, r: &Retraction) -> Result<(), StoreError> {
+        self.inner.add_retraction(r).await
+    }
+    async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError> {
+        self.searches.lock().unwrap().push(query.to_owned());
+        self.inner.search_text(query, limit).await
+    }
+    async fn question(&self, id: QuestionId) -> Result<Question, StoreError> {
+        self.inner.question(id).await
+    }
+    async fn open_questions(&self) -> Result<Vec<Question>, StoreError> {
+        self.inner.open_questions().await
+    }
+    async fn resolve_question(
+        &self,
+        id: QuestionId,
+        answer: Option<&str>,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.resolve_question(id, answer, at).await
+    }
+    async fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {
+        self.inner.setting(key).await
+    }
+    async fn set_setting(
+        &self,
+        key: &str,
+        value: &str,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.set_setting(key, value, at).await
+    }
+    async fn purge_message(
+        &self,
+        id: MessageId,
+        at: DateTime<Utc>,
+    ) -> Result<Vec<String>, StoreError> {
+        self.inner.purge_message(id, at).await
+    }
 }
