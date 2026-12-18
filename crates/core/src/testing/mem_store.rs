@@ -60,20 +60,34 @@ impl Db {
             .map_or(MessageState::Waiting, |(_, s, _)| *s)
     }
 
-    /// Segue fusões até o fim; para ao revisitar (ciclo).
-    fn resolve(&self, mut id: EntityId) -> EntityId {
-        let mut seen = HashSet::from([id]);
+    /// Mesmo id, ou mesmo tipo e nome sem caixa.
+    fn entity_taken(&self, e: &Entity) -> bool {
+        let name = e.name.to_lowercase();
+        self.entities
+            .iter()
+            .any(|x| x.id == e.id || (x.kind == e.kind && x.name.to_lowercase() == name))
+    }
+
+    /// A cadeia de fusões a partir de `id`, ele incluso; para ao revisitar (defesa contra ciclo).
+    fn chain(&self, mut id: EntityId) -> Vec<EntityId> {
+        let mut seen = vec![id];
         while let Some(&(_, into)) = self.merges.iter().rev().find(|(from, _)| *from == id) {
-            if !seen.insert(into) {
+            if seen.contains(&into) {
                 break;
             }
+            seen.push(into);
             id = into;
         }
-        id
+        seen
+    }
+
+    fn resolve(&self, id: EntityId) -> EntityId {
+        *self.chain(id).last().unwrap_or(&id)
     }
 }
 
 /// Minúsculas e sem acento; palavras = trechos alfanuméricos.
+// shortcut: só acentos pré-compostos do português; NFD (acento combinante) não é dobrado. Trocar por normalização Unicode se a entrada vier decomposta.
 fn words(s: &str) -> Vec<String> {
     let folded: String = s
         .to_lowercase()
@@ -116,6 +130,27 @@ impl Store for MemStore {
         Ok(())
     }
 
+    async fn attachment(&self, sha256: &str) -> Result<Vec<u8>, StoreError> {
+        self.db()
+            .blobs
+            .get(sha256)
+            .cloned()
+            .ok_or(StoreError::NotFound)
+    }
+
+    async fn open_questions(&self) -> Result<Vec<Question>, StoreError> {
+        let db = self.db();
+        let mut open: Vec<Question> = db
+            .questions
+            .iter()
+            .filter(|q| !db.answers.iter().any(|(a, ..)| *a == q.id))
+            .cloned()
+            .collect();
+        // Estável: no empate de envio, fica a ordem de gravação.
+        open.sort_by_key(|q| db.message(q.message).map(|m| m.sent_at).ok());
+        Ok(open)
+    }
+
     async fn message(&self, id: MessageId) -> Result<Message, StoreError> {
         self.db().message(id).cloned()
     }
@@ -152,7 +187,11 @@ impl Store for MemStore {
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {
         let mut db = self.db();
         db.message(b.message)?;
-        if db.claims.iter().any(|c| c.message == b.message) {
+        let structured = db.claims.iter().any(|c| c.message == b.message)
+            || db.questions.iter().any(|q| q.message == b.message);
+        let foreign = b.claims.iter().any(|c| c.message != b.message)
+            || b.question.iter().any(|q| q.message != b.message);
+        if structured || foreign || b.new_entities.iter().any(|e| db.entity_taken(e)) {
             return Err(StoreError::Conflict);
         }
         let known_claim = |id: ClaimId| {
@@ -183,7 +222,7 @@ impl Store for MemStore {
 
     async fn add_entity(&self, e: &Entity) -> Result<(), StoreError> {
         let mut db = self.db();
-        if db.entities.iter().any(|x| x.id == e.id) {
+        if db.entity_taken(e) {
             return Err(StoreError::Conflict);
         }
         db.entities.push(e.clone());
@@ -230,6 +269,10 @@ impl Store for MemStore {
             if !db.entities.iter().any(|e| e.id == id) {
                 return Err(StoreError::NotFound);
             }
+        }
+        // Ciclo: a cadeia a partir de `into` já chega em `from` (inclui from == into).
+        if db.chain(into).contains(&from) {
+            return Err(StoreError::Conflict);
         }
         db.merges.push((from, into));
         Ok(())
@@ -311,6 +354,9 @@ impl Store for MemStore {
         let mut db = self.db();
         if !db.questions.iter().any(|q| q.id == id) {
             return Err(StoreError::NotFound);
+        }
+        if db.answers.iter().any(|(q, ..)| *q == id) {
+            return Err(StoreError::Conflict);
         }
         db.answers.push((id, answer.map(str::to_owned), at));
         Ok(())

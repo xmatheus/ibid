@@ -61,6 +61,8 @@ pub trait Store {
         m: &Message,
         attachments: &[(AttachmentRef, Vec<u8>)],
     ) -> Result<(), StoreError>;
+    /// Bytes de um anexo; NotFound se nenhuma mensagem o guarda.
+    async fn attachment(&self, sha256: &str) -> Result<Vec<u8>, StoreError>;
     async fn message(&self, id: MessageId) -> Result<Message, StoreError>;
     async fn message_state(&self, id: MessageId) -> Result<MessageState, StoreError>;
     /// Insere em message_status; o último registro vale.
@@ -95,7 +97,9 @@ pub trait Store {
     async fn add_retraction(&self, r: &Retraction) -> Result<(), StoreError>;
     async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError>;
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError>;
-    /// None = descartada.
+    /// Perguntas sem resolução, da mensagem mais antiga para a mais nova.
+    async fn open_questions(&self) -> Result<Vec<Question>, StoreError>;
+    /// None = descartada. Conflict se já foi resolvida.
     async fn resolve_question(
         &self,
         id: QuestionId,
