@@ -1,7 +1,7 @@
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RetractionId};
 use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation,
-    Retraction, RetractionTarget,
+    RelationKind, Retraction, RetractionTarget,
 };
 use crate::ports::{AskedQuestion, Resolution, Store, StoreError, StructureBatch};
 use chrono::{DateTime, Utc};
@@ -313,6 +313,37 @@ impl Store for MemStore {
             .filter(|e| e.kind == kind && db.resolve(e.id) == e.id)
             .cloned()
             .collect())
+    }
+
+    async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError> {
+        Ok(self.db().entities.iter().find(|e| e.id == id).cloned())
+    }
+
+    async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
+        Ok(self.db().claims.iter().find(|c| c.id == id).cloned())
+    }
+
+    async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError> {
+        let mut db = self.db();
+        let known = db.claims.iter().any(|c| c.id == relation.to)
+            && db.message(new.message).is_ok()
+            && new
+                .entities
+                .iter()
+                .all(|e| db.entities.iter().any(|x| x.id == *e));
+        if !known {
+            return Err(StoreError::NotFound);
+        }
+        if db.claims.iter().any(|c| c.id == new.id)
+            || db.relations.iter().any(|r| r.id == relation.id)
+            || relation.from != new.id
+            || relation.kind != RelationKind::Supersedes
+        {
+            return Err(StoreError::Conflict);
+        }
+        db.claims.push(new.clone());
+        db.relations.push(relation.clone());
+        Ok(())
     }
 
     async fn merge_entities(

@@ -111,6 +111,8 @@ pub trait Store {
         name: &str,
     ) -> Result<Option<Entity>, StoreError>;
     async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError>;
+    /// Por id; devolve a entidade mesmo fundida em outra, sem seguir a fusão. None se não existe.
+    async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError>;
     async fn merge_entities(
         &self,
         from: EntityId,
@@ -119,12 +121,19 @@ pub trait Store {
     ) -> Result<(), StoreError>;
     /// Já resolvendo fusões.
     async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError>;
+    /// Por id; None se não existe.
+    async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError>;
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError>;
     async fn relations_touching(&self, claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError>;
     /// Uma transação: Conflict, sem gravar nada, se algum id já existe ou se repete na lista;
     /// NotFound se algum alvo não está gravado.
     async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError>;
+    /// Uma transação: grava o item novo e a relação. Fora de lote do modelo: a mensagem
+    /// de `new` pode já estar organizada. NotFound se `relation.to`, `new.message` ou uma
+    /// entidade de `new` não existe. Conflict se o id de `new` ou da relação já existe,
+    /// `relation.from != new.id` ou `relation.kind` não é Supersedes. Erro: nada muda.
+    async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError>;
     async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError>;
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError>;
     /// Perguntas sem resolução, da mensagem mais antiga para a mais nova.

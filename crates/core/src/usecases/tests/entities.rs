@@ -98,8 +98,11 @@ fn merge_refuses_different_kinds_unknown_entities_and_self_merge() {
         Err(MergeError::Store(StoreError::NotFound))
     );
     block_on(merge(&store, &clock, maria.id, joao.id)).unwrap();
-    assert_eq!(
-        block_on(merge(&store, &clock, joao.id, maria.id)),
-        Err(MergeError::Store(StoreError::NotFound))
-    );
+    // Já fundida: nos dois lados.
+    for (a, b) in [(joao.id, maria.id), (maria.id, joao.id)] {
+        assert_eq!(
+            block_on(merge(&store, &clock, a, b)),
+            Err(MergeError::AlreadyMerged)
+        );
+    }
 }

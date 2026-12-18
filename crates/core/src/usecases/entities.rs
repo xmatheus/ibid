@@ -22,6 +22,8 @@ impl From<StoreError> for NameError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MergeError {
     KindMismatch,
+    /// Uma das duas já foi fundida em outra.
+    AlreadyMerged,
     Store(StoreError),
 }
 
@@ -63,30 +65,26 @@ pub async fn create_project<S: Store, C: Clock>(
     Ok(id)
 }
 
-async fn find<S: Store>(store: &S, id: EntityId) -> Result<Entity, StoreError> {
-    for kind in [
-        EntityKind::Project,
-        EntityKind::Issue,
-        EntityKind::PullRequest,
-        EntityKind::Person,
-        EntityKind::Topic,
-    ] {
-        if let Some(e) = store.entities(kind).await?.into_iter().find(|e| e.id == id) {
-            return Ok(e);
-        }
-    }
-    Err(StoreError::NotFound)
-}
-
-/// Funde `from` em `into`. Os dois precisam ser do mesmo tipo; o ciclo quem recusa é a Store.
+/// Funde `from` em `into`. Os dois precisam existir, ser do mesmo tipo e não ter sido fundidos
+/// antes; o ciclo quem recusa é a Store.
 pub async fn merge<S: Store, C: Clock>(
     store: &S,
     clock: &C,
     from: EntityId,
     into: EntityId,
 ) -> Result<(), MergeError> {
-    if find(store, from).await?.kind != find(store, into).await?.kind {
+    let from_entity = store.entity(from).await?.ok_or(StoreError::NotFound)?;
+    let into_entity = store.entity(into).await?.ok_or(StoreError::NotFound)?;
+    if from_entity.kind != into_entity.kind {
         return Err(MergeError::KindMismatch);
+    }
+    // `entities` esconde as fundidas.
+    let live = store.entities(from_entity.kind).await?;
+    if [from, into]
+        .iter()
+        .any(|id| !live.iter().any(|e| e.id == *id))
+    {
+        return Err(MergeError::AlreadyMerged);
     }
     store.merge_entities(from, into, clock.now()).await?;
     Ok(())

@@ -56,6 +56,7 @@ fn state(store: &MemStore, id: MessageId) -> MessageState {
 mod capture;
 mod delete;
 mod entities;
+mod move_claim;
 mod question;
 mod search;
 mod structure;
@@ -176,6 +177,15 @@ impl Store for SpyStore {
     }
     async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError> {
         self.inner.entities(kind).await
+    }
+    async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError> {
+        self.inner.entity(id).await
+    }
+    async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
+        self.inner.claim(id).await
+    }
+    async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError> {
+        self.inner.supersede_claim(new, relation).await
     }
     async fn merge_entities(
         &self,

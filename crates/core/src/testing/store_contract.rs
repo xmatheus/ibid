@@ -25,6 +25,12 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     questions_stay_open_until_resolved(make());
     retractions_round_trip(make());
     settings_latest_value_wins(make());
+    entity_and_claim_are_found_by_id(make());
+    add_entity_rejects_a_reused_id(make());
+    supersede_claim_is_atomic(make());
+    resolve_question_uses_the_given_next_state(make());
+    resolve_question_validates_before_writing(make());
+    follow_up_may_retract_a_relation_of_its_own_batch(make());
 }
 
 fn t(s: &str) -> DateTime<Utc> {
@@ -636,6 +642,8 @@ fn search_finds_by_word_and_by_accentless_word<S: Store>(s: S) {
         }
         assert_eq!(s.search_text("inexistente", 10).await, Ok(vec![]));
         assert_eq!(s.search_text("urgente", 10).await, Ok(vec![]));
+        // Prefixo de palavra, não infixo.
+        assert_eq!(s.search_text("gração", 10).await, Ok(vec![]));
         assert_eq!(s.search_text("migração", 0).await, Ok(vec![]));
         assert_eq!(s.search_text("banco", 10).await.unwrap().len(), 2);
         assert_eq!(s.search_text("banco", 1).await.unwrap().len(), 1);
@@ -649,13 +657,18 @@ fn search_survives_fts_syntax<S: Store>(s: S) {
         let cpp = claim(&s, &m, "usar c++ \"sempre\"", vec![]);
         let mut tagged = claim(&s, &m, "#notas do dia", vec![]);
         tagged.id = ClaimId::new(t("2026-12-18T14:02:01Z"));
-        s.commit_batch(&batch(&m, vec![cpp.clone(), tagged.clone()]))
+        // O '#' da consulta não precisa estar no texto: "notas do dia" também responde a "#notas".
+        let mut plain = claim(&s, &m, "notas do dia", vec![]);
+        plain.id = ClaimId::new(t("2026-12-18T14:02:02Z"));
+        s.commit_batch(&batch(&m, vec![cpp.clone(), tagged.clone(), plain.clone()]))
             .await
             .unwrap();
         for q in ["\"", "*", "-", "", "   "] {
             assert_eq!(s.search_text(q, 10).await, Ok(vec![]), "{q:?}");
         }
-        assert_eq!(s.search_text("#notas", 10).await, Ok(vec![tagged]));
+        let mut found = s.search_text("#notas", 10).await.unwrap();
+        found.sort_by_key(|c| c.id);
+        assert_eq!(found, vec![tagged, plain]);
         assert_eq!(s.search_text("c++", 10).await, Ok(vec![cpp]));
         for q in ["NEAR(", "a AND", "ação:", "sempre\"", "OR", "^c"] {
             assert!(s.search_text(q, 10).await.is_ok(), "{q:?}");
@@ -1003,5 +1016,284 @@ fn settings_latest_value_wins<S: Store>(s: S) {
             .unwrap();
         assert_eq!(s.setting(&key).await, Ok(Some("fale de migração".into())));
         assert_eq!(s.setting("model").await, Ok(None));
+    })
+}
+
+fn entity_and_claim_are_found_by_id<S: Store>(s: S) {
+    block_on(async {
+        let notas = entity(EntityKind::Project, "notas");
+        let mut nota = entity(EntityKind::Project, "Nota");
+        nota.id = EntityId::new(t("2026-12-18T14:00:01Z"));
+        s.add_entity(&notas).await.unwrap();
+        s.add_entity(&nota).await.unwrap();
+        s.merge_entities(nota.id, notas.id, t("2026-12-18T14:05:00Z"))
+            .await
+            .unwrap();
+        // Sem seguir a fusão: a entidade fundida continua sendo ela mesma.
+        assert_eq!(s.entity(nota.id).await, Ok(Some(nota)));
+        assert_eq!(s.entity(notas.id).await, Ok(Some(notas.clone())));
+        let ghost = EntityId::new(t("2026-12-18T13:00:00Z"));
+        assert_eq!(s.entity(ghost).await, Ok(None));
+
+        let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let c = claim(&s, &m, "não é só ação", vec![notas.id]);
+        s.commit_batch(&batch(&m, vec![c.clone()])).await.unwrap();
+        assert_eq!(s.claim(c.id).await, Ok(Some(c)));
+        assert_eq!(
+            s.claim(ClaimId::new(t("2026-12-18T13:00:00Z"))).await,
+            Ok(None)
+        );
+    })
+}
+
+fn add_entity_rejects_a_reused_id<S: Store>(s: S) {
+    block_on(async {
+        let notas = entity(EntityKind::Project, "notas");
+        s.add_entity(&notas).await.unwrap();
+        let reused = Entity {
+            name: "outro nome".into(),
+            ..notas.clone()
+        };
+        assert_eq!(s.add_entity(&reused).await, Err(StoreError::Conflict));
+        assert_eq!(s.entities(EntityKind::Project).await, Ok(vec![notas]));
+    })
+}
+
+fn supersede_claim_is_atomic<S: Store>(s: S) {
+    block_on(async {
+        let inbox = entity(EntityKind::Project, "inbox");
+        let mut notas = entity(EntityKind::Project, "notas");
+        notas.id = EntityId::new(t("2026-12-18T14:00:01Z"));
+        s.add_entity(&inbox).await.unwrap();
+        s.add_entity(&notas).await.unwrap();
+        let m = msg(&s, "migração da ação", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let old = claim(&s, &m, "decidir a migração", vec![inbox.id]);
+        s.commit_batch(&batch(&m, vec![old.clone()])).await.unwrap();
+
+        let at = t("2026-12-18T14:10:00Z");
+        let new = Claim {
+            id: ClaimId::new(at),
+            created_at: at,
+            entities: vec![notas.id],
+            author: Author::User,
+            text: "decidir a transferência".into(),
+            ..old.clone()
+        };
+        let rel = Relation {
+            id: RelationId::new(at),
+            kind: RelationKind::Supersedes,
+            from: new.id,
+            to: old.id,
+            message: m.id,
+            created_at: at,
+        };
+        let ghost_claim = ClaimId::new(t("2026-12-18T13:00:00Z"));
+        let ghost_message = MessageId::new(t("2026-12-18T13:00:00Z"));
+        let ghost_entity = EntityId::new(t("2026-12-18T13:00:00Z"));
+        // Nada foi gravado: itens e relações iguais ao esperado, e o texto novo não é achado.
+        let only = |claims: Vec<Claim>, relations: Vec<Relation>| {
+            let (s, m, old, new) = (&s, &m, &old, &new);
+            async move {
+                assert_eq!(s.claims_of_message(m.id).await, Ok(claims.clone()));
+                assert_eq!(s.relations_touching(&[old.id, new.id]).await, Ok(relations));
+                let found = s.search_text("transferência", 10).await.unwrap();
+                assert_eq!(found.len(), claims.len() - 1);
+            }
+        };
+
+        // NotFound, cada causa sozinha.
+        let mut to_nowhere = rel.clone();
+        to_nowhere.to = ghost_claim;
+        assert_eq!(
+            s.supersede_claim(&new, &to_nowhere).await,
+            Err(StoreError::NotFound)
+        );
+        only(vec![old.clone()], vec![]).await;
+        let lost = Claim {
+            message: ghost_message,
+            ..new.clone()
+        };
+        assert_eq!(
+            s.supersede_claim(&lost, &rel).await,
+            Err(StoreError::NotFound)
+        );
+        only(vec![old.clone()], vec![]).await;
+        let unknown_entity = Claim {
+            entities: vec![notas.id, ghost_entity],
+            ..new.clone()
+        };
+        assert_eq!(
+            s.supersede_claim(&unknown_entity, &rel).await,
+            Err(StoreError::NotFound)
+        );
+        only(vec![old.clone()], vec![]).await;
+
+        // Conflict, cada causa sozinha.
+        let same_id = Claim {
+            id: old.id,
+            ..new.clone()
+        };
+        let mut from_same = rel.clone();
+        from_same.from = old.id;
+        assert_eq!(
+            s.supersede_claim(&same_id, &from_same).await,
+            Err(StoreError::Conflict)
+        );
+        only(vec![old.clone()], vec![]).await;
+        let mut wrong_from = rel.clone();
+        wrong_from.from = ghost_claim;
+        assert_eq!(
+            s.supersede_claim(&new, &wrong_from).await,
+            Err(StoreError::Conflict)
+        );
+        only(vec![old.clone()], vec![]).await;
+        for kind in [RelationKind::Concludes, RelationKind::Relates] {
+            let wrong_kind = Relation {
+                kind,
+                ..rel.clone()
+            };
+            assert_eq!(
+                s.supersede_claim(&new, &wrong_kind).await,
+                Err(StoreError::Conflict)
+            );
+            only(vec![old.clone()], vec![]).await;
+        }
+
+        // Sucesso: as duas linhas legíveis, e o item novo é achado pela busca.
+        s.supersede_claim(&new, &rel).await.unwrap();
+        let mut both = s.claims_of_message(m.id).await.unwrap();
+        both.sort_by_key(|c| c.id);
+        assert_eq!(both, vec![old.clone(), new.clone()]);
+        for id in [old.id, new.id] {
+            assert_eq!(s.relations_touching(&[id]).await, Ok(vec![rel.clone()]));
+        }
+        assert_eq!(
+            s.search_text("transferência", 10).await,
+            Ok(vec![new.clone()])
+        );
+        assert_eq!(s.claim(new.id).await, Ok(Some(new.clone())));
+        assert_eq!(s.claims_of_entity(notas.id).await, Ok(vec![new.clone()]));
+
+        // Repetir: id do item e id da relação já existem; nada muda.
+        let after = |claims: Vec<Claim>| {
+            let (s, m) = (&s, &m);
+            async move {
+                let mut got = s.claims_of_message(m.id).await.unwrap();
+                got.sort_by_key(|c| c.id);
+                assert_eq!(got, claims);
+            }
+        };
+        assert_eq!(
+            s.supersede_claim(&new, &rel).await,
+            Err(StoreError::Conflict)
+        );
+        let at2 = t("2026-12-18T14:11:00Z");
+        let again = Claim {
+            id: ClaimId::new(at2),
+            ..new.clone()
+        };
+        let reused_relation = Relation {
+            from: again.id,
+            ..rel.clone()
+        };
+        assert_eq!(
+            s.supersede_claim(&again, &reused_relation).await,
+            Err(StoreError::Conflict)
+        );
+        after(vec![old.clone(), new.clone()]).await;
+        assert_eq!(s.relations_touching(&[again.id]).await, Ok(vec![]));
+
+        // Mover de novo o mesmo original é permitido.
+        let second_relation = Relation {
+            id: RelationId::new(at2),
+            from: again.id,
+            ..rel.clone()
+        };
+        s.supersede_claim(&again, &second_relation).await.unwrap();
+        after(vec![old, new, again]).await;
+    })
+}
+
+/// Pergunta `q` de uma mensagem com um item pendente.
+async fn asked_with_pending<S: Store>(s: &S) -> (Message, Question, Claim) {
+    let m = msg(s, "remarcar a apresentação", "2026-12-18T14:02:00Z", vec![]);
+    s.add_message(&m, &[]).await.unwrap();
+    let q = question(&m, "qual apresentação?");
+    let mut pending = claim(s, &m, "remarcar a apresentação", vec![]);
+    pending.pending_on = Some(q.id);
+    let mut b = batch(&m, vec![pending.clone()]);
+    b.question = Some(q.clone());
+    s.commit_batch(&b).await.unwrap();
+    s.set_message_state(m.id, MessageState::AwaitingAnswer, m.sent_at)
+        .await
+        .unwrap();
+    (m, q, pending)
+}
+
+fn resolve_question_uses_the_given_next_state<S: Store>(s: S) {
+    block_on(async {
+        let (m, q, _) = asked_with_pending(&s).await;
+        // Resposta com texto e `next` = Structured: o adaptador usa `next`, não deduz.
+        s.resolve_question(
+            q.id,
+            Some("a da migração"),
+            &[],
+            MessageState::Structured,
+            t("2026-12-18T14:05:00Z"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.message_state(m.id).await, Ok(MessageState::Structured));
+    })
+}
+
+fn resolve_question_validates_before_writing<S: Store>(s: S) {
+    block_on(async {
+        let (m, q, pending) = asked_with_pending(&s).await;
+        let at = t("2026-12-18T14:05:00Z");
+        let valid = [retraction(RetractionTarget::Claim(pending.id))];
+        let unknown = QuestionId::new(t("2026-12-18T13:00:00Z"));
+        assert_eq!(
+            s.resolve_question(unknown, None, &valid, MessageState::Structured, at)
+                .await,
+            Err(StoreError::NotFound)
+        );
+        assert_eq!(s.retractions().await, Ok(vec![]));
+        assert_eq!(s.open_questions().await, Ok(vec![q]));
+        assert_eq!(
+            s.message_state(m.id).await,
+            Ok(MessageState::AwaitingAnswer)
+        );
+    })
+}
+
+fn follow_up_may_retract_a_relation_of_its_own_batch<S: Store>(s: S) {
+    block_on(async {
+        let (m, q, pending) = asked_with_pending(&s).await;
+        s.resolve_question(
+            q.id,
+            Some("a da migração"),
+            &[],
+            MessageState::Waiting,
+            t("2026-12-18T14:05:00Z"),
+        )
+        .await
+        .unwrap();
+        let at = t("2026-12-18T14:06:00Z");
+        let mut done = claim(&s, &m, "remarcar a apresentação da migração", vec![]);
+        done.id = ClaimId::new(at);
+        let rel = Relation {
+            id: RelationId::new(at),
+            ..relation(RelationKind::Supersedes, done.id, pending.id, &m)
+        };
+        let mut follow = batch(&m, vec![done]);
+        follow.relations = vec![rel.clone()];
+        follow.retractions = vec![retraction(RetractionTarget::Relation(rel.id))];
+        follow.answers = Some(q.id);
+        assert_eq!(s.commit_batch(&follow).await, Ok(()));
+        assert_eq!(s.retractions().await, Ok(follow.retractions));
+        assert_eq!(s.relations_touching(&[pending.id]).await, Ok(vec![rel]));
     })
 }
