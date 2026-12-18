@@ -1,0 +1,20 @@
+[package]
+name = "ibid-store-sqlite"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+chrono = "0.4.46"
+ibid-core = { version = "0.1.0", path = "../core" }
+rusqlite = { version = "0.44.0", features = ["bundled", "uuid"] }
+serde = "1.0.230"
+serde_json = "1.0.157"
+uuid = "1.29.3"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ibid-core = { path = "../core", features = ["testing"] }
+pollster = "1.0.3"
+tempfile = "3.27.0"
