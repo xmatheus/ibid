@@ -7,3 +7,4 @@ pub mod response;
 pub mod state;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod usecases;
