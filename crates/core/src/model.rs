@@ -126,7 +126,6 @@ pub struct Question {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::MessageId;
 
     #[test]
     fn kinds_serialize_as_lowercase_words() {
