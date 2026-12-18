@@ -1,0 +1,1 @@
+{"claims":[{"label":"c1","kind":"decision","text":"Trocar a ação de build","entities":[],"due":null,"needs_answer":false}],"relations":[{"kind":"supersedes","from":"c1","to":"k5"}],"question":null}

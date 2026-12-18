@@ -1,0 +1,4 @@
+{"claims":[
+ {"label":"c1","kind":"task","text":"Enviar a proposta de ação ao João","entities":[{"kind":"person","name":"João"},{"kind":"project","name":"notas"}],"due":"2026-12-25","needs_answer":false},
+ {"label":"c2","kind":"fact","text":"O João não é só o contato técnico","entities":[{"kind":"person","name":"João"}],"due":null,"needs_answer":false}],
+ "relations":[],"question":null}

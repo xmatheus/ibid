@@ -1,0 +1,5 @@
+{"claims":[
+ {"label":"c1","kind":"fact","text":"A reunião mudou de dia","entities":[],"due":null,"needs_answer":false},
+ {"label":"c2","kind":"task","text":"Remarcar a apresentação","entities":[],"due":null,"needs_answer":true}],
+ "relations":[],
+ "question":{"text":"Qual apresentação você quer remarcar?","options":["Migração do banco","Revisão de ação"]}}

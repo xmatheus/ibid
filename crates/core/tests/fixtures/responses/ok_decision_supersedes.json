@@ -1,0 +1,3 @@
+{"claims":[{"label":"c1","kind":"decision","text":"Banco: SQLite (Postgres era exagero para a migração)","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],
+ "relations":[{"kind":"supersedes","from":"c1","to":"k1"}],
+ "question":null}
