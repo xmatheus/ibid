@@ -11,26 +11,41 @@ pub enum Standing {
     Pending(QuestionId),
 }
 
+fn is_active(
+    id: RetractionId,
+    by_target: &HashMap<RetractionId, Vec<RetractionId>>,
+    memo: &mut HashMap<RetractionId, bool>,
+) -> bool {
+    if let Some(&v) = memo.get(&id) {
+        return v;
+    }
+    // Guarda contra ciclo malformado: enquanto visitada, conta como inativa.
+    memo.insert(id, false);
+    let v = !by_target
+        .get(&id)
+        .is_some_and(|ts| ts.iter().any(|&t| is_active(t, by_target, memo)));
+    memo.insert(id, v);
+    v
+}
+
 /// Estado de cada item. Precedência: Retracted > Pending > SupersededBy > ConcludedBy > Current.
 pub fn standing(
     claims: &[Claim],
     relations: &[Relation],
     retractions: &[Retraction],
 ) -> HashMap<ClaimId, Standing> {
-    // Uma retratação só pode mirar outra anterior: decidir da mais nova para a mais antiga.
-    let mut order: Vec<&Retraction> = retractions.iter().collect();
-    order.sort_by_key(|r| r.at);
-    let mut active: Vec<&Retraction> = Vec::new();
-    let mut undone: HashSet<RetractionId> = HashSet::new();
-    for r in order.into_iter().rev() {
-        if undone.contains(&r.id) {
-            continue;
-        }
+    // Ativa = nenhuma retratação ativa a mira; decidido pelo grafo, não pelo relógio.
+    let mut by_target: HashMap<RetractionId, Vec<RetractionId>> = HashMap::new();
+    for r in retractions {
         if let RetractionTarget::Retraction(t) = r.target {
-            undone.insert(t);
+            by_target.entry(t).or_default().push(r.id);
         }
-        active.push(r);
     }
+    let mut memo = HashMap::new();
+    let active: Vec<&Retraction> = retractions
+        .iter()
+        .filter(|r| is_active(r.id, &by_target, &mut memo))
+        .collect();
 
     let mut retracted_claims = HashSet::new();
     let mut retracted_relations = HashSet::new();
@@ -56,10 +71,11 @@ pub fn standing(
         })
         .collect();
 
+    // `from` desconhecido também é inerte.
     let inert = |id: &ClaimId| {
         matches!(
             out.get(id),
-            Some(Standing::Retracted | Standing::Pending(_))
+            None | Some(Standing::Retracted | Standing::Pending(_))
         )
     };
     let live: Vec<&Relation> = relations
@@ -220,5 +236,73 @@ mod tests {
         ];
         let cs = [a, b, c.clone()];
         assert_eq!(ids(current_claims(&cs, &r, &[])), [c.id]);
+    }
+
+    #[test]
+    fn redo_holds_regardless_of_order_or_clock() {
+        let (a, b) = (claim(1), claim(2));
+        let r = [rel(RelationKind::Supersedes, &b, &a)];
+        let x = retract(RetractionTarget::Claim(b.id), 5);
+        let mut redo = retract(RetractionTarget::Retraction(x.id), 5);
+        let cs = [a, b.clone()];
+        assert_eq!(
+            ids(current_claims(&cs, &r, &[redo.clone(), x.clone()])),
+            [b.id]
+        );
+        redo.at = x.at - Duration::minutes(3);
+        assert_eq!(
+            ids(current_claims(&cs, &r, &[x.clone(), redo.clone()])),
+            [b.id]
+        );
+        assert_eq!(ids(current_claims(&cs, &r, &[redo, x])), [b.id]);
+    }
+
+    #[test]
+    fn undo_redo_undo_again_is_retracted() {
+        let (a, b) = (claim(1), claim(2));
+        let r = [rel(RelationKind::Supersedes, &b, &a)];
+        let x = retract(RetractionTarget::Claim(b.id), 0);
+        let y = retract(RetractionTarget::Retraction(x.id), 1);
+        let z = retract(RetractionTarget::Retraction(y.id), 2);
+        let cs = [a.clone(), b];
+        assert_eq!(ids(current_claims(&cs, &r, &[x, y, z])), [a.id]);
+    }
+
+    #[test]
+    fn precedence_is_pinned() {
+        let (a, b, c) = (claim(1), claim(2), claim(3));
+        let r = [
+            rel(RelationKind::Concludes, &c, &a),
+            rel(RelationKind::Supersedes, &b, &a),
+            rel(RelationKind::Supersedes, &b, &c),
+        ];
+        let x = [retract(RetractionTarget::Claim(c.id), 0)];
+        let cs = [a.clone(), b.clone(), c.clone()];
+        // c retratado: sua relação não conta, a é superada (não concluída); c fica Retracted.
+        let st = standing(&cs, &r, &x);
+        assert_eq!(st[&a.id], Standing::SupersededBy(b.id));
+        assert_eq!(st[&c.id], Standing::Retracted);
+        // sem retratação: a é superada mesmo com Concludes listada antes.
+        assert_eq!(standing(&cs, &r, &[])[&a.id], Standing::SupersededBy(b.id));
+    }
+
+    #[test]
+    fn current_claims_sorts_by_created_at_stably() {
+        let (a, b, c) = (claim(1), claim(2), claim(3));
+        let mut b2 = claim(9);
+        b2.created_at = b.created_at;
+        let cs = [c.clone(), b2.clone(), a.clone(), b.clone()];
+        assert_eq!(
+            ids(current_claims(&cs, &[], &[])),
+            [a.id, b2.id, b.id, c.id]
+        );
+    }
+
+    #[test]
+    fn relation_from_unknown_claim_is_inert() {
+        let (a, ghost) = (claim(1), claim(2));
+        let r = [rel(RelationKind::Supersedes, &ghost, &a)];
+        let cs = [a.clone()];
+        assert_eq!(standing(&cs, &r, &[])[&a.id], Standing::Current);
     }
 }
