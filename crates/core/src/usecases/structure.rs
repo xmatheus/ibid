@@ -94,12 +94,14 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         provider,
         model: model_name,
     };
-    let Some(mut batch) = to_batch(store, draft, &candidates, id, author, now).await? else {
+    let Some(mut batch) = to_batch(store, draft, &candidates, id, author.clone(), now).await?
+    else {
         return fail(store, id, StructureFailure::InvalidResponse, now).await;
     };
     if let Some((q, _)) = answered {
         batch.answers = Some(q.id);
-        batch.retractions = pending_retractions(store, q.id, id, now).await?;
+        // Quem completa a resposta retrata o que ela substitui.
+        batch.retractions = pending_retractions(store, q.id, id, author, now).await?;
     }
     let question_id = batch.question.as_ref().map(|q| q.id);
     let claim_ids = batch.claims.iter().map(|c| c.id).collect();

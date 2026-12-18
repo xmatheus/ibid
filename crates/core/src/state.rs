@@ -28,13 +28,8 @@ fn is_active(
     v
 }
 
-/// Estado de cada item. Precedência: Retracted > Pending > SupersededBy > ConcludedBy > Current.
-pub fn standing(
-    claims: &[Claim],
-    relations: &[Relation],
-    retractions: &[Retraction],
-) -> HashMap<ClaimId, Standing> {
-    // Ativa = nenhuma retratação ativa a mira; decidido pelo grafo, não pelo relógio.
+/// Retratações em vigor: nenhuma retratação em vigor as mira; decidido pelo grafo, não pelo relógio.
+pub fn active_retractions(retractions: &[Retraction]) -> Vec<&Retraction> {
     let mut by_target: HashMap<RetractionId, Vec<RetractionId>> = HashMap::new();
     for r in retractions {
         if let RetractionTarget::Retraction(t) = r.target {
@@ -42,10 +37,19 @@ pub fn standing(
         }
     }
     let mut memo = HashMap::new();
-    let active: Vec<&Retraction> = retractions
+    retractions
         .iter()
         .filter(|r| is_active(r.id, &by_target, &mut memo))
-        .collect();
+        .collect()
+}
+
+/// Estado de cada item. Precedência: Retracted > Pending > SupersededBy > ConcludedBy > Current.
+pub fn standing(
+    claims: &[Claim],
+    relations: &[Relation],
+    retractions: &[Retraction],
+) -> HashMap<ClaimId, Standing> {
+    let active = active_retractions(retractions);
 
     let mut retracted_claims = HashSet::new();
     let mut retracted_relations = HashSet::new();
@@ -157,6 +161,7 @@ mod tests {
             id: RetractionId::new(at),
             target,
             at,
+            author: Author::User,
         }
     }
 

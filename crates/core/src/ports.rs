@@ -35,7 +35,7 @@ pub struct StructureBatch {
     pub new_entities: Vec<Entity>,
     pub relations: Vec<Relation>,
     pub question: Option<Question>,
-    /// Gravadas junto: ex. os itens pendentes que a resposta substitui.
+    /// Gravadas junto; só no lote com `answers` (os itens pendentes que a resposta substitui).
     pub retractions: Vec<Retraction>,
     /// Este lote completa a pergunta respondida: única forma de gravar de novo numa mensagem já organizada.
     pub answers: Option<QuestionId>,
@@ -100,7 +100,8 @@ pub trait Store {
     /// pergunta de `answers`) dão NotFound. Conflict se: a mensagem já tem itens ou perguntas
     /// (salvo `answers` = pergunta dela, respondida e ainda não completada); um item ou a
     /// pergunta é de outra mensagem; uma entidade nova já existe (id ou nome); um id de
-    /// retratação já existe ou se repete.
+    /// retratação já existe ou se repete; o lote traz retratações sem `answers`. Alvo de
+    /// retratação: gravado ou criado no mesmo lote.
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError>;
     async fn add_entity(&self, e: &Entity) -> Result<(), StoreError>;
     /// Segue fusões, ignora maiúsculas.
@@ -121,7 +122,8 @@ pub trait Store {
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError>;
     async fn relations_touching(&self, claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError>;
-    /// Uma transação: Conflict, sem gravar nada, se algum id já existe ou se repete na lista.
+    /// Uma transação: Conflict, sem gravar nada, se algum id já existe ou se repete na lista;
+    /// NotFound se algum alvo não está gravado.
     async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError>;
     async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError>;
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError>;
@@ -129,11 +131,15 @@ pub trait Store {
     async fn open_questions(&self) -> Result<Vec<Question>, StoreError>;
     /// Todas as perguntas da mensagem, resolvidas ou não; vazio se não há (ou a mensagem não existe).
     async fn questions_of_message(&self, m: MessageId) -> Result<Vec<AskedQuestion>, StoreError>;
-    /// None = descartada. Conflict se já foi resolvida.
+    /// Uma transação: grava a resolução (None = descartada), as retratações e o próximo estado
+    /// da mensagem da pergunta. NotFound se a pergunta ou um alvo de retratação não existe;
+    /// Conflict se já foi resolvida ou um id de retratação já existe ou se repete. Erro: nada muda.
     async fn resolve_question(
         &self,
         id: QuestionId,
         answer: Option<&str>,
+        retractions: &[Retraction],
+        next: MessageState,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
     async fn setting(&self, key: &str) -> Result<Option<String>, StoreError>;

@@ -83,11 +83,39 @@ impl Db {
         seen
     }
 
-    /// Id já gravado ou repetido na lista.
-    fn retraction_ids_taken(&self, rs: &[Retraction]) -> bool {
-        rs.iter().enumerate().any(|(i, r)| {
+    /// Regra única das retratações: Conflict se um id já existe ou se repete na lista;
+    /// NotFound se um alvo não está gravado nem é criado no mesmo `batch`.
+    fn check_retractions(
+        &self,
+        rs: &[Retraction],
+        batch: Option<&StructureBatch>,
+    ) -> Result<(), StoreError> {
+        let taken = rs.iter().enumerate().any(|(i, r)| {
             rs[..i].iter().any(|x| x.id == r.id) || self.retractions.iter().any(|x| x.id == r.id)
-        })
+        });
+        if taken {
+            return Err(StoreError::Conflict);
+        }
+        let in_batch = |f: &dyn Fn(&StructureBatch) -> bool| batch.is_some_and(f);
+        let known = |t: RetractionTarget| match t {
+            RetractionTarget::Claim(id) => {
+                self.claims.iter().any(|c| c.id == id)
+                    || in_batch(&|b| b.claims.iter().any(|c| c.id == id))
+            }
+            RetractionTarget::Relation(id) => {
+                self.relations.iter().any(|r| r.id == id)
+                    || in_batch(&|b| b.relations.iter().any(|r| r.id == id))
+            }
+            RetractionTarget::Retraction(id) => {
+                self.retractions.iter().any(|r| r.id == id)
+                    || in_batch(&|b| b.retractions.iter().any(|r| r.id == id))
+            }
+        };
+        if rs.iter().all(|r| known(r.target)) {
+            Ok(())
+        } else {
+            Err(StoreError::NotFound)
+        }
     }
 
     fn resolve(&self, id: EntityId) -> EntityId {
@@ -199,7 +227,8 @@ impl Store for MemStore {
         let structured = db.claims.iter().any(|c| c.message == b.message)
             || db.questions.iter().any(|q| q.message == b.message);
         let allowed = match b.answers {
-            None => !structured,
+            // Lote comum não retrata: retratações só no complemento de uma resposta.
+            None => !structured && b.retractions.is_empty(),
             Some(q) => {
                 let asked = db
                     .questions
@@ -216,28 +245,15 @@ impl Store for MemStore {
         };
         let foreign = b.claims.iter().any(|c| c.message != b.message)
             || b.question.iter().any(|q| q.message != b.message);
-        if !allowed
-            || foreign
-            || b.new_entities.iter().any(|e| db.entity_taken(e))
-            || db.retraction_ids_taken(&b.retractions)
-        {
+        if !allowed || foreign || b.new_entities.iter().any(|e| db.entity_taken(e)) {
             return Err(StoreError::Conflict);
         }
+        db.check_retractions(&b.retractions, Some(b))?;
         let known_claim = |id: ClaimId| {
             b.claims.iter().any(|c| c.id == id) || db.claims.iter().any(|c| c.id == id)
         };
         let known_entity = |id: EntityId| {
             b.new_entities.iter().any(|e| e.id == id) || db.entities.iter().any(|e| e.id == id)
-        };
-        let known_target = |t: RetractionTarget| match t {
-            RetractionTarget::Claim(id) => known_claim(id),
-            RetractionTarget::Relation(id) => {
-                b.relations.iter().any(|r| r.id == id) || db.relations.iter().any(|r| r.id == id)
-            }
-            RetractionTarget::Retraction(id) => {
-                b.retractions.iter().any(|r| r.id == id)
-                    || db.retractions.iter().any(|r| r.id == id)
-            }
         };
         // Valida tudo antes de gravar qualquer coisa: tudo ou nada.
         if !b
@@ -249,7 +265,6 @@ impl Store for MemStore {
                 .iter()
                 .flat_map(|c| &c.entities)
                 .all(|&e| known_entity(e))
-            || !b.retractions.iter().all(|r| known_target(r.target))
         {
             return Err(StoreError::NotFound);
         }
@@ -357,9 +372,7 @@ impl Store for MemStore {
 
     async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError> {
         let mut db = self.db();
-        if db.retraction_ids_taken(rs) {
-            return Err(StoreError::Conflict);
-        }
+        db.check_retractions(rs, None)?;
         db.retractions.extend(rs.iter().cloned());
         Ok(())
     }
@@ -418,16 +431,24 @@ impl Store for MemStore {
         &self,
         id: QuestionId,
         answer: Option<&str>,
+        retractions: &[Retraction],
+        next: MessageState,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let mut db = self.db();
-        if !db.questions.iter().any(|q| q.id == id) {
-            return Err(StoreError::NotFound);
-        }
+        let message = db
+            .questions
+            .iter()
+            .find(|q| q.id == id)
+            .ok_or(StoreError::NotFound)?
+            .message;
         if db.answers.iter().any(|(q, ..)| *q == id) {
             return Err(StoreError::Conflict);
         }
+        db.check_retractions(retractions, None)?;
         db.answers.push((id, answer.map(str::to_owned), at));
+        db.retractions.extend(retractions.iter().cloned());
+        db.status.push((message, next, at));
         Ok(())
     }
 

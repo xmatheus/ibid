@@ -113,6 +113,8 @@ pub struct Retraction {
     pub id: RetractionId,
     pub target: RetractionTarget,
     pub at: DateTime<Utc>,
+    /// Quem retratou: o usuário (desfazer, refazer, descartar) ou o modelo que completou a resposta.
+    pub author: Author,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

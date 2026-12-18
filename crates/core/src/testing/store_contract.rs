@@ -111,6 +111,7 @@ fn retraction(target: RetractionTarget) -> Retraction {
         id: RetractionId::new(t("2026-12-18T14:04:00Z")),
         target,
         at: t("2026-12-18T14:04:00Z"),
+        author: Author::User,
     }
 }
 
@@ -227,10 +228,10 @@ fn commit_batch_is_atomic<S: Store>(s: S) {
         assert_eq!(s.commit_batch(&bad).await, Err(StoreError::NotFound));
         nothing_written().await;
 
-        // Retratação de algo que não existe.
+        // Lote comum (sem `answers`) não traz retratações, nem de item do próprio lote.
         let mut bad = b.clone();
-        bad.retractions = vec![retraction(RetractionTarget::Claim(ghost))];
-        assert_eq!(s.commit_batch(&bad).await, Err(StoreError::NotFound));
+        bad.retractions = vec![retraction(RetractionTarget::Claim(c.id))];
+        assert_eq!(s.commit_batch(&bad).await, Err(StoreError::Conflict));
         nothing_written().await;
         assert_eq!(s.retractions().await, Ok(vec![]));
 
@@ -335,16 +336,44 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
                 resolution: None
             }])
         );
+        // Já gravada: serve para testar id repetido.
+        let earlier = retraction(RetractionTarget::Claim(fact.id));
+        s.add_retractions(std::slice::from_ref(&earlier))
+            .await
+            .unwrap();
 
+        let model = Author::Model {
+            provider: "fake".into(),
+            model: "fake".into(),
+        };
+        let at5 = t("2026-12-18T14:05:00Z");
         let mut done = claim(&s, &m, "remarcar a apresentação da migração", vec![]);
-        done.id = ClaimId::new(t("2026-12-18T14:05:00Z"));
-        done.created_at = t("2026-12-18T14:05:00Z");
-        let mut follow = batch(&m, vec![done.clone()]);
-        follow.retractions = vec![retraction(RetractionTarget::Claim(pending.id))];
+        done.id = ClaimId::new(at5);
+        done.created_at = at5;
+        let mut draft = claim(&s, &m, "rascunho descartado", vec![]);
+        draft.id = ClaimId::new(at5);
+        let q2 = Question {
+            id: QuestionId::new(at5),
+            ..question(&m, "em que dia?")
+        };
+        let mut follow = batch(&m, vec![done.clone(), draft.clone()]);
+        follow.question = Some(q2.clone());
+        follow.retractions = vec![
+            Retraction {
+                author: model.clone(),
+                ..retraction(RetractionTarget::Claim(pending.id))
+            },
+            // Alvo criado no mesmo lote vale.
+            Retraction {
+                author: model.clone(),
+                ..retraction(RetractionTarget::Claim(draft.id))
+            },
+        ];
         follow.answers = Some(q.id);
         let untouched = || async {
             assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 2);
-            assert_eq!(s.retractions().await, Ok(vec![]));
+            assert_eq!(s.retractions().await, Ok(vec![earlier.clone()]));
+            assert_eq!(s.questions_of_message(m.id).await.unwrap().len(), 1);
         };
 
         // Pergunta inexistente.
@@ -361,7 +390,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
         ob.question = Some(other_q.clone());
         s.commit_batch(&ob).await.unwrap();
         let at = t("2026-12-18T14:04:00Z");
-        s.resolve_question(other_q.id, Some("da Maria"), at)
+        s.resolve_question(other_q.id, Some("da Maria"), &[], MessageState::Waiting, at)
             .await
             .unwrap();
         let mut bad = follow.clone();
@@ -376,33 +405,59 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
         let mut db = batch(&dropped, vec![]);
         db.question = Some(dropped_q.clone());
         s.commit_batch(&db).await.unwrap();
-        s.resolve_question(dropped_q.id, None, at).await.unwrap();
+        s.resolve_question(dropped_q.id, None, &[], MessageState::Structured, at)
+            .await
+            .unwrap();
         let mut bad = batch(&dropped, vec![claim(&s, &dropped, "não é só isso", vec![])]);
         bad.answers = Some(dropped_q.id);
         assert_eq!(s.commit_batch(&bad).await, Err(StoreError::Conflict));
         assert_eq!(s.claims_of_message(dropped.id).await, Ok(vec![]));
 
-        s.resolve_question(q.id, Some("a da migração"), at)
+        s.resolve_question(q.id, Some("a da migração"), &[], MessageState::Waiting, at)
             .await
             .unwrap();
-        let answered = |followed_up| {
-            Ok(vec![AskedQuestion {
-                question: q.clone(),
-                resolution: Some(Resolution::Answered {
-                    text: "a da migração".into(),
-                    followed_up,
-                }),
-            }])
+        let answered = |followed_up| AskedQuestion {
+            question: q.clone(),
+            resolution: Some(Resolution::Answered {
+                text: "a da migração".into(),
+                followed_up,
+            }),
         };
-        assert_eq!(s.questions_of_message(m.id).await, answered(false));
+        assert_eq!(
+            s.questions_of_message(m.id).await,
+            Ok(vec![answered(false)])
+        );
 
-        // Id de retratação repetido no lote: tudo ou nada.
-        let mut bad = follow.clone();
-        bad.retractions.push(bad.retractions[0].clone());
-        assert_eq!(s.commit_batch(&bad).await, Err(StoreError::Conflict));
-        untouched().await;
-        assert_eq!(s.questions_of_message(m.id).await, answered(false));
+        // Alvo inexistente: NotFound, nada gravado e a pergunta segue por completar.
+        let ghosts = [
+            RetractionTarget::Claim(ClaimId::new(t("2026-12-18T13:00:00Z"))),
+            RetractionTarget::Relation(RelationId::new(t("2026-12-18T13:00:00Z"))),
+            RetractionTarget::Retraction(RetractionId::new(t("2026-12-18T13:00:00Z"))),
+        ];
+        for ghost in ghosts {
+            let mut bad = follow.clone();
+            bad.retractions.push(retraction(ghost));
+            assert_eq!(s.commit_batch(&bad).await, Err(StoreError::NotFound));
+            untouched().await;
+            assert_eq!(
+                s.questions_of_message(m.id).await,
+                Ok(vec![answered(false)])
+            );
+        }
 
+        // Id de retratação repetido no lote ou já gravado: tudo ou nada.
+        for dup in [follow.retractions[0].clone(), earlier.clone()] {
+            let mut bad = follow.clone();
+            bad.retractions.push(dup);
+            assert_eq!(s.commit_batch(&bad).await, Err(StoreError::Conflict));
+            untouched().await;
+            assert_eq!(
+                s.questions_of_message(m.id).await,
+                Ok(vec![answered(false)])
+            );
+        }
+
+        // Depois das falhas, o lote correto passa.
         s.commit_batch(&follow).await.unwrap();
         let mut texts: Vec<String> = s
             .claims_of_message(m.id)
@@ -416,19 +471,34 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
             texts,
             [
                 "a reunião mudou",
+                "rascunho descartado",
                 "remarcar a apresentação",
                 "remarcar a apresentação da migração"
             ]
         );
-        assert_eq!(s.retractions().await, Ok(follow.retractions.clone()));
-        assert_eq!(s.questions_of_message(m.id).await, answered(true));
+        let by_id = |mut v: Vec<Retraction>| {
+            v.sort_by_key(|r| r.id);
+            v
+        };
+        let mut expected = follow.retractions.clone();
+        expected.push(earlier.clone());
+        assert_eq!(by_id(s.retractions().await.unwrap()), by_id(expected));
+        // A pergunta nova do complemento fica aberta; a respondida, completada.
+        assert_eq!(s.open_questions().await, Ok(vec![q2.clone()]));
+        let asked = s.questions_of_message(m.id).await.unwrap();
+        assert_eq!(asked.len(), 2);
+        assert!(asked.contains(&answered(true)));
+        assert!(asked.contains(&AskedQuestion {
+            question: q2,
+            resolution: None
+        }));
         assert_eq!(s.questions_of_message(other.id).await.unwrap().len(), 1);
 
         // A mesma pergunta só se completa uma vez.
         let mut again = batch(&m, vec![claim(&s, &m, "de novo", vec![])]);
         again.answers = Some(q.id);
         assert_eq!(s.commit_batch(&again).await, Err(StoreError::Conflict));
-        assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 3);
+        assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 4);
     })
 }
 
@@ -634,14 +704,12 @@ fn purge_removes_message_claims_relations_and_search<S: Store>(s: S) {
         let of_r = retraction(RetractionTarget::Relation(r.id));
         let undo_of_c1 = retraction(RetractionTarget::Retraction(of_c1.id));
         let keep = retraction(RetractionTarget::Claim(c2.id));
-        s.add_retractions(&[
-            of_c1.clone(),
-            of_r.clone(),
-            undo_of_c1.clone(),
-            keep.clone(),
-        ])
-        .await
-        .unwrap();
+        s.add_retractions(&[of_c1.clone(), of_r.clone(), keep.clone()])
+            .await
+            .unwrap();
+        s.add_retractions(std::slice::from_ref(&undo_of_c1))
+            .await
+            .unwrap();
 
         let at = t("2026-12-18T15:00:00Z");
         assert_eq!(
@@ -684,46 +752,133 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
         let m1 = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![]);
         let m2 = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![]);
         let (q1, q2) = (question(&m1, "qual projeto?"), question(&m2, "de quem?"));
+        let mut pending = claim(&s, &m1, "ação pendente", vec![]);
+        pending.pending_on = Some(q1.id);
         // Gravadas fora de ordem: a mais antiga vem primeiro.
         for (m, q) in [(&m2, &q2), (&m1, &q1)] {
             s.add_message(m, &[]).await.unwrap();
-            let mut b = batch(m, vec![]);
+            let claims = if m.id == m1.id {
+                vec![pending.clone()]
+            } else {
+                vec![]
+            };
+            let mut b = batch(m, claims);
             b.question = Some(q.clone());
             s.commit_batch(&b).await.unwrap();
+            s.set_message_state(m.id, MessageState::AwaitingAnswer, m.sent_at)
+                .await
+                .unwrap();
         }
         assert_eq!(s.open_questions().await, Ok(vec![q1.clone(), q2.clone()]));
 
         let at = t("2026-12-18T14:05:00Z");
-        s.resolve_question(q1.id, Some("muda só em api"), at)
-            .await
-            .unwrap();
-        assert_eq!(s.open_questions().await, Ok(vec![q2.clone()]));
+        let drop_pending = retraction(RetractionTarget::Claim(pending.id));
+        let nothing_changed = |stored: Vec<Retraction>, open: Vec<Question>| {
+            let (s, m1, m2, q1, q2) = (&s, &m1, &m2, &q1, &q2);
+            async move {
+                assert_eq!(s.retractions().await, Ok(stored));
+                assert_eq!(s.open_questions().await, Ok(open.clone()));
+                for (m, q) in [(m1, q1), (m2, q2)] {
+                    if open.contains(q) {
+                        assert_eq!(
+                            s.message_state(m.id).await,
+                            Ok(MessageState::AwaitingAnswer)
+                        );
+                    }
+                }
+            }
+        };
+        let all_open = vec![q1.clone(), q2.clone()];
+
+        // Alvo inexistente (item, relação, retratação): NotFound, nada muda.
+        let ghosts = [
+            RetractionTarget::Claim(ClaimId::new(t("2026-12-18T13:00:00Z"))),
+            RetractionTarget::Relation(RelationId::new(t("2026-12-18T13:00:00Z"))),
+            RetractionTarget::Retraction(RetractionId::new(t("2026-12-18T13:00:00Z"))),
+        ];
+        for ghost in ghosts {
+            let rs = [drop_pending.clone(), retraction(ghost)];
+            assert_eq!(
+                s.resolve_question(q1.id, None, &rs, MessageState::Structured, at)
+                    .await,
+                Err(StoreError::NotFound)
+            );
+            nothing_changed(vec![], all_open.clone()).await;
+        }
+        // Id repetido na lista: Conflict, nada muda.
+        let rs = [drop_pending.clone(), drop_pending.clone()];
         assert_eq!(
-            s.resolve_question(q1.id, None, at).await,
+            s.resolve_question(q1.id, None, &rs, MessageState::Structured, at)
+                .await,
             Err(StoreError::Conflict)
         );
+        nothing_changed(vec![], all_open.clone()).await;
         assert_eq!(
-            s.resolve_question(QuestionId::new(at), None, at).await,
+            s.resolve_question(QuestionId::new(at), None, &[], MessageState::Structured, at)
+                .await,
             Err(StoreError::NotFound)
         );
-        s.resolve_question(q2.id, None, at).await.unwrap();
+        nothing_changed(vec![], all_open.clone()).await;
+
+        // Descarte: resolução, retratação e estado numa escrita só.
+        s.resolve_question(
+            q1.id,
+            None,
+            std::slice::from_ref(&drop_pending),
+            MessageState::Structured,
+            at,
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.message_state(m1.id).await, Ok(MessageState::Structured));
+        nothing_changed(vec![drop_pending.clone()], vec![q2.clone()]).await;
+
+        // Já resolvida, ou id de retratação já gravado: Conflict, nada muda.
+        let fresh = Retraction {
+            id: RetractionId::new(at),
+            ..drop_pending.clone()
+        };
+        assert_eq!(
+            s.resolve_question(q1.id, Some("tarde"), &[fresh], MessageState::Waiting, at)
+                .await,
+            Err(StoreError::Conflict)
+        );
+        assert_eq!(s.message_state(m1.id).await, Ok(MessageState::Structured));
+        let rs = std::slice::from_ref(&drop_pending);
+        assert_eq!(
+            s.resolve_question(q2.id, Some("muda só em api"), rs, MessageState::Waiting, at)
+                .await,
+            Err(StoreError::Conflict)
+        );
+        nothing_changed(vec![drop_pending.clone()], vec![q2.clone()]).await;
+
+        s.resolve_question(
+            q2.id,
+            Some("muda só em api"),
+            &[],
+            MessageState::Waiting,
+            at,
+        )
+        .await
+        .unwrap();
+        assert_eq!(s.message_state(m2.id).await, Ok(MessageState::Waiting));
         assert_eq!(s.open_questions().await, Ok(vec![]));
         assert_eq!(s.question(q1.id).await, Ok(q1.clone()));
         assert_eq!(
             s.questions_of_message(m1.id).await,
             Ok(vec![AskedQuestion {
                 question: q1,
-                resolution: Some(Resolution::Answered {
-                    text: "muda só em api".into(),
-                    followed_up: false
-                })
+                resolution: Some(Resolution::Dismissed)
             }])
         );
         assert_eq!(
             s.questions_of_message(m2.id).await,
             Ok(vec![AskedQuestion {
                 question: q2,
-                resolution: Some(Resolution::Dismissed)
+                resolution: Some(Resolution::Answered {
+                    text: "muda só em api".into(),
+                    followed_up: false
+                })
             }])
         );
         let unknown = MessageId::new(t("2026-12-18T15:00:00Z"));
@@ -734,34 +889,67 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
 fn retractions_round_trip<S: Store>(s: S) {
     block_on(async {
         assert_eq!(s.retractions().await, Ok(vec![]));
+        let m = msg(&s, "migração do banco", "2026-12-18T14:01:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let c = claim(&s, &m, "migração do banco", vec![]);
+        s.commit_batch(&batch(&m, vec![c.clone()])).await.unwrap();
+
         let first = Retraction {
             id: RetractionId::new(t("2026-12-18T14:02:00Z")),
-            target: RetractionTarget::Claim(ClaimId::new(t("2026-12-18T14:01:00Z"))),
+            target: RetractionTarget::Claim(c.id),
             at: t("2026-12-18T14:02:00Z"),
+            author: Author::Model {
+                provider: "claude".into(),
+                model: "sonnet".into(),
+            },
         };
         let undo = Retraction {
             id: RetractionId::new(t("2026-12-18T14:03:00Z")),
             target: RetractionTarget::Retraction(first.id),
             at: t("2026-12-18T14:03:00Z"),
+            author: Author::User,
         };
-        s.add_retractions(&[first.clone(), undo.clone()])
+        // O alvo precisa estar gravado: nem a retratação da mesma lista vale.
+        assert_eq!(
+            s.add_retractions(&[first.clone(), undo.clone()]).await,
+            Err(StoreError::NotFound)
+        );
+        assert_eq!(s.retractions().await, Ok(vec![]));
+        s.add_retractions(std::slice::from_ref(&first))
+            .await
+            .unwrap();
+        s.add_retractions(std::slice::from_ref(&undo))
             .await
             .unwrap();
         let sorted = |mut v: Vec<Retraction>| {
             v.sort_by_key(|r| r.at);
             v
         };
+        // Com o autor de cada uma.
         assert_eq!(
             sorted(s.retractions().await.unwrap()),
             vec![first.clone(), undo.clone()]
         );
 
-        // Tudo ou nada: um id repetido (já gravado ou dentro do lote) recusa o lote inteiro.
         let fresh = Retraction {
             id: RetractionId::new(t("2026-12-18T14:04:00Z")),
             target: RetractionTarget::Retraction(undo.id),
             at: t("2026-12-18T14:04:00Z"),
+            author: Author::User,
         };
+        // Alvo inexistente (item, relação, retratação): o lote inteiro é recusado.
+        let ghosts = [
+            RetractionTarget::Claim(ClaimId::new(t("2026-12-18T13:00:00Z"))),
+            RetractionTarget::Relation(RelationId::new(t("2026-12-18T13:00:00Z"))),
+            RetractionTarget::Retraction(RetractionId::new(t("2026-12-18T13:00:00Z"))),
+        ];
+        for ghost in ghosts {
+            assert_eq!(
+                s.add_retractions(&[fresh.clone(), retraction(ghost)]).await,
+                Err(StoreError::NotFound)
+            );
+        }
+        // Tudo ou nada: um id repetido (já gravado ou dentro do lote) recusa o lote inteiro.
         assert_eq!(
             s.add_retractions(&[fresh.clone(), first.clone()]).await,
             Err(StoreError::Conflict)

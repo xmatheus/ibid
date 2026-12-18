@@ -1,10 +1,10 @@
 //! Desfazer e refazer o que uma mensagem produziu.
 
 use crate::ids::{ClaimId, MessageId, QuestionId, RetractionId};
-use crate::model::{Claim, Relation, Retraction, RetractionTarget};
+use crate::model::{Author, Claim, Relation, Retraction, RetractionTarget};
 use crate::ports::{Clock, Store, StoreError};
-use crate::state::{Standing, standing};
-use std::collections::{HashMap, HashSet};
+use crate::state::{Standing, active_retractions, standing};
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoError {
@@ -58,6 +58,7 @@ pub async fn undo_message<S: Store, C: Clock>(
             id: RetractionId::new(at),
             target,
             at,
+            author: Author::User,
         })
         .collect();
     if rs.is_empty() {
@@ -97,6 +98,7 @@ pub async fn redo_message<S: Store, C: Clock>(
             id: RetractionId::new(at),
             target: RetractionTarget::Retraction(r.id),
             at,
+            author: Author::User,
         })
         .collect();
     if rs.is_empty() {
@@ -137,34 +139,4 @@ impl Graph {
             retractions,
         })
     }
-}
-
-/// Em vigor = nenhuma retratação em vigor a mira; a mesma regra de `state::standing`.
-fn active_retractions(rs: &[Retraction]) -> Vec<&Retraction> {
-    fn active(
-        id: RetractionId,
-        by_target: &HashMap<RetractionId, Vec<RetractionId>>,
-        memo: &mut HashMap<RetractionId, bool>,
-    ) -> bool {
-        if let Some(&v) = memo.get(&id) {
-            return v;
-        }
-        // Ciclo malformado: enquanto visitada, conta como inativa.
-        memo.insert(id, false);
-        let v = !by_target
-            .get(&id)
-            .is_some_and(|ts| ts.iter().any(|&t| active(t, by_target, memo)));
-        memo.insert(id, v);
-        v
-    }
-    let mut by_target: HashMap<RetractionId, Vec<RetractionId>> = HashMap::new();
-    for r in rs {
-        if let RetractionTarget::Retraction(t) = r.target {
-            by_target.entry(t).or_default().push(r.id);
-        }
-    }
-    let mut memo = HashMap::new();
-    rs.iter()
-        .filter(|r| active(r.id, &by_target, &mut memo))
-        .collect()
 }
