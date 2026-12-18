@@ -1,0 +1,118 @@
+#![allow(async_fn_in_trait)]
+
+use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
+use crate::model::{
+    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation, Retraction,
+};
+use crate::state::Standing;
+use chrono::{DateTime, Utc};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StoreError {
+    #[error("not found")]
+    NotFound,
+    #[error("conflict")]
+    Conflict,
+    #[error("backend: {0}")]
+    Backend(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StructurerError {
+    #[error("unavailable")]
+    Unavailable,
+    #[error("timeout")]
+    Timeout,
+    #[error("failed: {0}")]
+    Failed(String),
+}
+
+/// Tudo que uma estruturação grava, numa transação só.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructureBatch {
+    pub message: MessageId,
+    pub claims: Vec<Claim>,
+    pub new_entities: Vec<Entity>,
+    pub relations: Vec<Relation>,
+    pub question: Option<Question>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    pub claim: Claim,
+    pub standing: Standing,
+}
+
+pub trait Clock {
+    fn now(&self) -> DateTime<Utc>;
+}
+
+pub trait Structurer {
+    async fn complete(&self, prompt: &str, images: &[Vec<u8>]) -> Result<String, StructurerError>;
+    /// (provedor, modelo)
+    fn identity(&self) -> (String, String);
+    fn accepts_images(&self) -> bool;
+}
+
+pub trait Store {
+    fn device(&self) -> DeviceId;
+    async fn add_message(
+        &self,
+        m: &Message,
+        attachments: &[(AttachmentRef, Vec<u8>)],
+    ) -> Result<(), StoreError>;
+    async fn message(&self, id: MessageId) -> Result<Message, StoreError>;
+    async fn message_state(&self, id: MessageId) -> Result<MessageState, StoreError>;
+    /// Insere em message_status; o último registro vale.
+    async fn set_message_state(
+        &self,
+        id: MessageId,
+        s: MessageState,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError>;
+    /// Uma transação. Devolve Conflict se a mensagem já tem itens.
+    async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError>;
+    async fn add_entity(&self, e: &Entity) -> Result<(), StoreError>;
+    /// Segue fusões, ignora maiúsculas.
+    async fn entity_by_name(
+        &self,
+        kind: EntityKind,
+        name: &str,
+    ) -> Result<Option<Entity>, StoreError>;
+    async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError>;
+    async fn merge_entities(
+        &self,
+        from: EntityId,
+        into: EntityId,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    /// Já resolvendo fusões.
+    async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError>;
+    async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError>;
+    async fn relations_touching(&self, claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
+    async fn retractions(&self) -> Result<Vec<Retraction>, StoreError>;
+    async fn add_retraction(&self, r: &Retraction) -> Result<(), StoreError>;
+    async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError>;
+    async fn question(&self, id: QuestionId) -> Result<Question, StoreError>;
+    /// None = descartada.
+    async fn resolve_question(
+        &self,
+        id: QuestionId,
+        answer: Option<&str>,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    async fn setting(&self, key: &str) -> Result<Option<String>, StoreError>;
+    async fn set_setting(
+        &self,
+        key: &str,
+        value: &str,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    /// Única operação que apaga. Devolve os sha256 dos anexos que ficaram órfãos.
+    async fn purge_message(
+        &self,
+        id: MessageId,
+        at: DateTime<Utc>,
+    ) -> Result<Vec<String>, StoreError>;
+}
