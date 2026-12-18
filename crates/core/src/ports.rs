@@ -35,6 +35,27 @@ pub struct StructureBatch {
     pub new_entities: Vec<Entity>,
     pub relations: Vec<Relation>,
     pub question: Option<Question>,
+    /// Gravadas junto: ex. os itens pendentes que a resposta substitui.
+    pub retractions: Vec<Retraction>,
+    /// Este lote completa a pergunta respondida: única forma de gravar de novo numa mensagem já organizada.
+    pub answers: Option<QuestionId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resolution {
+    /// `followed_up`: um lote com `answers` já completou esta pergunta.
+    Answered {
+        text: String,
+        followed_up: bool,
+    },
+    Dismissed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedQuestion {
+    pub question: Question,
+    /// None = aberta.
+    pub resolution: Option<Resolution>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +96,11 @@ pub trait Store {
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
     async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError>;
-    /// Uma transação. Devolve Conflict se a mensagem já tem itens.
+    /// Uma transação: grava tudo ou nada. Alvos desconhecidos (relação, entidade, retratação,
+    /// pergunta de `answers`) dão NotFound. Conflict se: a mensagem já tem itens ou perguntas
+    /// (salvo `answers` = pergunta dela, respondida e ainda não completada); um item ou a
+    /// pergunta é de outra mensagem; uma entidade nova já existe (id ou nome); um id de
+    /// retratação já existe ou se repete.
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError>;
     async fn add_entity(&self, e: &Entity) -> Result<(), StoreError>;
     /// Segue fusões, ignora maiúsculas.
@@ -96,11 +121,14 @@ pub trait Store {
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError>;
     async fn relations_touching(&self, claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError>;
-    async fn add_retraction(&self, r: &Retraction) -> Result<(), StoreError>;
+    /// Uma transação: Conflict, sem gravar nada, se algum id já existe ou se repete na lista.
+    async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError>;
     async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError>;
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError>;
     /// Perguntas sem resolução, da mensagem mais antiga para a mais nova.
     async fn open_questions(&self) -> Result<Vec<Question>, StoreError>;
+    /// Todas as perguntas da mensagem, resolvidas ou não; vazio se não há (ou a mensagem não existe).
+    async fn questions_of_message(&self, m: MessageId) -> Result<Vec<AskedQuestion>, StoreError>;
     /// None = descartada. Conflict se já foi resolvida.
     async fn resolve_question(
         &self,

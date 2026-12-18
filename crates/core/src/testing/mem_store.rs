@@ -3,7 +3,7 @@ use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation,
     Retraction, RetractionTarget,
 };
-use crate::ports::{Store, StoreError, StructureBatch};
+use crate::ports::{AskedQuestion, Resolution, Store, StoreError, StructureBatch};
 use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
@@ -27,6 +27,8 @@ struct Db {
     retractions: Vec<Retraction>,
     questions: Vec<Question>,
     answers: Vec<(QuestionId, Option<String>, DateTime<Utc>)>,
+    /// Perguntas já completadas por um lote com `answers`.
+    followups: Vec<QuestionId>,
     settings: Vec<(String, String, DateTime<Utc>)>,
 }
 
@@ -79,6 +81,13 @@ impl Db {
             id = into;
         }
         seen
+    }
+
+    /// Id já gravado ou repetido na lista.
+    fn retraction_ids_taken(&self, rs: &[Retraction]) -> bool {
+        rs.iter().enumerate().any(|(i, r)| {
+            rs[..i].iter().any(|x| x.id == r.id) || self.retractions.iter().any(|x| x.id == r.id)
+        })
     }
 
     fn resolve(&self, id: EntityId) -> EntityId {
@@ -189,9 +198,29 @@ impl Store for MemStore {
         db.message(b.message)?;
         let structured = db.claims.iter().any(|c| c.message == b.message)
             || db.questions.iter().any(|q| q.message == b.message);
+        let allowed = match b.answers {
+            None => !structured,
+            Some(q) => {
+                let asked = db
+                    .questions
+                    .iter()
+                    .find(|x| x.id == q)
+                    .ok_or(StoreError::NotFound)?;
+                asked.message == b.message
+                    && db
+                        .answers
+                        .iter()
+                        .any(|(a, text, _)| *a == q && text.is_some())
+                    && !db.followups.contains(&q)
+            }
+        };
         let foreign = b.claims.iter().any(|c| c.message != b.message)
             || b.question.iter().any(|q| q.message != b.message);
-        if structured || foreign || b.new_entities.iter().any(|e| db.entity_taken(e)) {
+        if !allowed
+            || foreign
+            || b.new_entities.iter().any(|e| db.entity_taken(e))
+            || db.retraction_ids_taken(&b.retractions)
+        {
             return Err(StoreError::Conflict);
         }
         let known_claim = |id: ClaimId| {
@@ -199,6 +228,16 @@ impl Store for MemStore {
         };
         let known_entity = |id: EntityId| {
             b.new_entities.iter().any(|e| e.id == id) || db.entities.iter().any(|e| e.id == id)
+        };
+        let known_target = |t: RetractionTarget| match t {
+            RetractionTarget::Claim(id) => known_claim(id),
+            RetractionTarget::Relation(id) => {
+                b.relations.iter().any(|r| r.id == id) || db.relations.iter().any(|r| r.id == id)
+            }
+            RetractionTarget::Retraction(id) => {
+                b.retractions.iter().any(|r| r.id == id)
+                    || db.retractions.iter().any(|r| r.id == id)
+            }
         };
         // Valida tudo antes de gravar qualquer coisa: tudo ou nada.
         if !b
@@ -210,6 +249,7 @@ impl Store for MemStore {
                 .iter()
                 .flat_map(|c| &c.entities)
                 .all(|&e| known_entity(e))
+            || !b.retractions.iter().all(|r| known_target(r.target))
         {
             return Err(StoreError::NotFound);
         }
@@ -217,6 +257,8 @@ impl Store for MemStore {
         db.claims.extend(b.claims.iter().cloned());
         db.relations.extend(b.relations.iter().cloned());
         db.questions.extend(b.question.iter().cloned());
+        db.retractions.extend(b.retractions.iter().cloned());
+        db.followups.extend(b.answers);
         Ok(())
     }
 
@@ -313,8 +355,12 @@ impl Store for MemStore {
         Ok(self.db().retractions.clone())
     }
 
-    async fn add_retraction(&self, r: &Retraction) -> Result<(), StoreError> {
-        self.db().retractions.push(r.clone());
+    async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError> {
+        let mut db = self.db();
+        if db.retraction_ids_taken(rs) {
+            return Err(StoreError::Conflict);
+        }
+        db.retractions.extend(rs.iter().cloned());
         Ok(())
     }
 
@@ -343,6 +389,29 @@ impl Store for MemStore {
             .find(|q| q.id == id)
             .cloned()
             .ok_or(StoreError::NotFound)
+    }
+
+    async fn questions_of_message(&self, m: MessageId) -> Result<Vec<AskedQuestion>, StoreError> {
+        let db = self.db();
+        Ok(db
+            .questions
+            .iter()
+            .filter(|q| q.message == m)
+            .map(|q| AskedQuestion {
+                question: q.clone(),
+                resolution: db
+                    .answers
+                    .iter()
+                    .find(|(a, ..)| *a == q.id)
+                    .map(|(_, text, _)| match text {
+                        Some(text) => Resolution::Answered {
+                            text: text.clone(),
+                            followed_up: db.followups.contains(&q.id),
+                        },
+                        None => Resolution::Dismissed,
+                    }),
+            })
+            .collect())
     }
 
     async fn resolve_question(
@@ -437,6 +506,7 @@ impl Store for MemStore {
             .collect();
         db.questions.retain(|q| q.message != id);
         db.answers.retain(|(q, ..)| !questions.contains(q));
+        db.followups.retain(|q| !questions.contains(q));
 
         let mut orphans: Vec<String> = Vec::new();
         for a in &gone.attachments {

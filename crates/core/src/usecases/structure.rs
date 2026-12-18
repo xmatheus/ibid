@@ -1,12 +1,13 @@
+use super::batch::to_batch;
 use super::gather::gather_candidates;
-use crate::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId};
+use super::question::pending_retractions;
+use crate::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use crate::model::{
-    Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, Question, Relation,
-    StructureFailure,
+    Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, StructureFailure,
 };
-use crate::ports::{Clock, Store, StoreError, StructureBatch, Structurer, StructurerError};
+use crate::ports::{Clock, Resolution, Store, StoreError, Structurer, StructurerError};
 use crate::prompt::{DEFAULT_PROMPT, PromptInput, build_prompt};
-use crate::response::{Draft, DraftEntity, DraftTarget, parse_response};
+use crate::response::parse_response;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
@@ -25,6 +26,8 @@ pub enum StructureOutcome {
 }
 
 /// Pega a mensagem Waiting mais antiga e a organiza. Chamado em laço por quem tem a thread de fundo.
+/// Se a mensagem tem pergunta respondida e ainda não completada, manda (pergunta, resposta) ao
+/// modelo e grava o lote como complemento: os itens pendentes dela são retratados junto.
 pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
     store: &S,
     model: &M,
@@ -44,8 +47,18 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         }
     }
     let candidates = gather_candidates(store, &message, &tagged).await?;
+    let asked = store.questions_of_message(id).await?;
+    let answered = asked.iter().find_map(|a| match &a.resolution {
+        Some(Resolution::Answered {
+            text,
+            followed_up: false,
+        }) => Some((&a.question, text.as_str())),
+        _ => None,
+    });
     let today = clock.local_date(message.sent_at);
-    let (prompt, projects) = assemble_prompt(store, &message, &tagged, &candidates, today).await?;
+    let qa = answered.map(|(q, text)| (q.text.as_str(), text));
+    let (prompt, projects) =
+        assemble_prompt(store, &message, &tagged, &candidates, qa, today).await?;
 
     let mut images = Vec::new();
     if model.accepts_images() {
@@ -81,9 +94,13 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         provider,
         model: model_name,
     };
-    let Some(batch) = to_batch(store, draft, &candidates, id, author, now).await? else {
+    let Some(mut batch) = to_batch(store, draft, &candidates, id, author, now).await? else {
         return fail(store, id, StructureFailure::InvalidResponse, now).await;
     };
+    if let Some((q, _)) = answered {
+        batch.answers = Some(q.id);
+        batch.retractions = pending_retractions(store, q.id, id, now).await?;
+    }
     let question_id = batch.question.as_ref().map(|q| q.id);
     let claim_ids = batch.claims.iter().map(|c| c.id).collect();
     match store.commit_batch(&batch).await {
@@ -101,17 +118,27 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
             })
         }
         Err(StoreError::Conflict) => {
-            let open = store
-                .open_questions()
-                .await?
-                .iter()
-                .any(|q| q.message == id);
-            let stored = open || !store.claims_of_message(id).await?.is_empty();
+            let asked = store.questions_of_message(id).await?;
+            let open = asked.iter().any(|a| a.resolution.is_none());
+            // Conta toda pergunta, resolvida ou não: mensagem que só perguntou também foi gravada.
+            let stored = match answered {
+                Some((q, _)) => asked.iter().any(|a| {
+                    a.question.id == q.id
+                        && matches!(
+                            a.resolution,
+                            Some(Resolution::Answered {
+                                followed_up: true,
+                                ..
+                            })
+                        )
+                }),
+                None => !asked.is_empty() || !store.claims_of_message(id).await?.is_empty(),
+            };
             if !stored {
                 // Conflito por outro motivo (ex.: nome de entidade tomado): segue tentável.
                 return fail(store, id, StructureFailure::InvalidResponse, now).await;
             }
-            // Outra execução já gravou os itens desta mensagem: só acerta o estado.
+            // Outra execução já gravou este lote: só acerta o estado.
             let state = if open {
                 MessageState::AwaitingAnswer
             } else {
@@ -158,6 +185,7 @@ async fn assemble_prompt<S: Store>(
     message: &Message,
     tagged: &[Entity],
     candidates: &[Claim],
+    answer: Option<(&str, &str)>,
     today: chrono::NaiveDate,
 ) -> Result<(String, Vec<String>), StoreError> {
     let mut names: HashMap<EntityId, String> = HashMap::new();
@@ -213,89 +241,10 @@ async fn assemble_prompt<S: Store>(
         people: &people_refs,
         candidates: &named,
         message: &message.text,
-        answer: None,
+        answer,
         today,
     });
     Ok((prompt, projects))
-}
-
-/// Transforma a resposta validada no lote a gravar; `None` se algo não se resolve.
-async fn to_batch<S: Store>(
-    store: &S,
-    draft: Draft,
-    candidates: &[Claim],
-    message: MessageId,
-    author: Author,
-    now: DateTime<Utc>,
-) -> Result<Option<StructureBatch>, StoreError> {
-    let question = draft.question.map(|q| Question {
-        id: QuestionId::new(now),
-        message,
-        text: q.text,
-        options: q.options,
-    });
-    let question_id = question.as_ref().map(|q| q.id);
-
-    let mut new_entities: Vec<Entity> = Vec::new();
-    let mut claims: Vec<Claim> = Vec::new();
-    for d in &draft.claims {
-        let mut entities = Vec::new();
-        for e in &d.entities {
-            let Some(eid) = resolve_entity(store, &mut new_entities, e, now).await? else {
-                return Ok(None);
-            };
-            if !entities.contains(&eid) {
-                entities.push(eid);
-            }
-        }
-        claims.push(Claim {
-            id: ClaimId::new(now),
-            device: store.device(),
-            message,
-            kind: d.kind,
-            text: d.text.clone(),
-            entities,
-            created_at: now,
-            due: d.due,
-            author: author.clone(),
-            pending_on: question_id.filter(|_| d.needs_answer),
-        });
-    }
-
-    let by_label = |l: &str| {
-        draft
-            .claims
-            .iter()
-            .position(|c| c.label == l)
-            .map(|i| claims[i].id)
-    };
-    let mut relations = Vec::new();
-    for r in &draft.relations {
-        let to = match &r.to {
-            DraftTarget::Candidate(i) => candidates.get(*i).map(|c| c.id),
-            DraftTarget::New(l) => by_label(l),
-        };
-        // parse_response já valida os rótulos; isto só evita pânico.
-        let (Some(from), Some(to)) = (by_label(&r.from), to) else {
-            return Ok(None);
-        };
-        relations.push(Relation {
-            id: RelationId::new(now),
-            kind: r.kind,
-            from,
-            to,
-            message,
-            created_at: now,
-        });
-    }
-
-    Ok(Some(StructureBatch {
-        message,
-        claims,
-        new_entities,
-        relations,
-        question,
-    }))
 }
 
 /// Marcações `#projeto` e `@pessoa`: letras, dígitos, `_`, `.`, `-`; sem `.`/`-` no fim.
@@ -330,34 +279,4 @@ pub(super) fn tags(text: &str) -> Vec<(EntityKind, String)> {
         out.push((kind, name.to_owned()));
     }
     out
-}
-
-/// Projeto: só existente, ou o inbox criado sob demanda (`None` = desconhecido).
-/// Pessoa e assunto: reaproveita pelo nome ou cria no lote.
-async fn resolve_entity<S: Store>(
-    store: &S,
-    new_entities: &mut Vec<Entity>,
-    e: &DraftEntity,
-    now: DateTime<Utc>,
-) -> Result<Option<EntityId>, StoreError> {
-    if let Some(found) = store.entity_by_name(e.kind, &e.name).await? {
-        return Ok(Some(found.id));
-    }
-    let same = |n: &&Entity| n.kind == e.kind && n.name.to_lowercase() == e.name.to_lowercase();
-    if let Some(n) = new_entities.iter().find(same) {
-        return Ok(Some(n.id));
-    }
-    let name = match e.kind {
-        EntityKind::Project if e.name.eq_ignore_ascii_case(INBOX_NAME) => INBOX_NAME.to_owned(),
-        EntityKind::Project => return Ok(None),
-        _ => e.name.clone(),
-    };
-    let created = Entity {
-        id: EntityId::new(now),
-        kind: e.kind,
-        name,
-    };
-    let id = created.id;
-    new_entities.push(created);
-    Ok(Some(id))
 }

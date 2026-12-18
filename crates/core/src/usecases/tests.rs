@@ -4,11 +4,12 @@ use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, Question,
     Relation, Retraction, StructureFailure,
 };
-use crate::ports::{Clock, Store, StoreError, StructureBatch, StructurerError};
+use crate::ports::{AskedQuestion, Clock, Store, StoreError, StructureBatch, StructurerError};
 use crate::state::{Standing, current_claims, standing};
 use crate::testing::{FakeStructurer, FixedClock, MemStore};
 use chrono::{DateTime, Utc};
 use pollster::block_on;
+use std::collections::HashMap;
 
 const DECISION: &str = include_str!("../../tests/fixtures/responses/ok_decision_supersedes.json");
 const TWO: &str = include_str!("../../tests/fixtures/responses/ok_two_claims.json");
@@ -516,6 +517,300 @@ fn failed_model_call_is_invalid_response() {
     );
 }
 
+/// Textos dos itens vigentes do projeto `notas`.
+fn current_of_notas(store: &MemStore) -> Vec<String> {
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap();
+    let claims = block_on(store.claims_of_entity(notas.id)).unwrap();
+    let ids: Vec<_> = claims.iter().map(|c| c.id).collect();
+    let relations = block_on(store.relations_touching(&ids)).unwrap();
+    let retractions = block_on(store.retractions()).unwrap();
+    current_claims(&claims, &relations, &retractions)
+        .iter()
+        .map(|c| c.text.clone())
+        .collect()
+}
+
+/// Standing de cada item da mensagem, pelo texto.
+fn standing_by_text(store: &MemStore, id: MessageId) -> HashMap<String, Standing> {
+    let claims = block_on(store.claims_of_message(id)).unwrap();
+    let ids: Vec<_> = claims.iter().map(|c| c.id).collect();
+    let relations = block_on(store.relations_touching(&ids)).unwrap();
+    let st = standing(&claims, &relations, &block_on(store.retractions()).unwrap());
+    claims.iter().map(|c| (c.text.clone(), st[&c.id])).collect()
+}
+
+/// Msg 1 decide Postgres; msg 2 troca por SQLite (substitui o item da msg 1).
+fn two_decisions(store: &MemStore, clock: &FixedClock) -> (MessageId, MessageId) {
+    let first = one_claim("decision", "Banco: Postgres", Some("notas"));
+    let model = replying(&[Ok(&first), Ok(DECISION)]);
+    let a = send(store, clock, "Banco do #notas: Postgres.");
+    let b = send(
+        store,
+        clock,
+        "#notas. Postgres era exagero, vamos de SQLite na migração",
+    );
+    for _ in 0..2 {
+        let outcome = block_on(structure_next(store, &model, clock)).unwrap();
+        assert!(matches!(outcome, StructureOutcome::Stored { .. }));
+    }
+    (a, b)
+}
+
+const SQLITE: &str = "Banco: SQLite (Postgres era exagero para a migração)";
+
+#[test]
+fn undo_restores_the_superseded_decision() {
+    let (store, clock) = setup();
+    let (_, second) = two_decisions(&store, &clock);
+    assert_eq!(current_of_notas(&store), [SQLITE]);
+    clock.advance(60);
+    let undone = block_on(undo_message(&store, &clock, second)).unwrap();
+    // O item e a relação de substituição, numa gravação só.
+    assert_eq!(undone.len(), 2);
+    assert_eq!(block_on(store.retractions()).unwrap().len(), 2);
+    assert_eq!(current_of_notas(&store), ["Banco: Postgres"]);
+    assert_eq!(
+        standing_by_text(&store, second)[SQLITE],
+        Standing::Retracted
+    );
+    assert_eq!(
+        block_on(undo_message(&store, &clock, second)),
+        Err(UndoError::NothingToUndo)
+    );
+}
+
+#[test]
+fn redo_brings_it_back() {
+    let (store, clock) = setup();
+    let (_, second) = two_decisions(&store, &clock);
+    assert_eq!(
+        block_on(redo_message(&store, &clock, second)),
+        Err(UndoError::NothingToUndo)
+    );
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, second)).unwrap();
+    clock.advance(60);
+    block_on(redo_message(&store, &clock, second)).unwrap();
+    assert_eq!(current_of_notas(&store), [SQLITE]);
+    assert_eq!(
+        block_on(redo_message(&store, &clock, second)),
+        Err(UndoError::NothingToUndo)
+    );
+    // De novo: desfazer e refazer seguem pelo grafo de retratações.
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, second)).unwrap();
+    assert_eq!(current_of_notas(&store), ["Banco: Postgres"]);
+    clock.advance(60);
+    block_on(redo_message(&store, &clock, second)).unwrap();
+    assert_eq!(current_of_notas(&store), [SQLITE]);
+}
+
+#[test]
+fn undo_is_blocked_when_a_later_note_built_on_it() {
+    let (store, clock) = setup();
+    let task = one_claim("task", "Revisar a migração", Some("notas"));
+    let done = r#"{"claims":[{"label":"c1","kind":"fact","text":"Revisão da migração feita","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],"relations":[{"kind":"concludes","from":"c1","to":"k1"}],"question":null}"#;
+    let model = replying(&[Ok(&task), Ok(done)]);
+    let first = send(&store, &clock, "#notas revisar a migração");
+    let second = send(&store, &clock, "#notas revisão da migração feita");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    let StructureOutcome::Stored { claims, .. } =
+        block_on(structure_next(&store, &model, &clock)).unwrap()
+    else {
+        panic!("esperava itens");
+    };
+
+    clock.advance(60);
+    assert_eq!(
+        block_on(undo_message(&store, &clock, first)),
+        Err(UndoError::Blocked { by: claims[0] })
+    );
+    assert_eq!(block_on(store.retractions()).unwrap(), vec![]);
+    // Desfeita a nota que a concluiu, a primeira pode ser desfeita.
+    block_on(undo_message(&store, &clock, second)).unwrap();
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, first)).unwrap();
+    assert!(current_of_notas(&store).is_empty());
+}
+
+#[test]
+fn undo_of_unstructured_message_is_nothing_to_undo() {
+    let (store, clock) = setup();
+    let model = replying(&[Err(StructurerError::Unavailable)]);
+    let id = send(&store, &clock, "Revisar a ação de deploy");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(
+        block_on(undo_message(&store, &clock, id)),
+        Err(UndoError::NothingToUndo)
+    );
+    assert_eq!(
+        block_on(redo_message(&store, &clock, id)),
+        Err(UndoError::NothingToUndo)
+    );
+    let unknown = MessageId::new(clock.now() + chrono::Duration::hours(1));
+    assert_eq!(
+        block_on(undo_message(&store, &clock, unknown)),
+        Err(UndoError::Store(StoreError::NotFound))
+    );
+}
+
+#[test]
+fn answering_completes_the_pending_claim() {
+    let (store, clock) = setup();
+    let completed = one_claim("task", "Remarcar a apresentação da migração do banco", None);
+    let model = replying(&[Ok(QUESTION), Ok(&completed)]);
+    let id = send(
+        &store,
+        &clock,
+        "A reunião mudou, preciso remarcar a apresentação",
+    );
+    let StructureOutcome::Stored {
+        question: Some(q), ..
+    } = block_on(structure_next(&store, &model, &clock)).unwrap()
+    else {
+        panic!("esperava pergunta");
+    };
+
+    clock.advance(60);
+    block_on(answer(&store, &clock, q, "Migração do banco")).unwrap();
+    assert_eq!(state(&store, id), MessageState::Waiting);
+    assert_eq!(
+        block_on(answer(&store, &clock, q, "outra")),
+        Err(StoreError::Conflict)
+    );
+
+    let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(
+        matches!(outcome, StructureOutcome::Stored { message, ref claims, question: None } if message == id && claims.len() == 1),
+        "{outcome:?}"
+    );
+    assert!(
+        model.calls()[1].ends_with(
+            "Pergunta feita: Qual apresentação você quer remarcar?\nResposta do usuário: Migração do banco"
+        ),
+        "{}",
+        model.calls()[1]
+    );
+    let st = standing_by_text(&store, id);
+    assert_eq!(st.len(), 3);
+    assert_eq!(st["A reunião mudou de dia"], Standing::Current);
+    assert_eq!(st["Remarcar a apresentação"], Standing::Retracted);
+    assert_eq!(
+        st["Remarcar a apresentação da migração do banco"],
+        Standing::Current
+    );
+    assert_eq!(state(&store, id), MessageState::Structured);
+    assert_eq!(block_on(store.open_questions()).unwrap(), vec![]);
+    assert_eq!(
+        block_on(structure_next(&store, &model, &clock)),
+        Ok(StructureOutcome::Nothing)
+    );
+}
+
+#[test]
+fn dismissing_drops_only_the_pending_claim() {
+    let (store, clock) = setup();
+    let model = replying(&[Ok(QUESTION)]);
+    let id = send(
+        &store,
+        &clock,
+        "A reunião mudou, preciso remarcar a apresentação",
+    );
+    let StructureOutcome::Stored {
+        question: Some(q), ..
+    } = block_on(structure_next(&store, &model, &clock)).unwrap()
+    else {
+        panic!("esperava pergunta");
+    };
+
+    clock.advance(60);
+    block_on(dismiss(&store, &clock, q)).unwrap();
+    let st = standing_by_text(&store, id);
+    assert_eq!(st["A reunião mudou de dia"], Standing::Current);
+    assert_eq!(st["Remarcar a apresentação"], Standing::Retracted);
+    assert_eq!(block_on(store.retractions()).unwrap().len(), 1);
+    assert_eq!(state(&store, id), MessageState::Structured);
+    assert_eq!(block_on(store.open_questions()).unwrap(), vec![]);
+
+    assert_eq!(
+        block_on(dismiss(&store, &clock, q)),
+        Err(StoreError::Conflict)
+    );
+    assert_eq!(
+        block_on(answer(&store, &clock, q, "tarde demais")),
+        Err(StoreError::Conflict)
+    );
+    let unknown = QuestionId::new(clock.now());
+    assert_eq!(
+        block_on(dismiss(&store, &clock, unknown)),
+        Err(StoreError::NotFound)
+    );
+    assert_eq!(
+        block_on(answer(&store, &clock, unknown, "não é só")),
+        Err(StoreError::NotFound)
+    );
+    assert_eq!(block_on(store.retractions()).unwrap().len(), 1);
+}
+
+#[test]
+fn resolved_question_without_claims_does_not_leave_the_message_stuck() {
+    let (store, clock) = setup();
+    let only_question = r#"{"claims":[],"relations":[],"question":{"text":"De qual projeto é a migração?","options":["notas","ibid"]}}"#;
+    let completed = one_claim("fact", "Migração adiada", Some("notas"));
+    let model = replying(&[
+        Ok(only_question),
+        Ok(only_question),
+        Ok(only_question),
+        Ok(&completed),
+        Ok(only_question),
+    ]);
+    let ask = |id| {
+        let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+        let StructureOutcome::Stored {
+            message,
+            claims,
+            question: Some(q),
+        } = outcome
+        else {
+            panic!("esperava só pergunta: {outcome:?}");
+        };
+        assert_eq!((message, claims), (id, vec![]));
+        q
+    };
+    // Volta para Waiting (ex.: execução repetida depois de uma queda) e organiza de novo.
+    let replay = |id| {
+        clock.advance(1);
+        block_on(store.set_message_state(id, MessageState::Waiting, clock.now())).unwrap();
+        assert_eq!(
+            block_on(structure_next(&store, &model, &clock)),
+            Ok(StructureOutcome::Nothing)
+        );
+        assert_eq!(state(&store, id), MessageState::Structured);
+        assert_eq!(
+            block_on(structure_next(&store, &model, &clock)),
+            Ok(StructureOutcome::Nothing)
+        );
+    };
+
+    // Descartada.
+    let dropped = send(&store, &clock, "migração adiada");
+    let q = ask(dropped);
+    block_on(dismiss(&store, &clock, q)).unwrap();
+    replay(dropped);
+
+    // Respondida e completada.
+    let answered = send(&store, &clock, "migração adiada de novo");
+    let q = ask(answered);
+    block_on(answer(&store, &clock, q, "notas")).unwrap();
+    let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(matches!(outcome, StructureOutcome::Stored { ref claims, .. } if claims.len() == 1));
+    assert_eq!(state(&store, answered), MessageState::Structured);
+    replay(answered);
+    assert_eq!(model.calls().len(), 5);
+}
+
 /// MemStore com espiões: registra buscas, pode perder anexos e criar uma entidade logo antes do commit.
 struct SpyStore {
     inner: MemStore,
@@ -618,8 +913,8 @@ impl Store for SpyStore {
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError> {
         self.inner.retractions().await
     }
-    async fn add_retraction(&self, r: &Retraction) -> Result<(), StoreError> {
-        self.inner.add_retraction(r).await
+    async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError> {
+        self.inner.add_retractions(rs).await
     }
     async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError> {
         self.searches.lock().unwrap().push(query.to_owned());
@@ -630,6 +925,9 @@ impl Store for SpyStore {
     }
     async fn open_questions(&self) -> Result<Vec<Question>, StoreError> {
         self.inner.open_questions().await
+    }
+    async fn questions_of_message(&self, m: MessageId) -> Result<Vec<AskedQuestion>, StoreError> {
+        self.inner.questions_of_message(m).await
     }
     async fn resolve_question(
         &self,
