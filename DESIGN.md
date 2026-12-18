@@ -1,0 +1,101 @@
+# DESIGN.md · ibid
+
+> Se este arquivo e o código discordarem, o código vale até o dono do projeto decidir. Registre o conflito em Open questions.
+>
+> O que o produto faz está em `docs/superpowers/specs/2026-12-18-notas-design.md`. Este arquivo trata só de como ele parece e se comporta.
+
+## Product
+
+App desktop de notas de projeto para desenvolvedores, feito em Rune (Rust), Linux primeiro. Substitui o hábito de anotar tudo num chat do Slack, onde as notas "ficam perdidas e bagunçadas".
+
+A tela mais usada é o chat. O trabalho dela: registrar uma nota com o mesmo atrito de mandar uma mensagem (abrir e digitar) e ver, logo abaixo, o que o modelo fez com ela, com desfazer.
+
+## Audience and voice
+
+Desenvolvedores que já usam GitHub, `gh` e agentes de código. Público técnico; termos como issue, PR e commit não são traduzidos.
+
+Interface em pt-BR e inglês desde o início (i18n). Datas e horas seguem o idioma: 18/12 e 14h02 em pt-BR; Dec 18 e 2:02 PM em inglês.
+
+Tom: direto e curto (assumed). O app nunca fala como assistente: sem saudações, sem primeira pessoa, sem exclamações.
+
+## Mood
+
+Words: calmo, silencioso, nítido, preciso.
+
+Never like: chat de IA genérico (bolhas, avatar de robô, brilhos, gradiente roxo); dashboard SaaS (cartões com sombra, gráficos decorativos); Slack (canais, notificações, reações disputando atenção); wiki corporativa (árvore de páginas pesada, barras de formatação).
+
+## Brand
+
+Nada definido pelo dono do projeto; tudo abaixo é proposta.
+
+- Nome: ibid. Do latim *ibidem*, "no mesmo lugar"; é o que se escreve ao citar de novo a mesma fonte. Regras do dono do projeto: base latina, com significado, quatro letras no máximo.
+- Logo: `design/marca/ibid-simbolo.svg`. As quatro letras de "ibid" empilhadas no mesmo lugar formam φ, o símbolo da proporção áurea, com o pingo do i no topo. Medidas de Fibonacci numa tela de 89: haste 55, bojo 34, traço 5, pingo 8. Funciona em uma cor; a cor de destaque, quando usada, vai só no pingo. Regras do dono do projeto: proporção áurea / Fibonacci, e uma ideia que surpreende quando a pessoa entende.
+- Opções guardadas para rever: `design/arquivo/logos-ibid-cinco-opcoes.html` (em especial 3 "Idem", 4 "O lugar em comum" e 5 "Atribuição").
+- Cor: neutros para fundo e texto e uma única cor de destaque, azul-aço (OKLCH matiz 230, saturação 0,14): `#006d91` no tema claro, `#3ec7fe` no escuro. Valores em `design/guia/tokens.css`.
+- Fontes: Atkinson Hyperlegible Next na interface e Atkinson Hyperlegible Mono em identificadores, diffs e código. Licença livre; vão embutidas no app.
+- As fundações devem caber no esquema de tokens do `rune-kit` (`Kit`: Palette, Type, Radius, Motion, Metrics), que deriva um tema a partir de fundo, texto e destaque.
+
+## References
+
+- Linear — take: tudo pelo teclado (paleta de comandos, atalho visível ao lado de cada ação); velocidade percebida (sem telas de carregamento, transições curtas). avoid: cara de ferramenta de gestão (status, prioridades, responsáveis e filtros por toda parte); texto pequeno e cinza.
+
+## Constraints
+
+- Plataforma: janela desktop, Linux primeiro; não assumir Linux no desenho. Largura de referência 1280 px, utilizável a partir de 720 px (assumed).
+- Temas: claro e escuro desde o início, seguindo o sistema. Toda tela e todo estado existem nos dois.
+- Idiomas: pt-BR e inglês. Nenhum rótulo pode depender do comprimento de um idioma; desenhar com o texto mais longo.
+- Leitura: corpo de 15 px ou mais; texto secundário com contraste AA (4,5:1), nunca cinza claro (decorre do "evitar" do Linear).
+- Acessibilidade: WCAG AA, foco visível, tudo alcançável pelo teclado (assumed quanto ao nível AA).
+- Ícones: um único conjunto de contorno (assumed).
+- Movimento: curto e funcional, respeitando "reduzir movimento" do sistema (assumed).
+- A estruturação leva segundos e roda em segundo plano: a interface nunca bloqueia a escrita e precisa de estados para "aguardando", "estruturada", "falhou" e "pergunta pendente".
+
+## Decisions log
+
+- 2026-12-18 — Interface em pt-BR e inglês desde o início — pedido do dono do projeto: "já nascemos com suporte i18n".
+- 2026-12-18 — Temas claro e escuro desde o início — escolha do dono do projeto.
+- 2026-12-18 — Linear como única referência, levando teclado e velocidade, evitando cara de gestão e texto pequeno cinza — escolha do dono do projeto.
+- 2026-12-18 — Sem ferramenta de design; telas desenhadas em HTML e depois traduzidas para `rune-kit` — Rune não tem ferramenta de design própria.
+
+- 2026-12-18 — Nome do produto: Acta — escolha do dono do projeto, que pediu um nome de base latina, com significado.
+- 2026-12-18 — Logo construído com proporção áurea / Fibonacci — regra do dono do projeto.
+- 2026-12-18 — Rejeitados os três primeiros logos (substituição, nó e aresta, retângulo áureo) — o dono do projeto os achou "genéricos de app de tecnologia" e "abstratos demais". O logo deve ser um símbolo que se entende sozinho.
+- 2026-12-18 — Nome "Acta" descartado — já existe o acta.ai, que grava e resume reuniões, a mesma categoria da nossa fase de reuniões.
+- 2026-12-18 — Rejeitada a segunda rodada de logos (capital romana, náutilo, placa de inscrição) — "não é um criativo que surpreende". O logo precisa de uma segunda leitura que a pessoa descobre depois.
+- 2026-12-18 — Nome do produto: ibid — escolha do dono do projeto entre nomes latinos de até quatro letras.
+- 2026-12-18 — Logo: opção 1, "No mesmo lugar" (φ com pingo) — escolha do dono do projeto; é a única em que o significado do nome produz o desenho. As opções 3, 4 e 5 ficam guardadas a pedido dele.
+- 2026-12-18 — Espaçamento em múltiplos de 8 (4, 8, 16, 24, 32, 48, 64; o 4 é o único meio-passo) — escolha do dono do projeto, no lugar da escala de Fibonacci proposta. O logo mantém a construção em Fibonacci.
+- 2026-12-18 — Rejeitados ouro velho como cor de destaque, e Inter e JetBrains Mono como fontes — o dono do projeto não gostou da cor e acha as fontes "batidas e comuns demais em SaaS". Fontes e cor devem ter caráter próprio.
+- 2026-12-18 — Fontes: Atkinson Hyperlegible Next e Mono — escolha do dono do projeto entre três pares; uma família só, desenhada para as letras não se confundirem.
+- 2026-12-18 — Rejeitadas também vermelhão, azul-petróleo e "só tinta" como cor de destaque — o dono do projeto pediu mais opções.
+- 2026-12-18 — Cor de destaque: azul-aço — escolha do dono do projeto, depois de pedir critérios definidos. Candidatas geradas em OKLCH e medidas em contraste (WCAG) e em distância às cores de estado com daltonismo simulado; só a família do azul passou. Script: `design/guia/medir-cores.py`.
+- 2026-12-18 — Item selecionado em lista nunca leva barra colorida na lateral; é só o fundo translúcido — o dono do projeto achou a barra "horrível".
+- 2026-12-18 — Fundações (cores, tipo, espaçamento, regras de interação) aprovadas pelo dono do projeto.
+- 2026-12-18 — Chat é um fluxo único, não um por projeto; cartão de resultado aberto só na mensagem mais recente, compacto nas antigas — aprovado junto com a lista de estados.
+- 2026-12-18 — Barra lateral em três zonas (opção A de três): busca no topo; Chat e notas sem projeto; projetos com a coluna "abertas"; estado do GitHub e Ajustes no rodapé — a versão anterior misturava tudo no mesmo nível. O número do projeto conta pendências abertas, não o total de notas.
+- 2026-12-18 — (proposta, aguardando o dono) Rótulos "Notas sem projeto" no lugar de "Caixa de entrada" e "Atualizando issues e PRs" no lugar de "Consultando o GitHub" — ele perguntou o que os dois significavam.
+
+- 2026-12-18 — A ação da barra lateral é "Novo projeto", não "Importar do GitHub": projetos também são criados à mão, sem repositório (pedido do dono do projeto).
+
+- 2026-12-18 — O estado do rodapé é "Lendo issues e PRs do GitHub". "Atualizando issues e PRs" foi rejeitado: dá a entender que o app escreve nelas. Regra de texto: o verbo diz exatamente o que o app faz; para o GitHub, que o app só lê, usar "ler", nunca "atualizar", "sincronizar" ou "enviar".
+
+- 2026-12-18 — Tela de chat: estados desenhados em design/telas/chat (01 padrão, 02 vazio, 03 banco não abre, 04 sem rede, 05 janela estreita, 06 inglês, 07 folha de estados). Abaixo de 960 px a barra lateral vira uma faixa com botão para abri-la (proposta). Hora das mensagens em 24 h nos dois idiomas, para caber na margem (proposta).
+- 2026-12-18 — "Notas sem projeto" no lugar de "Caixa de entrada" — o dono do projeto não entendeu o nome antigo e seguiu com o novo.
+
+- 2026-12-18 — Textos do chat reescritos em palavras do usuário, depois que o dono do projeto achou a folha de estados confusa (proposta, aguardando ele): números internos de nota (#812) saem da interface, porque colidem com #projeto e com #14 de issue, e a nota passa a ser citada pelo conteúdo ou pela data; "afirmação" vira "item"; "estruturar" vira "organizar"; a linha de resultado diz o que aconteceu com a mensagem ("Guardada como decisão em notas"). O documento de produto ainda usa "afirmação" e "estruturar" como termos internos.
+
+- 2026-12-18 — Nada clicável no fluxo parece texto solto: o que age (Desfazer, Refazer, Tentar de novo, respostas) é botão com borda; o que leva a outro lugar ou expande (Ver a nota, Ver no projeto, Mostrar mais) é link sublinhado. Botão sem borda fica só onde tem ícone (Anexar, modelo) — o dono do projeto não reconheceu "Refazer", "Ver a nota" e "Mais 9 itens" como ações.
+
+- 2026-12-18 — Página de componentes em design/guia/index.html: cada peça com a regra e a matriz de estados, em claro e escuro. Estados da tela de chat aprovados pelo dono do projeto.
+
+## Open questions
+
+- Fundações em `design/guia/` aguardando aprovação final (fonte, espaçamento e cor já escolhidos).
+
+- O logo é um rascunho de direção; falta o desenho final (peso do traço, posição do pingo, versão para ícone de app).
+
+- Tom direto e curto, sem voz de assistente. (assumed)
+- Cor de destaque e famílias de fonte. (a definir nas fundações)
+- Largura mínima de 720 px. (assumed)
+- Só uma referência foi dada; o mínimo recomendado são duas.
+- Ainda não foi verificado se o Rune faz o que o chat precisa (campo com acentos, colar imagem, popup de `#`/`@`); depende de instalar `gcc`.

@@ -1,0 +1,118 @@
+/* ibid · fundações. Fonte única de valores; telas e componentes usam só estes papéis.
+   Mapeia para o Kit do rune-kit: bg = --color-surface, fg = --color-text, accent = --color-primary. */
+
+:root, [data-theme="light"] {
+  /* texto */
+  --color-text: #1b1c1d;
+  --color-text-muted: #5a5f64;
+  --color-text-placeholder: #8b9095;
+  --color-text-disabled: #a9adb1;
+  --color-on-primary: #ffffff;
+
+  /* fundos */
+  --color-surface: #fbfbfa;
+  --color-fill-1: #f2f2f0;
+  --color-fill-2: #e9e9e6;
+
+  /* linhas */
+  --color-border: #1b1c1d24;
+  --color-border-hover: #1b1c1d47;
+  --color-divider: #1b1c1d14;
+
+  /* sobreposições para peças sem borda */
+  --color-tint-hover: #1b1c1d0a;
+  --color-tint-selected: #1b1c1d12;
+  --color-tint-pressed: #1b1c1d1c;
+
+  /* a única cor de destaque: azul-aço, OKLCH matiz 230, saturação 0,14 (L 0,50 no claro, 0,78 no escuro) */
+  --color-primary: #006d91;
+  --color-primary-hover: #005e7d;
+  --color-primary-pressed: #00526e;
+  --color-primary-bg: #dcf3fe;
+  --color-focus: #006d91;
+
+  --color-overlay: #1b1c1d52;
+  --shadow: 0 4px 8px #1b1c1d1f, 0 0 0 1px #1b1c1d14;
+  --shadow-strong: 0 16px 32px #1b1c1d33, 0 0 0 1px #1b1c1d14;
+
+  /* estado */
+  --color-success: #1d7a4f;  --color-success-bg: #e4f3ea;  --color-success-text: #145c3a;
+  --color-warn: #b4531a;     --color-warn-bg: #fbe9dd;     --color-warn-text: #8a3d10;
+  --color-danger: #c0392f;   --color-danger-bg: #fbe6e3;   --color-danger-text: #962a22;
+
+  /* diff: o que saiu e o que passou a valer */
+  --color-removed-text: #7a4a45;  --color-removed-bg: #fbe6e3;
+  --color-added-text: #145c3a;    --color-added-bg: #e4f3ea;
+}
+
+[data-theme="dark"] {
+  --color-text: #ecedee;
+  --color-text-muted: #a3a8ad;
+  --color-text-placeholder: #73787d;
+  --color-text-disabled: #575b5f;
+  --color-on-primary: #1b1c1d;
+
+  --color-surface: #16181a;
+  --color-fill-1: #1f2224;
+  --color-fill-2: #282b2e;
+
+  --color-border: #ecedee26;
+  --color-border-hover: #ecedee4d;
+  --color-divider: #ecedee14;
+
+  --color-tint-hover: #ecedee0d;
+  --color-tint-selected: #ecedee17;
+  --color-tint-pressed: #ecedee21;
+
+  --color-primary: #3ec7fe;
+  --color-primary-hover: #79d4ff;
+  --color-primary-pressed: #1eb7ee;
+  --color-primary-bg: #072d3d;
+  --color-focus: #3ec7fe;
+
+  --color-overlay: #00000099;
+  --shadow: 0 4px 8px #00000066, 0 0 0 1px #ecedee1a;
+  --shadow-strong: 0 16px 32px #00000099, 0 0 0 1px #ecedee1a;
+
+  --color-success: #5cc08d;  --color-success-bg: #13291e;  --color-success-text: #86d5ab;
+  --color-warn: #e8935a;     --color-warn-bg: #33200f;     --color-warn-text: #f0ae80;
+  --color-danger: #ee7b70;   --color-danger-bg: #351a17;   --color-danger-text: #f4a199;
+
+  --color-removed-text: #d9a39d;  --color-removed-bg: #351a17;
+  --color-added-text: #86d5ab;    --color-added-bg: #13291e;
+}
+
+:root {
+  /* tipo: nomeado por uso, tamanho/entrelinha */
+  --font-sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
+  --text-small: 13px;   --leading-small: 20px;
+  --text-body: 15px;    --leading-body: 24px;
+  --text-title: 20px;   --leading-title: 32px;
+  --text-display: 32px; --leading-display: 40px;
+  --text-mono: 13px;    --leading-mono: 20px;
+  --weight-regular: 400; --weight-strong: 600;
+
+  /* espaço: múltiplos de 8; o 4 é o único meio-passo, para vãos internos pequenos */
+  --space-1: 4px; --space-2: 8px; --space-3: 16px; --space-4: 24px;
+  --space-5: 32px; --space-6: 48px; --space-7: 64px;
+
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-full: 999px;
+
+  /* medidas */
+  --control-height: 32px;
+  --row-height: 32px;
+  --width-sidebar: 240px;
+  --width-content: 640px;
+  --width-panel: 384px;
+  --stroke: 1px;
+  --focus-ring: 2px;
+
+  /* movimento: abrir é mais lento que fechar */
+  --motion-quick: 89ms; --motion-fast: 144ms; --motion-medium: 233ms;
+  --ease: cubic-bezier(.2, 0, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-quick: 0ms; --motion-fast: 0ms; --motion-medium: 0ms; }
+}

@@ -1,0 +1,40 @@
+// Moldura comum dos boards: barra lateral, campo de escrever e cópia claro/escuro. Só para os boards, não é código do app.
+const SIDEBAR = `<aside class="sidebar">
+    <div class="brand"><svg viewBox="0 0 89 89"><rect x="42" y="23" width="5" height="55" fill="currentColor"/><circle cx="44.5" cy="61" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="44.5" cy="14" r="4" fill="var(--color-primary)"/></svg>ibid</div>
+    <div class="find"><svg class="ic" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><span class="grow">Buscar ou ir para</span><span class="kbd">Ctrl K</span></div>
+    <div class="gap"></div>
+    <div class="nav-item is-selected"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span class="label">Chat</span></div>
+    <div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 9.5 4.5 3.5h7l2 6v3h-11zM2.5 9.5H6l.5 1.5h3l.5-1.5h3.5"/></svg><span class="label">Notas sem projeto</span><span class="count">2</span></div>
+    <div class="nav-head"><div class="nav-group">Projetos</div><div class="nav-group">abertas</div></div>
+    <!--p--><div class="nav-item"><span class="label">notas</span><span class="count">3</span></div>
+    <div class="nav-item"><span class="label">api</span><span class="count">1</span></div>
+    <div class="nav-item"><span class="label">site-institucional-da-cooperativa-2027</span><span class="count">12</span></div>
+    <div class="nav-item"><span class="label">infra</span><span class="count"></span></div>
+    <!--/p--><div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg><span class="label">Novo projeto</span></div>
+    <div class="grow"></div>
+    <div class="rule"></div>
+    <div class="status"><span class="spin"></span>Lendo issues e PRs do GitHub</div>
+    <div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg><span class="label">Ajustes</span></div>
+  </aside>`;
+const EN = [["Buscar ou ir para","Search or go to"],["Notas sem projeto","Notes without a project"],["Projetos","Projects"],["abertas","open"],["Novo projeto","New project"],["Lendo issues e PRs do GitHub","Reading GitHub issues and PRs"],["Ajustes","Settings"]];
+const CLIP = '<svg class="ic" viewBox="0 0 16 16"><path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.500 5"/></svg>';
+const composer = en => `<div class="composer is-focus"><div class="input"><span class="caret"></span><span class="ph">${en ? 'Write a note' : 'Escreva uma nota'}</span></div>
+  <div class="bar"><span class="btn sm plain">${CLIP}${en ? 'Attach' : 'Anexar'}</span>
+  <span class="hint"><span class="kbd">#</span>${en ? 'project' : 'projeto'}<span class="kbd">@</span>${en ? 'person' : 'pessoa'}<span class="kbd">Shift ↵</span>${en ? 'new line' : 'nova linha'}</span>
+  <span class="grow"></span><span class="btn sm plain muted">Sonnet<svg class="ic" viewBox="0 0 16 16"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+  <span class="btn sm primary is-disabled">${en ? 'Send' : 'Enviar'} <span class="kbd">↵</span></span></div></div>`;
+for (const t of document.querySelectorAll('template[data-screen]'))
+  for (const th of (t.dataset.themes || 'light dark').split(' ')) {
+    const f = document.createElement('div'); f.className = 'frame'; f.dataset.theme = th;
+    if (t.dataset.w) f.style.width = t.dataset.w + 'px';
+    if (t.dataset.h) f.style.height = t.dataset.h === 'auto' ? 'auto' : t.dataset.h + 'px';
+    f.append(t.content.cloneNode(true)); t.before(f);
+  }
+for (const e of document.querySelectorAll('[data-sidebar]')) {
+  let h = SIDEBAR; const d = e.dataset;
+  if (d.projects === 'none') h = h.replace(/<!--p-->[^]*<!--\/p-->/, '').replace('<span class="count">2</span>', '<span class="count"></span>');
+  if (d.foot !== undefined) h = h.replace(/<div class="status">[^]*?<\/div>/, d.foot ? `<div class="status">${d.foot}</div>` : '');
+  if (d.sidebar === 'en') for (const [a, b] of EN) h = h.replaceAll(a, b);
+  e.outerHTML = h;
+}
+for (const e of document.querySelectorAll('[data-composer]')) e.outerHTML = composer(e.dataset.composer === 'en');

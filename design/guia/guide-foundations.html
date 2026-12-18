@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>ibid · guia · fundações</title>
+<link rel="stylesheet" href="tokens.css">
+<!-- só para a guia: no app as fontes vão embutidas -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=block">
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--color-fill-2); font:var(--text-body)/var(--leading-body) var(--font-sans); }
+  .themes { display:grid; grid-template-columns:1fr 1fr }
+  @media (max-width:1100px) { .themes { grid-template-columns:1fr } }
+  .theme { background:var(--color-surface); color:var(--color-text); padding:var(--space-5) }
+  h1 { font-size:var(--text-title); line-height:var(--leading-title); margin:0 }
+  h2 { font-size:var(--text-body); line-height:var(--leading-body); font-weight:var(--weight-strong);
+       margin:var(--space-5) 0 var(--space-3); padding-top:var(--space-3); border-top:var(--stroke) solid var(--color-divider) }
+  p, .note { margin:0 0 var(--space-2); color:var(--color-text-muted); font-size:var(--text-small); line-height:var(--leading-small); max-width:60ch }
+  .mono { font:var(--text-mono)/var(--leading-mono) var(--font-mono) }
+  .sw { display:grid; grid-template-columns:repeat(auto-fill,minmax(144px,1fr)); gap:var(--space-2) }
+  .chip { border:var(--stroke) solid var(--color-border); border-radius:var(--radius-md); overflow:hidden }
+  .chip i { display:block; height:32px }
+  .chip span { display:block; padding:var(--space-1) var(--space-2); font:var(--text-mono)/var(--leading-mono) var(--font-mono); color:var(--color-text-muted) }
+  .type > div { display:flex; align-items:baseline; gap:var(--space-3); margin-bottom:var(--space-2) }
+  .type .mono { white-space:nowrap }
+  .type .mono:first-child { color:var(--color-text-muted); width:144px; flex:none }
+  .bars div { height:12px; background:var(--color-text); margin-bottom:var(--space-1); border-radius:var(--radius-sm) }
+  .bars { display:grid; grid-template-columns:auto 1fr; gap:var(--space-1) var(--space-3); align-items:center }
+  .bars .mono { color:var(--color-text-muted) }
+  .rad { display:flex; gap:var(--space-3) }
+  .rad div { width:56px; height:56px; border:var(--stroke) solid var(--color-border-hover); display:flex; align-items:center; justify-content:center;
+             font:var(--text-mono)/1 var(--font-mono); color:var(--color-text-muted) }
+  .float { display:flex; gap:var(--space-4); padding:var(--space-3) 0 }
+  .float div { padding:var(--space-3) var(--space-4); border-radius:var(--radius-lg); background:var(--color-surface); font-size:var(--text-small) }
+  table { border-collapse:collapse; font-size:var(--text-small); line-height:var(--leading-small) }
+  th { text-align:left; font-weight:var(--weight-regular); color:var(--color-text-muted); padding:var(--space-1) var(--space-3) var(--space-1) 0 }
+  td { padding:var(--space-2) var(--space-3) var(--space-2) 0; border-top:var(--stroke) solid var(--color-divider); vertical-align:middle }
+
+  /* peças de exemplo para as regras de interação */
+  .b { height:var(--control-height); padding:0 var(--space-3); border-radius:var(--radius-md); font:inherit; font-size:var(--text-small);
+       display:inline-flex; align-items:center; gap:var(--space-2); white-space:nowrap }
+  .bordered { background:var(--color-surface); color:var(--color-text); border:var(--stroke) solid var(--color-border) }
+  .bordered.hover { border-color:var(--color-border-hover) }
+  .bordered.pressed { border-color:var(--color-border-hover); background:var(--color-fill-1) }
+  .bordered.selected { border-color:var(--color-primary); box-shadow:inset 0 0 0 1px var(--color-primary) }
+  .plain { background:transparent; color:var(--color-text); border:var(--stroke) solid transparent }
+  .plain.hover { background:var(--color-tint-hover) }
+  .plain.pressed { background:var(--color-tint-pressed) }
+  .plain.selected { background:var(--color-tint-selected) }
+  .primary { background:var(--color-primary); color:var(--color-on-primary); border:var(--stroke) solid transparent; font-weight:var(--weight-strong) }
+  .primary.hover { background:var(--color-primary-hover) }
+  .primary.pressed { background:var(--color-primary-pressed) }
+  .focus { outline:var(--focus-ring) solid var(--color-focus); outline-offset:2px }
+  .disabled { color:var(--color-text-disabled); border-color:var(--color-divider) }
+  .primary.disabled { background:var(--color-fill-2); color:var(--color-text-disabled) }
+  .spin { width:12px; height:12px; border-radius:var(--radius-full); border:2px solid currentColor; border-right-color:transparent; opacity:.7 }
+  kbd { font:var(--text-mono)/1 var(--font-mono); color:var(--color-text-muted); border:var(--stroke) solid var(--color-border); border-radius:var(--radius-sm); padding:2px 5px }
+  .diff { font:var(--text-mono)/var(--leading-mono) var(--font-mono); border:var(--stroke) solid var(--color-border); border-radius:var(--radius-md); overflow:hidden; max-width:384px }
+  .diff div { padding:var(--space-1) var(--space-2) }
+  .rem { background:var(--color-removed-bg); color:var(--color-removed-text); text-decoration:line-through }
+  .add { background:var(--color-added-bg); color:var(--color-added-text) }
+  .status span { display:inline-block; padding:var(--space-1) var(--space-2); border-radius:var(--radius-sm); font-size:var(--text-small); margin-right:var(--space-2) }
+  .logo { display:flex; align-items:center; gap:var(--space-2); font-size:var(--text-title); font-weight:var(--weight-strong); letter-spacing:-0.02em }
+  .logo svg { width:32px; height:32px; --acc:var(--color-primary) }
+  .cand { display:flex; gap:var(--space-3); flex-wrap:wrap }
+  .cand div { border:var(--stroke) solid var(--color-border); border-radius:var(--radius-md); padding:var(--space-2); font-size:var(--text-small); width:176px }
+  .cand i { display:block; height:24px; border-radius:var(--radius-sm); margin-bottom:var(--space-1) }
+</style>
+
+<template id="guide">
+  <div class="logo"><svg viewBox="0 0 89 89"><rect x="42" y="23" width="5" height="55" fill="currentColor"/><circle cx="44.5" cy="61" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="44.5" cy="14" r="4" fill="var(--acc)"/></svg>ibid</div>
+  <p style="margin-top:var(--space-2)">Fundações. Calmo, silencioso, nítido, preciso. Espaço em múltiplos de 8. O logo mantém sua própria construção em Fibonacci.</p>
+
+  <h2>Cor</h2>
+  <p>Neutros e uma única cor de destaque. O destaque marca só a ação principal, o foco do teclado e o que está selecionado.</p>
+  <div class="sw">
+    <div class="chip"><i style="background:var(--color-text)"></i><span>text</span></div>
+    <div class="chip"><i style="background:var(--color-text-muted)"></i><span>text-muted</span></div>
+    <div class="chip"><i style="background:var(--color-text-placeholder)"></i><span>text-placeholder</span></div>
+    <div class="chip"><i style="background:var(--color-text-disabled)"></i><span>text-disabled</span></div>
+    <div class="chip"><i style="background:var(--color-surface)"></i><span>surface</span></div>
+    <div class="chip"><i style="background:var(--color-fill-1)"></i><span>fill-1</span></div>
+    <div class="chip"><i style="background:var(--color-fill-2)"></i><span>fill-2</span></div>
+    <div class="chip"><i style="background:var(--color-border)"></i><span>border</span></div>
+    <div class="chip"><i style="background:var(--color-border-hover)"></i><span>border-hover</span></div>
+    <div class="chip"><i style="background:var(--color-divider)"></i><span>divider</span></div>
+    <div class="chip"><i style="background:var(--color-primary)"></i><span>primary</span></div>
+    <div class="chip"><i style="background:var(--color-primary-hover)"></i><span>primary-hover</span></div>
+    <div class="chip"><i style="background:var(--color-primary-pressed)"></i><span>primary-pressed</span></div>
+    <div class="chip"><i style="background:var(--color-primary-bg)"></i><span>primary-bg</span></div>
+  </div>
+  <p style="margin-top:var(--space-3)">Estado e diff:</p>
+  <div class="status">
+    <span style="background:var(--color-success-bg);color:var(--color-success-text)">estruturada</span>
+    <span style="background:var(--color-warn-bg);color:var(--color-warn-text)">possivelmente vencida</span>
+    <span style="background:var(--color-danger-bg);color:var(--color-danger-text)">falhou</span>
+  </div>
+  <div class="diff" style="margin-top:var(--space-2)"><div class="rem">Banco: Postgres</div><div class="add">Banco: SQLite (Postgres era exagero)</div></div>
+
+  <h2>Tipo</h2>
+  <div class="type">
+    <div><span class="mono">display 32/40</span><span style="font-size:var(--text-display);line-height:var(--leading-display);font-weight:var(--weight-strong);letter-spacing:-0.02em">Decisões vigentes</span></div>
+    <div><span class="mono">title 20/32</span><span style="font-size:var(--text-title);line-height:var(--leading-title);font-weight:var(--weight-strong)">Decisões vigentes</span></div>
+    <div><span class="mono">body 15/24</span><span>Mudamos para SQLite; Postgres era exagero para o caso.</span></div>
+    <div><span class="mono">small 13/20</span><span style="font-size:var(--text-small);line-height:var(--leading-small);color:var(--color-text-muted)">18/12 · você · Sonnet via Claude Code</span></div>
+    <div><span class="mono">mono 13/20</span><span class="mono">#812 substitui #640</span></div>
+  </div>
+  <p>Dois pesos apenas: 400 e 600. Texto secundário nunca fica abaixo de 13 px nem de contraste AA.</p>
+
+  <h2>Espaço</h2>
+  <div class="bars">
+    <span class="mono">space-1 · 4</span><div style="width:4px"></div>
+    <span class="mono">space-2 · 8</span><div style="width:8px"></div>
+    <span class="mono">space-3 · 16</span><div style="width:16px"></div>
+    <span class="mono">space-4 · 24</span><div style="width:24px"></div>
+    <span class="mono">space-5 · 32</span><div style="width:32px"></div>
+    <span class="mono">space-6 · 48</span><div style="width:48px"></div>
+    <span class="mono">space-7 · 64</span><div style="width:64px"></div>
+  </div>
+  </div>
+
+  <h2>Raio, sombra e medidas</h2>
+  <div class="rad">
+    <div style="border-radius:var(--radius-sm)">sm 4</div><div style="border-radius:var(--radius-md)">md 6</div>
+    <div style="border-radius:var(--radius-lg)">lg 8</div><div style="border-radius:var(--radius-full)">full</div>
+  </div>
+  <div class="float"><div style="box-shadow:var(--shadow)">shadow · menus e popovers</div><div style="box-shadow:var(--shadow-strong)">shadow-strong · diálogos</div></div>
+  <p class="mono">controle e linha 32 · barra lateral 240 · coluna de conteúdo 640 · painel 384</p>
+  <p class="mono">movimento 89 / 144 / 233 ms · zero com "reduzir movimento"</p>
+
+  <h2>Regras de interação</h2>
+  <p>Definidas uma vez; todo componente segue estas três linhas.</p>
+  <table>
+    <tr><th></th><th>normal</th><th>hover</th><th>pressionado</th><th>foco (teclado)</th><th>desabilitado</th><th>carregando</th><th>selecionado</th></tr>
+    <tr><td>com borda</td>
+      <td><span class="b bordered">Anexar</span></td><td><span class="b bordered hover">Anexar</span></td><td><span class="b bordered pressed">Anexar</span></td>
+      <td><span class="b bordered focus">Anexar</span></td><td><span class="b bordered disabled">Anexar</span></td>
+      <td><span class="b bordered"><i class="spin"></i>Anexar</span></td><td><span class="b bordered selected">Anexar</span></td></tr>
+    <tr><td>sem borda</td>
+      <td><span class="b plain">notas</span></td><td><span class="b plain hover">notas</span></td><td><span class="b plain pressed">notas</span></td>
+      <td><span class="b plain focus">notas</span></td><td><span class="b plain disabled">notas</span></td>
+      <td><span class="b plain"><i class="spin"></i>notas</span></td><td><span class="b plain selected">notas</span></td></tr>
+    <tr><td>ação principal</td>
+      <td><span class="b primary">Enviar <kbd style="color:inherit;border-color:currentColor;opacity:.7">↵</kbd></span></td><td><span class="b primary hover">Enviar</span></td><td><span class="b primary pressed">Enviar</span></td>
+      <td><span class="b primary focus">Enviar</span></td><td><span class="b primary disabled">Enviar</span></td>
+      <td><span class="b primary"><i class="spin"></i>Enviar</span></td><td>não se aplica</td></tr>
+  </table>
+  <p style="margin-top:var(--space-3)">Com borda: no hover só a borda escurece. Sem borda: uma sobreposição translúcida, mais fraca no hover que no selecionado. Selecionar nunca muda o peso da fonte. O anel de foco só aparece pelo teclado. Carregando mantém o tamanho exato. Seleção em lista é só o fundo translúcido: nunca uma barra colorida na lateral do item. No máximo uma ação principal por tela. Toda ação mostra seu atalho ao lado, como <kbd>⌘K</kbd>.</p>
+
+  <h2>Como escrevemos</h2>
+  <table>
+    <tr><th>Em vez de</th><th>pt-BR</th><th>English</th></tr>
+    <tr><td>"Ótimo! Organizei sua nota para você 🎉"</td><td>Decisão registrada em notas.</td><td>Decision recorded in notas.</td></tr>
+    <tr><td>"Ops, algo deu errado"</td><td>Não estruturada: sem resposta do Claude Code. Tentar de novo</td><td>Not structured: no reply from Claude Code. Retry</td></tr>
+    <tr><td>"Tem certeza de que deseja…?"</td><td>Apagar esta mensagem e 3 afirmações? Não dá para desfazer.</td><td>Delete this message and 3 claims? This can't be undone.</td></tr>
+  </table>
+  <p style="margin-top:var(--space-3)">Direto e curto. O app nunca fala em primeira pessoa, não saúda e não usa exclamação nem emoji. Diz o que aconteceu, onde, e o que dá para fazer. Issue, PR e commit não se traduzem. Datas: 18/12 e 14h02 em pt-BR; Dec 18 e 2:02 PM em inglês. Rótulos são desenhados para o idioma mais longo.</p>
+</template>
+
+<div class="themes">
+  <div class="theme" data-theme="light"></div>
+  <div class="theme" data-theme="dark"></div>
+</div>
+
+<script>
+  // a mesma guia nos dois temas, a partir de um só molde
+  for (const t of document.querySelectorAll('.themes .theme')) t.append(document.getElementById('guide').content.cloneNode(true));
+</script>
+</html>

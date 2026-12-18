@@ -1,0 +1,189 @@
+/* ibid · componentes. Só papéis de tokens.css; nenhum valor de cor solto.
+   Regras de interação: ver guide-foundations.html. Estados forçados na guia por classes .is-*. */
+
+* { box-sizing: border-box }
+.ibid { font: var(--text-body)/var(--leading-body) var(--font-sans); color: var(--color-text); background: var(--color-surface) }
+.ibid svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
+.mono { font: var(--text-mono)/var(--leading-mono) var(--font-mono) }
+.muted { color: var(--color-text-muted) }
+.small { font-size: var(--text-small); line-height: var(--leading-small) }
+
+/* tecla de atalho */
+.kbd { font: 11px/16px var(--font-mono); color: var(--color-text-muted); border: var(--stroke) solid var(--color-border);
+       border-radius: var(--radius-sm); padding: 0 var(--space-1); white-space: nowrap }
+
+/* botão: com borda, sem borda, principal */
+.btn { height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); border: var(--stroke) solid transparent;
+       font: inherit; font-size: var(--text-small); display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap;
+       background: transparent; color: var(--color-text) }
+.btn.sm { height: 24px; padding: 0 var(--space-2) }
+.btn.bordered { border-color: var(--color-border); background: var(--color-surface) }
+.btn.bordered:hover, .btn.bordered.is-hover { border-color: var(--color-border-hover) }
+.btn.bordered.is-pressed { border-color: var(--color-border-hover); background: var(--color-fill-1) }
+.btn.plain:hover, .btn.plain.is-hover { background: var(--color-tint-hover) }
+.btn.plain.is-pressed { background: var(--color-tint-pressed) }
+.btn.primary { background: var(--color-primary); color: var(--color-on-primary); font-weight: var(--weight-strong) }
+.btn.primary:hover, .btn.primary.is-hover { background: var(--color-primary-hover) }
+.btn.primary.is-pressed { background: var(--color-primary-pressed) }
+/* atalho dentro do botão principal: só o símbolo, sem caixa */
+.btn.primary .kbd { color: inherit; border: 0; padding: 0; opacity: .75; font-size: 13px }
+.btn.is-disabled { color: var(--color-text-disabled); border-color: var(--color-divider) }
+.btn.primary.is-disabled { background: var(--color-fill-2); color: var(--color-text-disabled) }
+/* carregando: o texto some sob o indicador e o botão mantém o tamanho */
+.btn.is-loading { position: relative; color: transparent }
+.btn.is-loading::after { content: ""; position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; border-radius: var(--radius-full); border: 2px solid var(--color-text-muted); border-right-color: transparent }
+.btn.primary.is-loading::after { border-color: var(--color-on-primary); border-right-color: transparent }
+.is-focus { outline: var(--focus-ring) solid var(--color-focus); outline-offset: 2px }
+.spin { width: 12px; height: 12px; flex: none; border-radius: var(--radius-full); border: 2px solid currentColor; border-right-color: transparent; opacity: .7 }
+
+/* item da barra lateral: selecionado é só o fundo, nunca barra colorida */
+.nav-item { height: var(--row-height); padding: 0 var(--space-2); border-radius: var(--radius-md); display: flex; align-items: center; gap: var(--space-2);
+            font-size: var(--text-small); color: var(--color-text-muted); margin-bottom: 2px }
+.nav-item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.nav-item .count { font: 11px/16px var(--font-mono); color: var(--color-text-muted); width: 32px; text-align: right }
+.nav-item:hover, .nav-item.is-hover { background: var(--color-tint-hover) }
+.nav-item.is-selected { background: var(--color-tint-selected); color: var(--color-text) }
+.nav-item.is-pressed { background: var(--color-tint-pressed) }
+.nav-group { font-size: 11px; line-height: 16px; color: var(--color-text-muted); padding: var(--space-3) var(--space-2) var(--space-1); letter-spacing: .04em; text-transform: uppercase }
+
+/* marcação dentro do texto: #projeto, @pessoa, issue */
+.chip { background: var(--color-fill-2); border-radius: var(--radius-sm); padding: 0 var(--space-1); white-space: nowrap }
+
+/* etiqueta de estado */
+.tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border-radius: var(--radius-sm);
+       font-size: 12px; line-height: 20px; white-space: nowrap; background: var(--color-fill-1); color: var(--color-text-muted) }
+.tag.warn { background: var(--color-warn-bg); color: var(--color-warn-text) }
+.tag.danger { background: var(--color-danger-bg); color: var(--color-danger-text) }
+.tag.success { background: var(--color-success-bg); color: var(--color-success-text) }
+
+/* faixa de aviso do app inteiro */
+/* fundo neutro; só o ícone leva a cor do aviso */
+.banner { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4); font-size: var(--text-small); line-height: var(--leading-small);
+          background: var(--color-fill-1); border-bottom: var(--stroke) solid var(--color-divider) }
+.banner .ic { color: var(--color-text-muted) }
+.banner.warn .ic { color: var(--color-warn-text) }
+.banner .grow { flex: 1; min-width: 0 }
+
+/* mensagem do fluxo: sem bolha, sem avatar; hora na margem */
+.day { display: flex; align-items: center; gap: var(--space-3); font-size: 12px; line-height: 16px; color: var(--color-text-muted); margin: var(--space-4) 0 var(--space-3) }
+.day::before, .day::after { content: ""; flex: 1; border-top: var(--stroke) solid var(--color-divider) }
+.msg { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: var(--space-2); margin-bottom: var(--space-4) }
+.msg .time { font: 12px/24px var(--font-mono); color: var(--color-text-muted) }
+.msg .body { min-width: 0 }
+.msg .text { white-space: pre-wrap; overflow-wrap: anywhere }
+.msg .text.is-clamped { max-height: 72px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 40%, transparent) }
+.msg .attach { display: flex; gap: var(--space-2); margin-top: var(--space-2) }
+.thumb { width: 96px; height: 64px; border-radius: var(--radius-md); border: var(--stroke) solid var(--color-border); background: var(--color-fill-2);
+         display: flex; align-items: center; justify-content: center; color: var(--color-text-muted) }
+.msg .status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.link { color: var(--color-primary); font-size: var(--text-small) }
+.link.neutral { color: var(--color-text-muted); text-decoration: underline; text-decoration-color: var(--color-border-hover); text-underline-offset: 3px }
+
+/* cartão de resultado: o que o modelo fez com a mensagem */
+.result { margin-top: var(--space-2); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; font-size: var(--text-small); line-height: var(--leading-small) }
+.result .claim { padding: var(--space-2) var(--space-3); border-top: var(--stroke) solid var(--color-divider) }
+.result .claim:first-child { border-top: 0 }
+.result .head { display: flex; align-items: baseline; gap: var(--space-2) }
+.result .kind { font-weight: var(--weight-strong) }
+.result .id { margin-left: auto; font: 12px/20px var(--font-mono); color: var(--color-text-muted); white-space: nowrap }
+.result .what { margin-top: var(--space-1) }
+.diff { margin-top: var(--space-1); border-radius: var(--radius-sm); overflow: hidden; font: var(--text-mono)/var(--leading-mono) var(--font-mono) }
+.diff > div { padding: 2px var(--space-2); display: flex; gap: var(--space-2) }
+.diff .rem { background: var(--color-removed-bg); color: var(--color-removed-text) }
+.diff .rem span { text-decoration: line-through }
+.diff .add { background: var(--color-added-bg); color: var(--color-added-text) }
+.result .foot { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); border-top: var(--stroke) solid var(--color-divider); background: var(--color-fill-1) }
+.result .foot .grow { flex: 1 }
+/* compacto: uma linha, para mensagens antigas */
+.result.compact { border: 0; border-radius: 0; margin-top: var(--space-1); display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--color-text-muted) }
+.result.is-undone .what, .result.is-undone .diff { opacity: .5 }
+/* pergunta do modelo esperando resposta */
+.ask { margin-top: var(--space-2); border: var(--stroke) solid var(--color-border-hover); border-radius: var(--radius-lg); padding: var(--space-3); font-size: var(--text-small); line-height: var(--leading-small) }
+.ask .q { color: var(--color-text); margin-bottom: var(--space-2) }
+.ask .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) }
+.ask .opts .link { margin-left: var(--space-2) }
+
+/* campo de escrever */
+.composer { border: var(--stroke) solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface) }
+.composer:hover, .composer.is-hover { border-color: var(--color-border-hover) }
+.composer.is-focus { outline-offset: 0; border-color: var(--color-focus) }
+.composer.is-drop { border-style: dashed; border-color: var(--color-primary) }
+.composer.is-drop .input { display: flex; align-items: center; gap: var(--space-2); color: var(--color-text-muted) }
+.composer.is-drop .bar { opacity: .4 }
+.composer .input { padding: var(--space-3) var(--space-3) var(--space-1); min-height: 48px; white-space: pre-wrap }
+.composer .input .ph { color: var(--color-text-placeholder) }
+.composer .caret { display: inline-block; width: 1px; height: 18px; background: var(--color-text); vertical-align: -3px }
+.composer .attach { display: flex; gap: var(--space-2); padding: 0 var(--space-3) var(--space-2) }
+.composer .bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) }
+.composer .bar .grow { flex: 1 }
+.composer .bar .btn { height: var(--control-height); padding: 0 var(--space-2) }
+.composer .bar .btn.primary { padding: 0 var(--space-3) }
+.composer .hint { font-size: 12px; line-height: 16px; color: var(--color-text-muted); display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; overflow: hidden }
+
+/* popup de # e @ */
+.popup { width: 320px; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: var(--space-1); font-size: var(--text-small) }
+.popup .opt { height: var(--row-height); padding: 0 var(--space-2); border-radius: var(--radius-md); display: flex; align-items: center; gap: var(--space-2); margin-bottom: 2px }
+.popup .opt .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.popup .opt .meta { font-size: 12px; color: var(--color-text-muted); white-space: nowrap }
+.popup .opt .num { font: 12px/20px var(--font-mono); color: var(--color-text-muted); white-space: nowrap }
+.popup .opt .ic { color: var(--color-text-muted) }
+.popup .opt .ic.open { color: var(--color-success) }
+.popup .opt.is-selected { background: var(--color-tint-selected) }
+.popup .opt.is-hover { background: var(--color-tint-hover) }
+.popup .sec { font-size: 11px; line-height: 16px; color: var(--color-text-muted); padding: var(--space-2) var(--space-2) var(--space-1); letter-spacing: .04em; text-transform: uppercase }
+.popup .note { padding: var(--space-2); color: var(--color-text-muted) }
+
+/* moldura da janela */
+.app { display: grid; grid-template-columns: var(--width-sidebar) minmax(0, 1fr); height: 100%; overflow: hidden }
+.sidebar { background: var(--color-fill-1); border-right: var(--stroke) solid var(--color-divider); padding: var(--space-3) var(--space-2); display: flex; flex-direction: column; min-height: 0 }
+.sidebar .brand { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--weight-strong); padding: 0 var(--space-2) var(--space-3) }
+.sidebar .brand svg { width: 24px; height: 24px }
+.sidebar .grow { flex: 1 }
+.sidebar .gap { height: var(--space-3) }
+.sidebar .rule { border-top: var(--stroke) solid var(--color-divider); margin: var(--space-2) 0 }
+.sidebar .status { padding: 0 var(--space-2); font-size: 12px; line-height: 24px; color: var(--color-text-muted); display: flex; align-items: center; gap: var(--space-2); white-space: nowrap }
+.sidebar .status .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.sidebar .status .ic.danger { color: var(--color-danger-text) }
+/* campo de busca da barra lateral: abre o Ctrl K */
+.find { height: var(--control-height); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface);
+        display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); font-size: var(--text-small); color: var(--color-text-placeholder) }
+.find:hover, .find.is-hover { border-color: var(--color-border-hover) }
+.find .grow { flex: 1 }
+/* cabeçalho de grupo com rótulo da coluna de números */
+.nav-head { display: flex; justify-content: space-between; align-items: baseline }
+.nav-head .nav-group:last-child { text-transform: none; letter-spacing: 0 }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.stream { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 var(--space-4);
+          -webkit-mask-image: linear-gradient(transparent, #000 var(--space-6)); mask-image: linear-gradient(transparent, #000 var(--space-6)) }
+.col { width: 100%; max-width: var(--width-content); margin: 0 auto }
+.dock { padding: var(--space-2) var(--space-4) var(--space-3) }
+
+/* estado vazio e erro de tela inteira: uma peça só */
+.empty { width: 100%; max-width: 56ch; margin: auto; padding: var(--space-5) 0 }
+.empty h2 { font-size: var(--text-title); line-height: var(--leading-title); font-weight: var(--weight-strong); margin: 0 0 var(--space-2) }
+.empty p { margin: 0 0 var(--space-2); color: var(--color-text-muted) }
+.empty .ex { color: var(--color-text); margin: var(--space-3) 0 }
+.empty .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4) }
+.fatal { height: 100%; display: flex; padding: var(--space-4) }
+
+/* diálogo */
+.scrim { position: absolute; inset: 0; background: var(--color-overlay); display: flex; align-items: center; justify-content: center }
+.dialog { width: var(--width-panel); max-width: 100%; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-strong); padding: var(--space-4) }
+.dialog h2 { font-size: var(--text-body); line-height: var(--leading-body); font-weight: var(--weight-strong); margin: 0 0 var(--space-2) }
+.dialog p { margin: 0; font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.dialog .actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4) }
+/* ação destrutiva: com borda, só o texto muda de cor */
+.btn.danger { border-color: var(--color-border); background: var(--color-surface); color: var(--color-danger-text) }
+.btn.danger:hover, .btn.danger.is-hover { border-color: var(--color-border-hover) }
+
+/* botão flutuante do fluxo */
+.jump { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); height: var(--control-height); padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--radius-full); box-shadow: var(--shadow) }
+.thumb { position: relative }
+.thumb .x { position: absolute; top: -8px; right: -8px; width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--color-surface); border: var(--stroke) solid var(--color-border); display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1 }
+
+/* janela estreita: a barra lateral some e vira uma faixa */
+.app.is-narrow { grid-template-columns: minmax(0, 1fr) }
+.topbar { height: 48px; flex: none; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); border-bottom: var(--stroke) solid var(--color-divider); background: var(--color-fill-1) }
+.topbar .find { flex: 1 }
+.btn.danger.is-disabled { color: var(--color-text-disabled); border-color: var(--color-divider) }
+.btn.danger.is-loading { color: transparent }

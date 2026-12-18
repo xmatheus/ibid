@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>ibid · cinco logos</title>
+<style>
+  :root { --bg:#fbfbfa; --fg:#1b1c1d; --mut:#5c6166; --line:#e3e4e2; --card:#fff; }
+  * { box-sizing:border-box }
+  body { margin:0; padding:34px; background:var(--bg); color:var(--fg);
+         font:15px/1.5 Inter, system-ui, sans-serif; }
+  h1 { font-size:21px; margin:0 0 5px } h3 { margin:0; font-size:15px }
+  p { margin:5px 0 0; color:var(--mut); font-size:14px; max-width:80ch } p b { color:var(--fg); font-weight:600 }
+  .legend { border:1px solid var(--line); border-radius:8px; background:var(--card); padding:13px 21px 21px; margin:21px 0 }
+  .legend table { border-collapse:collapse; margin-top:13px; font-size:14px; width:100% }
+  .legend th, .legend td { text-align:left; padding:5px 21px 5px 0; vertical-align:top; border-top:1px solid var(--line) }
+  .legend th { border-top:0; color:var(--mut); font-weight:500 }
+  .grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:13px }
+  @media (max-width:1300px) { .grid { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+  @media (max-width:800px) { .grid { grid-template-columns:1fr } }
+  .opt { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--card) }
+  .opt .txt { padding:13px }
+  .opt code { display:block; margin-top:8px; font:12px/1.5 ui-monospace, monospace; color:var(--mut) }
+  .l { background:#fbfbfa; color:#1b1c1d; --acc:#1b1c1d }
+  .d { background:#16181a; color:#ecedee; --acc:#ecedee }
+  .c { background:#fbfbfa; color:#1b1c1d; --acc:#1f8a70 }
+  .big { height:178px; display:flex; align-items:center; justify-content:center }
+  .big svg { width:144px; height:144px }
+  .row { height:68px; display:flex; align-items:center; justify-content:center; gap:13px; border-top:1px solid var(--line) }
+  .lock { display:flex; align-items:center; gap:5px; font-size:24px; font-weight:600; letter-spacing:-0.02em }
+  .how { display:flex; align-items:center; justify-content:center; gap:3px; height:55px; border-top:1px solid var(--line);
+         color:var(--mut); font:14px ui-monospace, monospace }
+  .how svg { width:34px; height:34px; color:var(--fg) }
+</style>
+
+<svg width="0" height="0" style="position:absolute">
+  <!-- peças do logo 1, na mesma posição -->
+  <symbol id="p-i" viewBox="0 0 89 89"><rect x="42" y="23" width="5" height="55" fill="currentColor"/><circle cx="44.5" cy="14" r="4" fill="var(--acc)"/></symbol>
+  <symbol id="p-b" viewBox="0 0 89 89"><rect x="42" y="23" width="5" height="55" fill="currentColor"/>
+    <path d="M44.5 46.5 A14.5 14.5 0 0 1 44.5 75.5" fill="none" stroke="currentColor" stroke-width="5"/></symbol>
+  <symbol id="p-d" viewBox="0 0 89 89"><rect x="42" y="23" width="5" height="55" fill="currentColor"/>
+    <path d="M44.5 46.5 A14.5 14.5 0 0 0 44.5 75.5" fill="none" stroke="currentColor" stroke-width="5"/></symbol>
+
+  <!-- 1: as quatro letras no mesmo lugar formam phi. Haste 55, altura-x 34, traço 5, pingo 8 -->
+  <symbol id="logo-1" viewBox="0 0 89 89">
+    <rect x="42" y="23" width="5" height="55" fill="currentColor"/>
+    <circle cx="44.5" cy="61" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/>
+    <circle cx="44.5" cy="14" r="4" fill="var(--acc)"/>
+  </symbol>
+
+  <!-- 2: palavra espelhada. Ascendente 34, altura-x 21, traço 3.4 -->
+  <symbol id="logo-2" viewBox="0 0 89 89">
+    <g fill="currentColor">
+      <rect x="12.6" y="41" width="3.4" height="21"/><circle cx="14.3" cy="35.5" r="2.5"/>
+      <rect x="21" y="28" width="3.4" height="34"/>
+      <rect x="73" y="28" width="3.4" height="34"/>
+    </g>
+    <circle cx="31.5" cy="51.5" r="8.8" fill="none" stroke="currentColor" stroke-width="3.4"/>
+    <circle cx="65.9" cy="51.5" r="8.8" fill="none" stroke="currentColor" stroke-width="3.4"/>
+    <rect x="47" y="41" width="3.4" height="21" fill="var(--acc)"/><circle cx="48.7" cy="35.5" r="2.5" fill="var(--acc)"/>
+  </symbol>
+
+  <!-- 3: os dois i formam o sinal de "idem". Traço 8 x 34, pingo 8, passo 21 -->
+  <symbol id="logo-3" viewBox="0 0 89 89">
+    <g stroke="currentColor" stroke-width="8" stroke-linecap="round">
+      <line x1="27" y1="68" x2="35" y2="38"/><line x1="48" y1="68" x2="56" y2="38"/></g>
+    <circle cx="38.4" cy="23" r="4.5" fill="var(--acc)"/><circle cx="59.4" cy="23" r="4.5" fill="var(--acc)"/>
+  </symbol>
+
+  <!-- 4: b e d se sobrepõem; o lugar em comum é o i. Hastes 55, bojos 34, deslocamento 17 -->
+  <symbol id="logo-4" viewBox="0 0 89 89">
+    <path d="M44.5 43.25 A14.5 14.5 0 0 1 44.5 66.75 A14.5 14.5 0 0 1 44.5 43.25 Z" fill="var(--acc)"/>
+    <circle cx="44.5" cy="33" r="4" fill="var(--acc)"/>
+    <rect x="17" y="17" width="5" height="55" fill="currentColor"/>
+    <rect x="67" y="17" width="5" height="55" fill="currentColor"/>
+    <circle cx="36" cy="55" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/>
+    <circle cx="53" cy="55" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/>
+  </symbol>
+
+  <!-- 5: os dois i deitados formam := . Barras 34 x 8, pingos 8, intervalo 8 -->
+  <symbol id="logo-5" viewBox="0 0 89 89">
+    <rect x="34" y="28.5" width="34" height="8" rx="4" fill="currentColor"/>
+    <rect x="34" y="52.5" width="34" height="8" rx="4" fill="currentColor"/>
+    <circle cx="21" cy="32.5" r="4.5" fill="var(--acc)"/><circle cx="21" cy="56.5" r="4.5" fill="var(--acc)"/>
+  </symbol>
+</svg>
+
+<h1>ibid · cinco logos</h1>
+<p><i>Ibidem</i>: "no mesmo lugar". Cada opção foi feita pelos critérios que designers de marca usam, e todas aparecem primeiro em uma cor só, porque um logo que depende de cor para funcionar ainda não está resolvido.</p>
+
+<div class="legend">
+  <h3>Recomendação: 1, as quatro letras no mesmo lugar</h3>
+  <p>É a única em que o significado do nome produz o desenho: empilhe i, b, i e d "no mesmo lugar" e o resultado é φ, o símbolo da proporção áurea, que é a regra que você deu para o logo. É uma forma só, lê-se em 16 px e funciona em preto puro.</p>
+  <table>
+    <tr><th></th><th>Uma cor só</th><th>Em 16 px</th><th>Uma ideia só</th><th>Segunda leitura</th><th>Risco</th></tr>
+    <tr><td><b>1</b></td><td>Sim</td><td>Sim</td><td>Sim</td><td>Forte: o nome explica o símbolo</td><td>φ sozinho é um símbolo conhecido; o pingo é o que o torna nosso</td></tr>
+    <tr><td><b>2</b></td><td>Sim</td><td>Não, é uma palavra</td><td>Sim</td><td>Média: b e d espelhados</td><td>Serve de assinatura, não de ícone</td></tr>
+    <tr><td><b>3</b></td><td>Sim</td><td>Sim</td><td>Sim</td><td>Média: precisa conhecer o sinal de "idem"</td><td>Pode ser lido como ¡¡ ou como aspas</td></tr>
+    <tr><td><b>4</b></td><td>Perde a lente</td><td>Fica confuso</td><td>Não, são três formas</td><td>Forte, mas demora</td><td>Lembra diagrama e logo de cartão</td></tr>
+    <tr><td><b>5</b></td><td>Sim</td><td>Sim</td><td>Sim</td><td>Forte só para quem programa</td><td>Quem não programa vê só dois traços</td></tr>
+  </table>
+</div>
+
+<div class="grid">
+  <div class="opt">
+    <div class="big l"><svg><use href="#logo-1"/></svg></div>
+    <div class="big d"><svg><use href="#logo-1"/></svg></div>
+    <div class="row c"><svg width="16" height="16"><use href="#logo-1"/></svg><svg width="24" height="24"><use href="#logo-1"/></svg><svg width="48" height="48"><use href="#logo-1"/></svg><span class="lock"><svg width="34" height="34"><use href="#logo-1"/></svg>ibid</span></div>
+    <div class="how l"><svg><use href="#p-i"/></svg>+<svg><use href="#p-b"/></svg>+<svg><use href="#p-i"/></svg>+<svg><use href="#p-d"/></svg>=<svg><use href="#logo-1"/></svg></div>
+    <div class="txt"><h3>1 · No mesmo lugar</h3>
+      <p><b>Primeiro:</b> a letra grega φ com um pingo.</p>
+      <p><b>Depois:</b> são as quatro letras de "ibid" empilhadas no mesmo lugar, que é o que a palavra significa. E o resultado é o símbolo da proporção áurea.</p>
+      <code>haste 55 · altura do bojo 34 · traço 5 · pingo 8</code></div>
+  </div>
+
+  <div class="opt">
+    <div class="big l"><svg><use href="#logo-2"/></svg></div>
+    <div class="big d"><svg><use href="#logo-2"/></svg></div>
+    <div class="row c"><svg width="16" height="16"><use href="#logo-2"/></svg><svg width="24" height="24"><use href="#logo-2"/></svg><svg width="48" height="48"><use href="#logo-2"/></svg><svg width="89" height="89"><use href="#logo-2"/></svg></div>
+    <div class="how l">b | d</div>
+    <div class="txt"><h3>2 · O espelho</h3>
+      <p><b>Primeiro:</b> a palavra "ibid" em letras geométricas.</p>
+      <p><b>Depois:</b> o b e o d são a mesma letra, e o i do meio é o espelho entre elas. O "mesmo" está desenhado dentro da palavra.</p>
+      <code>ascendente 34 · altura-x 21 · só ponto, linha e círculo</code></div>
+  </div>
+
+  <div class="opt">
+    <div class="big l"><svg><use href="#logo-3"/></svg></div>
+    <div class="big d"><svg><use href="#logo-3"/></svg></div>
+    <div class="row c"><svg width="16" height="16"><use href="#logo-3"/></svg><svg width="24" height="24"><use href="#logo-3"/></svg><svg width="48" height="48"><use href="#logo-3"/></svg><span class="lock"><svg width="34" height="34"><use href="#logo-3"/></svg>ibid</span></div>
+    <div class="how l">i i = 〃</div>
+    <div class="txt"><h3>3 · Idem</h3>
+      <p><b>Primeiro:</b> dois traços inclinados com pingo.</p>
+      <p><b>Depois:</b> são os dois i de "ibid" e, ao mesmo tempo, o sinal 〃 que se escreve numa lista para dizer "o mesmo de cima".</p>
+      <code>traço 8 × 34 · pingo 8 · passo 21</code></div>
+  </div>
+
+  <div class="opt">
+    <div class="big l"><svg><use href="#logo-4"/></svg></div>
+    <div class="big d"><svg><use href="#logo-4"/></svg></div>
+    <div class="row c"><svg width="16" height="16"><use href="#logo-4"/></svg><svg width="24" height="24"><use href="#logo-4"/></svg><svg width="48" height="48"><use href="#logo-4"/></svg><span class="lock"><svg width="34" height="34"><use href="#logo-4"/></svg>ibid</span></div>
+    <div class="how l">b ∩ d = i</div>
+    <div class="txt"><h3>4 · O lugar em comum</h3>
+      <p><b>Primeiro:</b> um b e um d que se sobrepõem.</p>
+      <p><b>Depois:</b> a área que os dois ocupam ao mesmo tempo, com o pingo em cima, é o i. O "mesmo lugar" é literalmente onde as letras se encontram.</p>
+      <code>hastes 55 · bojos 34 · deslocamento 17</code></div>
+  </div>
+
+  <div class="opt">
+    <div class="big l"><svg><use href="#logo-5"/></svg></div>
+    <div class="big d"><svg><use href="#logo-5"/></svg></div>
+    <div class="row c"><svg width="16" height="16"><use href="#logo-5"/></svg><svg width="24" height="24"><use href="#logo-5"/></svg><svg width="48" height="48"><use href="#logo-5"/></svg><span class="lock"><svg width="34" height="34"><use href="#logo-5"/></svg>ibid</span></div>
+    <div class="how l">i i → :=</div>
+    <div class="txt"><h3>5 · Atribuição</h3>
+      <p><b>Primeiro:</b> dois pontos e duas barras.</p>
+      <p><b>Depois:</b> são os dois i de "ibid" deitados, e formam <b>:=</b>, o operador que em código quer dizer "passa a valer". É o que o app faz com cada nota.</p>
+      <code>barras 34 × 8 · pingos 8 · intervalo 13</code></div>
+  </div>
+</div>
+</html>

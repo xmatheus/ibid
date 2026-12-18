@@ -1,0 +1,9 @@
+/* Moldura dos boards de tela. Não é estilo do app. */
+body { margin: 0; background: var(--color-fill-2); font-family: var(--font-sans) }
+.note { padding: var(--space-3) var(--space-4); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted); max-width: 100ch }
+.note b { color: var(--color-text) }
+.frame { width: 1280px; height: 800px; margin: 0 var(--space-4) var(--space-4); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; position: relative }
+.sheet { padding: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-5) var(--space-5); align-items: start }
+.sheet h3 { grid-column: 1 / -1; margin: var(--space-3) 0 0; font-size: var(--text-small); line-height: var(--leading-small); font-weight: var(--weight-strong); border-bottom: var(--stroke) solid var(--color-divider); padding-bottom: var(--space-1) }
+.sheet .lab { font-size: 12px; line-height: 16px; color: var(--color-text-muted); margin-bottom: var(--space-2) }
+.sheet .msg { margin-bottom: 0 }

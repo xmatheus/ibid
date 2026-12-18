@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>03 · chat · banco não abre</title>
+<link rel="stylesheet" href="../../guia/tokens.css">
+<link rel="stylesheet" href="../../guia/components.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=block">
+<link rel="stylesheet" href="../board.css">
+<div class="note"><b>03 · chat · banco não abre.</b> O arquivo de notas existe e não pôde ser lido. Tela inteira, sem barra lateral: nada do app funciona sem o banco.</div>
+<template data-screen><div class="fatal ibid"><div class="empty">
+ <span class="tag danger">Erro</span>
+ <h2 style="margin-top:var(--space-2)">Não foi possível abrir o banco de notas</h2>
+ <p>O arquivo existe, mas o SQLite não conseguiu lê-lo. O ibid não alterou nem apagou nada.</p>
+ <p class="mono">~/.local/share/ibid/ibid.db</p>
+ <p class="mono">database disk image is malformed (código 11)</p>
+ <div class="actions"><span class="btn primary">Tentar de novo</span><span class="btn bordered">Abrir a pasta</span><span class="btn bordered">Copiar o erro</span></div>
+ </div></div></template>
+<script src="../shell.js"></script>
+</html>
