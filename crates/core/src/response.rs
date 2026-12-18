@@ -72,12 +72,21 @@ pub enum ResponseError {
     Empty,
 }
 
+/// `null` explícito vale o mesmo que campo ausente.
+fn null_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
 // Campos extras são ignorados (sem deny_unknown_fields).
 #[derive(Deserialize)]
 struct Raw {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     claims: Vec<RawClaim>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     relations: Vec<RawRelation>,
     #[serde(default)]
     question: Option<RawQuestion>,
@@ -88,11 +97,11 @@ struct RawClaim {
     label: String,
     kind: String,
     text: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     entities: Vec<RawEntity>,
     #[serde(default)]
     due: Option<NaiveDate>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     needs_answer: bool,
 }
 
@@ -112,12 +121,13 @@ struct RawRelation {
 #[derive(Deserialize)]
 struct RawQuestion {
     text: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     options: Vec<String>,
 }
 
-/// Tenta cada `{` como início até um objeto JSON com "claims" ou "question" parsear;
-/// tolera cerca de código, prosa (inclusive com chaves) e texto depois do objeto.
+/// Tenta cada `{` como início; o primeiro objeto JSON com "claims" ou "question" vence
+/// (se ele não cumprir o esquema, é `NotJson`, sem cair em objetos aninhados).
+/// Tolera cerca de código, prosa (inclusive com chaves) e texto depois do objeto.
 fn extract(raw: &str) -> Option<Raw> {
     raw.match_indices('{').find_map(|(i, _)| {
         let value = serde_json::Deserializer::from_str(&raw[i..])
@@ -128,8 +138,13 @@ fn extract(raw: &str) -> Option<Raw> {
         if !obj.contains_key("claims") && !obj.contains_key("question") {
             return None;
         }
-        serde_json::from_value(value).ok()
-    })
+        // Data `due` inválida também cai aqui: NotJson.
+        Some(serde_json::from_value(value).ok())
+    })?
+}
+
+fn is_digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn parse_kind<T: for<'de> Deserialize<'de>>(s: &str) -> Result<T, ResponseError> {
@@ -138,7 +153,7 @@ fn parse_kind<T: for<'de> Deserialize<'de>>(s: &str) -> Result<T, ResponseError>
 }
 
 /// Erros são reportados na ordem do documento: afirmações, relações, pergunta;
-/// o primeiro encontrado vence.
+/// o primeiro encontrado vence. O primeiro objeto com "claims" ou "question" é o usado.
 pub fn parse_response(
     raw: &str,
     candidate_count: usize,
@@ -151,6 +166,11 @@ pub fn parse_response(
 
     let mut claims: Vec<DraftClaim> = Vec::new();
     for c in parsed.claims {
+        // Rótulos novos são `c` + dígitos; `k…` é reservado às candidatas.
+        let valid = c.label.strip_prefix('c').is_some_and(is_digits);
+        if !valid {
+            return Err(ResponseError::UnknownLabel(c.label));
+        }
         if claims.iter().any(|d| d.label == c.label) {
             return Err(ResponseError::DuplicateLabel(c.label));
         }
@@ -164,14 +184,23 @@ pub fn parse_response(
         let mut entities = Vec::new();
         for e in c.entities {
             let kind: EntityKind = parse_kind(&e.kind)?;
+            // shortcut: issues e PRs vindos do modelo são descartados até o plano do
+            // GitHub fornecer os conhecidos; trocar por validação contra eles então.
+            if matches!(kind, EntityKind::Issue | EntityKind::PullRequest) {
+                continue;
+            }
+            let name = e.name.trim().to_owned();
+            if name.is_empty() {
+                return Err(ResponseError::EmptyText(c.label));
+            }
             if kind == EntityKind::Project
                 && !known_projects
                     .iter()
-                    .any(|p| p.to_lowercase() == e.name.to_lowercase())
+                    .any(|p| p.trim().to_lowercase() == name.to_lowercase())
             {
-                return Err(ResponseError::UnknownProject(e.name));
+                return Err(ResponseError::UnknownProject(name));
             }
-            entities.push(DraftEntity { kind, name: e.name });
+            entities.push(DraftEntity { kind, name });
         }
         claims.push(DraftClaim {
             label: c.label,
@@ -190,7 +219,12 @@ pub fn parse_response(
         if !is_new(&r.from) {
             return Err(ResponseError::UnknownLabel(r.from));
         }
-        let to = match r.to.strip_prefix('k').and_then(|n| n.parse::<usize>().ok()) {
+        // Candidata: `k` + dígitos, sem zeros à esquerda; estouro vira usize::MAX.
+        let candidate =
+            r.to.strip_prefix('k')
+                .filter(|n| is_digits(n) && (n.len() == 1 || !n.starts_with('0')))
+                .map(|n| n.parse::<usize>().unwrap_or(usize::MAX));
+        let to = match candidate {
             Some(n) if (1..=candidate_count).contains(&n) => DraftTarget::Candidate(n - 1),
             Some(n) => return Err(ResponseError::CandidateOutOfRange(n)),
             None if r.to == r.from => return Err(ResponseError::SelfRelation(r.from)),
@@ -276,8 +310,10 @@ mod tests {
 
     #[test]
     fn accepts_prose_with_braces_before_the_object() {
-        let raw = format!("Nota {{rascunho}} e {{ outra: coisa }}\n{DECISION}\nfim }}");
-        assert!(parse_response(&raw, 1, PROJECTS).is_ok());
+        let raw = format!("Nota {{rascunho}} {{\"a\":1}} e {{ outra: coisa }}\n{DECISION}\nfim }}");
+        let d = parse_response(&raw, 1, PROJECTS).unwrap();
+        assert_eq!(d.claims[0].label, "c1");
+        assert_eq!(d.relations[0].to, DraftTarget::Candidate(0));
     }
 
     #[test]
@@ -320,6 +356,170 @@ mod tests {
         assert_eq!(
             parse_response(EMPTY, 0, PROJECTS),
             Err(ResponseError::Empty)
+        );
+    }
+
+    fn claim(label: &str, extra: &str) -> String {
+        format!(r#"{{"label":"{label}","kind":"fact","text":"Ação não é só isso"{extra}}}"#)
+    }
+
+    fn doc(claims: &[String], relations: &str, question: &str) -> String {
+        format!(
+            r#"{{"claims":[{}],"relations":[{relations}],"question":{question}}}"#,
+            claims.join(",")
+        )
+    }
+
+    fn rel(from: &str, to: &str) -> String {
+        format!(r#"{{"kind":"relates","from":"{from}","to":"{to}"}}"#)
+    }
+
+    #[test]
+    fn rejects_malformed_documents() {
+        let c1 = claim("c1", "");
+        let c2 = claim("c2", "");
+        let q = r#"{"text":"Qual?","options":["a","b"]}"#;
+        let cases: Vec<(String, ResponseError)> = vec![
+            (
+                doc(&[c1.clone(), c1.clone()], "", "null"),
+                ResponseError::DuplicateLabel("c1".into()),
+            ),
+            (
+                doc(&[claim("k1", ""), c1.clone()], &rel("c1", "k1"), "null"),
+                ResponseError::UnknownLabel("k1".into()),
+            ),
+            (
+                doc(&[claim("x", "")], "", "null"),
+                ResponseError::UnknownLabel("x".into()),
+            ),
+            (
+                doc(&[claim("c", "")], "", "null"),
+                ResponseError::UnknownLabel("c".into()),
+            ),
+            (
+                doc(&[c1.replace("Ação não é só isso", "  ")], "", "null"),
+                ResponseError::EmptyText("c1".into()),
+            ),
+            (
+                doc(
+                    std::slice::from_ref(&c1),
+                    "",
+                    r#"{"text":" ","options":[]}"#,
+                ),
+                ResponseError::EmptyText("question".into()),
+            ),
+            (
+                doc(&[claim("c1", r#","needs_answer":true"#)], "", "null"),
+                ResponseError::NeedsAnswerWithoutQuestion,
+            ),
+            (
+                doc(std::slice::from_ref(&c1), &rel("c9", "c1"), "null"),
+                ResponseError::UnknownLabel("c9".into()),
+            ),
+            (
+                doc(std::slice::from_ref(&c1), &rel("c1", "c9"), "null"),
+                ResponseError::UnknownLabel("c9".into()),
+            ),
+            (
+                doc(std::slice::from_ref(&c1), &rel("c1", "k0"), "null"),
+                ResponseError::CandidateOutOfRange(0),
+            ),
+            (
+                doc(
+                    std::slice::from_ref(&c1),
+                    &rel("c1", "k99999999999999999999999"),
+                    "null",
+                ),
+                ResponseError::CandidateOutOfRange(usize::MAX),
+            ),
+            (
+                doc(std::slice::from_ref(&c1), &rel("c1", "k+1"), "null"),
+                ResponseError::UnknownLabel("k+1".into()),
+            ),
+            (
+                doc(std::slice::from_ref(&c1), &rel("c1", "k01"), "null"),
+                ResponseError::UnknownLabel("k01".into()),
+            ),
+            (
+                doc(std::slice::from_ref(&c1), &rel("k1", "k1"), "null"),
+                ResponseError::UnknownLabel("k1".into()),
+            ),
+            (
+                doc(std::slice::from_ref(&c1), &rel("c1", "c1"), "null"),
+                ResponseError::SelfRelation("c1".into()),
+            ),
+            (
+                doc(&[c1.clone(), c2.clone()], &rel("c1", "k7"), q),
+                ResponseError::CandidateOutOfRange(7),
+            ),
+            // precedência: afirmações antes de relações antes da pergunta
+            (
+                doc(
+                    &[claim("c1", ""), claim("c1", "")],
+                    &rel("c1", "k7"),
+                    r#"{"text":"","options":[]}"#,
+                ),
+                ResponseError::DuplicateLabel("c1".into()),
+            ),
+            (
+                doc(
+                    std::slice::from_ref(&c1),
+                    &rel("c1", "k7"),
+                    r#"{"text":"","options":[]}"#,
+                ),
+                ResponseError::CandidateOutOfRange(7),
+            ),
+            (
+                doc(
+                    &[claim("c1", r#","entities":[{"kind":"person","name":" "}]"#)],
+                    "",
+                    "null",
+                ),
+                ResponseError::EmptyText("c1".into()),
+            ),
+        ];
+        for (raw, expected) in cases {
+            assert_eq!(parse_response(&raw, 2, PROJECTS), Err(expected), "{raw}");
+        }
+    }
+
+    #[test]
+    fn ignores_extra_fields_and_treats_null_as_default() {
+        let raw = r#"{"extra":1,"claims":[{"label":"c1","kind":"fact","text":"Ok","entities":null,"due":null,"needs_answer":null,"x":[]}],"relations":null,"question":{"text":"Qual?","options":null}}"#;
+        let d = parse_response(raw, 0, PROJECTS).unwrap();
+        assert!(d.claims[0].entities.is_empty() && !d.claims[0].needs_answer);
+        assert!(d.relations.is_empty());
+        assert!(d.question.unwrap().options.is_empty());
+    }
+
+    #[test]
+    fn first_object_with_claims_wins_even_if_invalid() {
+        let raw = r#"{"claims":[{"label":"c1","kind":"fact","text":"Ok","extra":{"claims":[],"question":{"text":"x"}}, "due":"não é data"}]}"#;
+        assert_eq!(
+            parse_response(raw, 0, PROJECTS),
+            Err(ResponseError::NotJson)
+        );
+    }
+
+    #[test]
+    fn drops_issue_and_pull_request_entities_and_trims_names() {
+        let raw = claim(
+            "c1",
+            r##","entities":[{"kind":"issue","name":"#12"},{"kind":"pull_request","name":"#3"},{"kind":"project","name":"  NOTAS "},{"kind":"topic","name":" migração "}]"##,
+        );
+        let d = parse_response(&doc(&[raw], "", "null"), 0, PROJECTS).unwrap();
+        assert_eq!(
+            d.claims[0].entities,
+            vec![
+                DraftEntity {
+                    kind: EntityKind::Project,
+                    name: "NOTAS".into()
+                },
+                DraftEntity {
+                    kind: EntityKind::Topic,
+                    name: "migração".into()
+                },
+            ]
         );
     }
 }
