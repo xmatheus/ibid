@@ -14,14 +14,19 @@ pub const DEFAULT_PROMPT: &str = r#"Você estrutura notas pessoais. Leia a mensa
 6. Relações: marque `supersedes` só quando o item novo torna o antigo falso; `concludes` só para tarefa ou dúvida resolvida; na dúvida use `relates`. O campo `from` é sempre um rótulo novo (c1, c2, …); `to` é uma candidata (k1…kN) ou outro rótulo novo.
 7. Se o item novo cobre menos projetos que o antigo que ele substituiria, pergunte.
 8. Pergunte apenas quando errar custaria uma decisão válida escondida; caso contrário, `question` é null.
-9. Converta datas relativas ("sexta", "amanhã") em datas absolutas AAAA-MM-DD usando a data de hoje.
+9. Converta datas relativas ("sexta", "amanhã") em datas absolutas usando a data de hoje e coloque-as em `due` no formato AAAA-MM-DD, ou null quando não houver data.
 10. Responda somente com o JSON abaixo, sem texto extra.
+
+Seções que acompanham este prompt:
+- "Candidatas": itens já existentes, referenciados como k1…kN.
+- "Mensagem": o texto que você deve quebrar em itens novos.
+- "Pergunta feita" / "Resposta do usuário": a resposta resolve uma pergunta anterior; produza os itens que ficaram pendentes dela e não pergunte de novo.
 
 Formato:
 {"claims":[{"label":"c1","kind":"decision","text":"Banco: SQLite (Postgres era exagero)","entities":[{"kind":"project","name":"notas"},{"kind":"person","name":"João"}],"due":null,"needs_answer":false}],
  "relations":[{"kind":"supersedes","from":"c1","to":"k1"}],
- "question":{"text":"Qual apresentação você quer remarcar?","options":["Migração do banco","Revisão de ação"]}}
-Em `entities`, kind é project, person ou topic. `question` pode ser null; `needs_answer` é true no item que depende da resposta."#;
+ "question":null}
+Em `entities`, kind é project, person ou topic. Quando perguntar, `question` é {"text":"…","options":["…","…"]} e `needs_answer` é true no item que depende da resposta."#;
 
 pub struct PromptInput<'a> {
     pub default_prompt: &'a str,
@@ -60,7 +65,12 @@ pub fn build_prompt(input: &PromptInput) -> String {
         } else {
             format!(" ({})", names.join(", "))
         };
-        let _ = write!(out, "\nk{} [{kind}]{names} {}", i + 1, claim.text);
+        let _ = write!(
+            out,
+            "\nk{} [{kind}]{names} {}",
+            i + 1,
+            claim.text.replace(['\n', '\r'], " ")
+        );
     }
     let _ = write!(out, "\n\nMensagem:\n{}", input.message);
     if let Some((question, answer)) = input.answer {
@@ -137,6 +147,22 @@ mod tests {
         ));
         assert!(p.contains("Notas é o app de captura; prefira português."));
         assert!(p.contains("Resposta do usuário: muda só em api"));
+    }
+
+    #[test]
+    fn default_prompt_example_parses() {
+        let start = DEFAULT_PROMPT.find("Formato:\n").unwrap() + "Formato:\n".len();
+        let end = DEFAULT_PROMPT.find("\nEm `entities`").unwrap();
+        let example = &DEFAULT_PROMPT[start..end];
+        assert!(crate::response::parse_response(example, 1, &["notas"]).is_ok());
+    }
+
+    #[test]
+    fn newlines_in_candidate_text_become_spaces() {
+        let c = claim("linha um\nlinha dois");
+        let cands = [(&c, vec![])];
+        let p = build_prompt(&input(&cands, "x", None));
+        assert!(p.contains("k1 [decision] linha um linha dois"));
     }
 
     #[test]

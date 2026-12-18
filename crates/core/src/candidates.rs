@@ -35,7 +35,7 @@ mod tests {
         DateTime::parse_from_rfc3339(s).unwrap().to_utc()
     }
 
-    pub(crate) fn claim(message: MessageId, text: &str) -> Claim {
+    fn claim(message: MessageId, text: &str) -> Claim {
         let at = t("2026-12-01T10:00:00Z");
         Claim {
             id: ClaimId::new(at),
@@ -97,6 +97,20 @@ mod tests {
             CANDIDATE_CAP,
         );
         assert_eq!(got, vec![keep]);
+    }
+
+    #[test]
+    fn claim_sent_exactly_at_before_is_excluded() {
+        let mut sent = HashMap::new();
+        let m = old_message(&mut sent);
+        let got = pick_candidates(
+            vec![claim(m, "x")],
+            vec![],
+            &sent,
+            t("2026-12-01T10:00:00Z"),
+            5,
+        );
+        assert!(got.is_empty());
     }
 
     #[test]
