@@ -29,6 +29,8 @@ pub enum StructureOutcome {
         /// O motivo, quando há um; não é gravado.
         detail: Option<FailureDetail>,
     },
+    /// A chamada ao modelo foi cancelada: nada foi gravado, a nota continua Waiting.
+    Cancelled { message: MessageId },
 }
 
 /// Por que a organização falhou, para quem mostra o erro. Sem texto de interface: o
@@ -148,6 +150,10 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
                     StructurerError::Offline => (StructureFailure::ProviderOffline, None),
                     StructurerError::Unavailable => (StructureFailure::ProviderUnavailable, None),
                     StructurerError::Timeout => (StructureFailure::Timeout, None),
+                    // Cancelada: nada é gravado; quem cancelou decide o estado da nota.
+                    StructurerError::Cancelled => {
+                        return Ok(StructureOutcome::Cancelled { message: id });
+                    }
                     StructurerError::Failed(text) => (
                         StructureFailure::InvalidResponse,
                         Some(FailureDetail::Provider(

@@ -75,6 +75,7 @@ pub fn retry_helps(e: &HostError) -> bool {
         | HostError::Offline
         | HostError::RateLimited
         | HostError::BadResponse
+        | HostError::Cancelled
         | HostError::Failed(_) => true,
     }
 }

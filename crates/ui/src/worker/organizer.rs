@@ -217,7 +217,7 @@ fn organize_one<D: Backend>(
         Ok(Ok(outcome)) => match outcome {
             StructureOutcome::Failed { why, .. } => health.failed(why, clock.now()),
             StructureOutcome::Stored { .. } => health.answered(),
-            StructureOutcome::Nothing => {}
+            StructureOutcome::Nothing | StructureOutcome::Cancelled { .. } => {}
         },
         Err(_) => {
             block_on(mark_internal(store, clock, id))?;

@@ -53,7 +53,9 @@ pub async fn stalled<S: Store>(
             | StructureFailure::ProviderLoggedOut
             | StructureFailure::ProviderOffline
             | StructureFailure::Timeout => out.push((m.id, why)),
-            StructureFailure::InvalidResponse | StructureFailure::Internal => {}
+            StructureFailure::InvalidResponse
+            | StructureFailure::Internal
+            | StructureFailure::Cancelled => {}
         }
     }
     Ok(out)
@@ -67,6 +69,20 @@ pub async fn mark_internal<S: Store, C: Clock>(
 ) -> Result<(), StoreError> {
     let broke = MessageState::Unstructured(StructureFailure::Internal);
     store.set_message_state(id, broke, clock.now()).await
+}
+
+/// A nota fica "Não organizada" porque a pessoa cancelou; só se ainda está Waiting.
+pub async fn mark_cancelled<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    id: MessageId,
+) -> Result<(), StoreError> {
+    // Organizada, ou já decidida por outro caminho: o cancelar não fez nada.
+    if store.message_state(id).await? != MessageState::Waiting {
+        return Ok(());
+    }
+    let cancelled = MessageState::Unstructured(StructureFailure::Cancelled);
+    store.set_message_state(id, cancelled, clock.now()).await
 }
 
 /// A nota foi apagada (enquanto o modelo pensava, por exemplo).

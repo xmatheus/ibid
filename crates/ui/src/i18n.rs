@@ -310,7 +310,9 @@ impl T {
         // A resposta ilegível foi uma resposta, e o erro interno não é do programa do modelo.
         let read = matches!(
             why,
-            StructureFailure::InvalidResponse | StructureFailure::Internal
+            StructureFailure::InvalidResponse
+                | StructureFailure::Internal
+                | StructureFailure::Cancelled
         );
         if let Some(p) = provider.filter(|_| !read) {
             let name = provider_name(p);
@@ -342,6 +344,7 @@ impl T {
             }
             (Lang::Pt, StructureFailure::Internal) => "um erro do ibid interrompeu a organização",
             (Lang::En, StructureFailure::Internal) => "an ibid error interrupted organizing",
+            (_, StructureFailure::Cancelled) => self.you_cancelled(),
         };
         plain.into()
     }
@@ -693,6 +696,10 @@ impl T {
             (Lang::Pt, HostError::Renamed { now }) => format!(
                 "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome."
             ),
+            // Só ao fechar a janela; a frase não chega a ser mostrada.
+            (Lang::Pt, HostError::Cancelled) => {
+                "a leitura foi interrompida. Tente de novo.".to_owned()
+            }
             (Lang::Pt, HostError::BadResponse) => "a resposta do gh não pôde ser lida. Tente de novo; se continuar, confira a versão com `gh --version`.".to_owned(),
             (Lang::Pt, HostError::Failed(t)) if t.trim().is_empty() => {
                 format!("o gh terminou com erro sem dizer o motivo. {RETRY_PT}")
@@ -719,6 +726,7 @@ impl T {
             (Lang::En, HostError::Renamed { now }) => format!(
                 "GitHub responded with another repository ({now}): it was probably renamed."
             ),
+            (Lang::En, HostError::Cancelled) => "the read was interrupted. Try again.".to_owned(),
             (Lang::En, HostError::BadResponse) => "the response from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
             (Lang::En, HostError::Failed(t)) if t.trim().is_empty() => {
                 format!("gh ended with an error and gave no reason. {RETRY_EN}")
@@ -1131,6 +1139,12 @@ strings! {
     list_sep: ", ", ", ";
     removed_sign: "−", "−";
     added_sign: "+", "+";
+    // Cancelar a organização de uma nota (board 08)
+    cancel_organizing: "Cancelar", "Cancel";
+    cancelling: "Cancelando…", "Cancelling…";
+    you_cancelled: "você cancelou", "you cancelled";
+    organize: "Organizar", "Organize";
+    heard_cancelled: "Organização cancelada", "Organizing cancelled";
 }
 
 #[cfg(test)]
@@ -1315,6 +1329,9 @@ mod tests {
             pt.failure(StructureFailure::Internal, Some("claude")),
             "um erro do ibid interrompeu a organização"
         );
+        let cancelled = StructureFailure::Cancelled;
+        assert_eq!(pt.failure(cancelled, Some("claude")), "você cancelou");
+        assert_eq!(en.failure(cancelled, None), "you cancelled");
     }
 
     #[test]

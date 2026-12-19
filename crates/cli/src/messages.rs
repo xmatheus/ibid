@@ -88,6 +88,7 @@ pub fn failure(why: StructureFailure) -> &'static str {
         StructureFailure::Timeout => "o modelo demorou demais para responder",
         StructureFailure::InvalidResponse => "a resposta do modelo não pôde ser lida",
         StructureFailure::Internal => "um erro do ibid interrompeu a organização",
+        StructureFailure::Cancelled => "a organização foi cancelada na janela",
     }
 }
 
@@ -499,6 +500,8 @@ fn host_problem(e: &HostError) -> String {
             "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde.".into()
         }
         HostError::Renamed { now } => format!("o GitHub respondeu com outro repositório ({now})."),
+        // Só a janela corta uma leitura; a linha de comando nunca cancela.
+        HostError::Cancelled => "a leitura foi interrompida. Tente de novo.".into(),
         HostError::BadResponse => "não entendi a resposta do gh. Tente de novo; se continuar, confira a versão com `gh --version`.".into(),
         HostError::Failed(t) if t.trim().is_empty() => {
             format!("o gh terminou com erro e não disse o motivo. {RETRY}")
@@ -609,6 +612,14 @@ mod tests {
         assert_eq!(
             not_organized(failure(StructureFailure::ProviderOffline), "a1b2"),
             "A nota ainda não foi organizada: não houve conexão com o modelo (confira a rede). Depois de resolver, rode `ibid retry a1b2`."
+        );
+    }
+
+    #[test]
+    fn a_note_cancelled_in_the_window_says_so_and_offers_retry() {
+        assert_eq!(
+            not_organized(failure(StructureFailure::Cancelled), "a1b2"),
+            "A nota ainda não foi organizada: a organização foi cancelada na janela. Depois de resolver, rode `ibid retry a1b2`."
         );
     }
 

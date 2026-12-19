@@ -1,7 +1,7 @@
 //! Fronteira de processo (mesmo desenho de `ibid-providers/src/cli.rs`): sem shell, stdin fechado,
 //! grupo de processos próprio, prazo que mata o grupo inteiro, leitura limitada.
 
-use ibid_core::ports::HostError;
+use ibid_core::ports::{Cancel, HostError};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -22,7 +22,12 @@ pub(crate) struct Output {
 }
 
 /// Roda `gh` com o ambiente herdado (HOME, config, `GH_TOKEN`), sem pager, cor nem perguntas.
-pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Output, HostError> {
+pub(crate) fn run(
+    program: &Path,
+    args: &[&str],
+    timeout: Duration,
+    cancel: &Cancel,
+) -> Result<Output, HostError> {
     let mut child = Command::new(program)
         .args(args)
         .env("GH_PAGER", "")
@@ -53,6 +58,11 @@ pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Ou
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
+            // Só com o filho ainda rodando (não recolhido): o grupo é o que criamos aqui.
+            Ok(None) if cancel.cancelled() => {
+                kill_group(&mut child);
+                return Err(HostError::Cancelled);
+            }
             // Vencido o prazo, uma última olhada: o filho pode ter acabado agora mesmo.
             Ok(None) if Instant::now() >= deadline => match child.try_wait() {
                 Ok(Some(s)) => break s,

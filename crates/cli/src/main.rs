@@ -706,6 +706,8 @@ async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<Orga
                 let (lines, _) = stored_lines(s, &mut names, message, head).await?;
                 done.others.extend(lines);
             }
+            // O modelo da linha de comando não tem bandeira de cancelar: não acontece.
+            StructureOutcome::Cancelled { .. } => return Ok(done),
             StructureOutcome::Failed {
                 message,
                 why,

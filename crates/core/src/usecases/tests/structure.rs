@@ -798,3 +798,17 @@ fn existing_names_with_a_tag_sign_still_resolve_and_no_empty_name_is_created() {
             .all(|e| !e.name.trim().is_empty())
     );
 }
+
+#[test]
+fn a_cancelled_call_writes_nothing_and_leaves_the_note_waiting() {
+    let (store, clock) = setup();
+    let model = replying(&[Err(StructurerError::Cancelled)]);
+    let id = send(&store, &clock, "Revisar a ação de deploy do #notas");
+    assert_eq!(
+        block_on(structure_next(&store, &model, &clock)),
+        Ok(StructureOutcome::Cancelled { message: id })
+    );
+    assert_eq!(state(&store, id), MessageState::Waiting);
+    assert!(block_on(store.claims_of_message(id)).unwrap().is_empty());
+    assert!(block_on(store.questions_of_message(id)).unwrap().is_empty());
+}

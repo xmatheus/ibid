@@ -2,7 +2,7 @@
 //! um arquivo ou um erro no lugar dele. Quem escolhe a variante é a raiz.
 
 use crate::{CliStructurer, ProviderKind};
-use ibid_core::ports::{Structurer, StructurerError};
+use ibid_core::ports::{Cancel, Structurer, StructurerError};
 use std::path::PathBuf;
 
 /// O modelo quando a configuração `model` não diz outro.
@@ -15,6 +15,16 @@ pub enum Model {
     File(PathBuf),
     /// `IBID_FAKE_ERROR` (só em build de depuração): o provedor falha com este texto.
     Failing(String),
+}
+
+impl Model {
+    /// A bandeira que corta a chamada em curso; só o programa de verdade tem o que cortar.
+    pub fn with_cancel(self, c: Cancel) -> Self {
+        match self {
+            Model::Cli(cli) => Model::Cli(cli.with_cancel(c)),
+            other => other,
+        }
+    }
 }
 
 impl Structurer for Model {

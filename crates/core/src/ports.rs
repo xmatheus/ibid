@@ -7,6 +7,8 @@ use crate::model::{
 };
 use crate::state::Standing;
 use chrono::{DateTime, NaiveDate, Utc};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {
@@ -37,6 +39,9 @@ pub enum StructurerError {
     Unavailable,
     #[error("timeout")]
     Timeout,
+    /// A chamada foi cortada por um `Cancel`: a pessoa cancelou ou a janela fechou.
+    #[error("cancelled")]
+    Cancelled,
     #[error("failed: {0}")]
     Failed(String),
 }
@@ -65,9 +70,29 @@ pub enum HostError {
     /// O `gh` respondeu algo que não é o JSON esperado (ou grande demais).
     #[error("bad response")]
     BadResponse,
+    /// A leitura foi cortada por um `Cancel` (a janela fechou).
+    #[error("cancelled")]
+    Cancelled,
     /// O próprio erro do `gh` (primeira linha do stderr, sem controles); pode ser vazio.
     #[error("failed: {0}")]
     Failed(String),
+}
+
+/// Aviso para cortar a chamada em curso de um adaptador (modelo ou `gh`). Só a bandeira: quem
+/// roda o programa olha para ela enquanto espera e mata o grupo de processos que criou.
+#[derive(Debug, Clone, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+    pub fn clear(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 /// Tudo que uma estruturação grava, numa transação só.

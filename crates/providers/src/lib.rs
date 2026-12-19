@@ -8,7 +8,7 @@ mod cli;
 mod detect;
 mod model;
 
-use ibid_core::ports::{Structurer, StructurerError};
+use ibid_core::ports::{Cancel, Structurer, StructurerError};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -67,6 +67,7 @@ pub struct CliStructurer {
     program: PathBuf,
     model: String,
     timeout: Duration,
+    cancel: Cancel,
 }
 
 impl CliStructurer {
@@ -85,11 +86,18 @@ impl CliStructurer {
             program: program.into(),
             model: model.to_string(),
             timeout: Duration::from_secs(90),
+            cancel: Cancel::default(),
         }
     }
 
     pub fn with_timeout(mut self, t: Duration) -> Self {
         self.timeout = t;
+        self
+    }
+
+    /// A bandeira que corta a chamada em curso: o grupo de processos do programa é morto.
+    pub fn with_cancel(mut self, c: Cancel) -> Self {
+        self.cancel = c;
         self
     }
 }
@@ -105,6 +113,7 @@ impl Structurer for CliStructurer {
             &args,
             prompt,
             self.timeout,
+            &self.cancel,
             &cli::isolated_dir()?,
             &[],
         )?;

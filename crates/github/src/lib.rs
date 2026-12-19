@@ -8,7 +8,7 @@ mod parse;
 mod run;
 
 use ibid_core::host::{HostItem, ItemRef, RepoRef};
-use ibid_core::ports::{CodeHost, HostError};
+use ibid_core::ports::{Cancel, CodeHost, HostError};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -17,6 +17,7 @@ use std::time::Duration;
 pub struct GhHost {
     program: PathBuf,
     timeout: Duration,
+    cancel: Cancel,
 }
 
 impl GhHost {
@@ -34,6 +35,7 @@ impl GhHost {
         Some(Self {
             program,
             timeout: Duration::from_secs(30),
+            cancel: Cancel::default(),
         })
     }
 
@@ -42,11 +44,21 @@ impl GhHost {
         Self { timeout, ..self }
     }
 
+    /// A bandeira que corta a leitura em curso (a janela fechando): o grupo do `gh` é morto.
+    pub fn with_cancel(self, cancel: Cancel) -> Self {
+        Self { cancel, ..self }
+    }
+
     /// `gh auth status --active`: Ok(true) o gh confirmou o login da conta ativa; Ok(false) o gh
     /// não confirmou (sem login, token vencido ou falha de rede: qualquer saída ≠ 0). Não condicione
     /// leituras a isto: o sinal real é `Unavailable` vindo de uma leitura.
     pub fn logged_in(&self) -> Result<bool, HostError> {
-        Ok(run::run(&self.program, &["auth", "status", "--active"], self.timeout)?.ok)
+        Ok(run::run(
+            &self.program,
+            &["auth", "status", "--active"],
+            self.timeout,
+            &self.cancel,
+        )?.ok)
     }
 
     /// `gh api` em GET: parâmetros só na URL, nunca `-f`/`-F`/`--input`/`-X` (mudariam o método).
@@ -56,7 +68,7 @@ impl GhHost {
         } else {
             &["api", path]
         };
-        let o = run::run(&self.program, args, self.timeout)?;
+        let o = run::run(&self.program, args, self.timeout, &self.cancel)?;
         if o.ok {
             Ok(o.stdout)
         } else {

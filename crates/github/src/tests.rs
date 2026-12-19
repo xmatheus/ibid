@@ -733,3 +733,65 @@ fn find_in_skips_what_is_not_an_executable_gh_at_an_absolute_path() {
     .unwrap();
     assert_eq!(found.program, good.path().join("gh"));
 }
+
+/// O pid gravado pelo `gh` falso, esperando ele aparecer (no máximo 5 s).
+fn pid_in(dir: &Path, name: &str) -> String {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Ok(s) = fs::read_to_string(dir.join(name))
+            && !s.trim().is_empty()
+        {
+            return s.trim().to_owned();
+        }
+        assert!(Instant::now() < until, "o gh falso não gravou {name}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn dies(pid: &str) -> bool {
+    let until = Instant::now() + Duration::from_secs(2);
+    while alive(pid) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    !alive(pid)
+}
+
+#[test]
+fn cancelling_kills_the_process_group() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let c = ibid_core::ports::Cancel::default();
+    let gh = fake_gh(
+        dir.path(),
+        "trap '' TERM\necho $$ > '{D}/pid'\nsleep 30 &\necho $! > '{D}/grandchild'\nwait",
+    )
+    .with_cancel(c.clone());
+    let cut = {
+        let (c, dir) = (c.clone(), dir.path().to_path_buf());
+        std::thread::spawn(move || {
+            pid_in(&dir, "grandchild");
+            std::thread::sleep(Duration::from_millis(100));
+            c.cancel();
+        })
+    };
+    let t = Instant::now();
+    let r = block_on(gh.repos());
+    cut.join().unwrap();
+    assert_eq!(r, Err(HostError::Cancelled));
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    for name in ["pid", "grandchild"] {
+        let pid = pid_in(dir.path(), name);
+        assert!(dies(&pid), "{name} {pid} sobreviveu");
+    }
+}
+
+#[test]
+fn a_flag_set_and_cleared_before_the_call_cancels_nothing() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let c = ibid_core::ports::Cancel::default();
+    c.cancel();
+    c.clear();
+    let gh = fake_gh(dir.path(), "sleep 0.3; echo '[]'").with_cancel(c);
+    assert_eq!(block_on(gh.repos()), Ok(vec![]));
+}

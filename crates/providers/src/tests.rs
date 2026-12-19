@@ -2,7 +2,7 @@ use crate::claude::{claude_args, claude_text};
 use crate::cli::{classify_failure, isolated_dir, run, run_raw};
 use crate::detect_in;
 use crate::{CliStructurer, ProviderKind, models};
-use ibid_core::ports::{Structurer, StructurerError};
+use ibid_core::ports::{Cancel, Structurer, StructurerError};
 use ibid_core::prompt::RESPONSE_SCHEMA;
 use ibid_core::response::parse_response;
 use std::fs;
@@ -356,7 +356,15 @@ fn child_runs_in_an_empty_dir_and_without_claude_or_api_key_env() {
         ("ANTHROPIC_AUTH_TOKEN", "t"),
         ("IBID_KEEP", "1"),
     ];
-    let o = run_raw(&p, &[], "", Duration::from_secs(5), &cwd, &extra).unwrap();
+    let o = run_raw(
+        &p,
+        &[],
+        "",
+        Duration::from_secs(5),
+        &Cancel::default(),
+        &cwd,
+        &extra,
+    ).unwrap();
     assert!(o.ok);
     let seen = fs::read_to_string(dir.path().join("pwd")).unwrap();
     assert_eq!(
@@ -611,4 +619,115 @@ fn real_error_envelope_is_failed_with_the_model_message() {
         classify_failure(&reason),
         StructurerError::Failed(_)
     ));
+}
+
+/// O programa falso que não acaba sozinho: grava o próprio pid e o de um neto, ignora o SIGTERM
+/// e dorme 30 s.
+const STUBBORN: &str = "trap '' TERM\necho $$ > '{D}/pid'\nsleep 30 &\necho $! > '{D}/grandchild'\nwait";
+
+/// O pid gravado pelo programa falso, esperando ele aparecer (no máximo 5 s).
+fn pid_in(dir: &Path, name: &str) -> String {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Ok(s) = fs::read_to_string(dir.join(name))
+            && !s.trim().is_empty()
+        {
+            return s.trim().to_owned();
+        }
+        assert!(Instant::now() < until, "o programa falso não gravou {name}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Já saiu (zumbi esperando ser recolhido, ou recolhido).
+fn exited(pid: &str) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| {
+        s.rsplit_once(')')
+            .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+    })
+}
+
+#[test]
+fn cancelling_kills_the_process_group() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let p = fake(dir.path(), STUBBORN);
+    let c = Cancel::default();
+    let s = structurer(&p).with_cancel(c.clone());
+    let cut = {
+        let (c, dir) = (c.clone(), dir.path().to_path_buf());
+        std::thread::spawn(move || {
+            pid_in(&dir, "grandchild");
+            std::thread::sleep(Duration::from_millis(100));
+            c.cancel();
+        })
+    };
+    let t = Instant::now();
+    let r = pollster::block_on(s.complete("ação", &[]));
+    cut.join().unwrap();
+    assert_eq!(r, Err(StructurerError::Cancelled));
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    for name in ["pid", "grandchild"] {
+        let pid = pid_in(dir.path(), name);
+        assert!(gone(&pid), "{name} {pid} sobreviveu");
+    }
+}
+
+#[test]
+fn a_flag_set_and_cleared_before_the_call_cancels_nothing() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let p = fake(dir.path(), "sleep 0.3; printf 'ação'");
+    let c = Cancel::default();
+    c.cancel();
+    c.clear();
+    let r = run_raw(
+        &p,
+        &[],
+        "",
+        Duration::from_secs(5),
+        &c,
+        &isolated_dir().unwrap(),
+        &[],
+    );
+    assert_eq!(r.map(|o| o.stdout).ok().as_deref(), Some("ação"));
+}
+
+/// O filho já saiu quando a bandeira sobe: a resposta é lida, e nada é morto (o neto que ainda
+/// segura a saída termina o que fazia).
+#[test]
+fn a_child_that_already_exited_is_read_and_nothing_is_killed() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let p = fake(
+        dir.path(),
+        "echo $$ > '{D}/pid'\n(sleep 0.5; echo fim > '{D}/done') &\nprintf 'ação'\nexit 0",
+    );
+    let c = Cancel::default();
+    let cut = {
+        let (c, dir) = (c.clone(), dir.path().to_path_buf());
+        std::thread::spawn(move || {
+            let pid = pid_in(&dir, "pid");
+            while !exited(&pid) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            c.cancel();
+        })
+    };
+    let r = run_raw(
+        &p,
+        &[],
+        "",
+        Duration::from_secs(5),
+        &c,
+        &isolated_dir().unwrap(),
+        &[],
+    );
+    cut.join().unwrap();
+    assert!(c.cancelled());
+    assert_eq!(r.map(|o| o.stdout).ok().as_deref(), Some("ação"));
+    assert_eq!(
+        fs::read_to_string(dir.path().join("done")).unwrap().trim(),
+        "fim"
+    );
 }

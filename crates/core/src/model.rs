@@ -52,6 +52,9 @@ pub enum StructureFailure {
     ProviderOffline,
     /// Um erro do próprio ibid interrompeu a organização. Não é tentada de novo sozinha.
     Internal,
+    /// A pessoa cancelou a organização na janela. Gravada como palavra nova, como `Internal`.
+    /// Não é tentada de novo sozinha.
+    Cancelled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

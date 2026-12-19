@@ -1,6 +1,9 @@
 use super::timeline::{supersede, two_old_claims};
 use super::*;
-use crate::usecases::{gone, mark_internal, oldest_read, purge, purge_touches, stalled};
+use crate::usecases::{
+    gone, mark_cancelled, mark_internal, oldest_read, purge, purge_touches, retry, retryable,
+    stalled,
+};
 
 #[test]
 fn purge_touches_names_the_replacing_note_and_the_ones_coming_back_once_each() {
@@ -67,6 +70,31 @@ fn mark_internal_leaves_the_note_unorganized_by_an_ibid_error() {
         state(&store, id),
         MessageState::Unstructured(StructureFailure::Internal)
     );
+}
+
+#[test]
+fn mark_cancelled_changes_only_a_note_still_waiting() {
+    let (store, clock) = setup();
+    let id = send(&store, &clock, "migração do banco");
+    block_on(mark_cancelled(&store, &clock, id)).unwrap();
+    let cancelled = MessageState::Unstructured(StructureFailure::Cancelled);
+    assert_eq!(state(&store, id), cancelled);
+    // Já organizada (a resposta chegou primeiro): nada muda.
+    let done = send(&store, &clock, "água viva no #notas");
+    block_on(store.set_message_state(done, MessageState::Structured, clock.now())).unwrap();
+    block_on(mark_cancelled(&store, &clock, done)).unwrap();
+    assert_eq!(state(&store, done), MessageState::Structured);
+}
+
+#[test]
+fn a_cancelled_note_is_retryable_but_never_stalled() {
+    let (store, clock) = setup();
+    let id = send(&store, &clock, "não é só ação");
+    block_on(mark_cancelled(&store, &clock, id)).unwrap();
+    assert_eq!(block_on(retryable(&store, id)), Ok(true));
+    assert_eq!(block_on(stalled(&store, 100)).unwrap(), vec![]);
+    block_on(retry(&store, &clock, id)).unwrap();
+    assert_eq!(state(&store, id), MessageState::Waiting);
 }
 
 #[test]

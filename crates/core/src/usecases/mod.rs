@@ -50,4 +50,4 @@ pub use structure::{
 };
 pub use timeline::{PurgePreview, card_of, purge_preview, timeline};
 pub use undo::{UndoError, redo_message, undo_message};
-pub use upkeep::{gone, mark_internal, oldest_read, purge_touches, stalled};
+pub use upkeep::{gone, mark_cancelled, mark_internal, oldest_read, purge_touches, stalled};

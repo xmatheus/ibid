@@ -1,7 +1,7 @@
 //! Fronteira de processo: sem shell, prompt só por stdin, ambiente e cwd isolados,
 //! tempo limite que mata o grupo de processos inteiro.
 
-use ibid_core::ports::StructurerError;
+use ibid_core::ports::{Cancel, StructurerError};
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
@@ -54,7 +54,15 @@ pub(crate) fn run(
     stdin: &str,
     timeout: Duration,
 ) -> Result<String, StructurerError> {
-    let o = run_raw(program, args, stdin, timeout, &isolated_dir()?, &[])?;
+    let o = run_raw(
+        program,
+        args,
+        stdin,
+        timeout,
+        &Cancel::default(),
+        &isolated_dir()?,
+        &[],
+    )?;
     if o.ok {
         Ok(o.stdout)
     } else {
@@ -68,6 +76,7 @@ pub(crate) fn run_raw(
     args: &[String],
     stdin: &str,
     timeout: Duration,
+    cancel: &Cancel,
     cwd: &Path,
     extra_env: &[(&str, &str)],
 ) -> Result<Output, StructurerError> {
@@ -116,6 +125,11 @@ pub(crate) fn run_raw(
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
+            // Só com o filho ainda rodando (não recolhido): o grupo é o que criamos aqui.
+            Ok(None) if cancel.cancelled() => {
+                kill_group(&mut child);
+                return Err(StructurerError::Cancelled);
+            }
             Ok(None) if Instant::now() >= deadline => return Err(timed_out(&mut child)),
             Ok(None) => thread::sleep(Duration::from_millis(10)),
             Err(e) => return Err(StructurerError::Failed(cap(&e.to_string()))),
