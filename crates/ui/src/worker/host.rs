@@ -135,6 +135,10 @@ pub(super) fn reader<D: Backend>(
                         repos_job(deps, report, seq, job, cancel)
                     }));
                     if done.is_err() {
+                        // Os projetos criados (ou ligados) antes do erro chegam à barra lateral.
+                        if let Ok((inbox, rows)) = block_on(sidebar(deps.store())) {
+                            report(Event::Sidebar(inbox, rows));
+                        }
                         report(Event::Failed(Some(seq), JobError::Panicked));
                     }
                 }
@@ -186,17 +190,35 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
             });
         }
         Job::Link { project, repos } => {
-            let mut not_linked = Vec::new();
+            let (mut not_linked, mut unread, mut read) = (Vec::new(), Vec::new(), 0);
             let total = repos.len();
             for repo in repos {
-                if let Err(e) = block_on(link_and_read(store, &host, clock, project, &repo)) {
-                    not_linked.push((repo, e));
+                match block_on(link_and_read(store, &host, clock, project, &repo)) {
+                    // A ligação fica; o que a leitura não leu é dito (aqui e na linha do GitHub).
+                    Ok(done) => {
+                        read = done.read.len();
+                        unread = done.failed;
+                    }
+                    Err(e) => not_linked.push((repo, e)),
                 }
             }
             if not_linked.len() < total {
                 tell();
             }
-            report(Event::Linked { seq, not_linked });
+            if !unread.is_empty() {
+                let failed: Vec<RepoRef> = unread.iter().map(|(r, _)| r.clone()).collect();
+                let last = block_on(oldest_read(store, &failed)).ok().flatten();
+                report(Event::Host(HostHealth::Failed {
+                    failed: unread.clone(),
+                    of: read + unread.len(),
+                    last,
+                }));
+            }
+            report(Event::Linked {
+                seq,
+                not_linked,
+                unread,
+            });
         }
         _ => {}
     }

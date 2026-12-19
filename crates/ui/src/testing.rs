@@ -295,6 +295,8 @@ pub struct TestHost {
     pub gate: Option<Arc<Mutex<Receiver<()>>>>,
     /// A leitura entra em pânico: um erro do próprio ibid no meio dela.
     pub broken: bool,
+    /// A leitura deste repositório entra em pânico (as outras não).
+    pub break_on: Option<RepoRef>,
     /// Um `gh` falso (script num diretório temporário do teste, achado por caminho explícito):
     /// as leituras vão a ele pelo adaptador de verdade, com a bandeira do trabalhador, depois de
     /// anotadas no `fake`.
@@ -307,6 +309,7 @@ impl TestHost {
             fake: Arc::new(fake),
             gate: None,
             broken: false,
+            break_on: None,
             gh: None,
         }
     }
@@ -318,6 +321,10 @@ impl CodeHost for TestHost {
     }
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
         assert!(!self.broken, "leitura de teste em pânico");
+        assert!(
+            self.break_on.as_ref() != Some(repo),
+            "leitura de teste em pânico neste repositório"
+        );
         let calls = self.fake.open_items(repo).await;
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();

@@ -30,7 +30,7 @@ fn with(store: Arc<MemStore>, host: Option<TestHost>) -> (Worker, Receiver<Event
 }
 
 /// O primeiro evento que `pick` aceita, em até 5 s.
-fn wait<T>(events: &Receiver<Event>, what: &str, pick: impl Fn(Event) -> Option<T>) -> T {
+fn wait<T>(events: &Receiver<Event>, what: &str, mut pick: impl FnMut(Event) -> Option<T>) -> T {
     let until = std::time::Instant::now() + Duration::from_secs(5);
     while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
         if let Ok(ev) = events.recv_timeout(left)
@@ -187,7 +187,9 @@ fn linking_links_and_reads_the_project() {
         })
         .unwrap();
     let (got, not_linked) = wait(&events, "Linked", |e| match e {
-        Event::Linked { seq, not_linked } => Some((seq, not_linked)),
+        Event::Linked {
+            seq, not_linked, ..
+        } => Some((seq, not_linked)),
         _ => None,
     });
     assert_eq!((got, not_linked), (seq, vec![]));
@@ -286,4 +288,98 @@ fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
         }
     }
     assert_eq!(seen, ["Imported", "Host", "Repos"], "na ordem pedida");
+}
+
+// ---- Fix round 1 ----
+
+#[test]
+fn linking_keeps_the_link_and_says_what_was_not_read() {
+    let store = store();
+    let api = project(&store, "api");
+    let r = repo("cooperativa-sul/api");
+    let host = TestHost::new(
+        FakeHost::new()
+            .with_repos(vec![r.clone()])
+            .failing(r.clone(), HostError::Offline),
+    );
+    let (worker, events) = with(store.clone(), Some(host));
+    let seq = worker
+        .send(Job::Link {
+            project: api,
+            repos: vec![r.clone()],
+        })
+        .unwrap();
+    let mut host_told = false;
+    let got = wait(&events, "Linked", |e| match e {
+        Event::Host(HostHealth::Failed { .. }) => {
+            host_told = true;
+            None
+        }
+        Event::Linked {
+            seq,
+            not_linked,
+            unread,
+        } => Some((seq, not_linked, unread)),
+        _ => None,
+    });
+    assert_eq!(got, (seq, vec![], vec![(r.clone(), HostError::Offline)]));
+    assert!(host_told, "a linha do GitHub diz que não leu");
+    assert_eq!(
+        block_on(store.repos_of_project(api)).unwrap(),
+        std::slice::from_ref(&r),
+        "a ligação fica"
+    );
+}
+
+#[test]
+fn linking_to_a_project_that_is_gone_says_so() {
+    let store = store();
+    let r = repo("cooperativa-sul/api");
+    let host = TestHost::new(FakeHost::new().with_repos(vec![r.clone()]));
+    let (worker, events) = with(store.clone(), Some(host));
+    let gone = EntityId::new(chrono::Utc::now());
+    let seq = worker
+        .send(Job::Link {
+            project: gone,
+            repos: vec![r.clone()],
+        })
+        .unwrap();
+    let got = wait(&events, "Linked", |e| match e {
+        Event::Linked {
+            seq, not_linked, ..
+        } => Some((seq, not_linked)),
+        _ => None,
+    });
+    assert_eq!(
+        got,
+        (
+            seq,
+            vec![(
+                r,
+                ImportError::Repo(ibid_core::usecases::RepoError::NotAProject)
+            )]
+        )
+    );
+}
+
+#[test]
+fn an_import_that_breaks_after_making_one_shows_it_in_the_sidebar() {
+    let store = store();
+    let a = repo("cooperativa-sul/reforma-da-sede");
+    let b = repo("cooperativa-sul/migracao");
+    let mut host = TestHost::new(FakeHost::new().with_repos(vec![a.clone(), b.clone()]));
+    host.break_on = Some(b.clone());
+    let (worker, events) = with(store.clone(), Some(host));
+    let seq = worker.send(Job::Import(vec![a, b])).unwrap();
+    let mut sidebar = false;
+    let got = wait(&events, "Failed", |e| match e {
+        Event::Sidebar(_, rows) => {
+            sidebar |= rows.iter().any(|r| r.name == "reforma-da-sede");
+            None
+        }
+        Event::Failed(Some(s), JobError::Panicked) => Some(s),
+        _ => None,
+    });
+    assert_eq!(got, seq);
+    assert!(sidebar, "o criado antes do erro chega à barra lateral");
 }

@@ -1296,8 +1296,8 @@ pub fn repo_rows(api: Option<ibid_core::ids::EntityId>) -> Vec<ibid_core::usecas
             }),
         ),
         ("cooperativa-sul/relatorios-conselho", None),
-        ("cooperativa-sul-filiais/importador-nfe-pelotas", None),
-        ("cooperativa-sul-filiais/importador-nfe-rio-grande", None),
+        ("cooperativa-sul-filiais/emissor-nfe-pelotas", None),
+        ("cooperativa-sul-filiais/emissor-nfe-rio-grande", None),
         ("joaopedro-coop/dotfiles", None),
         (
             "joaopedro-coop/tcc-sistemas-de-informacao-2019-versao-final-de-verdade",

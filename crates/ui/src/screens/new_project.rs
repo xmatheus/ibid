@@ -78,6 +78,8 @@ pub struct NewProject {
     pub not_made: Vec<(RepoRef, ImportError)>,
     /// O último pedido de criar quebrou no meio (um erro do ibid).
     pub broke: bool,
+    /// Ligados no último pedido, mas a leitura destes não deu (a ligação fica).
+    pub unread: Vec<(RepoRef, HostError)>,
     /// Quem tinha o foco ao abrir: volta para ele ao fechar.
     pub back_to: Option<String>,
 }
@@ -100,6 +102,7 @@ impl NewProject {
             creating: None,
             not_made: Vec::new(),
             broke: false,
+            unread: Vec::new(),
             back_to,
         }
     }
@@ -164,7 +167,11 @@ pub fn open(s: &mut State, tx: &mut Tx, purpose: Purpose) {
     }
     // Uma camada por vez: a lista de projetos de um item fecha (ela prende teclas e cliques).
     s.picker = None;
-    let back_to = tx.focused().map(str::to_owned);
+    // Aberto da busca: o campo dela some; o foco volta a quem abriu a busca.
+    let back_to = tx
+        .focused()
+        .filter(|k| !k.starts_with("palette"))
+        .map(str::to_owned);
     let link = matches!(purpose, Purpose::Link { .. });
     let mut n = NewProject::new(purpose, back_to);
     if link {
@@ -223,7 +230,9 @@ pub fn ask(s: &mut State) {
 }
 
 /// Troca de jeito; a lista é pedida na primeira vez que a pessoa escolhe o segundo.
-pub fn switch(s: &mut State, way: Way) {
+/// As teclas da lista (↑ ↓, Espaço, `Ctrl ↵`) ficam no filtro: com a lista lida, ele recebe o
+/// foco; antes, quando ela chegar (`listed`).
+pub fn switch(s: &mut State, tx: &mut Tx, way: Way) {
     let Some(n) = &mut s.new_project else {
         return;
     };
@@ -231,9 +240,14 @@ pub fn switch(s: &mut State, way: Way) {
         return;
     }
     n.way = way;
-    let first = way == Way::FromRepos && n.repos.is_none();
-    if first {
-        ask(s);
+    match way {
+        Way::FromRepos if n.repos.is_none() => ask(s),
+        Way::FromRepos => {
+            if matches!(n.repos, Some(Repos::Listed(_))) {
+                tx.focus_when_shown(FILTER, false);
+            }
+        }
+        Way::ByHand => tx.focus_when_shown(NAME, false),
     }
 }
 
@@ -296,6 +310,15 @@ pub fn toggle(n: &mut NewProject, repo: &RepoRef) {
     }
 }
 
+/// Um clique na linha: ela passa a ser a escolhida e é marcada ou desmarcada.
+pub fn press_row(n: &mut NewProject, i: usize, repo: &RepoRef) {
+    if n.creating.is_some() {
+        return;
+    }
+    n.selected = i;
+    toggle(n, repo);
+}
+
 /// ↑ ↓: a próxima linha que pode ser marcada; as tomadas não são paradas.
 fn step(n: &mut NewProject, down: bool) -> Option<usize> {
     let shown: Vec<bool> = visible(n)
@@ -345,6 +368,7 @@ pub fn create(s: &mut State) {
         n.creating = Some(seq);
         n.broke = false;
         n.not_made.clear();
+        n.unread.clear();
         if n.way == Way::ByHand {
             n.name.focused = false;
         }
@@ -353,7 +377,8 @@ pub fn create(s: &mut State) {
 }
 
 /// A lista (ou, sem `gh`, a resposta de criar ou ligar) chegou.
-pub fn listed(s: &mut State, seq: Seq, r: Result<Vec<RepoRow>, ReposError>) {
+pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, ReposError>) {
+    let tr = crate::i18n::T(s.lang);
     s.new_project_asks.remove(&seq);
     let wall = s.chat.shell.wall;
     let Some(n) = &mut s.new_project else {
@@ -381,6 +406,10 @@ pub fn listed(s: &mut State, seq: Seq, r: Result<Vec<RepoRow>, ReposError>) {
             .map(|r| r.repo.clone())
             .collect();
         n.marked.retain(|r| ok.contains(r));
+        tx.announce(tr.repos_n(rows.len()), rune::LiveRegion::Polite);
+        if n.way == Way::FromRepos {
+            tx.focus_when_shown(FILTER, false);
+        }
     }
     n.selected = first_markable(n);
 }
@@ -395,10 +424,15 @@ pub fn imported(
     not_made: Vec<(RepoRef, ImportError)>,
 ) {
     s.new_project_asks.remove(&seq);
+    let tr = crate::i18n::T(s.lang);
     let Some(n) = s.new_project.as_mut().filter(|n| n.creating == Some(seq)) else {
         return;
     };
     n.creating = None;
+    tx.announce(
+        tr.made_summary(made.len(), not_made.len()),
+        rune::LiveRegion::Polite,
+    );
     if not_made.is_empty() && !made.is_empty() {
         s.new_project = None;
         go(s, tx, Dest::Project(made[0].0));
@@ -417,22 +451,42 @@ pub fn imported(
         }
     }
     n.marked.retain(|r| not_made.iter().any(|(m, _)| m == r));
+    // Todos pela conta do `gh`: a lista diz como entrar, como quando ela não vem.
+    let no_account = not_made
+        .iter()
+        .all(|(_, e)| *e == ImportError::Read(HostError::Unavailable));
+    if no_account && made.is_empty() {
+        n.repos = Some(Repos::NoAccount);
+        n.not_made.clear();
+        return;
+    }
     n.not_made = not_made;
     n.selected = first_markable(n);
 }
 
 /// Ligados: todos → fecha e a página é pedida de novo; senão fica, como em `imported`.
-pub fn linked(s: &mut State, tx: &mut Tx, seq: Seq, not_linked: Vec<(RepoRef, ImportError)>) {
+pub fn linked(
+    s: &mut State,
+    tx: &mut Tx,
+    seq: Seq,
+    not_linked: Vec<(RepoRef, ImportError)>,
+    unread: Vec<(RepoRef, HostError)>,
+) {
     s.new_project_asks.remove(&seq);
     let Some(n) = s.new_project.as_mut().filter(|n| n.creating == Some(seq)) else {
         return;
     };
     n.creating = None;
-    if not_linked.is_empty() {
+    if not_linked.is_empty() && unread.is_empty() {
         close(s, tx);
         crate::screens::project::refresh(s);
         return;
     }
+    // Algo foi ligado: a página do projeto mostra a ligação já.
+    crate::screens::project::refresh(s);
+    let Some(n) = &mut s.new_project else {
+        return;
+    };
     if let Some(Repos::Listed(rows)) = &mut n.repos {
         for row in rows.iter_mut() {
             let done =
@@ -444,6 +498,7 @@ pub fn linked(s: &mut State, tx: &mut Tx, seq: Seq, not_linked: Vec<(RepoRef, Im
     }
     n.marked.retain(|r| not_linked.iter().any(|(m, _)| m == r));
     n.not_made = not_linked;
+    n.unread = unread;
     n.selected = first_markable(n);
 }
 
@@ -519,7 +574,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             } else {
                 Way::FromRepos
             };
-            switch(s, way);
+            switch(s, tx, way);
             true
         }
         Key::Up | Key::Down if plain && on(FILTER) => {

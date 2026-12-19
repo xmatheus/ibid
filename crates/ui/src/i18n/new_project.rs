@@ -46,6 +46,11 @@ strings! {
     hint_mark: "marcar", "mark";
     hint_create: "criar", "create";
     hint_link: "ligar", "link";
+    same_name_taken:
+        "Já existe um projeto com o mesmo nome.",
+        "A project with the same name already exists.";
+    linked_unread: "Ligado, ainda não lido", "Linked, not read yet";
+    db_no_answer: "O banco de notas não respondeu.", "The notes database did not respond.";
 }
 
 impl T {
@@ -170,6 +175,92 @@ impl T {
     /// «{repo}: {motivo}» na linha do que não foi criado ou ligado.
     pub fn repo_why(&self, repo: &str, why: &str) -> String {
         format!("{repo}: {why}")
+    }
+
+    /// A etiqueta do bloco de um motivo: «Não criado», «Não criados (6)».
+    pub fn not_created_n(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Não criado".into(),
+            (Lang::Pt, n) => format!("Não criados ({n})"),
+            (Lang::En, 1) => "Not created".into(),
+            (Lang::En, n) => format!("Not created ({n})"),
+        }
+    }
+
+    pub fn not_linked_n(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Não ligado".into(),
+            (Lang::Pt, n) => format!("Não ligados ({n})"),
+            (Lang::En, 1) => "Not linked".into(),
+            (Lang::En, n) => format!("Not linked ({n})"),
+        }
+    }
+
+    /// O sujeito da frase de leitura num bloco: os nomes já estão na linha de cima.
+    pub fn these_repos(&self, n: usize) -> &'static str {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "este repositório",
+            (Lang::Pt, _) => "estes repositórios",
+            (Lang::En, 1) => "this repository",
+            (Lang::En, _) => "these repositories",
+        }
+    }
+
+    /// Não achado, dentro de «Novo projeto»: nada foi criado, então só o que houve.
+    pub fn repos_not_found(&self, n: usize) -> &'static str {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Este repositório não foi encontrado ou a conta não tem acesso.",
+            (Lang::Pt, _) => {
+                "Estes repositórios não foram encontrados ou a conta não tem acesso a eles."
+            }
+            (Lang::En, 1) => "This repository was not found or the account has no access.",
+            (Lang::En, _) => {
+                "These repositories were not found or the account has no access to them."
+            }
+        }
+    }
+
+    /// Mudou de nome, dentro de «Novo projeto»: o nome novo está (ou estará) na lista.
+    pub fn renamed_mark(&self, now: &str) -> String {
+        match self.0 {
+            Lang::Pt => {
+                format!("Este repositório mudou de nome para {now}. Marque {now} na lista.")
+            }
+            Lang::En => format!("This repository was renamed to {now}. Mark {now} in the list."),
+        }
+    }
+
+    /// Por que os `n` repositórios de um bloco não viraram projeto (ou não foram ligados).
+    pub fn fail_why(&self, e: &ibid_core::usecases::ImportError, n: usize) -> String {
+        use ibid_core::ports::HostError;
+        use ibid_core::usecases::{ImportError, RepoError};
+        match e {
+            ImportError::NameTaken | ImportError::Repo(RepoError::NameTaken) => {
+                self.same_name_taken().into()
+            }
+            ImportError::Read(HostError::NotFound) => self.repos_not_found(n).into(),
+            ImportError::Read(HostError::Renamed { now }) => self.renamed_mark(now),
+            ImportError::Read(e) => self.host_sentence(self.these_repos(n), e),
+            // Ligar a um projeto apagado entre abrir o diálogo e ligar.
+            ImportError::Repo(RepoError::NotAProject) => self.project_gone().into(),
+            ImportError::Repo(RepoError::Store(_)) => self.db_no_answer().into(),
+        }
+    }
+
+    /// Para o leitor de tela, quando a resposta de criar chega.
+    pub fn made_summary(&self, made: usize, not: usize) -> String {
+        let made_s = match (self.0, made) {
+            (Lang::Pt, 1) => "1 projeto criado".to_owned(),
+            (Lang::Pt, m) => format!("{m} projetos criados"),
+            (Lang::En, 1) => "1 project created".to_owned(),
+            (Lang::En, m) => format!("{m} projects created"),
+        };
+        match (self.0, not) {
+            (_, 0) => made_s,
+            (Lang::Pt, 1) => format!("{made_s}, 1 não criado"),
+            (Lang::Pt, k) => format!("{made_s}, {k} não criados"),
+            (Lang::En, k) => format!("{made_s}, {k} not created"),
+        }
     }
 }
 

@@ -16,7 +16,7 @@ use crate::testing::{chat_state, el, press, rt_sized, text_of};
 use crate::theme::size::MIN_WINDOW;
 
 /// A cena `name` em `lang`, numa janela de `size`.
-fn scene(name: &str, lang: Lang, size: (f32, f32), dark: bool) -> Runtime<State> {
+pub(crate) fn scene(name: &str, lang: Lang, size: (f32, f32), dark: bool) -> Runtime<State> {
     let (_, apply) = SCENES
         .iter()
         .find(|(n, _)| *n == name)
@@ -411,6 +411,8 @@ fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
         || key == "item-origin-text"
         // O nome de um projeto na lista de «Mover», ao lado de «está aqui».
         || (parent.starts_with("picker-opt-") && e.truncate)
+        // Num bloco do que não deu, os nomes numa linha, com reticências.
+        || (key.starts_with("np-fail-") && key.ends_with("-names") && e.truncate)
 }
 
 /// O texto cortado de `rt`: com reticências, mais largo ou mais alto que a própria caixa, fora de
@@ -1196,7 +1198,7 @@ fn novo_projeto_01_the_dialog_and_its_states() {
                 "np-chosen",
                 "np-create-cap",
             ],
-            &["np-state", "np-name", "np-not-made"],
+            &["np-state", "np-name", "np-fails"],
         ),
         (
             "novo-projeto-escolhidos",
@@ -1224,10 +1226,28 @@ fn novo_projeto_01_the_dialog_and_its_states() {
             &["np-login", "np-row-0"],
         ),
         (
+            "novo-projeto-falhas-6",
+            &[
+                "np-fails",
+                "np-fail-0",
+                "np-fail-1",
+                "np-fail-2",
+                "np-list",
+                "np-foot",
+            ],
+            &["np-fail-3", "np-state"],
+        ),
+        (
+            "novo-projeto-falhas-30",
+            &["np-fails", "np-fail-0", "np-fail-2", "np-list", "np-foot"],
+            &["np-fail-3", "np-state"],
+        ),
+        (
             "novo-projeto-parcial",
             &[
-                "np-not-made-0",
-                "np-not-made-0-why",
+                "np-fail-0",
+                "np-fail-0-names",
+                "np-fail-0-why",
                 "np-row-1-meta",
                 "np-row-4-on",
             ],

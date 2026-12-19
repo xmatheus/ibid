@@ -275,6 +275,8 @@ pub enum Event {
     Linked {
         seq: Seq,
         not_linked: Vec<(RepoRef, ImportError)>,
+        /// Ligados, mas a leitura de cada um destes não deu (a ligação fica).
+        unread: Vec<(RepoRef, HostError)>,
     },
     /// O painel do item do pedido; `None` se o item não existe mais (a nota foi apagada).
     Item(Seq, Option<Box<ItemPage>>),

@@ -2,7 +2,9 @@
 //! `dono/nome`, e o estado da lista quando ela não veio. Desenha no máximo `SHOWN` linhas: o
 //! filtro (local) acha as outras.
 
-use ibid_core::usecases::{ImportError, RepoError, RepoRow, Taken};
+use ibid_core::host::RepoRef;
+use ibid_core::ports::HostError;
+use ibid_core::usecases::{ImportError, RepoRow, Taken};
 use rune::{El, ScrollSpec, Tx, col, icon, row, text, text_input};
 
 use super::super::button::Button;
@@ -31,36 +33,8 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
             .wrap()
             .mb(space::S8),
     );
-    let tag = match n.purpose {
-        Purpose::Create => tr.not_created(),
-        Purpose::Link { .. } => tr.not_linked(),
-    };
-    for (i, (repo, e)) in n.not_made.iter().enumerate() {
-        let repo = repo.to_string();
-        let why = match e {
-            ImportError::NameTaken | ImportError::Repo(RepoError::NameTaken) => {
-                tr.name_in_use().to_owned()
-            }
-            ImportError::Read(e) => tr.host_sentence(&repo, e),
-            // Ligar a um projeto apagado entre abrir o diálogo e ligar.
-            ImportError::Repo(RepoError::NotAProject) => tr.project_gone().to_owned(),
-            ImportError::Repo(RepoError::Store(_)) => tr.create_no_answer().to_owned(),
-        };
-        let key = format!("np-not-made-{i}");
-        body = body.child(
-            error_row(
-                t,
-                &key,
-                tag,
-                text(tr.repo_why(&repo, &why))
-                    .key(format!("{key}-why"))
-                    .font(type_::SMALL)
-                    .color(t.text_muted)
-                    .wrap(),
-                None,
-            )
-            .mb(space::S8),
-        );
+    if let Some(box_) = failures(s, n, t, tr) {
+        body = body.child(box_);
     }
     let listed = match &n.repos {
         Some(Repos::Listed(rows)) => Some(rows),
@@ -179,6 +153,116 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
     body
 }
 
+/// O que não deu no último pedido, numa caixa que rola sobre a lista: um bloco por motivo
+/// («Não criados (6)», os nomes numa linha, a frase uma vez, o comando com «Copiar»); os
+/// ligados e não lidos; um erro do ibid. A lista guarda a altura mínima e o pé fica à vista.
+fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
+    let copied = s.copied.as_ref();
+    let mut groups: Vec<(&ImportError, Vec<&RepoRef>)> = Vec::new();
+    for (repo, e) in &n.not_made {
+        match groups.iter_mut().find(|(g, _)| *g == e) {
+            Some((_, repos)) => repos.push(repo),
+            None => groups.push((e, vec![repo])),
+        }
+    }
+    let mut unread: Vec<(&HostError, Vec<&RepoRef>)> = Vec::new();
+    for (repo, e) in &n.unread {
+        match unread.iter_mut().find(|(g, _)| *g == e) {
+            Some((_, repos)) => repos.push(repo),
+            None => unread.push((e, vec![repo])),
+        }
+    }
+    let block = |key: String, tag: String, repos: &[&RepoRef], why: String| {
+        let names = repos
+            .iter()
+            .map(|r| r.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let body = col()
+            .w_full()
+            .min_w(0.0)
+            .gap(space::S4)
+            .child(
+                text(names)
+                    .key(format!("{key}-names"))
+                    .font(type_::MONO)
+                    .color(t.text)
+                    .min_w(0.0)
+                    .truncate(),
+            )
+            .child(
+                with_commands(&why)
+                    .key(format!("{key}-why"))
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .wrap(),
+            )
+            .children(command_copies(t, tr, copied, &format!("{key}-cmd"), &why));
+        error_row(t, &key, &tag, body, None)
+    };
+    let mut blocks: Vec<El> = Vec::new();
+    for (g, (e, repos)) in groups.iter().enumerate() {
+        let tag = match n.purpose {
+            Purpose::Create => tr.not_created_n(repos.len()),
+            Purpose::Link { .. } => tr.not_linked_n(repos.len()),
+        };
+        blocks.push(block(
+            format!("np-fail-{g}"),
+            tag,
+            repos,
+            tr.fail_why(e, repos.len()),
+        ));
+    }
+    for (g, (e, repos)) in unread.iter().enumerate() {
+        let key = if g == 0 {
+            "np-unread".to_owned()
+        } else {
+            format!("np-unread-{g}")
+        };
+        blocks.push(block(
+            key,
+            tr.linked_unread().into(),
+            repos,
+            tr.host_sentence(tr.these_repos(repos.len()), e),
+        ));
+    }
+    if n.broke {
+        let tag = match n.purpose {
+            Purpose::Create => tr.not_created(),
+            Purpose::Link { .. } => tr.not_linked(),
+        };
+        blocks.push(error_row(
+            t,
+            "np-error",
+            tag,
+            text(tr.internal_error())
+                .key("np-error-why")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .wrap(),
+            None,
+        ));
+    }
+    if blocks.is_empty() {
+        return None;
+    }
+    Some(
+        col()
+            .key("np-fails")
+            .w_full()
+            .max_h(size::FAILS)
+            .min_h(0.0)
+            .shrink()
+            .gap(space::S8)
+            .mb(space::S8)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .scroll_edge_fade(space::S16)
+            .children(blocks),
+    )
+}
+
 /// `.pick .state`: no meio da lista, cinza, com o que fazer.
 fn state(_t: &Theme) -> El {
     col()
@@ -279,7 +363,14 @@ fn not_listed(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
 fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T) -> El {
     let key = row_key(i);
     let markable = n.markable(r);
-    let on = !markable || n.marked.contains(&r.repo);
+    // Marcado: escolhido agora, ou já ligado. O de mesmo nome de um projeto (ou o reservado) não
+    // está ligado a nada: fica sem visto.
+    let linked = matches!(r.taken, Some(Taken::Here | Taken::Linked));
+    let on = if markable {
+        n.marked.contains(&r.repo)
+    } else {
+        linked
+    };
     let name = r.repo.to_string();
     // A caixa (`.check`): 16, com o visto; travada, no cinza.
     let mut check = row()
@@ -316,6 +407,7 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
         .key(key.clone())
         .role("checkbox")
         .label(name.clone())
+        .checked(on)
         .h(size::ROW)
         .px(space::S8)
         .mb(space::S4)
@@ -363,7 +455,7 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
     let repo = r.repo.clone();
     line.on_press(move |s: &mut State| {
         if let Some(n) = &mut s.new_project {
-            new_project::toggle(n, &repo);
+            new_project::press_row(n, i, &repo);
         }
     })
 }

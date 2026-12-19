@@ -181,6 +181,10 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("novo-projeto-parcial", novo_projeto_parcial),
     #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-falhas-6", novo_projeto_falhas_6),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-falhas-30", novo_projeto_falhas_30),
+    #[cfg(any(test, feature = "scenes"))]
     ("ligar-repositorios", ligar_repositorios),
     #[cfg(any(test, feature = "scenes"))]
     ("item", item::item),
@@ -1477,7 +1481,7 @@ fn novo_projeto_escolhidos(s: &mut State) {
     novo_projeto_github(s);
     let n = s.new_project.as_mut().expect("o diálogo");
     n.marked.push(
-        "cooperativa-sul-filiais/importador-nfe-pelotas"
+        "cooperativa-sul-filiais/emissor-nfe-pelotas"
             .parse()
             .expect("repositório"),
     );
@@ -1553,4 +1557,41 @@ fn ligar_repositorios(s: &mut State) {
     n.selected = 4;
     n.repos = Some(Repos::Listed(rows));
     s.new_project = Some(n);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `n` escolhidos que não viraram projeto, por três motivos: um bloco por motivo.
+fn novo_projeto_falhas(s: &mut State, n: usize) {
+    use ibid_core::ports::HostError;
+    use ibid_core::usecases::ImportError;
+    novo_projeto_github(s);
+    let nm = s.new_project.as_mut().expect("o diálogo");
+    let Some(crate::screens::new_project::Repos::Listed(rows)) = &nm.repos else {
+        return;
+    };
+    let failed: Vec<_> = rows[11..11 + n]
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let e = match i % 3 {
+                0 => ImportError::NameTaken,
+                1 => ImportError::Read(HostError::Offline),
+                _ => ImportError::Read(HostError::CannotRun),
+            };
+            (r.repo.clone(), e)
+        })
+        .collect();
+    nm.marked = failed.iter().map(|(r, _)| r.clone()).collect();
+    nm.not_made = failed;
+    nm.selected = 11;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto_falhas_6(s: &mut State) {
+    novo_projeto_falhas(s, 6);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto_falhas_30(s: &mut State) {
+    novo_projeto_falhas(s, 30);
 }

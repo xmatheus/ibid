@@ -312,8 +312,13 @@ pub fn pick(s: &mut State, tx: &mut Tx, i: usize) {
 pub fn choose(s: &mut State, tx: &mut Tx, row: Row) {
     match row {
         Row::Go(dest, _) => {
+            // «Novo projeto» abre por cima: fechado, ele devolve o foco a quem abriu a busca.
+            let opener = s.palette.as_ref().and_then(|p| p.back_to.clone());
             close(s, tx);
             go(s, tx, dest);
+            if let Some(n) = &mut s.new_project {
+                n.back_to = opener;
+            }
         }
         Row::Project(id, name) | Row::Recent(Recent::Project(id, name)) => {
             remember(s, Recent::Project(id, name));

@@ -1184,13 +1184,15 @@ mod tests {
     const FORBIDDEN: &[&str] = &[
         "atualiz",
         "sincroniz",
+        "sincronizar",
+        "importar",
         "afirmaç",
         "estrutur",
         "caixa de entrada",
     ];
 
     /// O mesmo em inglês: o GitHub só é lido, nada sugere que o ibid escreve lá.
-    const FORBIDDEN_EN: &[&str] = &["sync", "refresh", "updat", "upload", "push"];
+    const FORBIDDEN_EN: &[&str] = &["sync", "refresh", "updat", "upload", "push", "import"];
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let vars: Vec<(String, String)> = vars

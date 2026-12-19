@@ -92,7 +92,7 @@ fn ways(n: &NewProject, t: &Theme, tr: &T) -> El {
         if busy {
             o
         } else {
-            o.on_press(move |s: &mut State| switch(s, way))
+            o.on_press(move |s: &mut State, tx: &mut Tx| switch(s, tx, way))
         }
     };
     row()

@@ -136,6 +136,8 @@ mod tests {
                 "novo-projeto-sem-conta",
                 "novo-projeto-falhou",
                 "novo-projeto-parcial",
+                "novo-projeto-falhas-6",
+                "novo-projeto-falhas-30",
                 "ligar-repositorios",
                 "item",
                 "item-estreita",

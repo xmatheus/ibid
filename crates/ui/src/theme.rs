@@ -171,6 +171,8 @@ pub mod size {
     pub const PICK_LIST: f32 = 320.0;
     /// `.seg { height: 40px }`: o controle dos dois jeitos de «Novo projeto».
     pub const SEG: f32 = 40.0;
+    /// A caixa do que não deu em «Novo projeto»: rola depois disto, e a lista fica à vista.
+    pub const FAILS: f32 = 120.0;
     /// `.popup.is-palette .filter { height: 48px }`: o campo da busca.
     pub const PALETTE_FILTER: f32 = 48.0;
     /// `.popup.is-palette .list.is-scroll { max-height: 416px }`.
