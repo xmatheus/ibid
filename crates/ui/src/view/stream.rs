@@ -3,9 +3,10 @@
 use chrono::NaiveDate;
 use ibid_core::card::Card;
 use ibid_core::model::MessageState;
-use rune::{El, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use super::message::{self, with_chat};
+use super::parts::{Button, Size};
 use crate::i18n::T;
 use crate::icons;
 use crate::load::add_older;
@@ -108,30 +109,16 @@ fn divider(t: &Theme, tr: &T, day: NaiveDate, today: NaiveDate) -> El {
         .child(rule())
 }
 
-/// `.btn.bordered.jump`: volta ao fim do fluxo.
+/// `.btn.bordered.jump`: volta ao fim do fluxo; redondo, com sombra e 8 antes da seta.
 fn jump(t: &Theme, tr: &T) -> El {
-    row()
-        .key("jump")
-        .role("button")
-        .label(tr.jump_latest())
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-        .h(size::CONTROL)
-        .py(0.0)
-        .pl(space::S8)
-        .pr(space::S16)
-        .gap(space::S8)
-        .items_center()
-        .radius(radius::FULL)
-        .fill(t.surface)
-        .border(size::STROKE, t.border)
-        .hover_border(t.border_hover)
-        .press_fill(t.fill_1)
-        .shadow(shadow::Y, shadow::BLUR, t.shadow)
-        .child(icon(&icons::ARROW_DOWN, size::ICON).color(t.text))
-        .child(text(tr.jump_latest()).font(type_::SMALL).color(t.text))
+    Button::new("jump", tr.jump_latest())
+        .size(Size::Md)
+        .icon(&icons::ARROW_DOWN)
         .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_to_bottom("stream"))
+        .el(t)
+        .pl(space::S8)
+        .radius(radius::FULL)
+        .shadow(shadow::Y, shadow::BLUR, t.shadow)
 }
 
 /// As mensagens anteriores chegaram (o trabalhador chama isto): entram no topo, e a mensagem

@@ -3,7 +3,7 @@
 
 use rune::{El, col, icon, row, text};
 
-use super::parts::{button_sm, button_sm_disabled};
+use super::parts::{Button, command};
 use crate::health::{Banner, banner};
 use crate::i18n::T;
 use crate::icons;
@@ -45,13 +45,6 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
             .font(type_::SMALL)
             .color(t.text_muted)
     };
-    let mono = |key: &str, s: &str| {
-        text(s.to_owned())
-            .key(key)
-            .font(type_::MONO)
-            .color(t.text)
-            .selectable(true)
-    };
     let line = || row().gap(space::S8).items_baseline().flex_wrap();
     // Ainda não há tela de ajustes: o comando que resolve, para copiar.
     match &which {
@@ -59,7 +52,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
             body = body.child(
                 line()
                     .child(small("banner-hint", tr.configure_hint()))
-                    .child(mono("banner-command", tr.configure_command())),
+                    .child(command(t, "banner-command", tr.configure_command())),
             );
         }
         // O programa é procurado de novo a cada volta de organizar (uma nota nova ou o pedido de
@@ -72,9 +65,9 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
             body = body.child(
                 line()
                     .child(small("banner-hint", &format!("{}:", tr.login_hint())))
-                    .child(mono("banner-command", "claude"))
+                    .child(command(t, "banner-command", "claude"))
                     .child(small("banner-then", tr.login_then()))
-                    .child(mono("banner-login", "/login")),
+                    .child(command(t, "banner-login", "/login")),
             );
         }
         _ => {}
@@ -101,11 +94,12 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
                     .color(t.text_muted),
             );
         }
-        bar = bar.child(if chat.shell.retrying.is_some() {
-            button_sm_disabled(t, "banner-retry", tr.try_now())
-        } else {
-            button_sm(t, "banner-retry", tr.try_now()).on_press(try_now)
-        });
+        bar = bar.child(
+            Button::new("banner-retry", tr.try_now())
+                .disabled(chat.shell.retrying.is_some())
+                .on_press(try_now)
+                .el(t),
+        );
     }
     Some(bar)
 }

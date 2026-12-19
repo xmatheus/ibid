@@ -2,11 +2,11 @@
 //! destrutiva do app, feita só pelo botão destrutivo do diálogo.
 
 use ibid_core::ids::MessageId;
-use rune::{Align, El, Side, Tx, col, el, icon, row, text};
+use rune::{Align, El, Side, Tx, col, row, text};
 
 use super::actions::{busy, store_why};
 use super::message::{act, with_chat};
-use super::parts::{Button, Tag, button, button_sm, strong, tag};
+use super::parts::{Button, Kind, Size, error_row, icon_button, scrim, strong};
 use crate::i18n::T;
 use crate::icons;
 use crate::state::{Chat, PurgeDialog, State};
@@ -19,29 +19,15 @@ fn more_key(id: MessageId) -> String {
 
 /// O botão "mais" de uma mensagem, sob a hora: abre o menu, também pelo teclado.
 pub(crate) fn more(t: &Theme, tr: &T, id: MessageId) -> El {
-    row()
-        .key(more_key(id))
-        .role("button")
-        .label(tr.more_actions())
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-        .w(size::CONTROL_SM)
-        .h(size::CONTROL_SM)
-        .radius(radius::MD)
-        .center()
-        .hover_fill(t.tint_hover)
-        .press_fill(t.tint_pressed)
-        .child(icon(&icons::MORE, size::ICON).color(t.text_muted))
-        .on_press(move |s: &mut State| {
-            with_chat(s, |c| {
-                c.stream.menu = if c.stream.menu == Some(id) {
-                    None
-                } else {
-                    Some(id)
-                }
-            });
-        })
+    icon_button(t, &more_key(id), &icons::MORE, tr.more_actions()).on_press(move |s: &mut State| {
+        with_chat(s, |c| {
+            c.stream.menu = if c.stream.menu == Some(id) {
+                None
+            } else {
+                Some(id)
+            }
+        });
+    })
 }
 
 /// O menu aberto abaixo do "mais", com "Apagar para sempre…" já em foco; Esc ou um clique fora
@@ -120,7 +106,7 @@ fn close(s: &mut State) {
 
 /// O diálogo sobre a janela inteira: o véu e o painel de 384 no meio. Abre com o foco em
 /// "Cancelar" (Enter nunca apaga); Esc cancela; só o botão destrutivo apaga.
-pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> Vec<El> {
+pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> El {
     let id = d.id;
     let body = match &d.preview {
         Some(p) => {
@@ -134,43 +120,16 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> Vec<El>
         None => tr.purge_reading().to_owned(),
     };
     let busy = busy(chat, id);
-    let confirm = row()
-        .key("purge-confirm")
-        .role("button")
-        .label(tr.purge_confirm())
-        .h(size::CONTROL)
-        .px(space::S16)
-        .radius(radius::MD)
-        .items_center()
-        .fill(t.surface);
     // `.btn.danger`: borda neutra, texto vermelho; desabilitado até a prévia chegar e enquanto
     // apaga (um segundo aperto não apaga de novo).
-    let confirm = if d.preview.is_none() || busy {
-        confirm
-            .disabled(true)
-            .border(size::STROKE, t.divider)
-            .child(
-                text(tr.purge_confirm())
-                    .font(type_::SMALL)
-                    .color(t.text_disabled),
-            )
-    } else {
-        confirm
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-            .border(size::STROKE, t.border)
-            .hover_border(t.border_hover)
-            .press_fill(t.fill_1)
-            .child(
-                text(tr.purge_confirm())
-                    .font(type_::SMALL)
-                    .color(t.danger_text),
-            )
-            .on_press(move |s: &mut State| {
-                act(s, id, Job::Purge(id));
-            })
-    };
+    let confirm = Button::new("purge-confirm", tr.purge_confirm())
+        .kind(Kind::Danger)
+        .size(Size::Md)
+        .disabled(d.preview.is_none() || busy)
+        .on_press(move |s: &mut State| {
+            act(s, id, Job::Purge(id));
+        })
+        .el(t);
     let mut panel = col()
         .key("purge-dialog")
         .role("alertdialog")
@@ -220,8 +179,9 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> Vec<El>
                             .wrap(),
                     )
                     .child(
-                        button_sm(t, "purge-retry", tr.try_again())
-                            .on_press(move |s: &mut State| read_again(s, id)),
+                        Button::new("purge-retry", tr.try_again())
+                            .on_press(move |s: &mut State| read_again(s, id))
+                            .el(t),
                     ),
             );
         }
@@ -234,21 +194,19 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> Vec<El>
                 _ => tr.purge_no_answer().to_owned(),
             };
             panel = panel.child(
-                row()
-                    .key("purge-error-row")
-                    .mt(space::S8)
-                    .gap(space::S8)
-                    .items_center()
-                    .flex_wrap()
-                    .child(tag(t, Tag::Danger, "purge-error", tr.not_purged().into()))
-                    .child(
-                        text(why)
-                            .key("purge-error-why")
-                            .font(type_::SMALL)
-                            .color(t.text_muted)
-                            .min_w(0.0)
-                            .wrap(),
-                    ),
+                error_row(
+                    t,
+                    "purge-error",
+                    tr.not_purged(),
+                    text(why)
+                        .key("purge-error-why")
+                        .font(type_::SMALL)
+                        .color(t.text_muted)
+                        .wrap(),
+                    None,
+                )
+                .key("purge-error-row")
+                .mt(space::S8),
             );
         }
         None => {}
@@ -259,28 +217,15 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> Vec<El>
             .justify_end()
             .gap(space::S8)
             .child(
-                button(t, Button::Bordered, "purge-cancel", tr.cancel())
-                    .autofocus()
-                    .on_press(close),
+                Button::new("purge-cancel", tr.cancel())
+                    .size(Size::Md)
+                    .on_press(close)
+                    .el(t)
+                    .autofocus(),
             )
             .child(confirm),
     );
-    vec![
-        el().key("purge-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.overlay)
-            .a11y_hidden(),
-        col()
-            .key("purge-layer")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .padding(space::S16)
-            .center()
-            .child(panel),
-    ]
+    scrim(t, "purge-scrim", false, panel)
 }
 
 #[cfg(test)]

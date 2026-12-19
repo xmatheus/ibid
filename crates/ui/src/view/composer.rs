@@ -9,7 +9,7 @@ use ibid_core::usecases::{NameError, valid_name};
 use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
 
 use super::attach;
-use super::parts::{Tag, chip, kbd, strong, tag};
+use super::parts::{Button, Kind, Size, chip, error_row, key_hints};
 use super::popup;
 use crate::compose_text::{note_text, offerable, trigger};
 use crate::i18n::T;
@@ -266,20 +266,15 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
 
 /// `.hint`: as teclas de marcar e de nova linha. Numa janela estreita é ela que encolhe.
 fn hint(t: &Theme, tr: &T) -> El {
-    let hint_text = |s: &'static str| text(s).font(type_::HINT).color(t.text_muted);
-    row()
-        .key("composer-hint")
-        .shrink()
-        .min_w(0.0)
-        .clip_x()
-        .items_center()
-        .gap(space::S8)
-        .child(kbd(t, tr.hash()))
-        .child(hint_text(tr.hint_project()))
-        .child(kbd(t, tr.at()))
-        .child(hint_text(tr.hint_person()))
-        .child(kbd(t, tr.shift_enter()))
-        .child(hint_text(tr.hint_newline()))
+    key_hints(
+        t,
+        "composer-hint",
+        &[
+            (tr.hash(), tr.hint_project()),
+            (tr.at(), tr.hint_person()),
+            (tr.shift_enter(), tr.hint_newline()),
+        ],
+    )
 }
 
 /// A etiqueta e o porquê de `e`: os da janela e os que o leitor de tela ouve.
@@ -304,66 +299,32 @@ pub(crate) fn error_parts<'a>(tr: &'a T, e: &SendError) -> (&'a str, &'a str) {
 /// No lugar da dica, o que não foi gravado e por quê (como "Não anexado" do board 07).
 fn error(t: &Theme, tr: &T, e: &SendError) -> El {
     let (what, why) = error_parts(tr, e);
-    row()
-        .key("send-error")
-        .shrink()
-        .min_w(0.0)
-        .clip_x()
-        .items_center()
-        .gap(space::S8)
-        .child(tag(t, Tag::Danger, "send-error-tag", what.into()))
-        .child(
-            text(why)
-                .key("send-error-why")
-                .font(type_::HINT)
-                .color(t.text_muted)
-                .min_w(0.0)
-                .shrink()
-                .wrap(),
-        )
+    error_row(
+        t,
+        "send-error-tag",
+        what,
+        text(why)
+            .key("send-error-why")
+            .font(type_::HINT)
+            .color(t.text_muted)
+            .wrap(),
+        None,
+    )
+    .key("send-error")
+    .shrink()
+    .min_w(0.0)
+    .clip_x()
 }
 
-/// `.btn.sm.primary`: o único botão principal da tela; desabilitado com o campo vazio.
+/// `.btn.primary` com o ↵: o único botão principal da tela; desabilitado com o campo vazio.
 fn send(t: &Theme, tr: &T, ready: bool) -> El {
-    let base = row()
-        .key("send")
-        .role("button")
-        .label(tr.send())
-        .h(size::CONTROL)
-        .px(space::S16)
-        .radius(radius::MD)
-        .items_center()
-        .gap(space::S8);
-    if !ready {
-        return base
-            .disabled(true)
-            .fill(t.fill_2)
-            .child(
-                text(tr.send())
-                    .font(strong(type_::SMALL))
-                    .color(t.text_disabled),
-            )
-            .child(text(tr.enter()).font(type_::SMALL).color(t.text_disabled));
-    }
-    // `.btn.primary .kbd`: a cor do texto, sem borda, a 75 %.
-    base.focusable(true)
-        .press_on_return()
-        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-        .fill(t.primary)
-        .hover_fill(t.primary_hover)
-        .press_fill(t.primary_pressed)
-        .child(
-            text(tr.send())
-                .font(strong(type_::SMALL))
-                .color(t.on_primary),
-        )
-        .child(
-            text(tr.enter())
-                .font(type_::SMALL)
-                .color(t.on_primary)
-                .opacity(0.75),
-        )
+    Button::new("send", tr.send())
+        .kind(Kind::Primary)
+        .size(Size::Md)
+        .cap(tr.enter())
+        .disabled(!ready)
         .on_press(submit)
+        .el(t)
 }
 
 #[cfg(test)]

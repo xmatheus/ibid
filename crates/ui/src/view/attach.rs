@@ -4,39 +4,22 @@
 use rune::{El, col, icon, row, text};
 
 use super::composer::with_field;
-use super::parts::{Tag, link, tag, thumb};
+use super::parts::{Button, Kind, Size, error_row, link, thumb, thumb_x};
 use crate::attach::{self, Refused};
 use crate::i18n::T;
 use crate::icons;
 use crate::state::{Chat, State};
-use crate::theme::{Theme, radius, size, space, type_};
+use crate::theme::{Theme, size, space, type_};
 
 /// `.composer .attach`: as miniaturas do que vai com a nota, cada uma com o × de tirar.
 pub(crate) fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
     let shown = chat.composer.attached.iter().map(|a| {
         let id = a.id;
-        let x = row()
-            .key(format!("thumb-x-{id}"))
-            .role("button")
-            .label(tr.remove_image())
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-            .absolute(
-                size::THUMB_W - size::THUMB_X + size::THUMB_X_OUT,
-                -size::THUMB_X_OUT,
-            )
-            .w(size::THUMB_X)
-            .h(size::THUMB_X)
-            .radius(radius::FULL)
-            .fill(t.surface)
-            .border(size::STROKE, t.border)
-            .hover_border(t.border_hover)
-            .center()
-            .child(icon(&icons::CLOSE, size::THUMB_X_ICON).color(t.text))
-            .on_press(move |s: &mut State| {
+        let x = thumb_x(t, &format!("thumb-x-{id}"), tr.remove_image()).on_press(
+            move |s: &mut State| {
                 with_field(s, |c, _| attach::remove(c, id));
-            });
+            },
+        );
         let label = a.image.name.as_deref().unwrap_or(tr.image());
         col()
             .w(size::THUMB_W)
@@ -54,25 +37,16 @@ pub(crate) fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
         .children(shown)
 }
 
-/// `.btn.sm.plain` com o clipe: o seletor de arquivos do sistema.
+/// `.btn.plain` com o clipe: o seletor de arquivos do sistema. 32 de altura, como o Enviar
+/// ao lado, mas com os 8 dos lados de `.btn.sm`.
 pub(crate) fn button(t: &Theme, tr: &T) -> El {
-    row()
-        .key("attach")
-        .role("button")
-        .label(tr.attach())
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-        .h(size::CONTROL)
-        .px(space::S8)
-        .radius(radius::MD)
-        .items_center()
-        .gap(space::S8)
-        .hover_fill(t.tint_hover)
-        .press_fill(t.tint_pressed)
-        .child(icon(&icons::CLIP, size::ICON).color(t.text))
-        .child(text(tr.attach()).font(type_::SMALL).color(t.text))
+    Button::new("attach", tr.attach())
+        .kind(Kind::Plain)
+        .size(Size::Md)
+        .icon(&icons::CLIP)
         .on_press(attach::choose)
+        .el(t)
+        .px(space::S8)
 }
 
 /// `.composer.is-drop .input`: o ícone e "Solte para anexar à nota", sobre o texto escondido.
@@ -110,13 +84,15 @@ pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
                 .min_w(0.0)
                 .shrink()
                 .child(hint(tr.reading_images(chat.composer.reading)))
-                .child(link(t, "cancel-read", tr.cancel_read().into()).on_press(
-                    |s: &mut State| {
-                        if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
-                            attach::cancel_reading(c);
-                        }
-                    },
-                )),
+                .child(
+                    link(t, "cancel-read", tr.cancel_read().into(), false).on_press(
+                        |s: &mut State| {
+                            if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                                attach::cancel_reading(c);
+                            }
+                        },
+                    ),
+                ),
         );
     }
     if let Some(r) = &chat.composer.refused {
@@ -132,26 +108,19 @@ pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
 
 /// "Não anexado" e por quê (board 07).
 fn refused(t: &Theme, tr: &T, r: &Refused) -> El {
-    row()
-        .key("attach-error")
-        .shrink()
-        .min_w(0.0)
-        .clip_x()
-        .items_center()
-        .gap(space::S8)
-        .child(tag(
-            t,
-            Tag::Danger,
-            "attach-error-tag",
-            tr.not_attached().into(),
-        ))
-        .child(
-            text(tr.not_attached_why(r.name.as_deref(), r.count, (!r.mixed).then_some(r.why)))
-                .key("attach-error-why")
-                .font(type_::HINT)
-                .color(t.text_muted)
-                .min_w(0.0)
-                .shrink()
-                .wrap(),
-        )
+    error_row(
+        t,
+        "attach-error-tag",
+        tr.not_attached(),
+        text(tr.not_attached_why(r.name.as_deref(), r.count, (!r.mixed).then_some(r.why)))
+            .key("attach-error-why")
+            .font(type_::HINT)
+            .color(t.text_muted)
+            .wrap(),
+        None,
+    )
+    .key("attach-error")
+    .shrink()
+    .min_w(0.0)
+    .clip_x()
 }

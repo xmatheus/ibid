@@ -157,6 +157,10 @@ pub mod size {
     pub const NARROW: f32 = 960.0;
     /// A menor janela: 720×480.
     pub const MIN_WINDOW: (f32, f32) = (720.0, 480.0);
+    /// `.scrim.is-top { padding-top: 96px }`: a lista de busca presa no alto.
+    pub const SCRIM_TOP: f32 = 96.0;
+    /// `.field.is-area { height: 192px }`: a área de texto.
+    pub const AREA: f32 = 192.0;
 }
 
 /// `--motion-*`, em milissegundos (o runtime zera com "reduzir movimento").

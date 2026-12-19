@@ -101,10 +101,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut root = col().w_full().h_full().fill(t.surface).child(screen);
     if let (Screen::Chat, chat) = (&s.screen, &s.chat) {
         if chat.shell.drawer && narrow {
-            root = root.children(sidebar::drawer(&t, &tr, chat, cx.window_size().1));
+            root = root.child(sidebar::drawer(&t, &tr, chat, cx.window_size().1));
         }
         if let Some(d) = &chat.stream.purge {
-            root = root.children(dialog::layers(chat, d, &t, &tr));
+            root = root.child(dialog::layers(chat, d, &t, &tr));
         }
     }
     root

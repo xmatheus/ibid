@@ -7,10 +7,10 @@ use ibid_core::model::MessageState;
 use ibid_core::ports::StoreError;
 use ibid_core::state::Standing;
 use ibid_core::usecases::UndoError;
-use rune::{El, KeyEvent, Tx, el, text};
+use rune::{El, KeyEvent, Tx, el, row, text};
 
 use super::message::{act, with_chat};
-use super::parts::{Tag, button_sm, link, tag};
+use super::parts::{Button, Tag, error_row, link, tag};
 use crate::i18n::T;
 use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, type_};
@@ -95,15 +95,43 @@ pub(crate) fn store_why<'a>(tr: &'a T, e: &StoreError) -> &'a str {
     }
 }
 
-/// O erro do último pedido de um cartão: a etiqueta, por quê e, conforme o caso, "Ver a nota"
-/// (outra nota bloqueou o desfazer) ou "Tentar de novo" (a resposta por opção não foi guardada).
-pub(crate) fn error_parts(
+/// O erro do último pedido de um cartão: a etiqueta (de chave `key`), por quê e, conforme o
+/// caso, "Ver a nota" (outra nota bloqueou o desfazer) ou "Tentar de novo" (a resposta por opção
+/// não foi guardada).
+pub(crate) struct CardError {
+    key: String,
+    what: String,
+    why: El,
+    see: Option<El>,
+    retry: Option<El>,
+}
+
+impl CardError {
+    /// `.status` de uma mensagem ou de uma pergunta: "Ver a nota" vai para o fim da linha.
+    pub(crate) fn row(self, t: &Theme) -> El {
+        let see = self.see.map(|l| row().grow(1.0).justify_end().child(l));
+        error_row(t, &self.key, &self.what, self.why, see.or(self.retry))
+    }
+
+    /// As peças soltas, para o pé do cartão de resultado, que tem o seu próprio espaço.
+    pub(crate) fn parts(self, t: &Theme) -> Vec<El> {
+        let mut parts = vec![tag(t, Tag::Danger, &self.key, self.what), self.why];
+        if let Some(see) = self.see {
+            parts.push(el().grow(1.0));
+            parts.push(see);
+        }
+        parts.extend(self.retry);
+        parts
+    }
+}
+
+pub(crate) fn card_error(
     chat: &Chat,
     card: &Card,
     (job, e): &(Job, JobError),
     t: &Theme,
     tr: &T,
-) -> Vec<El> {
+) -> CardError {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
     let redo = matches!(job, Job::Redo(_));
@@ -175,31 +203,30 @@ pub(crate) fn error_parts(
     } else {
         (k("card-error"), k("card-error-why"))
     };
-    let mut parts = vec![
-        tag(t, Tag::Danger, &tag_key, what.into()),
-        text(why)
+    CardError {
+        key: tag_key,
+        what: what.into(),
+        why: text(why)
             .key(why_key)
             .font(type_::SMALL)
             .color(t.text_muted)
             .min_w(0.0)
             .wrap(),
-    ];
-    if let Some(msg) = see {
-        parts.push(el().grow(1.0));
-        parts.push(link(t, &k("see-note"), tr.see_note().into()).on_press(
-            move |s: &mut State, tx: &mut Tx| {
-                with_chat(s, |c| c.stream.expanded.insert(msg));
-                tx.scroll_into_view(format!("msg-{}", msg.0));
-            },
-        ));
+        see: see.map(|msg| {
+            link(t, &k("see-note"), tr.see_note().into(), false).on_press(
+                move |s: &mut State, tx: &mut Tx| {
+                    with_chat(s, |c| c.stream.expanded.insert(msg));
+                    tx.scroll_into_view(format!("msg-{}", msg.0));
+                },
+            )
+        }),
+        retry: retry.then(|| {
+            let again = job.clone();
+            Button::new(&k("card-retry"), tr.try_again())
+                .on_press(move |s: &mut State| {
+                    act(s, id, again.clone());
+                })
+                .el(t)
+        }),
     }
-    if retry {
-        let again = job.clone();
-        parts.push(button_sm(t, &k("card-retry"), tr.try_again()).on_press(
-            move |s: &mut State| {
-                act(s, id, again.clone());
-            },
-        ));
-    }
-    parts
 }

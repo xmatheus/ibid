@@ -7,9 +7,9 @@ use ibid_core::ids::{MessageId, QuestionId};
 use ibid_core::model::Question;
 use rune::{El, Key, KeyEvent, Span, TextEdit, Tx, auto_grow, col, rich, row, text, text_input};
 
-use super::actions::{busy, error_parts};
+use super::actions::{busy, card_error};
 use super::message::{act, with_chat};
-use super::parts::{Tag, button_sm, button_sm_disabled, kbd, link, tag};
+use super::parts::{Button, FieldLook, Tag, field_box, key_hints, link, tag};
 use crate::i18n::T;
 use crate::state::{Answering, Chat, Screen, State};
 use crate::theme::{Theme, radius, size, space, type_};
@@ -66,9 +66,11 @@ pub(crate) fn question(
         None => {
             let options = q.options.iter().enumerate().map(|(i, o)| {
                 let answer = o.clone();
-                button_sm(t, &format!("{}-{i}", k("option")), o).on_press(move |s: &mut State| {
-                    act(s, id, Job::Answer(qid, answer.clone()));
-                })
+                Button::new(&format!("{}-{i}", k("option")), o)
+                    .on_press(move |s: &mut State| {
+                        act(s, id, Job::Answer(qid, answer.clone()));
+                    })
+                    .el(t)
             });
             b = b.child(
                 row()
@@ -78,12 +80,12 @@ pub(crate) fn question(
                     .gap(space::S8)
                     .children(options)
                     .child(
-                        link(t, &k("answer-text"), tr.answer_in_text().into())
+                        link(t, &k("answer-text"), tr.answer_in_text().into(), false)
                             .ml(space::S8)
                             .on_press(move |s: &mut State, tx: &mut Tx| open(s, tx, id)),
                     )
                     .child(
-                        link(t, &k("dismiss"), tr.dismiss().into())
+                        link(t, &k("dismiss"), tr.dismiss().into(), false)
                             .ml(space::S8)
                             .on_press(move |s: &mut State| {
                                 act(s, id, Job::Dismiss(qid));
@@ -94,13 +96,10 @@ pub(crate) fn question(
     }
     if let Some(e) = err {
         b = b.child(
-            row()
+            card_error(chat, card, e, t, tr)
+                .row(t)
                 .key(k("ask-error"))
-                .mt(space::S8)
-                .gap(space::S8)
-                .items_center()
-                .flex_wrap()
-                .children(error_parts(chat, card, e, t, tr)),
+                .mt(space::S8),
         );
     }
     b
@@ -132,13 +131,10 @@ pub(crate) fn answered(chat: &Chat, card: &Card, status: El, t: &Theme, tr: &T) 
     // O erro de um pedido deste cartão (tentar de novo, por exemplo) fica dentro da caixa.
     if let Some(e) = chat.stream.card_errors.get(&id) {
         b = b.child(
-            row()
+            card_error(chat, card, e, t, tr)
+                .row(t)
                 .key(k("ask-error"))
-                .mt(space::S8)
-                .gap(space::S8)
-                .items_center()
-                .flex_wrap()
-                .children(error_parts(chat, card, e, t, tr)),
+                .mt(space::S8),
         );
     }
     b
@@ -173,32 +169,21 @@ fn reply(chat: &Chat, id: MessageId, a: &Answering, qid: QuestionId, t: &Theme, 
             true
         })
         .on_submit(move |s: &mut State, _: &mut Tx| send(s, id, qid));
-    let edge = if a.field.focused { t.focus } else { t.border };
-    let field_box = col()
-        .key(k("answer-box"))
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(size::CONTROL)
-        .border(size::STROKE, edge)
-        .hover_border(if a.field.focused {
-            t.focus
-        } else {
-            t.border_hover
-        })
-        .radius(radius::MD)
-        .fill(t.surface)
-        .px(space::S8)
-        .py(space::S4 - size::STROKE)
-        .child(auto_grow(field, 1, ANSWER_LINES));
-    let send_button = if a.field.text.trim().is_empty() || busy(chat, id) {
-        button_sm_disabled(t, &k("answer-send"), tr.answer_send())
-    } else {
-        button_sm(t, &k("answer-send"), tr.answer_send())
-            .on_press(move |s: &mut State| send(s, id, qid))
-    }
-    .gap(space::S8)
-    .child(kbd(t, tr.enter()))
-    .mb(space::S4);
+    let field_box = field_box(
+        t,
+        &k("answer-box"),
+        FieldLook {
+            focused: a.field.focused,
+            ..FieldLook::default()
+        },
+        auto_grow(field, 1, ANSWER_LINES),
+    );
+    let send_button = Button::new(&k("answer-send"), tr.answer_send())
+        .cap(tr.enter())
+        .disabled(a.field.text.trim().is_empty() || busy(chat, id))
+        .on_press(move |s: &mut State| send(s, id, qid))
+        .el(t)
+        .mb(space::S4);
     row()
         .items_end()
         .gap(space::S8)
@@ -208,16 +193,15 @@ fn reply(chat: &Chat, id: MessageId, a: &Answering, qid: QuestionId, t: &Theme, 
 
 /// `.ask .hint`: as teclas de nova linha e de voltar às opções.
 fn hint(t: &Theme, tr: &T, id: MessageId) -> El {
-    let hint_text = |s: &'static str| text(s).font(type_::HINT).color(t.text_muted);
-    row()
-        .mt(space::S8)
-        .items_center()
-        .gap(space::S8)
-        .clip_x()
-        .child(kbd(t, tr.shift_enter()))
-        .child(hint_text(tr.hint_newline()))
-        .child(kbd(t, tr.esc()))
-        .child(hint_text(tr.hint_back_to_options()).key(format!("answer-hint-{}", id.0)))
+    key_hints(
+        t,
+        &format!("answer-hint-{}", id.0),
+        &[
+            (tr.shift_enter(), tr.hint_newline()),
+            (tr.esc(), tr.hint_back_to_options()),
+        ],
+    )
+    .mt(space::S8)
 }
 
 /// "Responder com texto": o campo abre no lugar das opções, com o que já se tinha escrito.
@@ -351,7 +335,7 @@ mod tests {
             rt.find(&format!("{}-0", key("option", id))).is_none(),
             "no lugar das opções"
         );
-        assert!(text_of(&rt, &key("answer-hint", id)).contains("volta às opções"));
+        assert!(text_of(&rt, &format!("{}-1", key("answer-hint", id))).contains("volta às opções"));
         assert!(
             el(&rt, &key("answer-send", id)).disabled,
             "vazio, Responder espera"

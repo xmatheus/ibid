@@ -24,6 +24,39 @@ pub mod worker;
 
 #[cfg(test)]
 mod tests {
+    /// O código fora dos testes de cada arquivo de `src`, com o caminho relativo, menos os
+    /// módulos que só existem nos testes ou nas cenas.
+    fn window_code() -> Vec<(String, String)> {
+        const SKIP: &[&str] = &[
+            "sample.rs",
+            "testing.rs",
+            "boards_test.rs",
+            "worker/tests.rs",
+        ];
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![src.clone()];
+        let mut files = Vec::new();
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let rel = path
+                    .strip_prefix(&src)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if rel.ends_with(".rs") && !SKIP.contains(&rel.as_str()) {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+                    files.push((rel, code.to_owned()));
+                }
+            }
+        }
+        assert!(files.len() > 3, "leu os arquivos de src: {}", files.len());
+        files
+    }
+
     /// As regras da Store são casos de uso do core: fora dos testes, a janela não chama estes
     /// métodos da porta direto.
     #[test]
@@ -36,36 +69,23 @@ mod tests {
             "last_read(",
             "message_state(",
         ];
-        // Módulos que só existem nos testes ou nas cenas.
-        const SKIP: &[&str] = &[
-            "sample.rs",
-            "testing.rs",
-            "boards_test.rs",
-            "worker/tests.rs",
-        ];
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut stack = vec![src.clone()];
-        let mut seen = 0;
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).unwrap() {
-                let path = entry.unwrap().path();
-                let rel = path
-                    .strip_prefix(&src)
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if rel.ends_with(".rs") && !SKIP.contains(&rel.as_str()) {
-                    seen += 1;
-                    let text = std::fs::read_to_string(&path).unwrap();
-                    let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-                    for rule in RULES {
-                        assert!(!code.contains(rule), "{rel} chama «{rule}» fora dos testes");
-                    }
-                }
+        for (rel, code) in window_code() {
+            for rule in RULES {
+                assert!(!code.contains(rule), "{rel} chama «{rule}» fora dos testes");
             }
         }
-        assert!(seen > 3, "leu os arquivos de src: {seen}");
+    }
+
+    /// Botões e links saem de `view/parts.rs`: nenhuma outra vista os monta à mão.
+    #[test]
+    fn buttons_and_links_come_from_parts() {
+        for (rel, code) in window_code() {
+            if rel == "view/parts.rs" {
+                continue;
+            }
+            for role in [r#".role("button")"#, r#".role("link")"#] {
+                assert!(!code.contains(role), "{rel} monta «{role}» à mão");
+            }
+        }
     }
 }

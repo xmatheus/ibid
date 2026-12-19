@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use rune::{El, Tx, col, row, text};
 
-use super::parts::{Button, Tag, button, tag};
+use super::parts::{Button, Kind, Size, Tag, command, tag};
 use crate::compose::OpenError;
 use crate::i18n::T;
 use crate::state::{State, open_chat};
@@ -47,21 +47,30 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         .mt(space::S24);
     // Sem pasta de dados, tentar de novo nunca dá certo: a tela fica sem botão principal.
     if *e != OpenError::NoDataDir {
-        actions = actions
-            .child(button(t, Button::Primary, "fatal-retry", tr.try_again()).on_press(retry));
+        actions = actions.child(
+            Button::new("fatal-retry", tr.try_again())
+                .kind(Kind::Primary)
+                .size(Size::Md)
+                .on_press(retry)
+                .el(t),
+        );
     }
     let folder = path_of(s, e).and_then(|p| p.parent().map(Path::to_path_buf));
     if let Some(dir) = folder.clone() {
         let opener = s.open_folder;
         actions = actions.child(
-            button(t, Button::Bordered, "fatal-folder", tr.open_folder())
-                .on_press(move |s: &mut State| s.folder_failed = !opener(&dir)),
+            Button::new("fatal-folder", tr.open_folder())
+                .size(Size::Md)
+                .on_press(move |s: &mut State| s.folder_failed = !opener(&dir))
+                .el(t),
         );
     }
     let report = report(s, e, tr);
     actions = actions.child(
-        button(t, Button::Bordered, "fatal-copy", tr.copy_error())
-            .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(report.clone())),
+        Button::new("fatal-copy", tr.copy_error())
+            .size(Size::Md)
+            .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(report.clone()))
+            .el(t),
     );
     body = body.child(actions);
     if let (true, Some(dir)) = (s.folder_failed, folder) {
@@ -83,13 +92,11 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         .child(body)
 }
 
+/// O caminho e a linha do SQLite: comandos para copiar, em cinza, quebrando em qualquer ponto.
 fn mono(t: &Theme, key: &str, line: String) -> El {
-    text(line)
-        .key(key)
-        .font(type_::MONO)
+    command(t, key, &line)
         .color(t.text_muted)
         .wrap_anywhere()
-        .selectable(true)
         .mt(space::S8)
 }
 

@@ -9,7 +9,7 @@ use rune::{El, col, row, text};
 
 use ibid_core::ids::MessageId;
 
-use super::parts::{Tag, button_sm, chip, link, spinner, tag, thumb};
+use super::parts::{Button, Tag, chip, error_row, link, spinner, tag, thumb};
 use super::{ask, dialog, result};
 use crate::health::ProviderHealth;
 use crate::i18n::T;
@@ -90,7 +90,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     }
     if clamped {
         body = body.child(row().mt(space::S8).child(
-            link(t, &k("show-all"), tr.show_all(lines)).on_press(move |s: &mut State| {
+            link(t, &k("show-all"), tr.show_all(lines), false).on_press(move |s: &mut State| {
                 with_chat(s, |c| c.stream.full_text.insert(id));
             }),
         ));
@@ -115,12 +115,9 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     body = body.child(shown_outcome);
     if let (Some(e), false) = (err, told) {
         body = body.child(
-            row()
-                .mt(space::S8)
-                .gap(space::S8)
-                .items_center()
-                .flex_wrap()
-                .children(super::actions::error_parts(chat, card, e, t, tr)),
+            super::actions::card_error(chat, card, e, t, tr)
+                .row(t)
+                .mt(space::S8),
         );
     }
     // Itens do GitHub que fecharam depois desta nota: talvez ela tenha vencido.
@@ -274,19 +271,25 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
                 .child(spinner(t, &k("spin")))
                 .child(small(k("waiting"), label))
         }
-        (MessageState::Unstructured(why), _) => status()
-            .child(tag(t, Tag::Danger, &k("failed"), tr.not_organized().into()))
-            .child(small(
+        (MessageState::Unstructured(why), _) => error_row(
+            t,
+            &k("failed"),
+            tr.not_organized(),
+            small(
                 k("reason"),
                 tr.failure(*why, chat.shell.provider.as_deref()),
-            ))
-            .child(
-                button_sm(t, &k("retry"), tr.try_again()).on_press(move |s: &mut State| {
-                    if let Some(w) = &s.worker {
-                        let _ = w.send(Job::Retry(id));
-                    }
-                }),
             ),
+            Some(
+                Button::new(&k("retry"), tr.try_again())
+                    .on_press(move |s: &mut State| {
+                        if let Some(w) = &s.worker {
+                            let _ = w.send(Job::Retry(id));
+                        }
+                    })
+                    .el(t),
+            ),
+        )
+        .mt(space::S8),
         (MessageState::AwaitingAnswer, Some(q)) => {
             return (ask::question(chat, card, q, err, t, tr), true);
         }

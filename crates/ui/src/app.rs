@@ -8,7 +8,7 @@ pub use crate::view::view;
 pub const SIZE: (f32, f32) = (1280.0, 800.0);
 
 /// Atkinson Hyperlegible Next e Mono, 400 e 600 (SIL OFL 1.1, `assets/fonts/OFL.txt`).
-const FONTS: &[&[u8]] = &[
+pub(crate) const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf"),
     include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf"),
     include_bytes!("../assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf"),

@@ -4,12 +4,12 @@
 
 use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
-use super::parts::{link, link_disabled, spinner, strong, with_commands};
+use super::parts::{icon_button, link, scrim, spinner, strong, with_commands};
 use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
 use crate::state::{Chat, Screen, State};
-use crate::theme::{Theme, radius, shadow, size, space, type_};
+use crate::theme::{Theme, shadow, size, space, type_};
 
 /// `.nav-item`: linha de 32; a selecionada é só um fundo, sem barra e sem mudar o peso.
 fn nav_item(
@@ -76,22 +76,7 @@ fn nav_group(t: &Theme, label: &'static str, upper: bool) -> El {
 /// `.btn.sm.plain` com o ícone da barra lateral: o que a abre, na faixa de cima, e o que a
 /// fecha, ao lado do nome.
 pub(crate) fn panel_button(t: &Theme, key: &str, label: &'static str, open: bool) -> El {
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .min_w(size::CONTROL_SM)
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-        .h(size::CONTROL_SM)
-        .radius(radius::MD)
-        .center()
-        .gap(space::S4)
-        .hover_fill(t.tint_hover)
-        .press_fill(t.tint_pressed)
-        .child(icon(&icons::PANEL, size::ICON).color(t.text_muted))
-        .on_press(move |s: &mut State| set_drawer(s, open))
+    icon_button(t, key, &icons::PANEL, label).on_press(move |s: &mut State| set_drawer(s, open))
 }
 
 fn set_drawer(s: &mut State, open: bool) {
@@ -119,11 +104,16 @@ pub(crate) fn topbar(t: &Theme, tr: &T, chat: &Chat) -> El {
         true,
     );
     if failed {
-        open = open.px(space::S4).child(
-            icon(&icons::WARN, size::ICON)
-                .color(t.danger_text)
-                .key("drawer-open-warn"),
-        );
+        // O aviso ao lado do ícone: o botão alarga para os dois, com 4 entre eles e dos lados.
+        open = open
+            .w(size::CONTROL_SM + space::S4 + size::ICON)
+            .px(space::S4)
+            .gap(space::S4)
+            .child(
+                icon(&icons::WARN, size::ICON)
+                    .color(t.danger_text)
+                    .key("drawer-open-warn"),
+            );
     }
     row()
         .key("topbar")
@@ -144,22 +134,16 @@ const TOPBAR_LINE: [f32; 4] = [0.0, 0.0, size::STROKE, 0.0];
 /// Na janela estreita, a barra lateral aberta por cima do chat (board 10): o véu e a barra, com
 /// o foco em Chat. Esc, um clique fora, o botão ao lado do nome ou escolher Chat fecham, e o
 /// Rune devolve o foco ao botão que a abriu; alargar a janela também fecha.
-pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat, h: f32) -> Vec<El> {
-    vec![
-        el().key("drawer-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.overlay)
-            .a11y_hidden(),
-        view(t, tr, chat, true, h)
-            .absolute(0.0, 0.0)
-            .role("dialog")
-            .label(tr.sidebar())
-            .modal_tx(true, |s: &mut State, _: &mut Tx| set_drawer(s, false))
-            .on_unmount(|s: &mut State, _: &mut Tx| set_drawer(s, false))
-            .shadow(shadow::STRONG_Y, shadow::STRONG_BLUR, t.shadow_strong),
-    ]
+pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
+    // A barra fica no canto, por cima da camada do véu (fora do fluxo, ela não centraliza).
+    let side = view(t, tr, chat, true, h)
+        .absolute(0.0, 0.0)
+        .role("dialog")
+        .label(tr.sidebar())
+        .modal_tx(true, |s: &mut State, _: &mut Tx| set_drawer(s, false))
+        .on_unmount(|s: &mut State, _: &mut Tx| set_drawer(s, false))
+        .shadow(shadow::STRONG_Y, shadow::STRONG_BLUR, t.shadow_strong);
+    scrim(t, "drawer-scrim", false, side)
 }
 
 /// `h`: a altura da janela, que é a da barra lateral.
@@ -220,8 +204,8 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool, h: f32) -> El {
     );
     // Na barra aberta, Chat é o destino que já funciona: o foco começa nele e escolhê-lo fecha.
     if drawer {
+        // O aperto faz dele um botão (o papel `group` vira `button`).
         nav_chat = nav_chat
-            .role("button")
             .focusable(true)
             .autofocus()
             .press_on_return()
@@ -280,10 +264,10 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
         if !helps {
             None
         } else if chat.shell.host_asked {
-            Some(link_disabled(t, "host-retry", tr.host_try().into()))
+            Some(link(t, "host-retry", tr.host_try().into(), true))
         } else {
             Some(
-                link(t, "host-retry", tr.host_try().into()).on_press(|s: &mut State| {
+                link(t, "host-retry", tr.host_try().into(), false).on_press(|s: &mut State| {
                     if let (Screen::Chat, c, Some(w)) = (&s.screen, &mut s.chat, &s.worker) {
                         crate::events::read_host(c, w);
                     }

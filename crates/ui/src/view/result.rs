@@ -7,9 +7,9 @@ use ibid_core::model::{Author, Claim, INBOX_NAME};
 use ibid_core::state::Standing;
 use rune::{El, Tx, col, el, row, text};
 
-use super::actions::{error_parts, undo_key_acts, undo_target};
+use super::actions::{card_error, undo_key_acts, undo_target};
 use super::message::{act, with_chat};
-use super::parts::{Tag, button_sm, chip, kbd, link, strong, tag};
+use super::parts::{Button, Tag, chip, kbd, link, strong, tag};
 use crate::i18n::{T, kind_name};
 use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
@@ -116,22 +116,24 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
         foot = foot.child(el().grow(1.0));
         let told = match chat.stream.card_errors.get(&id) {
             Some(e) => {
-                foot = foot.children(error_parts(chat, card, e, t, tr));
+                foot = foot.children(card_error(chat, card, e, t, tr).parts(t));
                 true
             }
             None => false,
         };
         foot = foot.child(
-            button_sm(t, &k("redo"), tr.redo()).on_press(move |s: &mut State| {
-                act(s, id, Job::Redo(id));
-            }),
+            Button::new(&k("redo"), tr.redo())
+                .on_press(move |s: &mut State| {
+                    act(s, id, Job::Redo(id));
+                })
+                .el(t),
         );
         return (result.child(foot), told);
     }
     // Board 07: desfazer que não deu fica no pé, no lugar de quem organizou e de "Desfazer".
     if let Some(e @ (_, JobError::Undo(_))) = chat.stream.card_errors.get(&id) {
         return (
-            result.child(foot.children(error_parts(chat, card, e, t, tr))),
+            result.child(foot.children(card_error(chat, card, e, t, tr).parts(t))),
             true,
         );
     }
@@ -146,20 +148,24 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
     foot = foot.child(el().grow(1.0));
     if !all {
         foot = foot.child(
-            link(t, &k("show-more"), tr.show_more(lines.len() - FIRST_ITEMS)).on_press(
-                move |s: &mut State| {
-                    with_chat(s, |c| c.stream.all_items.insert(id));
-                },
-            ),
+            link(
+                t,
+                &k("show-more"),
+                tr.show_more(lines.len() - FIRST_ITEMS),
+                false,
+            )
+            .on_press(move |s: &mut State| {
+                with_chat(s, |c| c.stream.all_items.insert(id));
+            }),
         );
     }
-    let mut undo =
-        button_sm(t, &k("undo"), tr.undo())
-            .gap(space::S8)
-            .on_press(move |s: &mut State| {
-                act(s, id, Job::Undo(id));
-            });
-    // O atalho só aparece no cartão que ele desfaz, e só quando a tecla age.
+    let mut undo = Button::new(&k("undo"), tr.undo())
+        .on_press(move |s: &mut State| {
+            act(s, id, Job::Undo(id));
+        })
+        .el(t);
+    // O atalho só aparece no cartão que ele desfaz, e só quando a tecla age; é a tecla do botão
+    // (`Button::cap`), aqui posta à mão porque os testes a acham pela chave `undo-kbd-…`.
     if undo_key_acts(chat) && undo_target(chat).is_some_and(|c| c.message.id == id) {
         undo = undo.child(kbd(t, tr.ctrl_z()).key(k("undo-kbd")));
     }
@@ -370,7 +376,7 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
         // Board 07: a substituída leva à nova, aberta e à vista.
         return line
             .child(tag(t, Tag::Neutral, &k("superseded"), when))
-            .child(link(t, &k("open"), tr.open_new().into()).on_press(
+            .child(link(t, &k("open"), tr.open_new().into(), false).on_press(
                 move |s: &mut State, tx: &mut Tx| {
                     with_chat(s, |c| c.stream.expanded.insert(msg));
                     tx.scroll_into_view(format!("msg-{}", msg.0));
@@ -378,11 +384,11 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
             ));
     }
     if !card.lines.is_empty() || card.undone {
-        line = line.child(link(t, &k("open"), tr.open_result().into()).on_press(
-            move |s: &mut State| {
+        line = line.child(
+            link(t, &k("open"), tr.open_result().into(), false).on_press(move |s: &mut State| {
                 with_chat(s, |c| c.stream.expanded.insert(id));
-            },
-        ));
+            }),
+        );
     }
     line
 }
