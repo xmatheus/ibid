@@ -973,6 +973,7 @@ strings! {
     open_count: "abertas", "open";
     sidebar: "Barra lateral", "Sidebar";
     open_sidebar: "Abrir a barra lateral", "Open the sidebar";
+    open_sidebar_unread: "Abrir a barra lateral: issues e PRs não lidos", "Open the sidebar: issues and PRs not read";
     close_sidebar: "Fechar a barra lateral", "Close the sidebar";
     // campo de escrever
     placeholder: "Escreva uma nota", "Write a note";

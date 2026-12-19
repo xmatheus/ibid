@@ -24,6 +24,10 @@ use crate::theme::{size, space, theme};
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(cx.system_dark());
     let tr = T(s.lang);
+    // Abaixo de 960, a faixa do topo no lugar da barra lateral, que abre por cima. A barra
+    // aberta só é desenhada aqui; ao sair (fechar ou alargar) o `on_unmount` dela zera
+    // `chat.drawer`, que é o que `undo_key_acts` lê: os dois dizem o mesmo.
+    let narrow = cx.window_width() < size::NARROW;
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
         Screen::Chat(chat) => {
@@ -63,12 +67,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     col().grow(1.0).min_h(0.0).child(inner)
                 },
             );
-            let narrow = cx.window_width() < size::NARROW;
             let main = col()
                 .grow(1.0)
                 .h_full()
                 .min_w(0.0)
-                .children(narrow.then(|| sidebar::topbar(&t, &tr)))
+                .children(narrow.then(|| sidebar::topbar(&t, &tr, chat)))
                 .children(banner::view(chat, &t, &tr))
                 .child(stream)
                 .child(
@@ -93,7 +96,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let mut root = col().w_full().h_full().fill(t.surface).child(screen);
     if let Screen::Chat(chat) = &s.screen {
-        if chat.drawer && cx.window_width() < size::NARROW {
+        if chat.drawer && narrow {
             root = root.children(sidebar::drawer(&t, &tr, chat, cx.window_size().1));
         }
         if let Some(d) = &chat.purge {
@@ -307,6 +310,45 @@ mod tests {
             press(&mut rt, Key::Enter, Mods::default());
             assert!(rt.find("sidebar").is_none(), "escolher Chat fecha");
             assert_eq!(focused(&rt).as_deref(), Some("drawer-open"));
+        }
+
+        /// A lista de `#` aberta e a barra aberta por cima: a lista fecha, e ao fechar a barra o
+        /// foco volta ao botão que a abriu.
+        #[test]
+        fn opening_the_sidebar_closes_the_hash_list_and_closing_it_gives_focus_to_the_opener() {
+            let mut chat = board_01().chat();
+            chat.source = crate::sample::mentions();
+            let mut rt = at(chat, (720.0, 480.0));
+            click(&mut rt, "field");
+            crate::testing::typ(&mut rt, "rever a migração #");
+            assert!(rt.find("popup").is_some(), "a lista abriu");
+            click(&mut rt, "drawer-open");
+            assert!(rt.find("popup").is_none(), "a lista fechou");
+            press(&mut rt, Key::Escape, Mods::default());
+            assert!(rt.find("drawer-scrim").is_none());
+            assert_eq!(focused(&rt).as_deref(), Some("drawer-open"));
+            assert!(rt.find("popup").is_none(), "nem volta sozinha");
+        }
+
+        /// Estreita e fechada, a barra não mostra a linha do GitHub: o botão dela leva o aviso.
+        #[test]
+        fn a_github_failure_marks_the_button_of_the_closed_sidebar() {
+            let rt = at(board_01().chat(), (720.0, 480.0));
+            assert!(
+                rt.find("drawer-open-warn").is_none(),
+                "sem falha, sem aviso"
+            );
+            let mut chat = board_01().chat();
+            chat.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
+            let rt = at(chat, (720.0, 480.0));
+            assert!(
+                el(&rt, "drawer-open-warn").rect[2] > 0.0,
+                "o ícone de aviso"
+            );
+            assert_eq!(
+                el(&rt, "drawer-open").label.as_deref(),
+                Some("Abrir a barra lateral: issues e PRs não lidos")
+            );
         }
 
         #[test]

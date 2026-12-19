@@ -80,12 +80,14 @@ pub(crate) fn panel_button(t: &Theme, key: &str, label: &'static str, open: bool
         .key(key)
         .role("button")
         .label(label)
+        .min_w(size::CONTROL_SM)
         .focusable(true)
         .press_on_return()
         .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-        .size(size::CONTROL_SM, size::CONTROL_SM)
+        .h(size::CONTROL_SM)
         .radius(radius::MD)
         .center()
+        .gap(space::S4)
         .hover_fill(t.tint_hover)
         .press_fill(t.tint_pressed)
         .child(icon(&icons::PANEL, size::ICON).color(t.text_muted))
@@ -99,7 +101,27 @@ fn set_drawer(s: &mut State, open: bool) {
 }
 
 /// `.topbar`: na janela estreita, a faixa de 48 no lugar da barra lateral.
-pub(crate) fn topbar(t: &Theme, tr: &T) -> El {
+pub(crate) fn topbar(t: &Theme, tr: &T, chat: &Chat) -> El {
+    // A linha do GitHub fica na barra fechada: uma falha marca o botão, para a pessoa saber
+    // sem abrir.
+    let failed = matches!(chat.host, HostHealth::Failed { .. } | HostHealth::NotRead);
+    let mut open = panel_button(
+        t,
+        "drawer-open",
+        if failed {
+            tr.open_sidebar_unread()
+        } else {
+            tr.open_sidebar()
+        },
+        true,
+    );
+    if failed {
+        open = open.px(space::S4).child(
+            icon(&icons::WARN, size::ICON)
+                .color(t.danger_text)
+                .key("drawer-open-warn"),
+        );
+    }
     row()
         .key("topbar")
         .h(size::TOPBAR)
@@ -109,7 +131,7 @@ pub(crate) fn topbar(t: &Theme, tr: &T) -> El {
         .px(space::S16)
         .fill(t.fill_1)
         .border_sides([0.0, 0.0, 0.0, size::STROKE], t.divider)
-        .child(panel_button(t, "drawer-open", tr.open_sidebar(), true))
+        .child(open)
 }
 
 /// Na janela estreita, a barra lateral aberta por cima do chat (board 10): o véu e a barra, com
