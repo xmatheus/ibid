@@ -110,9 +110,12 @@ pub(crate) fn claims(c: &Connection, tail: &str, p: impl Params) -> R<Vec<Claim>
 
 pub(crate) fn insert_claim(c: &Connection, claim: &Claim) -> R<()> {
     let (provider, model) = author(&claim.author);
+    c.execute("INSERT INTO search (text) VALUES (?1)", [&claim.text])?;
+    let search_rowid = c.last_insert_rowid();
     c.execute(
         "INSERT INTO claims (id, device_id, message_id, kind, text, created_at, due, \
-         author_provider, author_model, pending_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+         author_provider, author_model, pending_on, search_rowid) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             claim.id.0,
             claim.device.0,
@@ -124,6 +127,7 @@ pub(crate) fn insert_claim(c: &Connection, claim: &Claim) -> R<()> {
             provider,
             model,
             claim.pending_on.map(|q| q.0),
+            search_rowid,
         ],
     )?;
     for (i, e) in claim.entities.iter().enumerate() {
@@ -133,10 +137,6 @@ pub(crate) fn insert_claim(c: &Connection, claim: &Claim) -> R<()> {
             params![claim.id.0, i as i64, e.0, claim.device.0],
         )?;
     }
-    c.execute(
-        "INSERT INTO search (text, ref) VALUES (?1, ?2)",
-        params![claim.text, claim.id.0],
-    )?;
     Ok(())
 }
 

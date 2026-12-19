@@ -14,8 +14,8 @@ use ibid_core::model::{
 };
 use ibid_core::ports::{AskedQuestion, Resolution, Store, StoreError, StructureBatch};
 use rusqlite::types::Type;
-use rusqlite::{OptionalExtension, params, params_from_iter};
-use std::collections::HashSet;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
 
 impl Store for SqliteStore {
@@ -47,13 +47,13 @@ impl Store for SqliteStore {
                 params![m.id.0, m.device.0, m.text, ts(m.sent_at)],
             )?;
             for (a, bytes) in attachments {
-                // Mesmo sha256, mesmo conteúdo: o arquivo só é escrito na primeira vez.
-                let fresh = c.execute(
+                c.execute(
                     "INSERT OR IGNORE INTO attachments (sha256, device_id) VALUES (?1, ?2)",
                     params![a.sha256, self.device.0],
                 )?;
-                if fresh == 1 {
-                    // Renomeado antes do commit: linha gravada implica arquivo no lugar.
+                // Mesmo sha256, mesmo conteúdo: escreve só se falta (e assim cura uma linha
+                // sem arquivo). Renomeado antes do commit: linha gravada implica arquivo.
+                if !attachments::exists(&self.files, &a.sha256)? {
                     attachments::write(&self.files, &a.sha256, bytes)?;
                 }
             }
@@ -69,7 +69,7 @@ impl Store for SqliteStore {
     }
 
     async fn attachment(&self, sha256: &str) -> Result<Vec<u8>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             if !exists(c, "SELECT 1 FROM attachments WHERE sha256 = ?1", [sha256])? {
                 return Err(StoreError::NotFound.into());
             }
@@ -78,11 +78,11 @@ impl Store for SqliteStore {
     }
 
     async fn message(&self, id: MessageId) -> Result<Message, StoreError> {
-        self.with(|c| load_message(c, id))
+        self.read(|c| load_message(c, id))
     }
 
     async fn message_state(&self, id: MessageId) -> Result<MessageState, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             if !message_exists(c, id)? {
                 return Err(StoreError::NotFound.into());
             }
@@ -105,7 +105,7 @@ impl Store for SqliteStore {
     }
 
     async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             let waiting = word(&MessageState::Waiting)?;
             let id = c
                 .query_row(
@@ -238,7 +238,7 @@ impl Store for SqliteStore {
         kind: EntityKind,
         name: &str,
     ) -> Result<Option<Entity>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             let found: Option<EntityId> = c
                 .query_row(
                     "SELECT id FROM entities WHERE kind = ?1 AND name_key = ?2",
@@ -255,7 +255,7 @@ impl Store for SqliteStore {
 
     /// Sem as que foram fundidas em outra.
     async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             let merges = Merges::load(c)?;
             let mut st =
                 c.prepare("SELECT id, kind, name FROM entities WHERE kind = ?1 ORDER BY rowid")?;
@@ -270,7 +270,7 @@ impl Store for SqliteStore {
     }
 
     async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError> {
-        self.with(|c| load_entity(c, id))
+        self.read(|c| load_entity(c, id))
     }
 
     async fn merge_entities(
@@ -298,7 +298,7 @@ impl Store for SqliteStore {
     }
 
     async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             let merges = Merges::load(c)?;
             let target = merges.resolve(e);
             let mut st = c.prepare("SELECT id FROM entities")?;
@@ -308,57 +308,87 @@ impl Store for SqliteStore {
                 .into_iter()
                 .filter(|&id| merges.resolve(EntityId(id)) == target)
                 .collect();
-            if ids.is_empty() {
-                return Ok(vec![]);
+            // Em lotes: o SQLite limita os parâmetros de uma consulta.
+            let mut rowids = BTreeSet::new();
+            for chunk in ids.chunks(CHUNK) {
+                let mut st = c.prepare(&format!(
+                    "SELECT DISTINCT ce.claim_id FROM claim_entities ce \
+                     WHERE ce.entity_id IN ({})",
+                    placeholders(chunk.len())
+                ))?;
+                let found: Vec<Uuid> = st
+                    .query_map(params_from_iter(chunk), |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                for claim in found {
+                    rowids.insert(c.query_row(
+                        "SELECT rowid FROM claims WHERE id = ?1",
+                        [claim],
+                        |r| r.get::<_, i64>(0),
+                    )?);
+                }
             }
-            claims(
-                c,
-                &format!(
-                    "WHERE EXISTS (SELECT 1 FROM claim_entities ce WHERE ce.claim_id = c.id \
-                     AND ce.entity_id IN ({})) ORDER BY c.rowid",
-                    placeholders(ids.len())
-                ),
-                params_from_iter(ids),
-            )
+            let rowids: Vec<i64> = rowids.into_iter().collect();
+            let mut out = vec![];
+            for chunk in rowids.chunks(CHUNK) {
+                out.extend(claims(
+                    c,
+                    &format!(
+                        "WHERE c.rowid IN ({}) ORDER BY c.rowid",
+                        placeholders(chunk.len())
+                    ),
+                    params_from_iter(chunk),
+                )?);
+            }
+            Ok(out)
         })
     }
 
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
-        self.with(|c| Ok(claims(c, "WHERE c.id = ?1", [id.0])?.pop()))
+        self.read(|c| Ok(claims(c, "WHERE c.id = ?1", [id.0])?.pop()))
     }
 
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError> {
-        self.with(|c| claims(c, "WHERE c.message_id = ?1 ORDER BY c.rowid", [m.0]))
+        self.read(|c| claims(c, "WHERE c.message_id = ?1 ORDER BY c.rowid", [m.0]))
     }
 
     async fn relations_touching(&self, ids: &[ClaimId]) -> Result<Vec<Relation>, StoreError> {
         if ids.is_empty() {
             return Ok(vec![]);
         }
-        self.with(|c| {
-            let list = placeholders(ids.len());
-            let mut st = c.prepare(&format!(
-                "SELECT id, kind, from_claim, to_claim, message_id, created_at FROM relations \
-                 WHERE from_claim IN ({list}) OR to_claim IN ({list}) ORDER BY rowid"
-            ))?;
-            let out = st
-                .query_map(params_from_iter(ids.iter().map(|id| id.0)), |r| {
-                    Ok(Relation {
-                        id: RelationId(r.get(0)?),
-                        kind: get_word::<RelationKind>(r, 1)?,
-                        from: ClaimId(r.get(2)?),
-                        to: ClaimId(r.get(3)?),
-                        message: MessageId(r.get(4)?),
-                        created_at: get_ts(r, 5)?,
-                    })
-                })?
-                .collect::<Result<_, _>>()?;
-            Ok(out)
+        self.read(|c| {
+            // Em lotes: o SQLite limita os parâmetros de uma consulta. Por rowid: sem repetidos,
+            // na ordem de gravação.
+            let mut found = BTreeMap::new();
+            for chunk in ids.chunks(CHUNK) {
+                let list = placeholders(chunk.len());
+                let mut st = c.prepare(&format!(
+                    "SELECT rowid, id, kind, from_claim, to_claim, message_id, created_at \
+                     FROM relations WHERE from_claim IN ({list}) OR to_claim IN ({list})"
+                ))?;
+                let rows = st.query_map(params_from_iter(chunk.iter().map(|id| id.0)), |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        Relation {
+                            id: RelationId(r.get(1)?),
+                            kind: get_word::<RelationKind>(r, 2)?,
+                            from: ClaimId(r.get(3)?),
+                            to: ClaimId(r.get(4)?),
+                            message: MessageId(r.get(5)?),
+                            created_at: get_ts(r, 6)?,
+                        },
+                    ))
+                })?;
+                for row in rows {
+                    let (rowid, rel) = row?;
+                    found.insert(rowid, rel);
+                }
+            }
+            Ok(found.into_values().collect())
         })
     }
 
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             let mut st = c.prepare(
                 "SELECT id, target_kind, target_id, at, author_provider, author_model \
                  FROM retractions ORDER BY rowid",
@@ -418,17 +448,18 @@ impl Store for SqliteStore {
             return Ok(vec![]);
         };
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        self.with(|c| {
+        self.read(|c| {
             claims(
                 c,
-                "JOIN search s ON s.ref = c.id WHERE search MATCH ?1 ORDER BY c.rowid LIMIT ?2",
+                "JOIN search ON search.rowid = c.search_rowid WHERE search MATCH ?1 \
+                 ORDER BY c.rowid LIMIT ?2",
                 params![expr, limit],
             )
         })
     }
 
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             Ok(c.query_row(
                 "SELECT id, message_id, text, options_json FROM questions WHERE id = ?1",
                 [id.0],
@@ -440,7 +471,7 @@ impl Store for SqliteStore {
     }
 
     async fn open_questions(&self) -> Result<Vec<Question>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             let mut st = c.prepare(
                 "SELECT q.id, q.message_id, q.text, q.options_json FROM questions q \
                  JOIN messages m ON m.id = q.message_id \
@@ -453,7 +484,7 @@ impl Store for SqliteStore {
     }
 
     async fn questions_of_message(&self, m: MessageId) -> Result<Vec<AskedQuestion>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             let mut st = c.prepare(
                 "SELECT q.id, q.message_id, q.text, q.options_json, r.question_id IS NOT NULL, \
                  r.answer, f.question_id IS NOT NULL FROM questions q \
@@ -517,7 +548,7 @@ impl Store for SqliteStore {
     }
 
     async fn setting(&self, key: &str) -> Result<Option<String>, StoreError> {
-        self.with(|c| {
+        self.read(|c| {
             Ok(c.query_row(
                 "SELECT value FROM settings WHERE key = ?1 ORDER BY at DESC, seq DESC LIMIT 1",
                 [key],
@@ -547,90 +578,112 @@ impl Store for SqliteStore {
         id: MessageId,
         at: DateTime<Utc>,
     ) -> Result<Vec<String>, StoreError> {
-        let orphans = self.write(|c| {
-            let gone = load_message(c, id)?;
-            let ids = |sql: &str| -> R<HashSet<Uuid>> {
-                let mut st = c.prepare(sql)?;
-                let v = st
-                    .query_map([id.0], |r| r.get(0))?
-                    .collect::<Result<_, _>>()?;
-                Ok(v)
-            };
-            let claims = ids("SELECT id FROM claims WHERE message_id = ?1")?;
-            let relations = ids("SELECT r.id FROM relations r WHERE r.message_id = ?1 \
+        self.with(|conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let orphans = {
+                let c: &Connection = &tx;
+                let gone = load_message(c, id)?;
+                let ids = |sql: &str| -> R<HashSet<Uuid>> {
+                    let mut st = c.prepare(sql)?;
+                    let v = st
+                        .query_map([id.0], |r| r.get(0))?
+                        .collect::<Result<_, _>>()?;
+                    Ok(v)
+                };
+                let claims = ids("SELECT id FROM claims WHERE message_id = ?1")?;
+                let relations = ids("SELECT r.id FROM relations r WHERE r.message_id = ?1 \
                  OR r.from_claim IN (SELECT id FROM claims WHERE message_id = ?1) \
                  OR r.to_claim IN (SELECT id FROM claims WHERE message_id = ?1)")?;
-            // Em cascata: some também a retratação que mirava outra retratação apagada.
-            let mut st = c.prepare("SELECT id, target_kind, target_id FROM retractions")?;
-            let all: Vec<(Uuid, String, Uuid)> = st
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect::<Result<_, _>>()?;
-            let mut retractions: HashSet<Uuid> = HashSet::new();
-            loop {
-                let before = retractions.len();
-                for (rid, kind, t) in &all {
-                    let dangling = match kind.as_str() {
-                        "claim" => claims.contains(t),
-                        "relation" => relations.contains(t),
-                        _ => retractions.contains(t),
-                    };
-                    if dangling {
-                        retractions.insert(*rid);
+                // Em cascata: some também a retratação que mirava outra retratação apagada.
+                let mut st = c.prepare("SELECT id, target_kind, target_id FROM retractions")?;
+                let all: Vec<(Uuid, String, Uuid)> = st
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<Result<_, _>>()?;
+                let mut retractions: HashSet<Uuid> = HashSet::new();
+                loop {
+                    let before = retractions.len();
+                    for (rid, kind, t) in &all {
+                        let dangling = match kind.as_str() {
+                            "claim" => claims.contains(t),
+                            "relation" => relations.contains(t),
+                            _ => retractions.contains(t),
+                        };
+                        if dangling {
+                            retractions.insert(*rid);
+                        }
+                    }
+                    if retractions.len() == before {
+                        break;
                     }
                 }
-                if retractions.len() == before {
-                    break;
-                }
-            }
 
-            for r in &retractions {
-                c.execute("DELETE FROM retractions WHERE id = ?1", [r])?;
-            }
-            for r in &relations {
-                c.execute("DELETE FROM relations WHERE id = ?1", [r])?;
-            }
-            for claim in &claims {
-                c.execute("DELETE FROM search WHERE ref = ?1", [claim])?;
-                c.execute("DELETE FROM claim_entities WHERE claim_id = ?1", [claim])?;
-            }
-            c.execute("DELETE FROM claims WHERE message_id = ?1", [id.0])?;
-            let questions = "SELECT id FROM questions WHERE message_id = ?1";
-            c.execute(
-                &format!("DELETE FROM question_followups WHERE question_id IN ({questions})"),
-                [id.0],
-            )?;
-            c.execute(
-                &format!("DELETE FROM question_resolutions WHERE question_id IN ({questions})"),
-                [id.0],
-            )?;
-            c.execute("DELETE FROM questions WHERE message_id = ?1", [id.0])?;
-            c.execute("DELETE FROM message_status WHERE message_id = ?1", [id.0])?;
-            c.execute(
-                "DELETE FROM message_attachments WHERE message_id = ?1",
-                [id.0],
-            )?;
-            let mut orphans: Vec<String> = Vec::new();
-            for a in gone.attachments {
-                if !orphans.contains(&a.sha256)
-                    && !exists(
-                        c,
-                        "SELECT 1 FROM message_attachments WHERE sha256 = ?1",
-                        [&a.sha256],
-                    )?
-                {
-                    c.execute("DELETE FROM attachments WHERE sha256 = ?1", [&a.sha256])?;
-                    orphans.push(a.sha256);
+                for r in &retractions {
+                    c.execute("DELETE FROM retractions WHERE id = ?1", [r])?;
                 }
-            }
-            c.execute("DELETE FROM messages WHERE id = ?1", [id.0])?;
-            c.execute(
-                "INSERT INTO purges (device_id, at) VALUES (?1, ?2)",
-                params![self.device.0, ts(at)],
-            )?;
+                for r in &relations {
+                    c.execute("DELETE FROM relations WHERE id = ?1", [r])?;
+                }
+                c.execute(
+                    "DELETE FROM search WHERE rowid IN \
+                 (SELECT search_rowid FROM claims WHERE message_id = ?1)",
+                    [id.0],
+                )?;
+                for claim in &claims {
+                    c.execute("DELETE FROM claim_entities WHERE claim_id = ?1", [claim])?;
+                }
+                c.execute("DELETE FROM claims WHERE message_id = ?1", [id.0])?;
+                let questions = "SELECT id FROM questions WHERE message_id = ?1";
+                c.execute(
+                    &format!("DELETE FROM question_followups WHERE question_id IN ({questions})"),
+                    [id.0],
+                )?;
+                c.execute(
+                    &format!("DELETE FROM question_resolutions WHERE question_id IN ({questions})"),
+                    [id.0],
+                )?;
+                c.execute("DELETE FROM questions WHERE message_id = ?1", [id.0])?;
+                c.execute("DELETE FROM message_status WHERE message_id = ?1", [id.0])?;
+                c.execute(
+                    "DELETE FROM message_attachments WHERE message_id = ?1",
+                    [id.0],
+                )?;
+                let mut orphans: Vec<String> = Vec::new();
+                for a in gone.attachments {
+                    if !orphans.contains(&a.sha256)
+                        && !exists(
+                            c,
+                            "SELECT 1 FROM message_attachments WHERE sha256 = ?1",
+                            [&a.sha256],
+                        )?
+                    {
+                        c.execute("DELETE FROM attachments WHERE sha256 = ?1", [&a.sha256])?;
+                        orphans.push(a.sha256);
+                    }
+                }
+                c.execute("DELETE FROM messages WHERE id = ?1", [id.0])?;
+                c.execute(
+                    "INSERT INTO purges (device_id, at) VALUES (?1, ?2)",
+                    params![self.device.0, ts(at)],
+                )?;
+                orphans
+            };
+            tx.commit()?;
+            // Depois do commit e ainda com a conexão: apaga só os arquivos que continuam sem
+            // linha (outra conexão pode ter regravado o anexo). Melhor esforço: o que sobrar
+            // é varrido na próxima abertura.
+            let _ = (|| -> R<()> {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                for h in &orphans {
+                    if !exists(&tx, "SELECT 1 FROM attachments WHERE sha256 = ?1", [h])? {
+                        attachments::remove(&self.files, h);
+                    }
+                }
+                tx.commit()?;
+                Ok(())
+            })();
+            // Tira do -wal as páginas com o texto apagado (zera o arquivo).
+            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
             Ok(orphans)
-        })?;
-        // Depois do commit: as linhas já sumiram; um arquivo que sobrar é inalcançável.
-        let _ = self.remove_files(&orphans);
-        Ok(orphans)
+        })
     }
 }

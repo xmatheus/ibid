@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
-use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId, RetractionId};
+use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId, RetractionId};
 use ibid_core::model::{
     AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, Message, MessageState, Question,
-    Retraction, RetractionTarget,
+    Relation, RelationKind, Retraction, RetractionTarget,
 };
 use ibid_core::ports::{Store, StoreError, StructureBatch};
 use ibid_core::testing::store_contract;
@@ -385,4 +385,249 @@ fn ten_thousand_claims_search_under_50_ms() {
         assert_eq!(found.len(), 50);
         assert!(took.as_millis() < 50, "{took:?}");
     });
+}
+
+/// Bytes do banco, do -wal, do -shm e de cada arquivo da pasta de anexos.
+fn disk_bytes(db: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = vec![];
+    for suffix in ["", "-wal", "-shm"] {
+        let p = format!("{}{suffix}", db.display());
+        if let Ok(b) = std::fs::read(&p) {
+            out.push((p, b));
+        }
+    }
+    let files = format!("{}.files", db.display());
+    for e in std::fs::read_dir(&files).into_iter().flatten().flatten() {
+        out.push((
+            e.path().display().to_string(),
+            std::fs::read(e.path()).unwrap(),
+        ));
+    }
+    out
+}
+
+fn assert_no_trace(db: &Path, markers: &[&str], when: &str) {
+    for (file, bytes) in disk_bytes(db) {
+        for m in markers {
+            let found = bytes.windows(m.len()).any(|w| w == m.as_bytes());
+            assert!(!found, "{when}: {m:?} ainda está em {file}");
+        }
+    }
+}
+
+#[test]
+fn a_purged_message_leaves_no_trace_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    // Marcas únicas: o texto com acento e a forma que o FTS guarda (sem acento, minúscula),
+    // mais um pedaço do fim de cada termo (o FTS comprime prefixos).
+    let markers = [
+        "Xilofônicoqz",
+        "xilofonicoqz",
+        "fonicoqz",
+        "Wumbração",
+        "wumbracao",
+        "mbracao",
+        "Yggdrásilmensagem",
+        "ANEXO-MARCA-9137",
+        "marcasha9137",
+    ];
+    let s = SqliteStore::open(&path).unwrap();
+    let gone = block_on(async {
+        let keep = msg(&s, "banco novo", "2026-12-18T14:01:00Z", vec![]);
+        s.add_message(&keep, &[]).await.unwrap();
+        s.commit_batch(&batch(&keep, vec![claim(&s, &keep, "banco novo", vec![])]))
+            .await
+            .unwrap();
+        let a = png("marcasha9137");
+        let m = msg(
+            &s,
+            "Yggdrásilmensagem não é só",
+            "2026-12-18T14:02:00Z",
+            vec![a.clone()],
+        );
+        s.add_message(&m, &[(a, b"ANEXO-MARCA-9137".to_vec())])
+            .await
+            .unwrap();
+        let c = claim(&s, &m, "Xilofônicoqz da Wumbração", vec![]);
+        s.commit_batch(&batch(&m, vec![c])).await.unwrap();
+        s.set_message_state(m.id, MessageState::Structured, t("2026-12-18T14:03:00Z"))
+            .await
+            .unwrap();
+        // Antes de apagar, as marcas estão no disco: o teste não passa por vazio.
+        for marker in markers {
+            let on_disk = disk_bytes(&path)
+                .iter()
+                .any(|(_, b)| b.windows(marker.len()).any(|w| w == marker.as_bytes()));
+            assert!(on_disk, "{marker:?} nem chegou ao disco");
+        }
+        s.purge_message(m.id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(s.search_text("xilofonicoqz", 10).await, Ok(vec![]));
+        m.id
+    });
+    assert_no_trace(&path, &markers, "aberto");
+    drop(s);
+    assert_no_trace(&path, &markers, "fechado");
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(block_on(s.message(gone)), Err(StoreError::NotFound));
+    assert_no_trace(&path, &markers, "reaberto");
+}
+
+#[test]
+fn opening_sweeps_files_without_a_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let files = dir.path().join("ibid.db.files");
+    let s = SqliteStore::open(&path).unwrap();
+    block_on(async {
+        let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![png("vivo")]);
+        s.add_message(&m, &[(png("vivo"), vec![1])]).await.unwrap();
+    });
+    // Um add_message que falha depois de escrever o arquivo: a transação volta, o arquivo fica.
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch(
+        "CREATE TRIGGER falha BEFORE INSERT ON message_attachments \
+         BEGIN SELECT RAISE(ABORT, 'falha'); END;",
+    )
+    .unwrap();
+    block_on(async {
+        let m = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![png("falhou")]);
+        assert!(
+            s.add_message(&m, &[(png("falhou"), vec![2])])
+                .await
+                .is_err()
+        );
+    });
+    raw.execute_batch("DROP TRIGGER falha").unwrap();
+    drop(raw);
+    drop(s);
+    assert!(files.join("falhou").exists());
+    // Queda entre o commit da limpeza e o unlink; e um temporário esquecido.
+    std::fs::write(files.join("orfao"), b"x").unwrap();
+    std::fs::write(files.join(".tmp-1-2"), b"x").unwrap();
+
+    let s = SqliteStore::open(&path).unwrap();
+    let mut left: Vec<String> = std::fs::read_dir(&files)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["vivo"]);
+    assert_eq!(block_on(s.attachment("vivo")), Ok(vec![1]));
+}
+
+#[test]
+fn a_missing_file_reads_as_not_found_and_re_adding_heals_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let s = SqliteStore::open(&path).unwrap();
+    block_on(async {
+        let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![png("ab12")]);
+        s.add_message(&m, &[(png("ab12"), vec![7])]).await.unwrap();
+        std::fs::remove_file(dir.path().join("ibid.db.files/ab12")).unwrap();
+        assert_eq!(s.attachment("ab12").await, Err(StoreError::NotFound));
+        let again = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![png("ab12")]);
+        s.add_message(&again, &[(png("ab12"), vec![7])])
+            .await
+            .unwrap();
+        assert_eq!(s.attachment("ab12").await, Ok(vec![7]));
+    });
+}
+
+#[test]
+fn purge_then_re_add_keeps_the_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = SqliteStore::open(&dir.path().join("ibid.db")).unwrap();
+    block_on(async {
+        let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![png("ab12")]);
+        s.add_message(&m, &[(png("ab12"), vec![7])]).await.unwrap();
+        s.purge_message(m.id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        let again = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![png("ab12")]);
+        s.add_message(&again, &[(png("ab12"), vec![7])])
+            .await
+            .unwrap();
+        assert_eq!(s.attachment("ab12").await, Ok(vec![7]));
+    });
+}
+
+#[test]
+fn relations_touching_takes_forty_thousand_ids() {
+    let s = SqliteStore::in_memory().unwrap();
+    block_on(async {
+        let m = msg(&s, "migração", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let a = claim(&s, &m, "ação", vec![]);
+        let b = Claim {
+            id: ClaimId::new(t("2026-12-18T14:02:01Z")),
+            ..claim(&s, &m, "não é só", vec![])
+        };
+        let r = Relation {
+            id: RelationId::new(m.sent_at),
+            kind: RelationKind::Relates,
+            from: a.id,
+            to: b.id,
+            message: m.id,
+            created_at: m.sent_at,
+        };
+        let mut bt = batch(&m, vec![a.clone(), b.clone()]);
+        bt.relations = vec![r.clone()];
+        s.commit_batch(&bt).await.unwrap();
+        let mut ids: Vec<ClaimId> = (0..40_000)
+            .map(|_| ClaimId::new(t("2026-12-18T13:00:00Z")))
+            .collect();
+        ids.push(b.id);
+        ids.insert(20_000, a.id);
+        assert_eq!(s.relations_touching(&ids).await, Ok(vec![r]));
+    });
+}
+
+#[test]
+fn a_commit_batch_failing_after_inserts_leaves_nothing_after_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let m = block_on(async {
+        let s = SqliteStore::open(&path).unwrap();
+        let m = msg(&s, "migração", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let topic = Entity {
+            id: EntityId::new(t("2026-12-18T14:00:00Z")),
+            kind: EntityKind::Topic,
+            name: "banco".into(),
+        };
+        let first = claim(&s, &m, "migração do banco", vec![topic.id]);
+        let twin = Claim {
+            text: "ação repetida".into(),
+            ..first.clone()
+        };
+        let mut b = batch(&m, vec![first, twin]);
+        b.new_entities = vec![topic];
+        assert_eq!(s.commit_batch(&b).await, Err(StoreError::Conflict));
+        m
+    });
+    block_on(async {
+        let s = SqliteStore::open(&path).unwrap();
+        assert_eq!(s.claims_of_message(m.id).await, Ok(vec![]));
+        assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![]));
+        assert_eq!(s.search_text("migração", 10).await, Ok(vec![]));
+    });
+}
+
+#[test]
+fn eight_threads_open_a_fresh_file_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let devices: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..8)
+            .map(|_| sc.spawn(|| SqliteStore::open(&path).map(|s| s.device())))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let first = devices[0].clone().unwrap();
+    for d in devices {
+        assert_eq!(d, Ok(first));
+    }
 }

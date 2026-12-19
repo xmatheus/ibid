@@ -7,12 +7,14 @@ mod rows;
 mod store;
 
 use crate::codec::*;
+use crate::rows::exists;
 use chrono::Utc;
 use ibid_core::ids::DeviceId;
 use ibid_core::ports::StoreError;
 use rusqlite::{Connection, TransactionBehavior};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 const SCHEMA: &str = include_str!("schema.sql");
 const SCHEMA_VERSION: i64 = 1;
@@ -41,42 +43,51 @@ impl SqliteStore {
         Self::setup(conn, files, true).map_err(|E(e)| e)
     }
 
-    fn setup(mut conn: Connection, files: PathBuf, owns_files: bool) -> R<Self> {
+    fn setup(mut conn: Connection, files: PathBuf, in_memory: bool) -> R<Self> {
         // Primeira leitura: arquivo que não é banco falha aqui, antes de qualquer escrita.
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let version = user_version(&conn)?;
         if version > SCHEMA_VERSION {
-            return Err(StoreError::Backend(format!(
-                "esquema {version} é mais novo que o suportado ({SCHEMA_VERSION})"
-            ))
-            .into());
+            return Err(newer(version).into());
         }
+        conn.busy_timeout(Duration::from_secs(5))?;
         conn.pragma_update(None, "foreign_keys", true)?;
-        let _mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
-        if version == 0 {
-            let tx = conn.transaction()?;
-            tx.execute_batch(SCHEMA)?;
-            tx.execute(
-                "INSERT INTO device (id) VALUES (?1)",
-                [DeviceId::new(Utc::now()).0],
-            )?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            tx.commit()?;
+        // Apagado vira zeros no arquivo, não espaço livre com o conteúdo antigo.
+        conn.pragma_update(None, "secure_delete", true)?;
+        let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+        if !in_memory && !mode.eq_ignore_ascii_case("wal") {
+            return Err(
+                StoreError::Backend(format!("journal_mode ficou {mode:?}, não wal")).into(),
+            );
         }
+        // Duas aberturas ao mesmo tempo: só uma cria o esquema; a outra relê a versão e segue.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        match user_version(&tx)? {
+            0 => {
+                tx.execute_batch(SCHEMA)?;
+                tx.execute(
+                    "INSERT INTO device (id) VALUES (?1)",
+                    [DeviceId::new(Utc::now()).0],
+                )?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            SCHEMA_VERSION => {}
+            v => return Err(newer(v).into()),
+        }
+        tx.commit()?;
         let device = DeviceId(conn.query_row("SELECT id FROM device", [], |r| r.get(0))?);
         std::fs::create_dir_all(&files)?;
+        // Sob a trava de escrita: nenhuma gravação de anexo está no meio do caminho.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        attachments::sweep(&files, |name| {
+            exists(&tx, "SELECT 1 FROM attachments WHERE sha256 = ?1", [name]).map_err(|E(e)| e)
+        })?;
+        tx.commit()?;
         Ok(Self {
             conn: Mutex::new(conn),
             device,
             files,
-            owns_files,
+            owns_files: in_memory,
         })
-    }
-
-    /// Apaga os arquivos dos anexos; arquivo já ausente não é erro.
-    pub fn remove_files(&self, sha256: &[String]) -> Result<(), StoreError> {
-        sha256
-            .iter()
-            .try_for_each(|h| attachments::remove(&self.files, h))
     }
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
@@ -85,6 +96,16 @@ impl SqliteStore {
 
     fn with<T>(&self, f: impl FnOnce(&mut Connection) -> R<T>) -> Result<T, StoreError> {
         f(&mut self.conn()).map_err(|E(e)| e)
+    }
+
+    /// Leitura em várias consultas, numa transação: vê um estado só.
+    fn read<T>(&self, f: impl FnOnce(&Connection) -> R<T>) -> Result<T, StoreError> {
+        self.with(|c| {
+            let tx = c.transaction()?;
+            let out = f(&tx)?;
+            tx.commit()?;
+            Ok(out)
+        })
     }
 
     /// Uma transação: grava só se `f` termina sem erro.
@@ -96,6 +117,16 @@ impl SqliteStore {
             Ok(out)
         })
     }
+}
+
+fn user_version(c: &Connection) -> R<i64> {
+    Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+fn newer(version: i64) -> StoreError {
+    StoreError::Backend(format!(
+        "esquema {version} é mais novo que o suportado ({SCHEMA_VERSION})"
+    ))
 }
 
 impl Drop for SqliteStore {

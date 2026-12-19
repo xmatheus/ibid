@@ -31,19 +31,19 @@ impl From<rusqlite::Error> for E {
                 _ => {}
             }
         }
-        Self(StoreError::Backend(e.to_string()))
+        Self(backend(e.to_string()))
     }
 }
 
 impl From<serde_json::Error> for E {
     fn from(e: serde_json::Error) -> Self {
-        Self(StoreError::Backend(e.to_string()))
+        Self(backend(e.to_string()))
     }
 }
 
 impl From<std::io::Error> for E {
     fn from(e: std::io::Error) -> Self {
-        Self(StoreError::Backend(e.to_string()))
+        Self(backend(e.to_string()))
     }
 }
 
@@ -104,6 +104,23 @@ pub(crate) fn target(t: RetractionTarget) -> (&'static str, Uuid) {
 }
 
 /// `?1, ?2, ...`: a mesma lista pode aparecer duas vezes na consulta.
+/// Ids por consulta: bem abaixo do limite de 32.766 parâmetros do SQLite.
+pub(crate) const CHUNK: usize = 500;
+
+/// Texto do erro com teto: uma mensagem do SQLite pode trazer a consulta inteira.
+pub(crate) fn backend(mut text: String) -> StoreError {
+    const MAX: usize = 500;
+    if text.len() > MAX {
+        let cut = (0..=MAX)
+            .rev()
+            .find(|&i| text.is_char_boundary(i))
+            .unwrap_or(0);
+        text.truncate(cut);
+        text.push('…');
+    }
+    StoreError::Backend(text)
+}
+
 pub(crate) fn placeholders(n: usize) -> String {
     (1..=n)
         .map(|i| format!("?{i}"))
@@ -138,4 +155,18 @@ pub(crate) fn match_expr(query: &str) -> Option<String> {
         .map(|w| format!("\"{w}\"*"))
         .collect();
     (!terms.is_empty()).then(|| terms.join(" OR "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_text_is_capped_on_a_char_boundary() {
+        let StoreError::Backend(t) = backend("ação ".repeat(10_000)) else {
+            panic!()
+        };
+        assert!(t.len() <= 503 && t.ends_with('…'));
+        assert_eq!(backend("curto".into()), StoreError::Backend("curto".into()));
+    }
 }

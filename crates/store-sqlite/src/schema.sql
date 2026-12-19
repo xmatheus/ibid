@@ -69,7 +69,8 @@ CREATE TABLE claims (
     due TEXT,
     author_provider TEXT,
     author_model TEXT,
-    pending_on BLOB
+    pending_on BLOB,
+    search_rowid INTEGER NOT NULL UNIQUE
 );
 CREATE INDEX claims_message ON claims(message_id);
 
@@ -146,9 +147,10 @@ CREATE TABLE purges (
     at TEXT NOT NULL
 );
 
--- Só o texto dos itens; ref = claims.id.
+-- Só o texto dos itens; rowid = claims.search_rowid. `secure-delete`: apagar tira os termos
+-- do índice de vez, sem deixar lápides (FTS5 >= 3.42).
 CREATE VIRTUAL TABLE search USING fts5(
     text,
-    ref UNINDEXED,
     tokenize = "unicode61 remove_diacritics 2"
 );
+INSERT INTO search (search, rank) VALUES ('secure-delete', 1);
