@@ -1263,7 +1263,7 @@ async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
     }
     // `entities` já deixa de fora os projetos fundidos: uma linha por (projeto, repositório).
     let mut projects = s.entities(EntityKind::Project).await.map_err(store_err)?;
-    projects.sort_by_cached_key(|p| p.name.to_lowercase());
+    projects.sort_by_cached_key(|p| sort_key(&p.name));
     let mut lines = Vec::new();
     for p in &projects {
         for repo in s.repos_of_project(p.id).await.map_err(store_err)? {
@@ -1281,6 +1281,23 @@ async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
         say!("{l}");
     }
     Ok(0)
+}
+
+/// Chave de ordem de nomes: sem caixa e sem os acentos comuns do português.
+// shortcut: só acentos pré-compostos; trocar por normalização Unicode se vier nome decomposto.
+fn sort_key(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
 }
 
 /// Lê e conta o que leu; um repositório que falhou vai para o stderr e o código sai 1.
@@ -1320,6 +1337,13 @@ async fn read_and_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_sort_ignoring_accents_and_case() {
+        let mut names = vec!["Zeta", "ação", "Água viva", "abacate", "Banco"];
+        names.sort_by_cached_key(|n| sort_key(n));
+        assert_eq!(names, ["abacate", "ação", "Água viva", "Banco", "Zeta"]);
+    }
 
     #[test]
     fn pick_takes_full_ids_and_suffixes_and_refuses_ambiguity() {
