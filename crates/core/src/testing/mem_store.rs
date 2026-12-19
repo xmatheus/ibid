@@ -730,11 +730,7 @@ impl Repos for MemStore {
         Ok(self.db().linked(None))
     }
 
-    async fn put_host_items(
-        &self,
-        items: &[HostItem],
-        _fetched_at: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError> {
         let mut db = self.db();
         for i in items {
             db.host_items.insert(i.at.clone(), i.clone());

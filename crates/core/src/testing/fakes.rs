@@ -115,6 +115,7 @@ pub struct FakeHost {
     repos: Vec<RepoRef>,
     items: Vec<HostItem>,
     errors: Vec<(RepoRef, HostError)>,
+    down: bool,
     calls: Mutex<Vec<String>>,
 }
 
@@ -128,7 +129,7 @@ impl FakeHost {
         self
     }
 
-    /// Itens (abertos ou não) de qualquer repositório; `open_items` devolve só os abertos.
+    /// Itens, abertos ou não, de qualquer repositório; `open_items` devolve só os abertos.
     pub fn with_items(mut self, items: Vec<HostItem>) -> Self {
         self.items = items;
         self
@@ -137,6 +138,12 @@ impl FakeHost {
     /// `open_items` e `item` desse repositório falham com `error`.
     pub fn failing(mut self, repo: RepoRef, error: HostError) -> Self {
         self.errors.push((repo, error));
+        self
+    }
+
+    /// Toda chamada falha com `HostError::Unavailable` (sem `gh` ou sem login).
+    pub fn unavailable(mut self) -> Self {
+        self.down = true;
         self
     }
 
@@ -163,11 +170,17 @@ impl FakeHost {
 impl CodeHost for FakeHost {
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         self.record("repos".into());
+        if self.down {
+            return Err(HostError::Unavailable);
+        }
         Ok(self.repos.clone())
     }
 
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
         self.record(format!("open_items {repo}"));
+        if self.down {
+            return Err(HostError::Unavailable);
+        }
         if let Some(e) = self.error_of(repo) {
             return Err(e);
         }
@@ -181,6 +194,9 @@ impl CodeHost for FakeHost {
 
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
         self.record(format!("item {at}"));
+        if self.down {
+            return Err(HostError::Unavailable);
+        }
         if let Some(e) = self.error_of(&at.repo) {
             return Err(e);
         }
@@ -255,6 +271,11 @@ mod tests {
         assert_eq!(
             pollster::block_on(h.open_items(&"acme/api".parse().unwrap())),
             Err(HostError::Timeout)
+        );
+        let down = FakeHost::new().unavailable();
+        assert_eq!(
+            pollster::block_on(down.repos()),
+            Err(HostError::Unavailable)
         );
         assert_eq!(
             h.calls(),

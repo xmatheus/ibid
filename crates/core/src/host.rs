@@ -40,7 +40,10 @@ impl Eq for RepoRef {}
 
 impl Hash for RepoRef {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.to_ascii_lowercase().hash(state);
+        for b in self.0.bytes() {
+            state.write_u8(b.to_ascii_lowercase());
+        }
+        state.write_u8(0xff);
     }
 }
 
@@ -98,10 +101,11 @@ impl FromStr for ItemRef {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (repo, number) = s.split_once('#').ok_or(HostRefError::Item)?;
-        let number: u64 = number.parse().map_err(|_| HostRefError::Item)?;
-        if number == 0 {
+        // Só dígitos ASCII, sem sinal e sem zero à esquerda.
+        if number.starts_with('0') || !number.bytes().all(|b| b.is_ascii_digit()) {
             return Err(HostRefError::Item);
         }
+        let number: u64 = number.parse().map_err(|_| HostRefError::Item)?;
         Ok(Self {
             repo: repo.parse().map_err(|_| HostRefError::Item)?,
             number,
@@ -192,6 +196,10 @@ mod tests {
         ] {
             assert_eq!(bad.parse::<RepoRef>(), Err(HostRefError::Repo), "{bad:?}");
         }
+        let json = serde_json::to_string(&r).unwrap();
+        assert_eq!(json, "\"acme/site\"");
+        assert_eq!(serde_json::from_str::<RepoRef>(&json).unwrap(), r);
+        assert!(serde_json::from_str::<RepoRef>("\"acme/si te\"").is_err());
         let upper: RepoRef = "Acme/Site".parse().unwrap();
         assert_eq!(upper, r);
         assert_eq!(upper.to_string(), "Acme/Site");
@@ -202,7 +210,16 @@ mod tests {
         let i: ItemRef = "acme/site#12".parse().unwrap();
         assert_eq!((i.repo.to_string(), i.number), ("acme/site".into(), 12));
         assert_eq!(i.to_string(), "acme/site#12");
-        for bad in ["acme/site#0", "acme/site#x", "#12", "acme/site", "acme#12"] {
+        for bad in [
+            "acme/site#0",
+            "acme/site#x",
+            "#12",
+            "acme/site",
+            "acme#12",
+            "acme/site#+12",
+            "acme/site#012",
+            "acme/site#",
+        ] {
             assert_eq!(bad.parse::<ItemRef>(), Err(HostRefError::Item), "{bad:?}");
         }
         let json = serde_json::to_string(&i).unwrap();
@@ -240,5 +257,9 @@ mod tests {
             claim
         ));
         assert!(stale(&item(HostState::Closed, None), claim));
+        assert!(!stale(
+            &item(HostState::Closed, Some("2026-12-18T14:00:00Z")),
+            claim
+        ));
     }
 }

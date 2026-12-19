@@ -13,6 +13,10 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     link_then_list(make());
     unlink_wins_when_written_last(make());
     relink_after_unlink(make());
+    relink_moves_the_repo_to_the_end(make());
+    last_written_wins_regardless_of_at(make());
+    first_spelling_survives_unlink_and_relink(make());
+    cache_keeps_kind_state_and_closed_at(make());
     link_is_idempotent(make());
     link_to_unknown_or_non_project_is_not_found(make());
     links_follow_project_merges(make());
@@ -109,15 +113,68 @@ fn link_is_idempotent<R: Repos + Store>(s: R) {
     assert_eq!(got[0].to_string(), "acme/site");
     block_on(s.set_repo_link(p, &repo("acme/site"), false, at())).unwrap();
     assert!(block_on(s.repos_of_project(p)).unwrap().is_empty());
+    // Ligar o já ligado não grava: o repositório mantém o lugar.
+    let q = add(&s, EntityKind::Project, "outro");
+    for r in ["acme/site", "acme/api-de-notas", "acme/site"] {
+        block_on(s.set_repo_link(q, &repo(r), true, at())).unwrap();
+    }
+    assert_eq!(
+        block_on(s.repos_of_project(q)).unwrap(),
+        vec![repo("acme/site"), repo("acme/api-de-notas")]
+    );
+}
+
+fn relink_moves_the_repo_to_the_end<R: Repos + Store>(s: R) {
+    let p = add(&s, EntityKind::Project, "ibid");
+    let q = add(&s, EntityKind::Project, "outro");
+    for (id, r, on) in [
+        (p, "acme/site", true),
+        (p, "acme/api-de-notas", true),
+        (p, "acme/site", false),
+        (p, "acme/site", true),
+        (q, "acme/api-de-notas", true),
+    ] {
+        block_on(s.set_repo_link(id, &repo(r), on, at())).unwrap();
+    }
+    let expected = vec![repo("acme/api-de-notas"), repo("acme/site")];
+    assert_eq!(block_on(s.repos_of_project(p)).unwrap(), expected);
+    assert_eq!(block_on(s.linked_repos()).unwrap(), expected);
+}
+
+fn last_written_wins_regardless_of_at<R: Repos + Store>(s: R) {
+    let p = add(&s, EntityKind::Project, "ibid");
+    block_on(s.set_repo_link(p, &repo("acme/site"), true, t("2026-12-18T14:00:00Z"))).unwrap();
+    block_on(s.set_repo_link(p, &repo("acme/site"), false, t("2026-12-18T13:00:00Z"))).unwrap();
+    assert!(block_on(s.repos_of_project(p)).unwrap().is_empty());
+    block_on(s.set_last_read(&repo("acme/site"), t("2026-12-18T15:00:00Z"))).unwrap();
+    block_on(s.set_last_read(&repo("acme/site"), t("2026-12-18T09:00:00Z"))).unwrap();
+    assert_eq!(
+        block_on(s.last_read(&repo("acme/site"))).unwrap(),
+        Some(t("2026-12-18T09:00:00Z"))
+    );
+}
+
+fn first_spelling_survives_unlink_and_relink<R: Repos + Store>(s: R) {
+    let p = add(&s, EntityKind::Project, "ibid");
+    block_on(s.set_repo_link(p, &repo("Acme/Site"), true, at())).unwrap();
+    block_on(s.set_repo_link(p, &repo("acme/site"), false, at())).unwrap();
+    block_on(s.set_repo_link(p, &repo("ACME/SITE"), true, at())).unwrap();
+    let got = block_on(s.repos_of_project(p)).unwrap();
+    assert_eq!(
+        got.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        ["Acme/Site"]
+    );
 }
 
 fn link_to_unknown_or_non_project_is_not_found<R: Repos + Store>(s: R) {
     let person = add(&s, EntityKind::Person, "Marina");
     for id in [person, EntityId::new(at())] {
-        assert_eq!(
-            block_on(s.set_repo_link(id, &repo("acme/site"), true, at())),
-            Err(StoreError::NotFound)
-        );
+        for on in [true, false] {
+            assert_eq!(
+                block_on(s.set_repo_link(id, &repo("acme/site"), on, at())),
+                Err(StoreError::NotFound)
+            );
+        }
     }
     assert!(block_on(s.linked_repos()).unwrap().is_empty());
 }
@@ -127,20 +184,32 @@ fn links_follow_project_merges<R: Repos + Store>(s: R) {
     let b = add(&s, EntityKind::Project, "ibid");
     block_on(s.set_repo_link(a, &repo("acme/site"), true, at())).unwrap();
     block_on(s.set_repo_link(b, &repo("acme/api-de-notas"), true, at())).unwrap();
+    // Os dois ligam o mesmo repositório antes da fusão: aparece uma vez (na posição da última linha).
+    block_on(s.set_repo_link(b, &repo("Acme/Site"), true, at())).unwrap();
     block_on(s.merge_entities(a, b, at())).unwrap();
-    assert_eq!(
-        block_on(s.repos_of_project(b)).unwrap(),
-        vec![repo("acme/site"), repo("acme/api-de-notas")]
-    );
-    // Desligar pelo projeto que sobrou vale também para a ligação feita no fundido.
+    let both = vec![repo("acme/api-de-notas"), repo("acme/site")];
+    assert_eq!(block_on(s.repos_of_project(b)).unwrap(), both);
+    // Com o id do fundido, a resposta é a do projeto que sobrou.
+    assert_eq!(block_on(s.repos_of_project(a)).unwrap(), both);
+    assert_eq!(block_on(s.linked_repos()).unwrap(), both);
+    // Ligar pelo id do fundido age sobre o que sobrou.
+    block_on(s.set_repo_link(a, &repo("acme/novo"), true, at())).unwrap();
+    assert_eq!(block_on(s.repos_of_project(b)).unwrap().len(), 3);
+    // Desligar pelo que sobrou vale também para a ligação feita no fundido.
     block_on(s.set_repo_link(b, &repo("acme/site"), false, at())).unwrap();
     assert_eq!(
         block_on(s.repos_of_project(b)).unwrap(),
+        vec![repo("acme/api-de-notas"), repo("acme/novo")]
+    );
+    block_on(s.set_repo_link(a, &repo("acme/novo"), false, at())).unwrap();
+    assert_eq!(
+        block_on(s.repos_of_project(a)).unwrap(),
         vec![repo("acme/api-de-notas")]
     );
 }
 
 fn cache_overwrites_by_repo_and_number<R: Repos + Store>(s: R) {
+    // O número maior tem a data mais antiga: ordenar por número dá outra ordem.
     let old = item(
         "acme/site",
         12,
@@ -148,10 +217,17 @@ fn cache_overwrites_by_repo_and_number<R: Repos + Store>(s: R) {
         HostState::Open,
         "2026-12-18T10:00:00Z",
     );
-    let other = item(
+    let newer = item(
         "acme/site",
         13,
         "Outra",
+        HostState::Open,
+        "2026-12-18T12:00:00Z",
+    );
+    let tied = item(
+        "acme/site",
+        14,
+        "Empate",
         HostState::Open,
         "2026-12-18T12:00:00Z",
     );
@@ -162,7 +238,16 @@ fn cache_overwrites_by_repo_and_number<R: Repos + Store>(s: R) {
         HostState::Open,
         "2026-12-18T09:00:00Z",
     );
-    block_on(s.put_host_items(&[old, other.clone(), elsewhere], at())).unwrap();
+    block_on(s.put_host_items(&[old, newer.clone(), tied.clone(), elsewhere])).unwrap();
+    let numbers = |s: &R| -> Vec<u64> {
+        block_on(s.host_items(&repo("acme/site")))
+            .unwrap()
+            .iter()
+            .map(|i| i.at.number)
+            .collect()
+    };
+    // Mais novo primeiro; empate: número maior primeiro.
+    assert_eq!(numbers(&s), [14, 13, 12]);
     let title = "Migração não é só 🚀\nsegunda linha";
     let new = item(
         "Acme/Site",
@@ -171,9 +256,9 @@ fn cache_overwrites_by_repo_and_number<R: Repos + Store>(s: R) {
         HostState::Closed,
         "2026-12-18T13:00:00Z",
     );
-    block_on(s.put_host_items(std::slice::from_ref(&new), at())).unwrap();
+    block_on(s.put_host_items(std::slice::from_ref(&new))).unwrap();
     let got = block_on(s.host_items(&repo("acme/site"))).unwrap();
-    assert_eq!(got, vec![new.clone(), other]);
+    assert_eq!(got, vec![new.clone(), tied, newer]);
     assert_eq!(got[0].title, title);
     assert_eq!(
         block_on(s.host_item(&"acme/site#12".parse().unwrap())).unwrap(),
@@ -184,6 +269,34 @@ fn cache_overwrites_by_repo_and_number<R: Repos + Store>(s: R) {
             .unwrap()
             .len(),
         1
+    );
+}
+
+fn cache_keeps_kind_state_and_closed_at<R: Repos + Store>(s: R) {
+    let mut pr = item(
+        "acme/site",
+        7,
+        "Ação",
+        HostState::Merged,
+        "2026-12-18T11:00:00Z",
+    );
+    pr.kind = HostItemKind::PullRequest;
+    pr.closed_at = Some(t("2026-12-18T10:30:00Z"));
+    let issue = item(
+        "acme/site",
+        8,
+        "Bug",
+        HostState::Closed,
+        "2026-12-18T09:00:00Z",
+    );
+    block_on(s.put_host_items(&[pr.clone(), issue.clone()])).unwrap();
+    assert_eq!(
+        block_on(s.host_item(&"acme/site#7".parse().unwrap())).unwrap(),
+        Some(pr.clone())
+    );
+    assert_eq!(
+        block_on(s.host_items(&repo("acme/site"))).unwrap(),
+        vec![pr, issue]
     );
 }
 

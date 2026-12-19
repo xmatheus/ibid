@@ -138,12 +138,8 @@ impl Repos for SpyStore {
     async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError> {
         self.inner.linked_repos().await
     }
-    async fn put_host_items(
-        &self,
-        items: &[HostItem],
-        fetched_at: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        self.inner.put_host_items(items, fetched_at).await
+    async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError> {
+        self.inner.put_host_items(items).await
     }
     async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError> {
         self.inner.host_items(repo).await

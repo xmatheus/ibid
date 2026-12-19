@@ -228,10 +228,22 @@ pub trait CodeHost {
 }
 
 /// Ligações projeto↔repositório e cache de issues e PRs.
+///
+/// Regras:
+/// - Nomes de repositório se comparam sem caixa; a primeira grafia gravada é a devolvida, e
+///   sobrevive a desligar e ligar de novo.
+/// - "Última linha" é a última GRAVADA (ordem de inserção), nunca a de maior `at`.
+/// - `repos_of_project`: sem repetição, na ordem da linha que hoje liga cada repositório (ligar
+///   de novo após desligar leva o repositório ao fim; ligar o já ligado não grava e mantém o
+///   lugar). Com o id de um projeto fundido, dá a mesma resposta que o projeto que sobrou;
+///   `set_repo_link` com esse id age sobre o projeto que sobrou.
+/// - `linked_repos`: sem repetição, na mesma ordem, entre todos os projetos.
+/// - `host_items`: `updated_at` decrescente; empate, número decrescente.
+/// - `last_read`: vale a última gravação, mesmo com instante anterior.
 pub trait Repos {
     /// Registro só de inserção; vale a última linha por (projeto, repositório). NotFound se o
-    /// projeto não existe ou não é do tipo Project. Ligar o já ligado (ou desligar o não ligado)
-    /// é Ok e não grava.
+    /// projeto não existe ou não é do tipo Project (ligar ou desligar). Ligar o já ligado (ou
+    /// desligar o não ligado) é Ok e não grava.
     async fn set_repo_link(
         &self,
         project: EntityId,
@@ -244,11 +256,7 @@ pub trait Repos {
     /// Todos os repositórios ligados a algum projeto, sem repetição.
     async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError>;
     /// Cache: grava ou sobrescreve por (repo, número). Uma transação.
-    async fn put_host_items(
-        &self,
-        items: &[HostItem],
-        fetched_at: DateTime<Utc>,
-    ) -> Result<(), StoreError>;
+    async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError>;
     /// Itens do repositório no cache, do atualizado por último para o primeiro.
     async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
