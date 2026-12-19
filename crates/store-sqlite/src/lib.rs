@@ -59,14 +59,14 @@ impl SqliteStore {
         // Numa consulta só (um instante): versão e quantas tabelas o arquivo já tem.
         let (version, tables): (i64, i64) = conn.query_row(
             "SELECT (SELECT user_version FROM pragma_user_version), \
-             (SELECT count(*) FROM sqlite_master WHERE type = 'table')",
+             (SELECT count(*) FROM sqlite_master)",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         if version > SCHEMA_VERSION {
             return Err(newer(version).into());
         }
-        // Banco de outro programa (versão 0, mas com tabelas): o esquema nosso não vai nele.
+        // Banco de outro programa (versão 0, mas com tabelas, views ou índices): o esquema nosso não vai nele.
         if version == 0 && tables > 0 {
             return Err(StoreError::NotADatabase.into());
         }

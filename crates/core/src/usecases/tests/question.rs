@@ -242,3 +242,55 @@ fn follow_up_can_ask_again() {
     assert_eq!(state(&store, id), MessageState::Structured);
     assert_eq!(block_on(store.open_questions()).unwrap(), vec![]);
 }
+
+#[test]
+fn an_empty_follow_up_fails_and_keeps_the_pending_item() {
+    let (store, clock) = setup();
+    let completed = one_claim("task", "Remarcar a apresentação da migração do banco", None);
+    let model = replying(&[Ok(QUESTION), Ok(EMPTY), Ok(&completed)]);
+    let id = send(
+        &store,
+        &clock,
+        "A reunião mudou, preciso remarcar a apresentação",
+    );
+    let StructureOutcome::Stored {
+        question: Some(q), ..
+    } = block_on(structure_next(&store, &model, &clock)).unwrap()
+    else {
+        panic!("esperava pergunta");
+    };
+    clock.advance(60);
+    block_on(answer(&store, &clock, q, "Migração do banco")).unwrap();
+
+    // Resposta do modelo sem nenhum item: nada é retratado, a resposta continua salva.
+    assert_eq!(
+        block_on(structure_next(&store, &model, &clock)),
+        Ok(StructureOutcome::Failed {
+            message: id,
+            why: StructureFailure::InvalidResponse
+        })
+    );
+    assert_eq!(
+        state(&store, id),
+        MessageState::Unstructured(StructureFailure::InvalidResponse)
+    );
+    let st = standing_by_text(&store, id);
+    assert!(
+        matches!(st["Remarcar a apresentação"], Standing::Pending(_)),
+        "{st:?}"
+    );
+
+    clock.advance(60);
+    block_on(retry(&store, &clock, id)).unwrap();
+    let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(
+        matches!(outcome, StructureOutcome::Stored { .. }),
+        "{outcome:?}"
+    );
+    let st = standing_by_text(&store, id);
+    assert_eq!(st["Remarcar a apresentação"], Standing::Retracted);
+    assert_eq!(
+        st["Remarcar a apresentação da migração do banco"],
+        Standing::Current
+    );
+}

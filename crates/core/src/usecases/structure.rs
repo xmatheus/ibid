@@ -87,6 +87,11 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
     let Ok(draft) = parse_response(&raw, candidates.len(), &project_refs) else {
         return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
     };
+    // Lista vazia vale como "nota sem itens" só na primeira organização; depois de uma resposta
+    // ela retrataria o item pendente sem pôr nada no lugar.
+    if answered.is_some() && draft.claims.is_empty() && draft.question.is_none() {
+        return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
+    }
 
     let now = clock.now();
     let (provider, model_name) = model.identity();
