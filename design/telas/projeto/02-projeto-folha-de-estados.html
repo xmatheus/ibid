@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>projeto · 02 · folha de estados</title>
+<link rel="stylesheet" href="../../guia/tokens.css">
+<link rel="stylesheet" href="../../guia/components.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=block">
+<link rel="stylesheet" href="../board.css">
+
+<div class="note"><b>projeto · 02 · folha de estados da tela de projeto.</b> Estados que mudam só uma parte da tela, cada um na peça onde acontece. Claro e depois escuro. <b>(proposta)</b> Quando a leitura falha, a lista de issues e PRs continua na tela como foi lida da última vez, com a hora; nada some. <b>(proposta)</b> "Ler agora" mantém o tamanho enquanto lê. <b>(proposta)</b> Ligar um repositório a um projeto criado à mão usa a mesma lista do "Novo projeto" (ver telas/novo-projeto), com o título "Ligar repositórios".</div>
+
+<template data-screen data-h="auto"><div class="ibid sheet">
+<h3>Issues e PRs: a leitura do GitHub</h3>
+<div><div class="lab">Nunca lidos (o gh estava sem conta quando o projeto foi criado)</div>
+  <div class="group" style="margin:0"><div class="group-head">Issues e PRs abertos<span class="end">ainda não lidos<span class="btn sm bordered">Ler agora</span></span></div>
+  <div class="more">Issues e PRs de cooperativa-sul/site-institucional-da-cooperativa-2027 ainda não foram lidos.</div></div></div>
+<div><div class="lab">Lendo pela primeira vez: a seção guarda o lugar</div>
+  <div class="group" style="margin:0"><div class="group-head">Issues e PRs abertos<span class="end">lendo do GitHub<span class="btn sm bordered is-loading">Ler agora</span></span></div>
+  <div class="more">Aparecem aqui quando a leitura terminar. Dá para escrever enquanto isso.</div></div></div>
+<div><div class="lab">Lendo de novo: a lista lida antes continua na tela</div>
+  <div class="group" style="margin:0"><div class="group-head">Issues e PRs abertos<span class="count">6</span><span class="end">lendo do GitHub<span class="btn sm bordered is-loading">Ler agora</span></span></div>
+  <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Formulário de adesão não aceita CPF com zero à esquerda</div><span class="meta">2 itens</span><span class="num">#41</span></div>
+  <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Contraste do rodapé reprovado no teste de acessibilidade</div><span class="meta">1 item</span><span class="num">#44</span></div></div></div>
+<div><div class="lab">O GitHub não respondeu: a lista fica, com a hora da última leitura</div>
+  <div class="group" style="margin:0"><div class="group-head">Issues e PRs abertos<span class="count">6</span><span class="end"><span class="btn sm bordered">Tentar de novo</span></span></div>
+  <div class="item"><i data-ic="warn" style="color:var(--color-danger-text)"></i><div class="tx small" style="line-height:24px">O GitHub não respondeu às 14h20. A lista abaixo é a leitura de hoje, 13h08.</div></div>
+  <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Formulário de adesão não aceita CPF com zero à esquerda</div><span class="meta">2 itens</span><span class="num">#41</span></div>
+  <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Contraste do rodapé reprovado no teste de acessibilidade</div><span class="meta">1 item</span><span class="num">#44</span></div></div></div>
+<div><div class="lab">O gh está sem conta: a lista fica, e diz o que fazer</div>
+  <div class="group" style="margin:0"><div class="group-head">Issues e PRs abertos<span class="count">6</span><span class="end"><span class="link neutral">Abrir ajustes</span></span></div>
+  <div class="item"><i data-ic="warn" style="color:var(--color-warn-text)"></i><div class="tx small" style="line-height:24px">O gh está sem conta, então issues e PRs não são lidos. Rode <span class="mono">gh auth login</span> num terminal. Última leitura: ontem, 18h40.</div></div>
+  <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Formulário de adesão não aceita CPF com zero à esquerda</div><span class="meta">2 itens</span><span class="num">#41</span></div></div></div>
+<div><div class="lab">Uma issue com Enter: mostra ali os itens que a citam</div>
+  <div class="group" style="margin:0"><div class="item is-selected"><i data-ic="issue" class="open"></i><div class="tx">Formulário de adesão não aceita CPF com zero à esquerda
+    <div class="sub" style="display:block;margin-top:var(--space-2)"><div style="display:flex;gap:var(--space-2);padding:var(--space-1) 0"><span style="width:56px;flex:none">Tarefa</span><span style="color:var(--color-text)">Validar CPF sem tirar os zeros à esquerda no formulário de adesão</span></div><div style="display:flex;gap:var(--space-2);padding:var(--space-1) 0"><span style="width:56px;flex:none">Dúvida</span><span style="color:var(--color-text)">O sistema de cobrança também corta os zeros?</span></div></div></div><span class="meta">2 itens</span><span class="num">#41</span></div>
+  <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Contraste do rodapé reprovado no teste de acessibilidade</div><span class="meta">1 item</span><span class="num">#44</span></div></div></div>
+
+<h3>Linha de item</h3>
+<div><div class="lab">Normal, sob o mouse, escolhida pelo teclado (só o fundo muda; a letra não)</div>
+  <div class="item"><div class="tx">Renovar o domínio coopsul.com.br no registro.br</div><span class="meta">até 10/01</span></div>
+  <div class="item is-hover"><div class="tx">Pedir orçamento de hospedagem com HTTPS incluso</div><span class="meta">Rafael</span></div>
+  <div class="item is-selected"><div class="tx">Trocar o favicon pelo símbolo novo da cooperativa</div><span class="meta">João Pedro</span></div></div>
+<div><div class="lab">Possivelmente vencido, pendente, com issue citada</div>
+  <div class="item"><div class="tx">Remover o Google Analytics de todas as páginas<div class="sub"><span class="tag warn">PR #43 entrou ontem: possivelmente vencido</span></div></div><span class="meta">Rafael</span></div>
+  <div class="item"><div class="tx">Prazo do jurídico passa para 22/01<div class="sub"><span class="tag">Pendente</span>espera sua resposta a uma pergunta<span class="link neutral">responder no chat</span></div></div><span class="meta">hoje</span></div>
+  <div class="item"><div class="tx">Corrigir o contraste do rodapé <span class="chip">#44</span></div><span class="meta">sem responsável</span></div></div>
+<div><div class="lab">Texto longo e nome longo: o texto quebra, o nome termina em reticências</div>
+  <div class="item"><div class="tx">Conferir com a Maria Fernanda se as autorizações de imagem da assembleia de 2025 valem para o site novo ou se precisam ser assinadas de novo, porque o termo antigo falava só em "material impresso"</div><span class="meta">até 15/01 · Maria Fernanda de Albuquerque Santos</span></div></div>
+<div><div class="lab">Nota marcada com o projeto que não foi organizada</div>
+  <div class="item"><span class="tag danger">Não organizada</span><div class="tx small muted" style="line-height:24px">"orçamento da Locaweb chegou, 3x o atual" ficou sem organizar</div><span class="link neutral" style="line-height:24px">ver no chat</span></div></div>
+
+<h3>O que não vale mais e muitos itens</h3>
+<div><div class="lab">"3 substituídas" aberto: abaixo das que valem, no tom secundário</div>
+  <div class="group" style="margin:0"><div class="group-head">Decisões<span class="count">9</span><span class="end"><span class="link neutral">Esconder as substituídas</span></span></div>
+  <div class="item"><div class="tx">Lançamento passa para março de 2027</div><span class="meta">18/12</span></div>
+  <div class="more" style="min-height:0;padding-top:var(--space-2)">Substituídas</div>
+  <div class="item is-past"><div class="tx">Lançamento em fevereiro de 2027<div class="sub"><span class="tag">Substituída em 18/12</span>por "Lançamento passa para março de 2027"</div></div><span class="meta">02/12</span></div>
+  <div class="item is-past"><div class="tx">Hospedagem migra para a AWS no lançamento<div class="sub"><span class="tag">Substituída em 05/12</span>por "A hospedagem fica na Locaweb até o fim do contrato"</div></div><span class="meta">21/11</span></div>
+  <div class="item is-past"><div class="tx">Analytics fica no Google Analytics<div class="sub"><span class="tag">Substituída em 11/12</span>por "Analytics: Plausible no lugar do Google Analytics"</div></div><span class="meta">21/11</span></div></div></div>
+<div><div class="lab">"9 concluídas" e "1 desfeita" abertos</div>
+  <div class="group" style="margin:0"><div class="group-head">Tarefas abertas<span class="count">14</span><span class="end"><span class="link neutral">Esconder</span></span></div>
+  <div class="more" style="min-height:0;padding-top:var(--space-2)">Concluídas e desfeitas</div>
+  <div class="item is-past"><div class="tx">Marcar a sessão de fotos da assembleia<div class="sub"><span class="tag success">Concluída em 17/12</span>pela nota "fotos feitas, ficaram ótimas"</div></div><span class="meta">Maria Fernanda de Albuquerque Santos</span></div>
+  <div class="item is-past"><div class="tx">Contratar o domínio coopsul.org.br também<div class="sub"><span class="tag success">Concluída em 12/12</span></div></div><span class="meta">Rafael</span></div>
+  <div class="item is-past is-undone"><div class="tx"><span class="t">Trocar a fonte do site pela da identidade nova</span><div class="sub"><span class="tag">Desfeita em 14/12</span>você desfez o que o ibid guardou<span class="btn sm bordered">Refazer</span></div></div><span class="meta">14/12</span></div>
+  <div class="more"><span class="link neutral">Mostrar mais 7 concluídas</span></div></div></div>
+<div><div class="lab">"Mostrar mais 10 tarefas" aberto: a seção inteira, com o link para recolher no fim</div>
+  <div class="group" style="margin:0"><div class="group-head">Tarefas abertas<span class="count">14</span><span class="end"><span class="link neutral">9 concluídas</span></span></div>
+  <div class="item"><div class="tx">Remover o Google Analytics de todas as páginas</div><span class="meta">Rafael</span></div>
+  <div class="item"><div class="tx">Renovar o domínio coopsul.com.br no registro.br</div><span class="meta">até 10/01</span></div>
+  <div class="item"><div class="tx">Mandar as fotos da assembleia com as autorizações assinadas</div><span class="meta">até 15/01 · Maria Fernanda…</span></div>
+  <div class="item"><div class="tx">Corrigir o contraste do rodapé <span class="chip">#44</span></div><span class="meta">sem responsável</span></div>
+  <div class="item"><div class="tx">Fechar o texto da página de adesão com o jurídico</div><span class="meta">até 22/01 · João Pedro</span></div>
+  <div class="item"><div class="tx">Pedir orçamento de hospedagem com HTTPS incluso</div><span class="meta">Rafael</span></div>
+  <div class="item"><div class="tx">Revisar os textos da página de transparência</div><span class="meta">até 20/01</span></div>
+  <div class="item"><div class="tx">Trocar o favicon pelo símbolo novo da cooperativa</div><span class="meta">João Pedro</span></div>
+  <div class="item"><div class="tx">Validar CPF sem tirar os zeros à esquerda <span class="chip">#41</span></div><span class="meta">sem responsável</span></div>
+  <div class="item"><div class="tx">Testar o formulário de adesão no celular com leitor de tela</div><span class="meta">sem responsável</span></div>
+  <div class="item"><div class="tx">Escrever a página "como se associar"</div><span class="meta">João Pedro</span></div>
+  <div class="item"><div class="tx">Tirar o carrossel da home <span class="chip">#45</span></div><span class="meta">Rafael</span></div>
+  <div class="item"><div class="tx">Pedir ao conselho a lista de documentos públicos</div><span class="meta">até 30/01</span></div>
+  <div class="item"><div class="tx">Configurar o redirecionamento das páginas antigas do WordPress</div><span class="meta">sem responsável</span></div>
+  <div class="more"><span class="link neutral">Mostrar menos</span></div></div></div>
+
+<h3>Cabeçalho</h3>
+<div><div class="lab">Nome e repositórios longos: o nome quebra em até duas linhas; os repositórios quebram entre si</div>
+  <div class="page-head" style="padding:0"><h1><i data-ic="book"></i><span>notas-fiscais-importador-legado-cooperativa-sul-filial-pelotas-e-rio-grande</span></h1>
+  <div class="meta"><span>Criado a partir de 3 repositórios</span><span class="link neutral">cooperativa-sul/notas-fiscais-importador-legado-cooperativa-sul</span><span class="link neutral">cooperativa-sul-filiais/importador-nfe-pelotas</span><span class="link neutral">cooperativa-sul-filiais/importador-nfe-rio-grande</span></div></div></div>
+<div><div class="lab">Projeto criado à mão, logo depois de ligar um repositório: a seção do GitHub aparece e lê pela primeira vez</div>
+  <div class="page-head" style="padding:0"><h1><i data-ic="folder"></i><span>relatórios trimestrais da diretoria e conselho fiscal</span></h1>
+  <div class="meta"><span>Criado em 02/12</span><span>ligado a</span><span class="link neutral">cooperativa-sul/relatorios-conselho</span><span class="link neutral">Ligar outro</span></div></div>
+  <div class="group"><div class="group-head">Issues e PRs abertos<span class="end">lendo do GitHub<span class="btn sm bordered is-loading">Ler agora</span></span></div>
+  <div class="more">Aparecem aqui quando a leitura terminar.</div></div></div>
+
+<h3>Escrever no projeto</h3>
+<div><div class="lab">Logo depois de enviar: o resultado aparece numa linha acima do campo e a linha nova ganha o fundo de escolhida na seção</div>
+  <div class="quiet" style="margin-bottom:var(--space-2)"><span>Guardada como tarefa em Tarefas abertas</span><span class="link neutral">ver</span><span class="grow" style="flex:1"></span><span class="btn sm bordered">Desfazer <span class="kbd">Ctrl Z</span></span></div>
+  <div class="composer is-focus"><div class="input"><span class="caret"></span><span class="ph">Escreva uma nota em site-institucional-da-cooperativa-2027</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div>
+<div><div class="lab">Sendo organizada, e quando falha</div>
+  <div class="quiet" style="margin-bottom:var(--space-3)"><span class="spin"></span><span>Organizando · 3 s</span></div>
+  <div class="quiet"><span class="tag danger">Não organizada</span><span>sem resposta do Claude Code; a nota está guardada</span><span class="btn sm bordered">Tentar de novo</span></div></div>
+</div></template>
+
+<script src="../shell.js"></script>
+<script src="../parts.js"></script>
+</html>

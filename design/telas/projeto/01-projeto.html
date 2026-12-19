@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>projeto · 01 · seções por tipo</title>
+<link rel="stylesheet" href="../../guia/tokens.css">
+<link rel="stylesheet" href="../../guia/components.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=block">
+<link rel="stylesheet" href="../board.css">
+
+<div class="note"><b>projeto · 01 · tela de projeto, opção A (seções por tipo).</b> Janela real, 1280 × 800, claro e depois escuro. <b>Estados:</b> (1) padrão, no topo, com uma tarefa escolhida pelo teclado e outra sob o mouse; (2) a mesma tela rolada até issues e PRs; (3) projeto vazio, criado agora a partir de um repositório; (4) projeto criado à mão, sem seção do GitHub e com o link para ligar um repositório; (5) janela estreita, 720 px. Os estados que mudam só uma parte (GitHub nunca lido, lendo, não respondeu; nomes longos; muitos itens; o que não vale mais) estão em 02. <b>Não se aplica:</b> erro do banco (a tela de erro do chat, board 03, vale para o app inteiro); sem rede (vira "O GitHub não respondeu" na seção, com a hora da última leitura). <b>Teclado (proposta):</b> ↑ ↓ andam por todas as linhas da página, de seção em seção; Enter abre o item no painel ao lado (ver telas/item); Esc volta para o campo de escrever. Numa issue ou PR, Enter mostra ali mesmo os itens que a citam e Ctrl Enter abre no navegador. <b>(proposta)</b> Cada seção mostra as 3 ou 4 linhas mais recentes; "Mostrar mais" abre a seção ali mesmo. <b>(proposta)</b> O que não vale mais fica num link no título da seção ("3 substituídas"), nunca misturado com o que vale. <b>(proposta)</b> Uma nota escrita aqui já vai marcada com o projeto; o resultado aparece numa linha acima do campo, como no chat.</div>
+
+<template data-screen>
+<div class="app ibid" data-at="site-institucional-da-cooperativa-2027">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 12 min"></aside>
+  <main class="main">
+    <div class="page"><div class="col">
+      <div class="page-head">
+        <h1><i data-ic="book"></i><span>site-institucional-da-cooperativa-2027</span></h1>
+        <div class="meta"><span>Criado a partir de 2 repositórios</span><span class="link neutral">cooperativa-sul/site-institucional-da-cooperativa-2027</span><span class="link neutral">cooperativa-sul/design-tokens-portal</span></div>
+        <div class="meta"><span>37 itens valendo</span><span class="link neutral">4 issues e 2 PRs abertos</span><span>lidos há 12 min</span></div>
+      </div>
+      <div class="item" style="margin-top:var(--space-2)"><span class="tag danger">Não organizada</span><div class="tx small muted" style="line-height:24px">"orçamento da Locaweb chegou, 3x o atual" ficou sem organizar</div><span class="link neutral" style="line-height:24px">ver no chat</span></div>
+      <div class="group"><div class="group-head">Decisões<span class="count">9</span><span class="end"><span class="link neutral">3 substituídas</span></span></div>
+        <div class="item"><div class="tx">Lançamento passa para março de 2027<div class="sub">substitui "Lançamento em fevereiro", de 02/12</div></div><span class="meta">18/12</span></div>
+        <div class="item is-hover"><div class="tx">Prazo do jurídico passa para 22/01<div class="sub"><span class="tag">Pendente</span>espera sua resposta a uma pergunta<span class="link neutral">responder no chat</span></div></div><span class="meta">hoje</span></div>
+        <div class="item"><div class="tx">O formulário antigo continua no ar durante a troca, com um aviso no topo</div><span class="meta">18/12</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 6 decisões</span></div>
+      </div>
+      <div class="group"><div class="group-head">Tarefas abertas<span class="count">14</span><span class="end"><span class="link neutral">9 concluídas</span><span class="link neutral">1 desfeita</span></span></div>
+        <div class="item is-selected"><div class="tx">Remover o Google Analytics de todas as páginas<div class="sub"><span class="tag warn">PR #43 entrou ontem: possivelmente vencido</span></div></div><span class="meta">Rafael</span></div>
+        <div class="item"><div class="tx">Renovar o domínio coopsul.com.br no registro.br (o boleto vai para o email antigo)</div><span class="meta">até 10/01</span></div>
+        <div class="item"><div class="tx">Mandar as fotos da assembleia com as autorizações assinadas</div><span class="meta">até 15/01 · Maria Fernanda de Albuquerque Santos</span></div>
+        <div class="item"><div class="tx">Corrigir o contraste do rodapé <span class="chip">#44</span></div><span class="meta">sem responsável</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 10 tarefas</span></div>
+      </div>
+      <div class="group"><div class="group-head">Dúvidas<span class="count">5</span></div>
+        <div class="item"><div class="tx">O formulário antigo guarda as inscrições que estão no meio do caminho? <span class="chip">#29</span></div><span class="meta">16/12</span></div>
+        <div class="item"><div class="tx">Quem aprova os textos da página de transparência: a diretoria ou o conselho fiscal?</div><span class="meta">12/12</span></div>
+      </div>
+    </div></div>
+    <div class="dock"><div class="col"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em site-institucional-da-cooperativa-2027</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="hint"><span class="kbd">↑ ↓</span>andar pelos itens<span class="kbd">↵</span>abrir</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>
+  </main>
+</div>
+</template>
+
+<template data-screen>
+<div class="app ibid" data-at="site-institucional-da-cooperativa-2027">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 12 min"></aside>
+  <main class="main">
+    <div class="page is-scrolled"><div class="col">
+      <div class="group" style="margin-top:var(--space-3)"><div class="group-head">Fatos<span class="count">7</span><span class="end"><span class="link neutral">2 substituídos</span></span></div>
+        <div class="item"><div class="tx">Maria Fernanda de Albuquerque Santos saiu do projeto; o João Pedro assume a página de adesão</div><span class="meta">18/12</span></div>
+        <div class="item"><div class="tx">O registro.br manda o boleto para contato@coopsul.com.br, que ninguém lê</div><span class="meta">14/12</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 5 fatos</span></div>
+      </div>
+      <div class="group"><div class="group-head">Ideias<span class="count">2</span></div>
+        <div class="item"><div class="tx">Publicar as atas das assembleias em texto, não só em PDF</div><span class="meta">09/12</span></div>
+        <div class="item"><div class="tx">Uma página "como se associar" em linguagem simples, sem juridiquês</div><span class="meta">03/12</span></div>
+      </div>
+      <div class="group"><div class="group-head">Issues e PRs abertos<span class="count">6</span><span class="end">lidos há 12 min<span class="btn sm bordered">Ler agora</span></span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Formulário de adesão não aceita CPF com zero à esquerda</div><span class="meta">2 itens</span><span class="num">#41</span></div>
+        <div class="item is-selected"><i data-ic="issue" class="open"></i><div class="tx">Contraste do rodapé reprovado no teste de acessibilidade</div><span class="meta">1 item</span><span class="num">#44</span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Migrar o formulário antigo sem perder inscrições em andamento</div><span class="meta">1 item</span><span class="num">#29</span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">PDFs do conselho fiscal sem texto alternativo</div><span class="num">#38</span></div>
+        <div class="item"><i data-ic="pr" class="open"></i><div class="tx">Página de adesão com o texto novo do jurídico</div><span class="meta">1 item</span><span class="num">#47</span></div>
+        <div class="item"><i data-ic="pr" class="open"></i><div class="tx">Tokens de cor com contraste AA</div><span class="meta">design-tokens-portal</span><span class="num">#12</span></div>
+        <div class="more"><span class="link neutral">2 entraram ou fecharam esta semana</span></div>
+      </div>
+    </div></div>
+    <div class="dock"><div class="col"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em site-institucional-da-cooperativa-2027</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="hint"><span class="kbd">↵</span>itens que citam<span class="kbd">Ctrl ↵</span>abrir no navegador</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>
+  </main>
+</div>
+</template>
+
+<template data-screen>
+<div class="app ibid" data-add="portal-transparencia-coopsul" data-at="portal-transparencia-coopsul">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 1 min"></aside>
+  <main class="main">
+    <div class="page"><div class="col">
+      <div class="page-head">
+        <h1><i data-ic="book"></i><span>portal-transparencia-coopsul</span></h1>
+        <div class="meta"><span>Criado agora a partir de 1 repositório</span><span class="link neutral">cooperativa-sul/portal-transparencia-coopsul</span></div>
+      </div>
+      <div class="empty" style="margin:var(--space-4) 0 0;padding:0;max-width:none">
+        <h2>Nenhum item ainda</h2>
+        <p>Escreva uma nota aqui embaixo, ou no chat com <span class="chip">#portal-transparencia-coopsul</span>. O ibid organiza o que ela diz e guarda aqui.</p>
+      </div>
+      <div class="group" style="margin-top:var(--space-5)"><div class="group-head">Issues e PRs abertos<span class="count">3</span><span class="end">lidos há 1 min<span class="btn sm bordered">Ler agora</span></span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Balancete de novembro publicado com a planilha errada</div><span class="num">#7</span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Busca por ano não acha os relatórios de 2019</div><span class="num">#5</span></div>
+        <div class="item"><i data-ic="pr" class="open"></i><div class="tx">Lista as atas por assembleia, não por arquivo</div><span class="num">#8</span></div>
+      </div>
+    </div></div>
+    <div class="dock"><div class="col"><div class="composer is-focus"><div class="input"><span class="caret"></span><span class="ph">Escreva uma nota em portal-transparencia-coopsul</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="hint"><span class="kbd">#</span>projeto<span class="kbd">@</span>pessoa</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>
+  </main>
+</div>
+</template>
+
+<template data-screen>
+<div class="app ibid" data-add="relatórios trimestrais da diretoria e conselho fiscal" data-at="relatórios trimestrais da diretoria e conselho fiscal">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 12 min"></aside>
+  <main class="main">
+    <div class="page"><div class="col">
+      <div class="page-head">
+        <h1><i data-ic="folder"></i><span>relatórios trimestrais da diretoria e conselho fiscal</span></h1>
+        <div class="meta"><span>Criado em 02/12</span><span>14 itens valendo</span><span class="link neutral">Ligar a um repositório do GitHub</span></div>
+      </div>
+      <div class="group"><div class="group-head">Decisões<span class="count">3</span><span class="end"><span class="link neutral">1 substituída</span></span></div>
+        <div class="item"><div class="tx">O relatório do 4º trimestre sai junto com o balanço anual, não separado</div><span class="meta">15/12</span></div>
+        <div class="item"><div class="tx">Planilhas de apoio vão como anexo, nunca coladas no corpo do relatório</div><span class="meta">08/12</span></div>
+        <div class="item"><div class="tx">O conselho fiscal recebe o rascunho uma semana antes da reunião</div><span class="meta">02/12</span></div>
+      </div>
+      <div class="group"><div class="group-head">Tarefas abertas<span class="count">6</span><span class="end"><span class="link neutral">4 concluídas</span></span></div>
+        <div class="item"><div class="tx">Pedir à contabilidade o balancete de dezembro fechado</div><span class="meta">até 08/01 · Marcos Tavares</span></div>
+        <div class="item"><div class="tx">Conferir se os números de inadimplência batem com o sistema de cobrança</div><span class="meta">até 12/01</span></div>
+        <div class="item"><div class="tx">Marcar a reunião do conselho fiscal de janeiro</div><span class="meta">Maria Fernanda de Albuquerque Santos</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 3 tarefas</span></div>
+      </div>
+      <div class="group"><div class="group-head">Dúvidas<span class="count">2</span></div>
+        <div class="item"><div class="tx">O relatório precisa de assinatura digital ou basta o PDF?</div><span class="meta">11/12</span></div>
+        <div class="item"><div class="tx">Entram os números das filiais de Pelotas e Rio Grande, ou só a sede?</div><span class="meta">04/12</span></div>
+      </div>
+      <div class="group"><div class="group-head">Fatos<span class="count">3</span></div>
+        <div class="item"><div class="tx">A reunião do conselho fiscal é sempre na segunda terça do mês</div><span class="meta">02/12</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 2 fatos</span></div>
+      </div>
+    </div></div>
+    <div class="dock"><div class="col"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em relatórios trimestrais da diretoria e conselho fiscal</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="hint"><span class="kbd">#</span>projeto<span class="kbd">@</span>pessoa</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>
+  </main>
+</div>
+</template>
+
+<template data-screen data-w="720">
+<div class="app is-narrow ibid">
+  <main class="main">
+    <div class="topbar"><span class="btn sm plain" aria-label="Abrir a barra lateral"><i data-ic="panel"></i></span><div class="find"><i data-ic="search"></i><span class="grow">Buscar ou ir para</span><span class="kbd">Ctrl K</span></div></div>
+    <div class="page"><div class="col">
+      <div class="page-head" style="padding-top:var(--space-4)">
+        <h1><i data-ic="book"></i><span>site-institucional-da-cooperativa-2027</span></h1>
+        <div class="meta"><span>Criado a partir de 2 repositórios</span><span class="link neutral">4 issues e 2 PRs abertos</span><span>lidos há 12 min</span></div>
+      </div>
+      <div class="item"><span class="tag danger">Não organizada</span><div class="tx small muted" style="line-height:24px">1 nota ficou sem organizar</div><span class="link neutral" style="line-height:24px">ver no chat</span></div>
+      <div class="group"><div class="group-head">Decisões<span class="count">9</span><span class="end"><span class="link neutral">3 substituídas</span></span></div>
+        <div class="item"><div class="tx">Lançamento passa para março de 2027<div class="sub">substitui "Lançamento em fevereiro", de 02/12</div></div><span class="meta">18/12</span></div>
+        <div class="item"><div class="tx">Prazo do jurídico passa para 22/01<div class="sub"><span class="tag">Pendente</span>espera sua resposta<span class="link neutral">responder no chat</span></div></div><span class="meta">hoje</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 7 decisões</span></div>
+      </div>
+      <div class="group"><div class="group-head">Tarefas abertas<span class="count">14</span><span class="end"><span class="link neutral">9 concluídas</span></span></div>
+        <div class="item"><div class="tx">Remover o Google Analytics de todas as páginas<div class="sub"><span class="tag warn">PR #43 entrou ontem: possivelmente vencido</span></div></div><span class="meta">Rafael</span></div>
+        <div class="item"><div class="tx">Mandar as fotos da assembleia com as autorizações assinadas</div><span class="meta">até 15/01 · Maria Fernanda de Albuquerque Santos</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 12 tarefas</span></div>
+      </div>
+      <div class="group"><div class="group-head">Dúvidas<span class="count">5</span></div>
+        <div class="item"><div class="tx">O formulário antigo guarda as inscrições que estão no meio do caminho? <span class="chip">#29</span></div><span class="meta">16/12</span></div>
+      </div>
+    </div></div>
+    <div class="dock"><div class="col"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em site-institucional-da-cooperativa-2027</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>
+  </main>
+</div>
+</template>
+
+<script src="../shell.js"></script>
+<script src="../parts.js"></script>
+</html>

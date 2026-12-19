@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>projeto · 00 · três opções</title>
+<link rel="stylesheet" href="../../guia/tokens.css">
+<link rel="stylesheet" href="../../guia/components.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=block">
+<link rel="stylesheet" href="../board.css">
+
+<div class="note"><b>projeto · 00 · três opções para a tela de projeto.</b> Mesmo projeto, mesmos dados, mesma moldura nas três: <span class="mono">site-institucional-da-cooperativa-2027</span>, criado a partir de dois repositórios, com 37 itens valendo, 15 que já não valem (substituídos, concluídos, desfeitos), uma nota não organizada, uma decisão esperando resposta, 4 issues e 2 PRs abertos e uma tarefa que cita um PR que já entrou. As molduras têm 1600 px de altura para caber tudo; a <b>linha tracejada marca os 800 px</b> da janela real, ou seja, o que a pessoa vê sem rolar. Na janela real o campo de escrever fica colado na borda de baixo. As três opções mudam a estrutura, a densidade e o que some; cor e letra são as mesmas. Tudo aqui é <b>(proposta)</b>.</div>
+
+<div class="legend">
+  <div class="rec"><b>Recomendação: A, seções por tipo.</b> É a pergunta que a pessoa traz para esta tela: "o que está decidido, o que falta fazer, o que está em aberto". A responde de cima para baixo numa coluna só, do mesmo jeito que o chat, e por isso funciona igual a 720 px sem um segundo desenho. O que não vale mais fica a um clique, no título de cada seção, sem ocupar linha. O custo é real: issues e PRs ficam abaixo da dobra; o cabeçalho diz quantos estão abertos e leva até eles.</div>
+  <div><h4>A · Seções por tipo</h4><p><b>Ideia:</b> uma coluna; decisões, tarefas, dúvidas, fatos e ideias, cada uma com as mais recentes e "mostrar mais"; issues e PRs como última seção.</p><p><b>Bom em:</b> responder "como está o projeto" sem filtro; segue o documento de produto ("agrupado por tipo"); setas percorrem uma lista só; mesma forma na janela estreita.</p><p><b>Custa:</b> GitHub fica abaixo da dobra; quem quer ver "o que mudou esta semana" não tem ordem por data.</p></div>
+  <div><h4>B · Duas colunas: o que vale e o GitHub</h4><p><b>Ideia:</b> à esquerda todos os itens que valem, densos, com o tipo numa coluna de palavras; à direita, fixa, a coluna do GitHub com repositórios, issues e PRs e quantos itens citam cada um.</p><p><b>Bom em:</b> ver notas e trabalho do GitHub ao mesmo tempo; o aviso de PR que entrou aparece dos dois lados.</p><p><b>Custa:</b> abaixo de 960 px precisa virar outra tela; duas colunas fixas puxam para cara de painel de gestão; a coluna do GitHub ocupa espaço mesmo em projeto criado à mão (fica vazia ou some, e a tela muda de forma).</p></div>
+  <div><h4>C · Linha do tempo do projeto (a mais ousada)</h4><p><b>Ideia:</b> sem seções. O projeto é o próprio chat filtrado: itens e eventos do GitHub numa linha por data, o mais novo embaixo, perto do campo de escrever. Filtros por tecla no topo ("Vale agora" é o padrão).</p><p><b>Bom em:</b> "o que mudou desde sexta"; escrever aqui e ver o resultado no lugar, como no chat; mostra por que algo mudou (o PR entrou, a nota substituiu).</p><p><b>Custa:</b> o estado atual por tipo depende de filtro; uma decisão antiga e ainda válida fica lá em cima, longe; issues abertas ficam espalhadas pela data em que abriram.</p></div>
+</div>
+
+<div class="optlabel">A · Seções por tipo (recomendada)</div>
+<template data-screen data-h="1600">
+<div class="app ibid" data-at="site-institucional-da-cooperativa-2027">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 12 min"></aside>
+  <main class="main">
+    <div class="page"><div class="col">
+      <div class="page-head">
+        <h1><i data-ic="book"></i><span>site-institucional-da-cooperativa-2027</span></h1>
+        <div class="meta"><span>Criado a partir de 2 repositórios</span><span class="link neutral">cooperativa-sul/site-institucional-da-cooperativa-2027</span><span class="link neutral">cooperativa-sul/design-tokens-portal</span></div>
+        <div class="meta"><span>37 itens valendo</span><span class="link neutral">4 issues e 2 PRs abertos</span><span>lidos há 12 min</span></div>
+      </div>
+      <div class="item" style="margin-top:var(--space-2)"><span class="tag danger">Não organizada</span><div class="tx small muted" style="line-height:24px">"orçamento da Locaweb chegou, 3x o atual" ficou sem organizar</div><span class="link neutral" style="line-height:24px">ver no chat</span></div>
+
+      <div class="group"><div class="group-head">Decisões<span class="count">9</span><span class="end"><span class="link neutral">3 substituídas</span></span></div>
+        <div class="item"><div class="tx">Lançamento passa para março de 2027<div class="sub">substitui "Lançamento em fevereiro", de 02/12</div></div><span class="meta">18/12</span></div>
+        <div class="item"><div class="tx">Prazo do jurídico passa para 22/01<div class="sub"><span class="tag">Pendente</span>espera sua resposta a uma pergunta<span class="link neutral">responder no chat</span></div></div><span class="meta">hoje</span></div>
+        <div class="item"><div class="tx">O formulário antigo continua no ar durante a troca, com um aviso no topo</div><span class="meta">18/12</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 6 decisões</span></div>
+      </div>
+
+      <div class="group"><div class="group-head">Tarefas abertas<span class="count">14</span><span class="end"><span class="link neutral">9 concluídas</span><span class="link neutral">1 desfeita</span></span></div>
+        <div class="item"><div class="tx">Remover o Google Analytics de todas as páginas<div class="sub"><span class="tag warn">PR #43 entrou ontem: possivelmente vencido</span></div></div><span class="meta">Rafael</span></div>
+        <div class="item"><div class="tx">Renovar o domínio coopsul.com.br no registro.br (o boleto vai para o email antigo)</div><span class="meta">até 10/01</span></div>
+        <div class="item"><div class="tx">Mandar as fotos da assembleia com as autorizações assinadas</div><span class="meta">até 15/01 · Maria Fernanda de Albuquerque Santos</span></div>
+        <div class="item"><div class="tx">Corrigir o contraste do rodapé <span class="chip">#44</span></div><span class="meta">sem responsável</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 10 tarefas</span></div>
+      </div>
+
+      <div class="group"><div class="group-head">Dúvidas<span class="count">5</span></div>
+        <div class="item"><div class="tx">O formulário antigo guarda as inscrições que estão no meio do caminho? <span class="chip">#29</span></div><span class="meta">16/12</span></div>
+        <div class="item"><div class="tx">Quem aprova os textos da página de transparência: a diretoria ou o conselho fiscal?</div><span class="meta">12/12</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 3 dúvidas</span></div>
+      </div>
+
+      <div class="group"><div class="group-head">Fatos<span class="count">7</span><span class="end"><span class="link neutral">2 substituídos</span></span></div>
+        <div class="item"><div class="tx">Maria Fernanda de Albuquerque Santos saiu do projeto; o João Pedro assume a página de adesão</div><span class="meta">18/12</span></div>
+        <div class="item"><div class="tx">O registro.br manda o boleto para contato@coopsul.com.br, que ninguém lê</div><span class="meta">14/12</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 5 fatos</span></div>
+      </div>
+
+      <div class="group"><div class="group-head">Ideias<span class="count">2</span></div>
+        <div class="item"><div class="tx">Publicar as atas das assembleias em texto, não só em PDF</div><span class="meta">09/12</span></div>
+        <div class="more"><span class="link neutral">Mostrar mais 1 ideia</span></div>
+      </div>
+
+      <div class="group"><div class="group-head">Issues e PRs abertos<span class="count">6</span><span class="end">lidos há 12 min<span class="btn sm bordered">Ler agora</span></span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Formulário de adesão não aceita CPF com zero à esquerda</div><span class="meta">2 itens</span><span class="num">#41</span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Contraste do rodapé reprovado no teste de acessibilidade</div><span class="meta">1 item</span><span class="num">#44</span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">Migrar o formulário antigo sem perder inscrições em andamento</div><span class="meta">1 item</span><span class="num">#29</span></div>
+        <div class="item"><i data-ic="issue" class="open"></i><div class="tx">PDFs do conselho fiscal sem texto alternativo</div><span class="num">#38</span></div>
+        <div class="item"><i data-ic="pr" class="open"></i><div class="tx">Página de adesão com o texto novo do jurídico</div><span class="meta">1 item</span><span class="num">#47</span></div>
+        <div class="item"><i data-ic="pr" class="open"></i><div class="tx">Tokens de cor com contraste AA</div><span class="meta">design-tokens-portal</span><span class="num">#12</span></div>
+        <div class="more"><span class="link neutral">2 entraram ou fecharam esta semana</span></div>
+      </div>
+    </div></div>
+    <div class="dock"><div class="col"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em site-institucional-da-cooperativa-2027</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="hint"><span class="kbd">#</span>projeto<span class="kbd">@</span>pessoa</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>
+  </main>
+</div>
+<div class="fold"><span>800 px</span></div>
+</template>
+
+<div class="optlabel">B · Duas colunas: o que vale e o GitHub</div>
+<template data-screen data-h="1600">
+<div class="app ibid" data-at="site-institucional-da-cooperativa-2027">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 12 min"></aside>
+  <main class="main"><div class="split">
+    <div class="main">
+      <div class="page"><div class="col" style="max-width:none">
+        <div class="page-head">
+          <h1><i data-ic="book"></i><span>site-institucional-da-cooperativa-2027</span></h1>
+          <div class="meta"><span>37 itens valendo</span><span class="tag danger">1 nota não organizada</span><span class="link neutral">ver no chat</span></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:var(--space-3);margin-bottom:var(--space-3)"><div class="seg" style="width:320px"><span class="opt is-selected">Vale agora</span><span class="opt">Tudo, com o histórico</span></div><span class="hint small muted"><span class="kbd">1</span> <span class="kbd">2</span> trocam a vista</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">Lançamento passa para março de 2027</div><span class="meta">18/12</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">Prazo do jurídico passa para 22/01 <span class="tag">Pendente</span></div><span class="meta">hoje</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">O formulário antigo continua no ar durante a troca, com um aviso no topo</div><span class="meta">18/12</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">Analytics: Plausible no lugar do Google Analytics</div><span class="meta">11/12</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">A hospedagem fica na Locaweb até o fim do contrato, em junho</div><span class="meta">05/12</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">Fotos só do acervo da cooperativa, sem banco de imagens pago</div><span class="meta">03/12</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">Menu principal com no máximo cinco entradas</div><span class="meta">02/12</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">Página de transparência publica balanços desde 2019</div><span class="meta">28/11</span></div>
+        <div class="item"><span class="kindw">Decisão</span><div class="tx">Sem chat de atendimento no lançamento</div><span class="meta">21/11</span></div>
+        <div class="item"><span class="kindw">Tarefa</span><div class="tx">Remover o Google Analytics de todas as páginas <span class="tag warn">PR #43 entrou: possivelmente vencido</span></div><span class="meta">Rafael</span></div>
+        <div class="item"><span class="kindw">Tarefa</span><div class="tx">Renovar o domínio coopsul.com.br no registro.br</div><span class="meta">até 10/01</span></div>
+        <div class="item"><span class="kindw">Tarefa</span><div class="tx">Mandar as fotos da assembleia com as autorizações assinadas</div><span class="meta">Maria Fernanda de Albuq…</span></div>
+        <div class="item"><span class="kindw">Tarefa</span><div class="tx">Corrigir o contraste do rodapé <span class="chip">#44</span></div><span class="meta">sem responsável</span></div>
+        <div class="item"><span class="kindw">Tarefa</span><div class="tx">Fechar o texto da página de adesão com o jurídico</div><span class="meta">João Pedro · até 22/01</span></div>
+        <div class="item"><span class="kindw">Tarefa</span><div class="tx">Pedir orçamento de hospedagem com HTTPS incluso</div><span class="meta">Rafael</span></div>
+        <div class="item"><span class="kindw">Tarefa</span><div class="tx">Revisar os textos da página de transparência</div><span class="meta">até 20/01</span></div>
+        <div class="item"><span class="kindw">Tarefa</span><div class="tx">Trocar o favicon pelo símbolo novo da cooperativa</div><span class="meta">João Pedro</span></div>
+        <div class="more" style="padding-left:72px"><span class="link neutral">mais 6 tarefas</span></div>
+        <div class="item"><span class="kindw">Dúvida</span><div class="tx">O formulário antigo guarda as inscrições que estão no meio do caminho?</div><span class="meta">16/12</span></div>
+        <div class="item"><span class="kindw">Dúvida</span><div class="tx">Quem aprova os textos da transparência: a diretoria ou o conselho fiscal?</div><span class="meta">12/12</span></div>
+        <div class="more" style="padding-left:72px"><span class="link neutral">mais 3 dúvidas</span></div>
+        <div class="item"><span class="kindw">Fato</span><div class="tx">Maria Fernanda de Albuquerque Santos saiu do projeto; o João Pedro assume a página de adesão</div><span class="meta">18/12</span></div>
+        <div class="item"><span class="kindw">Fato</span><div class="tx">O registro.br manda o boleto para contato@coopsul.com.br, que ninguém lê</div><span class="meta">14/12</span></div>
+        <div class="more" style="padding-left:72px"><span class="link neutral">mais 5 fatos</span></div>
+        <div class="item"><span class="kindw">Ideia</span><div class="tx">Publicar as atas das assembleias em texto, não só em PDF</div><span class="meta">09/12</span></div>
+      </div></div>
+      <div class="dock"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em site-institucional-da-cooperativa-2027</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div>
+    </div>
+    <aside class="panel" style="background:var(--color-fill-1)">
+      <div class="bar"><span class="kind">GitHub</span><span class="muted">lido há 12 min</span><span class="grow"></span><span class="btn sm bordered">Ler agora</span></div>
+      <div class="body">
+        <div class="group-head" style="margin-top:0">Repositórios<span class="count">2</span></div>
+        <div class="item"><i data-ic="book"></i><div class="tx small" style="line-height:24px">cooperativa-sul/site-institucional-da-cooperativa-2027</div></div>
+        <div class="item"><i data-ic="book"></i><div class="tx small" style="line-height:24px">cooperativa-sul/design-tokens-portal</div></div>
+        <div class="group"><div class="group-head">Issues abertas<span class="count">4</span></div>
+          <div class="item"><i data-ic="issue" class="open"></i><div class="tx small" style="line-height:24px">Formulário de adesão não aceita CPF com zero à esquerda<div class="sub" style="margin:0">#41 · 2 itens</div></div></div>
+          <div class="item"><i data-ic="issue" class="open"></i><div class="tx small" style="line-height:24px">Contraste do rodapé reprovado no teste de acessibilidade<div class="sub" style="margin:0">#44 · 1 item</div></div></div>
+          <div class="item"><i data-ic="issue" class="open"></i><div class="tx small" style="line-height:24px">Migrar o formulário antigo sem perder inscrições<div class="sub" style="margin:0">#29 · 1 item</div></div></div>
+          <div class="item"><i data-ic="issue" class="open"></i><div class="tx small" style="line-height:24px">PDFs do conselho fiscal sem texto alternativo<div class="sub" style="margin:0">#38</div></div></div>
+        </div>
+        <div class="group"><div class="group-head">PRs abertos<span class="count">2</span></div>
+          <div class="item"><i data-ic="pr" class="open"></i><div class="tx small" style="line-height:24px">Página de adesão com o texto novo do jurídico<div class="sub" style="margin:0">#47 · 1 item</div></div></div>
+          <div class="item"><i data-ic="pr" class="open"></i><div class="tx small" style="line-height:24px">Tokens de cor com contraste AA<div class="sub" style="margin:0">design-tokens-portal #12</div></div></div>
+        </div>
+        <div class="group"><div class="group-head">Esta semana<span class="count">2</span></div>
+          <div class="item"><i data-ic="pr-merged"></i><div class="tx small" style="line-height:24px">Remove o Google Analytics e adota o Plausible<div class="sub" style="margin:0">#43 entrou ontem · 1 item possivelmente vencido</div></div></div>
+          <div class="item"><i data-ic="issue-closed"></i><div class="tx small" style="line-height:24px">Banner de cookies cobre o botão de adesão no celular<div class="sub" style="margin:0">#36 fechou em 16/12</div></div></div>
+        </div>
+      </div>
+    </aside>
+  </div></main>
+</div>
+<div class="fold"><span>800 px</span></div>
+</template>
+
+<div class="optlabel">C · Linha do tempo do projeto</div>
+<template data-screen data-h="1600">
+<div class="app ibid" data-at="site-institucional-da-cooperativa-2027">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 12 min"></aside>
+  <main class="main">
+    <div class="page" style="-webkit-mask-image:none;mask-image:none;flex:none;padding-bottom:var(--space-2);border-bottom:var(--stroke) solid var(--color-divider)"><div class="col">
+      <div class="page-head" style="padding-bottom:var(--space-2)">
+        <h1><i data-ic="book"></i><span>site-institucional-da-cooperativa-2027</span></h1>
+        <div class="meta"><span class="link neutral">2 repositórios</span><span>4 issues e 2 PRs abertos, lidos há 12 min</span><span class="tag danger">1 nota não organizada</span></div>
+      </div>
+      <div class="seg"><span class="opt is-selected">Vale agora</span><span class="opt">Tudo</span><span class="opt">Tarefas</span><span class="opt">Decisões</span><span class="opt">Dúvidas</span><span class="opt">GitHub</span></div>
+      <div class="small muted" style="margin-top:var(--space-1)"><span class="kbd">1</span>–<span class="kbd">6</span> trocam o filtro</div>
+    </div></div>
+    <div class="stream"><div class="col">
+      <div class="day">Sex · 21/11</div>
+      <div class="msg"><div class="time">16h12</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Decisão</span><div class="tx">Sem chat de atendimento no lançamento</div></div></div></div>
+      <div class="day">Sex · 28/11</div>
+      <div class="msg"><div class="time">11h30</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Decisão</span><div class="tx">Página de transparência publica balanços desde 2019</div></div></div></div>
+      <div class="msg"><div class="time">11h31</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Tarefa</span><div class="tx">Revisar os textos da página de transparência</div><span class="meta">até 20/01</span></div></div></div>
+      <div class="day">Ter · 02/12</div>
+      <div class="msg"><div class="time">09h48</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Decisão</span><div class="tx">Menu principal com no máximo cinco entradas</div></div></div></div>
+      <div class="msg"><div class="time">09h50</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Fato</span><div class="tx">O registro.br manda o boleto para contato@coopsul.com.br, que ninguém lê</div></div></div></div>
+      <div class="day">Ter · 09/12</div>
+      <div class="msg"><div class="time">17h20</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Ideia</span><div class="tx">Publicar as atas das assembleias em texto, não só em PDF</div></div></div></div>
+      <div class="day">Qui · 11/12</div>
+      <div class="msg"><div class="time">10h05</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Decisão</span><div class="tx">Analytics: Plausible no lugar do Google Analytics</div></div></div></div>
+      <div class="msg"><div class="time">10h05</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Tarefa</span><div class="tx">Remover o Google Analytics de todas as páginas<div class="sub"><span class="tag warn">PR #43 entrou ontem: possivelmente vencido</span></div></div><span class="meta">Rafael</span></div></div></div>
+      <div class="day">Ter · 16/12</div>
+      <div class="msg"><div class="time">08h40</div><div class="body"><div class="item" style="margin:0;padding-top:0"><i data-ic="issue" class="open"></i><div class="tx small muted" style="line-height:24px">Issue aberta: Formulário de adesão não aceita CPF com zero à esquerda</div><span class="num">#41</span></div></div></div>
+      <div class="msg"><div class="time">11h20</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Dúvida</span><div class="tx">O formulário antigo guarda as inscrições que estão no meio do caminho?</div></div></div></div>
+      <div class="day">Ontem · 18/12</div>
+      <div class="msg"><div class="time">10h40</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Decisão</span><div class="tx">Lançamento passa para março de 2027<div class="sub">substitui "Lançamento em fevereiro"<span class="link neutral">ver a antiga</span></div></div></div></div></div>
+      <div class="msg"><div class="time">18h31</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Fato</span><div class="tx">Maria Fernanda de Albuquerque Santos saiu do projeto; o João Pedro assume a página de adesão</div></div></div></div>
+      <div class="msg"><div class="time">19h02</div><div class="body"><div class="item" style="margin:0;padding-top:0"><i data-ic="pr-merged"></i><div class="tx small muted" style="line-height:24px">PR entrou: Remove o Google Analytics e adota o Plausible · 1 item possivelmente vencido</div><span class="num">#43</span></div></div></div>
+      <div class="day">Hoje · 19/12</div>
+      <div class="msg"><div class="time">09h15</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Tarefa</span><div class="tx">Renovar o domínio coopsul.com.br no registro.br</div><span class="meta">até 10/01</span></div></div></div>
+      <div class="msg"><div class="time">13h58</div><div class="body"><div class="item" style="margin:0;padding-top:0"><span class="kindw">Decisão</span><div class="tx">Prazo do jurídico passa para 22/01<div class="sub"><span class="tag">Pendente</span>espera sua resposta<span class="link neutral">responder</span></div></div></div></div></div>
+    </div></div>
+    <div class="dock"><div class="col"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em site-institucional-da-cooperativa-2027</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>
+  </main>
+</div>
+<div class="fold"><span>800 px</span></div>
+</template>
+
+<script src="../shell.js"></script>
+<script src="../parts.js"></script>
+</html>
