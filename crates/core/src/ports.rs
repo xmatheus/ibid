@@ -107,7 +107,8 @@ pub trait Store {
     /// Uma transação: grava tudo ou nada. Alvos desconhecidos (relação, entidade, retratação,
     /// pergunta de `answers`) dão NotFound. Conflict se: a mensagem já tem itens ou perguntas
     /// (salvo `answers` = pergunta dela, respondida e ainda não completada); um item ou a
-    /// pergunta é de outra mensagem; uma entidade nova já existe (id ou nome); um id de
+    /// pergunta é de outra mensagem; uma entidade nova já existe (id ou nome) ou nenhum item do
+    /// lote a cita; um id de
     /// retratação já existe ou se repete; o lote traz retratações sem `answers`. Alvo de
     /// retratação: gravado ou criado no mesmo lote.
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError>;
@@ -168,8 +169,10 @@ pub trait Store {
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
     /// Única operação que apaga. Leva a mensagem, seus itens, relações, retratações e perguntas,
-    /// e as pessoas e tópicos que só os itens dela citavam (com as fusões que os tocam);
-    /// projetos ficam. A própria Store apaga os bytes dos anexos que ficaram órfãos; os sha256
+    /// e as pessoas e tópicos que só os itens dela citavam; projetos ficam. Fusões entre as
+    /// entidades que ficam não se desfazem: se a apagada E estava fundida em T, quem apontava
+    /// para E passa a apontar para T; se E era raiz, a fonte da fusão mais antiga em E vira a
+    /// raiz e as outras fontes apontam para ela. O nome de E não fica em lugar nenhum. A própria Store apaga os bytes dos anexos que ficaram órfãos; os sha256
     /// deles voltam só como informação.
     async fn purge_message(
         &self,

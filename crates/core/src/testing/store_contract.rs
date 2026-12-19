@@ -35,6 +35,9 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     add_message_needs_the_bytes_of_a_new_attachment(make());
     commit_batch_rejects_ids_repeated_in_the_batch(make());
     purge_removes_people_and_topics_only_that_message_produced(make());
+    purge_re_points_merges_through_a_deleted_person(make());
+    purge_promotes_the_oldest_source_of_a_deleted_root(make());
+    commit_batch_rejects_a_new_entity_no_claim_cites(make());
 }
 
 fn t(s: &str) -> DateTime<Utc> {
@@ -1475,5 +1478,124 @@ fn purge_removes_people_and_topics_only_that_message_produced<S: Store>(s: S) {
             ..maria
         };
         s.add_entity(&again).await.unwrap();
+    })
+}
+
+/// Cada pessoa, uma mensagem que só a cita; devolve (mensagens, itens) na ordem dada.
+async fn cited_once<S: Store>(s: &S, people: &[&Entity]) -> (Vec<Message>, Vec<Claim>) {
+    let (mut ms, mut cs) = (vec![], vec![]);
+    for (i, p) in people.iter().enumerate() {
+        let sent = format!("2026-12-18T14:1{i}:00Z");
+        let m = msg(s, &format!("ação {i}"), &sent, vec![]);
+        let c = claim(s, &m, &format!("não é só {}", p.name), vec![p.id]);
+        s.add_message(&m, &[]).await.unwrap();
+        s.commit_batch(&batch(&m, vec![c.clone()])).await.unwrap();
+        ms.push(m);
+        cs.push(c);
+    }
+    (ms, cs)
+}
+
+fn sorted_ids(v: Vec<Claim>) -> Vec<ClaimId> {
+    let mut ids: Vec<ClaimId> = v.into_iter().map(|c| c.id).collect();
+    ids.sort();
+    ids
+}
+
+/// Mari→Maria, Mah→Maria, Maria→Chefe; apagar a única mensagem da Maria
+/// não desfaz a fusão: Mari e Mah passam a apontar para Chefe.
+fn purge_re_points_merges_through_a_deleted_person<S: Store>(s: S) {
+    block_on(async {
+        let [maria, mari, mah, chefe] =
+            ["Maria", "Mari", "Mah", "Chefe"].map(|n| entity(EntityKind::Person, n));
+        for e in [&maria, &mari, &mah, &chefe] {
+            s.add_entity(e).await.unwrap();
+        }
+        for (from, into, at) in [
+            (&mari, &maria, "2026-12-18T14:01:00Z"),
+            (&mah, &maria, "2026-12-18T14:02:00Z"),
+            (&maria, &chefe, "2026-12-18T14:03:00Z"),
+        ] {
+            s.merge_entities(from.id, into.id, t(at)).await.unwrap();
+        }
+        let (ms, cs) = cited_once(&s, &[&maria, &mari, &mah, &chefe]).await;
+        assert_eq!(s.claims_of_entity(chefe.id).await.unwrap().len(), 4);
+
+        s.purge_message(ms[0].id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(
+            s.entities(EntityKind::Person).await,
+            Ok(vec![chefe.clone()])
+        );
+        assert_eq!(
+            sorted_ids(s.claims_of_entity(chefe.id).await.unwrap()),
+            sorted_ids(cs[1..].to_vec())
+        );
+        assert_eq!(
+            s.entity_by_name(EntityKind::Person, "Maria").await,
+            Ok(None)
+        );
+        for name in ["mari", "MAH", "chefe"] {
+            assert_eq!(
+                s.entity_by_name(EntityKind::Person, name).await,
+                Ok(Some(chefe.clone())),
+                "{name}"
+            );
+        }
+    })
+}
+
+/// Mari→Maria (mais antiga), Mah→Maria; Maria apagada era a raiz: Mari vira a raiz
+/// e Mah passa a apontar para ela.
+fn purge_promotes_the_oldest_source_of_a_deleted_root<S: Store>(s: S) {
+    block_on(async {
+        let [maria, mari, mah] = ["Maria", "Mari", "Mah"].map(|n| entity(EntityKind::Person, n));
+        for e in [&maria, &mari, &mah] {
+            s.add_entity(e).await.unwrap();
+        }
+        s.merge_entities(mari.id, maria.id, t("2026-12-18T14:01:00Z"))
+            .await
+            .unwrap();
+        s.merge_entities(mah.id, maria.id, t("2026-12-18T14:02:00Z"))
+            .await
+            .unwrap();
+        let (ms, cs) = cited_once(&s, &[&maria, &mari, &mah]).await;
+
+        s.purge_message(ms[0].id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(s.entities(EntityKind::Person).await, Ok(vec![mari.clone()]));
+        assert_eq!(
+            sorted_ids(s.claims_of_entity(mari.id).await.unwrap()),
+            sorted_ids(cs[1..].to_vec())
+        );
+        assert_eq!(
+            s.entity_by_name(EntityKind::Person, "Maria").await,
+            Ok(None)
+        );
+        assert_eq!(
+            s.entity_by_name(EntityKind::Person, "mah").await,
+            Ok(Some(mari))
+        );
+    })
+}
+
+/// Entidade nova que nenhum item do lote cita: Conflict, nada gravado.
+fn commit_batch_rejects_a_new_entity_no_claim_cites<S: Store>(s: S) {
+    block_on(async {
+        let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let cited = entity(EntityKind::Topic, "migração");
+        let loose = entity(EntityKind::Person, "Joana");
+        let mut b = batch(&m, vec![claim(&s, &m, "migração", vec![cited.id])]);
+        b.new_entities = vec![cited.clone(), loose];
+        assert_eq!(s.commit_batch(&b).await, Err(StoreError::Conflict));
+        assert_eq!(s.claims_of_message(m.id).await, Ok(vec![]));
+        assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![]));
+        assert_eq!(s.entities(EntityKind::Person).await, Ok(vec![]));
+        b.new_entities = vec![cited.clone()];
+        s.commit_batch(&b).await.unwrap();
+        assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![cited]));
     })
 }

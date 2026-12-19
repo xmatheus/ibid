@@ -118,6 +118,36 @@ impl Db {
         }
     }
 
+    /// Apaga a entidade sem desfazer fusões entre as que ficam: se ela estava fundida em T,
+    /// quem apontava para ela passa a apontar para T; se era raiz, a fonte da fusão mais
+    /// antiga vira a raiz e as outras fontes apontam para ela.
+    fn drop_entity(&mut self, e: EntityId) {
+        // Só a última fusão de cada um vale.
+        let last = |from: EntityId| self.merges.iter().rposition(|(f, _)| *f == from);
+        let target = last(e).map(|i| self.merges[i].1);
+        let sources: Vec<EntityId> = self
+            .merges
+            .iter()
+            .enumerate()
+            .filter(|&(i, &(f, into))| into == e && last(f) == Some(i))
+            .map(|(_, &(f, _))| f)
+            .collect();
+        self.merges.retain(|&(f, into)| f != e && into != e);
+        let (root, rest) = match (target, sources.split_first()) {
+            (Some(t), _) => (t, &sources[..]),
+            (None, Some((&first, rest))) => {
+                // A nova raiz não aponta para ninguém (nem por fusões antigas, já vencidas).
+                self.merges.retain(|&(f, _)| f != first);
+                (first, rest)
+            }
+            (None, None) => (e, &[][..]),
+        };
+        for &x in rest {
+            self.merges.push((x, root));
+        }
+        self.entities.retain(|x| x.id != e);
+    }
+
     fn resolve(&self, id: EntityId) -> EntityId {
         *self.chain(id).last().unwrap_or(&id)
     }
@@ -259,7 +289,12 @@ impl Store for MemStore {
         };
         let foreign = b.claims.iter().any(|c| c.message != b.message)
             || b.question.iter().any(|q| q.message != b.message);
-        if !allowed || foreign || b.new_entities.iter().any(|e| db.entity_taken(e)) {
+        // Entidade nova que nenhum item do lote cita não tem razão de existir.
+        let uncited = b
+            .new_entities
+            .iter()
+            .any(|e| !b.claims.iter().any(|c| c.entities.contains(&e.id)));
+        if !allowed || foreign || uncited || b.new_entities.iter().any(|e| db.entity_taken(e)) {
             return Err(StoreError::Conflict);
         }
         db.check_retractions(&b.retractions, Some(b))?;
@@ -553,7 +588,7 @@ impl Store for MemStore {
             .collect();
         db.claims.retain(|c| c.message != id);
         // Pessoas e tópicos citados só pelos itens apagados vão junto; projetos nunca.
-        let alone: HashSet<EntityId> = db
+        let mut alone: Vec<EntityId> = db
             .entities
             .iter()
             .filter(|e| {
@@ -563,9 +598,10 @@ impl Store for MemStore {
             })
             .map(|e| e.id)
             .collect();
-        db.entities.retain(|e| !alone.contains(&e.id));
-        db.merges
-            .retain(|(from, into)| !alone.contains(from) && !alone.contains(into));
+        alone.sort();
+        for e in alone {
+            db.drop_entity(e);
+        }
         let mut relations = HashSet::new();
         db.relations.retain(|r| {
             let touches = r.message == id || claims.contains(&r.from) || claims.contains(&r.to);
