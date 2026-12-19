@@ -590,12 +590,13 @@ impl Store for MemStore {
                     .answers
                     .iter()
                     .find(|(a, ..)| *a == q.id)
-                    .map(|(_, text, _)| match text {
+                    .map(|(_, text, at)| match text {
                         Some(text) => Resolution::Answered {
                             text: text.clone(),
                             followed_up: db.followups.contains(&q.id),
+                            at: *at,
                         },
-                        None => Resolution::Dismissed,
+                        None => Resolution::Dismissed { at: *at },
                     }),
             })
             .collect())

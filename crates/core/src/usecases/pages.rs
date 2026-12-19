@@ -7,7 +7,7 @@ use super::{
 use crate::fold::fold;
 use crate::host::{HostState, item_ref_of, stale};
 use crate::ids::{ClaimId, EntityId};
-use crate::item_page::{HistoryParts, ItemAction, ItemPage, actions, history};
+use crate::item_page::{HistoryParts, ItemAction, ItemPage, actions, history, moved_away};
 use crate::model::{Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState};
 use crate::palette::{Found, PALETTE_NAMES, PALETTE_ROWS, PALETTE_SCAN, PaletteQuery, matches};
 use crate::ports::{Repos, SearchMode, Store, StoreError};
@@ -15,7 +15,7 @@ use crate::project_page::{ProjectPage, sections};
 use crate::project_view::view_with_cache;
 use crate::state::Standing;
 use crate::tags::{TagKind, tag_name, tag_spans};
-use chrono::Duration;
+use chrono::{DateTime, Duration, Utc};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
@@ -28,6 +28,7 @@ const RECENT_DAYS: i64 = 7;
 pub async fn project_page<S: Store + Repos>(
     store: &S,
     project: EntityId,
+    now: DateTime<Utc>,
 ) -> Result<Option<ProjectPage>, StoreError> {
     let Some(entity) = store
         .entity(project)
@@ -51,8 +52,8 @@ pub async fn project_page<S: Store + Repos>(
         for i in store.host_items(&repo).await? {
             if i.state == HostState::Open {
                 open.push(i);
-            } else if let (Some(read), Some(closed)) = (read, i.closed_at)
-                && closed >= read - Duration::days(RECENT_DAYS)
+            } else if let Some(closed) = i.closed_at
+                && closed >= now - Duration::days(RECENT_DAYS)
             {
                 recently_closed.push(i);
             }
@@ -175,8 +176,13 @@ pub async fn item_page<S: Store + Repos>(
     } else {
         Vec::new()
     };
+    let questions = store.questions_of_message(claim.message).await?;
+    // Respondida e ainda não organizada: o item segue pendente, mas não espera mais ninguém.
     let waits_on = match line.standing {
-        Standing::Pending(q) => Some(store.question(q).await?),
+        Standing::Pending(q) => questions
+            .iter()
+            .find(|a| a.question.id == q && a.resolution.is_none())
+            .map(|a| a.question.clone()),
         _ => None,
     };
     let in_a_project = entities
@@ -184,7 +190,7 @@ pub async fn item_page<S: Store + Repos>(
         .any(|e| e.kind == EntityKind::Project && claim.entities.contains(&e.id));
     let parts = HistoryParts {
         origin: origin.clone(),
-        questions: store.questions_of_message(claim.message).await?,
+        questions,
         claims,
         relations,
         retractions: store.retractions().await?,
@@ -236,6 +242,8 @@ pub async fn find<S: Store + Repos>(store: &S, q: &PaletteQuery) -> Result<Found
         Some(p) => {
             let mut v = store.claims_of_entity(p).await?;
             if !text.is_empty() {
+                // shortcut: a dobra de `fold.rs`, não a do SQLite, que casa mais («Muñoz» com
+                // `munoz`); trocar por uma busca da Store restrita à pessoa se alguém sentir falta.
                 v.retain(|c| matches(&c.text, text));
             }
             v.sort_by_key(|c| Reverse(c.created_at));
@@ -244,17 +252,21 @@ pub async fn find<S: Store + Repos>(store: &S, q: &PaletteQuery) -> Result<Found
             v
         }
         None => {
-            let v = store
-                .search_text(text, SearchMode::All, PALETTE_SCAN)
+            // Um a mais que o limite: só assim se sabe que a leitura cortou algo.
+            let mut v = store
+                .search_text(text, SearchMode::All, PALETTE_SCAN + 1)
                 .await?;
-            found.capped = v.len() >= PALETTE_SCAN;
+            found.capped = v.len() > PALETTE_SCAN;
+            v.truncate(PALETTE_SCAN);
             found.projects = projects(store, text).await?;
             found.people = people(store, text).await?;
             v
         }
     };
-    found.total = claims.len();
     let mut lines = item_lines(store, &claims).await?;
+    // O item movido aparece pela cópia, como em `sections`.
+    lines.retain(|l| !moved_away(l));
+    found.total = lines.len();
     // Estável sobre a ordem da porta (gravado por último primeiro).
     lines.sort_by_key(|l| (l.standing != Standing::Current, Reverse(l.claim.created_at)));
     lines.truncate(PALETTE_ROWS);

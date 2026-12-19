@@ -3,8 +3,10 @@ use crate::host::{HostItemKind, HostState};
 use crate::ids::RelationId;
 use crate::item_page::ItemAction;
 use crate::model::{ClaimKind, RelationKind};
+use crate::palette::{PALETTE_SCAN, PaletteQuery};
 use crate::usecases::{
-    card_of, inbox_id, item_lines, item_page, link_repo, project_page, undo_message,
+    answer, card_of, find, inbox_id, item_lines, item_page, link_repo, move_claim, project_page,
+    undo_message,
 };
 
 const SITE: &str = "site-institucional-da-cooperativa-2027";
@@ -318,7 +320,9 @@ fn board() -> (MemStore, FixedClock, EntityId, ClaimId) {
 #[test]
 fn project_page_of_the_board() {
     let (store, clock, site, ga) = board();
-    let p = block_on(project_page(&store, site)).unwrap().unwrap();
+    let p = block_on(project_page(&store, site, clock.now()))
+        .unwrap()
+        .unwrap();
     assert_eq!(p.project.name, SITE);
     assert!(!p.inbox);
     assert_eq!(p.created_at, site.at());
@@ -385,12 +389,18 @@ fn project_page_of_the_inbox_and_of_no_project() {
         None,
     );
     assert_eq!(block_on(inbox_id(&store)), Ok(Some(inbox)));
-    let p = block_on(project_page(&store, inbox)).unwrap().unwrap();
+    let p = block_on(project_page(&store, inbox, clock.now()))
+        .unwrap()
+        .unwrap();
     assert!(p.inbox);
     assert!(p.repos.is_empty());
     assert_eq!(p.sections[1].current.len(), 1);
     assert_eq!(
-        block_on(project_page(&store, EntityId::new(clock.now()))),
+        block_on(project_page(
+            &store,
+            EntityId::new(clock.now()),
+            clock.now()
+        )),
         Ok(None)
     );
     // Uma pessoa não é projeto.
@@ -400,7 +410,10 @@ fn project_page_of_the_inbox_and_of_no_project() {
         name: "João".into(),
     };
     block_on(store.add_entity(&person)).unwrap();
-    assert_eq!(block_on(project_page(&store, person.id)), Ok(None));
+    assert_eq!(
+        block_on(project_page(&store, person.id, clock.now())),
+        Ok(None)
+    );
 }
 
 #[test]
@@ -539,4 +552,111 @@ fn item_page_offers_only_what_core_accepts() {
     let page = block_on(item_page(&store, task.id)).unwrap().unwrap();
     assert_eq!(page.actions, [ItemAction::Redo]);
     assert_eq!(page.steps[0].what, crate::item_page::Step::Undone);
+}
+
+#[test]
+fn item_page_of_an_answered_item_waits_on_nothing() {
+    let (store, clock) = setup();
+    let model = replying(&[Ok(QUESTION)]);
+    let (msg, q) = asked(&store, &clock, &model);
+    let pending = block_on(store.claims_of_message(msg))
+        .unwrap()
+        .into_iter()
+        .find(|c| c.pending_on.is_some())
+        .unwrap();
+    clock.advance(60);
+    block_on(answer(&store, &clock, q, "a da migração")).unwrap();
+    // Respondida, antes de a resposta ser organizada.
+    let page = block_on(item_page(&store, pending.id)).unwrap().unwrap();
+    assert_eq!(page.waits_on, None);
+    assert!(
+        page.steps.iter().any(|s| s.what
+            == crate::item_page::Step::Answered("a da migração".into())
+            && s.at == clock.now()),
+        "{:?}",
+        page.steps
+    );
+}
+
+#[test]
+fn search_lists_a_moved_item_once() {
+    let (store, clock) = setup();
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id;
+    let outro = project(&store, &clock, "migração");
+    let t = one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Revisar a ação",
+        &[notas],
+        None,
+    );
+    clock.advance(60);
+    let copy = block_on(move_claim(&store, &clock, t.id, notas, outro)).unwrap();
+    let q = PaletteQuery {
+        text: "acao".into(),
+        ..Default::default()
+    };
+    let found = block_on(find(&store, &q)).unwrap();
+    let ids: Vec<ClaimId> = found.items.iter().map(|l| l.claim.id).collect();
+    assert_eq!(ids, [copy]);
+    assert_eq!(found.total, 1);
+}
+
+#[test]
+fn search_is_capped_only_when_the_scan_cut_something() {
+    let (store, clock) = setup();
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id;
+    for i in 0..PALETTE_SCAN {
+        one(
+            &store,
+            &clock,
+            ClaimKind::Idea,
+            &format!("migração {i}"),
+            &[notas],
+            None,
+        );
+    }
+    let q = PaletteQuery {
+        text: "migracao".into(),
+        ..Default::default()
+    };
+    let found = block_on(find(&store, &q)).unwrap();
+    assert_eq!((found.total, found.capped), (PALETTE_SCAN, false));
+    one(
+        &store,
+        &clock,
+        ClaimKind::Idea,
+        "migração a mais",
+        &[notas],
+        None,
+    );
+    let found = block_on(find(&store, &q)).unwrap();
+    assert_eq!((found.total, found.capped), (PALETTE_SCAN, true));
+}
+
+#[test]
+fn recently_closed_counts_from_now_not_from_the_reading() {
+    let (store, clock) = setup();
+    let site = project(&store, &clock, SITE);
+    let repo: RepoRef = REPO.parse().unwrap();
+    block_on(link_repo(&store, &clock, site, &repo)).unwrap();
+    clock.advance(30 * 24 * 3600);
+    let now = clock.now();
+    let read = now - chrono::Duration::days(21);
+    let old = host(
+        &format!("{REPO}#40"),
+        HostState::Closed,
+        Some(read - chrono::Duration::days(4)),
+    );
+    block_on(store.put_host_items(&[old])).unwrap();
+    block_on(store.set_last_read(&repo, read)).unwrap();
+    let p = block_on(project_page(&store, site, now)).unwrap().unwrap();
+    assert_eq!(p.recently_closed, vec![], "fechada há 25 dias");
 }

@@ -92,6 +92,7 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
         Some(Resolution::Answered {
             text,
             followed_up: false,
+            ..
         }) => Some((&a.question, text.as_str())),
         _ => None,
     });

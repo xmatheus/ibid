@@ -169,7 +169,7 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
     let dismissed = parts
         .questions
         .iter()
-        .any(|a| a.resolution == Some(Resolution::Dismissed));
+        .any(|a| matches!(a.resolution, Some(Resolution::Dismissed { .. })));
     let undone_at = undone
         .then(|| {
             active_retractions(&parts.retractions)
@@ -384,7 +384,7 @@ mod tests {
         };
         let dismissed = || AskedQuestion {
             question: q.clone(),
-            resolution: Some(Resolution::Dismissed),
+            resolution: Some(Resolution::Dismissed { at: t() }),
         };
         let c = build(CardParts {
             claims: vec![pending.clone()],
@@ -482,11 +482,12 @@ mod tests {
                     resolution: Some(Resolution::Answered {
                         text: "o da água viva".into(),
                         followed_up: true,
+                        at: t(),
                     }),
                 },
                 AskedQuestion {
                     question: d,
-                    resolution: Some(Resolution::Dismissed),
+                    resolution: Some(Resolution::Dismissed { at: t() }),
                 },
             ],
             ..Default::default()

@@ -39,7 +39,7 @@ pub struct ProjectPage {
     /// Decisões, tarefas, dúvidas, fatos e ideias, nessa ordem.
     pub sections: [Section; 5],
     pub host_items: Vec<HostItemView>,
-    /// Fechados ou com merge nos 7 dias antes da última leitura do repositório, o mais recente primeiro.
+    /// Fechados ou com merge nos 7 dias antes do instante pedido (`now`), o mais recente primeiro.
     pub recently_closed: Vec<HostItem>,
     pub stale: Vec<(ClaimId, HostItem)>,
     /// Notas recentes sem organizar que marcam o projeto, a mais nova primeiro.

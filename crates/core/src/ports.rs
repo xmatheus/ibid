@@ -89,12 +89,16 @@ pub struct StructureBatch {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolution {
-    /// `followed_up`: um lote com `answers` já completou esta pergunta.
+    /// `followed_up`: um lote com `answers` já completou esta pergunta. `at`: o instante gravado
+    /// com a resolução.
     Answered {
         text: String,
         followed_up: bool,
+        at: DateTime<Utc>,
     },
-    Dismissed,
+    Dismissed {
+        at: DateTime<Utc>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

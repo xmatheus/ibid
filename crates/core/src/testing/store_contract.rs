@@ -553,6 +553,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
             resolution: Some(Resolution::Answered {
                 text: "a da migração".into(),
                 followed_up,
+                at,
             }),
         };
         assert_eq!(
@@ -1097,12 +1098,13 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
         );
         nothing_changed(vec![drop_pending.clone()], vec![q2.clone()]).await;
 
+        let answered_at = t("2026-12-18T14:09:00Z");
         s.resolve_question(
             q2.id,
             Some("muda só em api"),
             &[],
             MessageState::Waiting,
-            at,
+            answered_at,
         )
         .await
         .unwrap();
@@ -1113,16 +1115,18 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
             s.questions_of_message(m1.id).await,
             Ok(vec![AskedQuestion {
                 question: q1,
-                resolution: Some(Resolution::Dismissed)
+                resolution: Some(Resolution::Dismissed { at })
             }])
         );
         assert_eq!(
             s.questions_of_message(m2.id).await,
             Ok(vec![AskedQuestion {
                 question: q2,
+                // Com o instante gravado, não o da pergunta nem o de outra resolução.
                 resolution: Some(Resolution::Answered {
                     text: "muda só em api".into(),
-                    followed_up: false
+                    followed_up: false,
+                    at: answered_at,
                 })
             }])
         );
@@ -1689,7 +1693,8 @@ fn follow_up_without_pending_items_may_have_no_claims<S: Store>(s: S) {
             asked[0].resolution,
             Some(Resolution::Answered {
                 text: "não é só migração".into(),
-                followed_up: true
+                followed_up: true,
+                at: t("2026-12-18T14:05:00Z"),
             })
         );
         assert_eq!(s.oldest_waiting().await, Ok(None));

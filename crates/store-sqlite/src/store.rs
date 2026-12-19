@@ -537,7 +537,7 @@ impl Store for SqliteStore {
         self.read(|c| {
             let mut st = c.prepare(
                 "SELECT q.id, q.message_id, q.text, q.options_json, r.question_id IS NOT NULL, \
-                 r.answer, f.question_id IS NOT NULL FROM questions q \
+                 r.answer, f.question_id IS NOT NULL, r.at FROM questions q \
                  LEFT JOIN question_resolutions r ON r.question_id = q.id \
                  LEFT JOIN question_followups f ON f.question_id = q.id \
                  WHERE q.message_id = ?1 ORDER BY q.rowid",
@@ -547,12 +547,22 @@ impl Store for SqliteStore {
                     let resolved: bool = r.get(4)?;
                     let answer: Option<String> = r.get(5)?;
                     let followed_up: bool = r.get(6)?;
+                    let resolution = if resolved {
+                        let at = get_ts(r, 7)?;
+                        Some(match answer {
+                            Some(text) => Resolution::Answered {
+                                text,
+                                followed_up,
+                                at,
+                            },
+                            None => Resolution::Dismissed { at },
+                        })
+                    } else {
+                        None
+                    };
                     Ok(AskedQuestion {
                         question: question_row(r)?,
-                        resolution: resolved.then_some(match answer {
-                            Some(text) => Resolution::Answered { text, followed_up },
-                            None => Resolution::Dismissed,
-                        }),
+                        resolution,
                     })
                 })?
                 .collect::<Result<_, _>>()?;

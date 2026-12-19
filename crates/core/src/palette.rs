@@ -32,7 +32,9 @@ pub struct Found {
 }
 
 /// Os trechos de `text` (em bytes) que a consulta casa: cada palavra da consulta como começo de
-/// uma palavra do texto, sem caixa e sem acento, como `Store::search_text`. Em ordem, sem sobreposição.
+/// uma palavra do texto, pela dobra de `fold.rs` (sem caixa e sem acento). Em ordem, sem
+/// sobreposição. O SQLite (`unicode61 remove_diacritics 2`) casa mais (`munoz` acha «Muñoz»,
+/// `ist` acha «İstanbul»): uma linha que a `Store` achou pode vir sem destaque.
 pub fn hits(text: &str, query: &str) -> Vec<Range<usize>> {
     let terms = terms(query);
     let mut out: Vec<Range<usize>> = words(text)
@@ -53,9 +55,9 @@ pub fn hits(text: &str, query: &str) -> Vec<Range<usize>> {
     merged
 }
 
-/// Todas as palavras da consulta casam com o texto (a regra de `SearchMode::All`); consulta sem
-/// palavra não casa.
-pub fn matches(text: &str, query: &str) -> bool {
+/// Todas as palavras da consulta casam com o texto (a regra de `SearchMode::All`, pela dobra de
+/// `fold.rs`); consulta sem palavra não casa.
+pub(crate) fn matches(text: &str, query: &str) -> bool {
     let terms = terms(query);
     !terms.is_empty()
         && terms

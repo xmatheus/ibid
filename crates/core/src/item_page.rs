@@ -100,7 +100,7 @@ pub struct ItemPage {
 
 /// As linhas que o histórico de um item lê.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HistoryParts {
+pub(crate) struct HistoryParts {
     /// A nota de onde o item veio.
     pub origin: Message,
     /// As perguntas dessa nota.
@@ -117,12 +117,12 @@ pub struct HistoryParts {
 }
 
 /// Mudar de projeto é substituir por uma cópia da pessoa, com o mesmo tipo e texto.
-pub fn is_move(new: &Claim, old: &Claim) -> bool {
+pub(crate) fn is_move(new: &Claim, old: &Claim) -> bool {
     new.author == Author::User && new.kind == old.kind && new.text == old.text
 }
 
 /// O item foi movido: o que o substituiu é a cópia movida.
-pub fn moved_away(line: &CardLine) -> bool {
+pub(crate) fn moved_away(line: &CardLine) -> bool {
     line.replaced_by
         .as_ref()
         .is_some_and(|new| is_move(new, &line.claim))
@@ -145,7 +145,7 @@ pub fn actions(line: &CardLine) -> Vec<ItemAction> {
 
 /// O histórico do item, do passo mais novo para o mais antigo (empate: o que aconteceu depois
 /// primeiro). Uma cópia movida continua pelo item de onde veio.
-pub fn history(claim: &Claim, parts: &HistoryParts) -> Vec<HistoryStep> {
+pub(crate) fn history(claim: &Claim, parts: &HistoryParts) -> Vec<HistoryStep> {
     let mut out = Vec::new();
     steps(claim, parts, None, &mut out);
     for i in &parts.cited {
@@ -189,7 +189,8 @@ fn steps(c: &Claim, p: &HistoryParts, came_to: Option<ClaimId>, out: &mut Vec<Hi
             continue;
         }
         if r.from == c.id && r.kind == RelationKind::Supersedes {
-            if let Some(old) = find(r.to) {
+            // Um item pendente nunca valeu: não substituiu nada (ainda).
+            if let Some(old) = find(r.to).filter(|_| c.pending_on.is_none()) {
                 out.push(step(
                     r.created_at,
                     Step::Replaced(old.clone()),
@@ -201,16 +202,23 @@ fn steps(c: &Claim, p: &HistoryParts, came_to: Option<ClaimId>, out: &mut Vec<Hi
         if r.to != c.id || Some(r.from) == came_to {
             continue;
         }
-        let Some(other) = find(r.from) else { continue };
-        let what = match r.kind {
-            RelationKind::Supersedes if is_move(other, c) => moved(c, other, p),
-            RelationKind::Supersedes => Step::ReplacedBy(other.clone()),
-            _ if other.author == Author::User => Step::Completed { by: None },
-            _ => Step::Completed {
-                by: Some(other.clone()),
-            },
+        // De um item que esperava pergunta (pendente, ou que saiu com ela): nunca valeu.
+        let Some(other) = find(r.from).filter(|o| o.pending_on.is_none()) else {
+            continue;
         };
-        out.push(step(other.created_at, what, Who::from(&other.author)));
+        let (what, who) = match r.kind {
+            RelationKind::Supersedes if is_move(other, c) => (moved(c, other, p), Who::Person),
+            RelationKind::Supersedes => (Step::ReplacedBy(other.clone()), Who::from(&other.author)),
+            // À mão: a relação do item com ele mesmo.
+            _ if r.from == r.to => (Step::Completed { by: None }, Who::Person),
+            _ => (
+                Step::Completed {
+                    by: Some(other.clone()),
+                },
+                Who::from(&other.author),
+            ),
+        };
+        out.push(step(r.created_at, what, who));
         retracted(RetractionTarget::Relation(r.id), &Step::Reopened, p, out);
     }
     retracted(RetractionTarget::Claim(c.id), &Step::Undone, p, out);
@@ -255,22 +263,33 @@ fn moved(old: &Claim, new: &Claim, p: &HistoryParts) -> Step {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    let mut to = names(new, old);
+    // Para um projeto em que o item já estava: o destino é o que ficou.
+    if to.is_empty() {
+        to = names(
+            new,
+            &Claim {
+                entities: Vec::new(),
+                ..new.clone()
+            },
+        );
+    }
     Step::Moved {
         from: names(old, new),
-        to: names(new, old),
+        to,
     }
 }
 
 /// As perguntas da nota que o item esperou: a que o deixou pendente, ou a respondida antes de ele
-/// ser guardado (só a resposta grava itens novos numa nota já organizada). A resposta não guarda
-/// o instante: vale o do primeiro item que ela completou.
+/// ser guardado (só a resposta grava itens novos numa nota já organizada). A resposta vem no
+/// instante gravado com ela, mesmo antes de ser organizada.
 fn questions(c: &Claim, p: &HistoryParts, out: &mut Vec<HistoryStep>) {
     let ms = |t: DateTime<Utc>| t.timestamp_millis();
     for a in &p.questions {
         let q = &a.question;
         let asked = q.id.at();
         let answer = match &a.resolution {
-            Some(Resolution::Answered { text, .. }) => Some(text),
+            Some(Resolution::Answered { text, at, .. }) => Some((text, *at)),
             _ => None,
         };
         let after = |x: &Claim| x.message == q.message && ms(x.created_at) > ms(asked);
@@ -287,13 +306,7 @@ fn questions(c: &Claim, p: &HistoryParts, out: &mut Vec<HistoryStep>) {
             what: Step::Asked(q.text.clone()),
             who: Who::from(asker),
         });
-        let completed = p
-            .claims
-            .iter()
-            .filter(|x| after(x))
-            .map(|x| x.created_at)
-            .min();
-        if let (Some(text), Some(at)) = (answer, completed) {
+        if let Some((text, at)) = answer {
             out.push(HistoryStep {
                 at,
                 what: Step::Answered(text.clone()),
@@ -504,6 +517,7 @@ mod tests {
             resolution: Some(Resolution::Answered {
                 text: "muda nos dois".into(),
                 followed_up: true,
+                at: t("2026-12-19T14:00:00Z"),
             }),
         }];
         p.relations = vec![relation(RelationKind::Supersedes, &new, &old)];
@@ -514,7 +528,11 @@ mod tests {
             [
                 (at, Step::Replaced(old), who_sonnet()),
                 (at, Step::Stored, who_sonnet()),
-                (at, Step::Answered("muda nos dois".into()), Who::Person),
+                (
+                    t("2026-12-19T14:00:00Z"),
+                    Step::Answered("muda nos dois".into()),
+                    Who::Person
+                ),
                 (t("2026-12-19T13:58:00Z"), Step::Asked(q.text), who_sonnet()),
                 (t("2026-12-19T13:58:00Z"), Step::Written, Who::Person),
             ]
@@ -581,22 +599,211 @@ mod tests {
                 who_sonnet()
             )
         );
-        let by_hand = claim(
+        // Uma nota da pessoa que conclui a tarefa: concluída por aquela nota, não à mão.
+        let by_note = claim(
             &later,
             ClaimKind::Fact,
-            "Concluída",
+            "Fotos entregues",
             "2026-12-17T12:00:00Z",
             Author::User,
         );
-        p.claims = vec![task.clone(), by_hand.clone()];
-        p.relations = vec![relation(RelationKind::Concludes, &by_hand, &task)];
+        p.claims = vec![task.clone(), by_note.clone()];
+        p.relations = vec![relation(RelationKind::Concludes, &by_note, &task)];
         assert_eq!(
             steps(&history(&task, &p))[0],
             (
                 t("2026-12-17T12:00:00Z"),
+                Step::Completed { by: Some(by_note) },
+                Who::Person
+            )
+        );
+        // À mão: a relação do item com ele mesmo, no instante dela, pela pessoa (o item é do modelo).
+        let by_hand = Relation {
+            id: RelationId::new(t("2026-12-17T13:00:00Z")),
+            kind: RelationKind::Concludes,
+            from: task.id,
+            to: task.id,
+            message: task.message,
+            created_at: t("2026-12-17T13:00:00Z"),
+        };
+        p.claims = vec![task.clone()];
+        p.relations = vec![by_hand.clone()];
+        let got = steps(&history(&task, &p));
+        assert_eq!(
+            got[0],
+            (
+                t("2026-12-17T13:00:00Z"),
                 Step::Completed { by: None },
                 Who::Person
             )
+        );
+        assert_eq!(got.len(), 3, "um passo só pela relação consigo");
+        // Reaberta: a retratação da relação.
+        p.retractions = vec![retraction(
+            RetractionTarget::Relation(by_hand.id),
+            "2026-12-17T14:00:00Z",
+        )];
+        assert_eq!(
+            steps(&history(&task, &p))[0],
+            (t("2026-12-17T14:00:00Z"), Step::Reopened, Who::Person)
+        );
+    }
+
+    #[test]
+    fn a_replacement_that_never_took_effect_is_not_in_the_history() {
+        let before = message("2026-12-02T16:20:00Z", "banco postgres");
+        let old = claim(
+            &before,
+            ClaimKind::Decision,
+            "Banco: Postgres",
+            "2026-12-02T16:20:00Z",
+            sonnet(),
+        );
+        let m = message("2026-12-19T13:58:00Z", "banco sqlite? não sei");
+        let q = Question {
+            id: QuestionId::new(t("2026-12-19T13:58:00Z")),
+            message: m.id,
+            text: "Vale para a migração também?".into(),
+            options: vec![],
+        };
+        let mut pending = claim(
+            &m,
+            ClaimKind::Decision,
+            "Banco: SQLite",
+            "2026-12-19T13:58:00Z",
+            sonnet(),
+        );
+        pending.pending_on = Some(q.id);
+        let mut p = parts(&before);
+        p.claims = vec![old.clone(), pending.clone()];
+        p.relations = vec![relation(RelationKind::Supersedes, &pending, &old)];
+        let has = |v: &[HistoryStep], f: fn(&Step) -> bool| v.iter().any(|s| f(&s.what));
+        let replaced_by = |s: &Step| matches!(s, Step::ReplacedBy(_));
+        let replaced = |s: &Step| matches!(s, Step::Replaced(_));
+        // Pendente atrás da pergunta.
+        assert!(!has(&history(&old, &p), replaced_by));
+        let mut own = parts(&m);
+        own.claims = p.claims.clone();
+        own.relations = p.relations.clone();
+        assert!(!has(&history(&pending, &own), replaced));
+        // Descartada: o pendente saiu sem ter valido.
+        p.retractions = vec![retraction(
+            RetractionTarget::Claim(pending.id),
+            "2026-12-19T14:00:00Z",
+        )];
+        assert!(!has(&history(&old, &p), replaced_by));
+        // Respondida e completada: o item novo vale, e a troca aparece.
+        let fresh = claim(
+            &m,
+            ClaimKind::Decision,
+            "Banco: SQLite na migração",
+            "2026-12-19T14:01:00Z",
+            sonnet(),
+        );
+        p.claims.push(fresh.clone());
+        p.relations
+            .push(relation(RelationKind::Supersedes, &fresh, &old));
+        assert_eq!(
+            steps(&history(&old, &p))[0],
+            (
+                t("2026-12-19T14:01:00Z"),
+                Step::ReplacedBy(fresh),
+                who_sonnet()
+            )
+        );
+    }
+
+    #[test]
+    fn an_answer_not_followed_up_yet_is_a_step_at_its_own_instant() {
+        let m = message("2026-12-19T13:58:00Z", "remarcar a apresentação");
+        let q = Question {
+            id: QuestionId::new(t("2026-12-19T13:58:00Z")),
+            message: m.id,
+            text: "Qual apresentação?".into(),
+            options: vec![],
+        };
+        let mut pending = claim(
+            &m,
+            ClaimKind::Task,
+            "Remarcar a apresentação",
+            "2026-12-19T13:58:00Z",
+            sonnet(),
+        );
+        pending.pending_on = Some(q.id);
+        let mut p = parts(&m);
+        p.claims = vec![pending.clone()];
+        p.questions = vec![AskedQuestion {
+            question: q,
+            resolution: Some(Resolution::Answered {
+                text: "a da migração".into(),
+                followed_up: false,
+                at: t("2026-12-19T14:10:00Z"),
+            }),
+        }];
+        assert_eq!(
+            steps(&history(&pending, &p))[0],
+            (
+                t("2026-12-19T14:10:00Z"),
+                Step::Answered("a da migração".into()),
+                Who::Person
+            )
+        );
+    }
+
+    #[test]
+    fn a_move_always_names_where_the_item_went() {
+        let m = message("2026-11-25T09:00:00Z", "prazo do jurídico: 10/01");
+        let project = |at: &str, name: &str| Entity {
+            id: EntityId::new(t(at)),
+            kind: EntityKind::Project,
+            name: name.into(),
+        };
+        let notas = project("2026-11-01T00:00:00Z", "notas");
+        let api = project("2026-11-02T00:00:00Z", "api");
+        let inbox = project("2026-11-03T00:00:00Z", crate::model::INBOX_NAME);
+        let mut old = claim(
+            &m,
+            ClaimKind::Decision,
+            "Prazo do jurídico: 10/01",
+            "2026-11-25T09:01:00Z",
+            sonnet(),
+        );
+        let moved_to = |old: &Claim, to: Vec<EntityId>| {
+            let copy = Claim {
+                id: ClaimId::new(t("2026-11-29T10:00:00Z")),
+                created_at: t("2026-11-29T10:00:00Z"),
+                entities: to,
+                author: Author::User,
+                ..old.clone()
+            };
+            let mut p = parts(&m);
+            p.claims = vec![old.clone(), copy.clone()];
+            p.relations = vec![relation(RelationKind::Supersedes, &copy, old)];
+            p.entities = vec![notas.clone(), api.clone(), inbox.clone()];
+            history(&copy, &p)[0].what.clone()
+        };
+        let moved = |from: &str, to: &str| Step::Moved {
+            from: from.into(),
+            to: to.into(),
+        };
+        // Em dois projetos, movido de um para o outro.
+        old.entities = vec![notas.id, api.id];
+        assert_eq!(moved_to(&old, vec![api.id]), moved("notas", "api"));
+        // Para as notas sem projeto e de volta.
+        old.entities = vec![notas.id];
+        assert_eq!(
+            moved_to(&old, vec![inbox.id]),
+            moved("notas", crate::model::INBOX_NAME)
+        );
+        old.entities = vec![notas.id, inbox.id];
+        assert_eq!(
+            moved_to(&old, vec![inbox.id]),
+            moved("notas", crate::model::INBOX_NAME)
+        );
+        old.entities = vec![inbox.id];
+        assert_eq!(
+            moved_to(&old, vec![notas.id]),
+            moved(crate::model::INBOX_NAME, "notas")
         );
     }
 

@@ -78,7 +78,11 @@ fn find_over_10_000_items_stops_at_the_scan_cap() {
     assert_eq!(found.items.len(), PALETTE_ROWS);
     assert_eq!(found.total, PALETTE_SCAN);
     assert!(found.capped);
-    assert_eq!(*spy.search_limits.lock().unwrap(), [PALETTE_SCAN]);
+    assert_eq!(
+        *spy.search_limits.lock().unwrap(),
+        [PALETTE_SCAN + 1],
+        "um a mais para saber se cortou"
+    );
     assert_eq!(spy.searches(), ["mi"]);
 }
 
