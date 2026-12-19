@@ -21,5 +21,5 @@ pub use move_claim::{MoveError, move_claim};
 pub use question::{answer, dismiss};
 pub use search::search;
 pub(crate) use standing::standings;
-pub use structure::{StructureOutcome, retry, structure_next};
+pub use structure::{DETAIL_CAP, FailureDetail, StructureOutcome, retry, structure_next};
 pub use undo::{UndoError, redo_message, undo_message};

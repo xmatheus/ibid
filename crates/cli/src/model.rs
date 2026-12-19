@@ -12,6 +12,8 @@ pub enum Model {
     /// `IBID_FAKE_RESPONSE` (só em build de depuração): o conteúdo do arquivo é a resposta, lido a
     /// cada chamada. Sem o arquivo, o modelo está "indisponível".
     File(PathBuf),
+    /// `IBID_FAKE_ERROR` (só em build de depuração): o provedor falha com este texto.
+    Failing(String),
 }
 
 impl Structurer for Model {
@@ -19,13 +21,14 @@ impl Structurer for Model {
         match self {
             Model::Cli(c) => c.complete(prompt, images).await,
             Model::File(p) => std::fs::read_to_string(p).map_err(|_| StructurerError::Unavailable),
+            Model::Failing(text) => Err(StructurerError::Failed(text.clone())),
         }
     }
 
     fn identity(&self) -> (String, String) {
         match self {
             Model::Cli(c) => c.identity(),
-            Model::File(_) => ("fake".into(), "fake".into()),
+            Model::File(_) | Model::Failing(_) => ("fake".into(), "fake".into()),
         }
     }
 
@@ -46,6 +49,10 @@ pub fn kind_named(name: &str) -> Option<ProviderKind> {
 
 /// O modelo a usar, ou o motivo (em pt-BR) de não haver um.
 pub async fn load<S: Store>(store: &S) -> Result<Model, String> {
+    #[cfg(debug_assertions)]
+    if let Some(text) = std::env::var_os("IBID_FAKE_ERROR") {
+        return Ok(Model::Failing(text.to_string_lossy().into_owned()));
+    }
     #[cfg(debug_assertions)]
     if let Some(p) = std::env::var_os("IBID_FAKE_RESPONSE") {
         return Ok(Model::File(p.into()));

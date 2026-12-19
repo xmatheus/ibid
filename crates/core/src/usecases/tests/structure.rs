@@ -48,7 +48,8 @@ fn provider_down_keeps_message_as_unstructured() {
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
             message: id,
-            why: StructureFailure::ProviderUnavailable
+            why: StructureFailure::ProviderUnavailable,
+            detail: None
         })
     );
     assert_eq!(
@@ -82,7 +83,10 @@ fn invalid_json_keeps_message_as_unstructured() {
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
             message: id,
-            why: StructureFailure::InvalidResponse
+            why: StructureFailure::InvalidResponse,
+            detail: Some(FailureDetail::Response(
+                crate::response::ResponseError::NotJson
+            ))
         })
     );
     assert!(block_on(store.claims_of_message(id)).unwrap().is_empty());
@@ -128,7 +132,8 @@ fn late_message_cannot_supersede_newer_claims() {
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
             message: a,
-            why: StructureFailure::Timeout
+            why: StructureFailure::Timeout,
+            detail: None
         })
     );
     let b = block_on(structure_next(&store, &model, &clock)).unwrap();
@@ -286,7 +291,8 @@ fn conflict_from_another_cause_keeps_message_retryable() {
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
             message: id,
-            why: StructureFailure::InvalidResponse
+            why: StructureFailure::InvalidResponse,
+            detail: None
         })
     );
     assert!(block_on(store.claims_of_message(id)).unwrap().is_empty());
@@ -435,15 +441,40 @@ fn project_prompt_is_appended_for_tagged_projects() {
 #[test]
 fn failed_model_call_is_invalid_response() {
     let (store, clock) = setup();
-    let model = replying(&[Err(StructurerError::Failed("saída estranha".into()))]);
+    let long = "é".repeat(600);
+    let model = replying(&[
+        Err(StructurerError::Failed(
+            "Error: You have hit your usage limit".into(),
+        )),
+        Err(StructurerError::Failed(long.clone())),
+    ]);
     let id = send(&store, &clock, "não é só isso");
     assert_eq!(
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
             message: id,
-            why: StructureFailure::InvalidResponse
+            why: StructureFailure::InvalidResponse,
+            detail: Some(FailureDetail::Provider(
+                "Error: You have hit your usage limit".into()
+            ))
         })
     );
+    // O detalhe não é gravado: o estado é o de sempre.
+    assert_eq!(
+        state(&store, id),
+        MessageState::Unstructured(StructureFailure::InvalidResponse)
+    );
+    clock.advance(1);
+    block_on(retry(&store, &clock, id)).unwrap();
+    let Ok(StructureOutcome::Failed {
+        detail: Some(FailureDetail::Provider(cut)),
+        ..
+    }) = block_on(structure_next(&store, &model, &clock))
+    else {
+        panic!("esperava falha com detalhe");
+    };
+    assert_eq!(cut.chars().count(), DETAIL_CAP);
+    assert!(long.starts_with(&cut));
 }
 
 #[test]

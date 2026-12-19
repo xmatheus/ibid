@@ -276,7 +276,8 @@ fn an_empty_follow_up_fails_and_keeps_the_pending_item() {
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
             message: id,
-            why: StructureFailure::InvalidResponse
+            why: StructureFailure::InvalidResponse,
+            detail: None
         })
     );
     assert_eq!(
@@ -319,7 +320,8 @@ fn a_follow_up_with_only_a_new_question_fails_and_keeps_the_pending_item() {
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
             message: id,
-            why: StructureFailure::InvalidResponse
+            why: StructureFailure::InvalidResponse,
+            detail: None
         })
     );
     assert!(block_on(store.open_questions()).unwrap().is_empty());

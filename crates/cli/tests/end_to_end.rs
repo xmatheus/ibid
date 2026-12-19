@@ -1152,3 +1152,56 @@ fn the_saved_line_comes_first_and_help_to_a_full_disk_fails() {
         assert_eq!(stderr.trim(), "Não consegui escrever a saída.");
     }
 }
+
+// ---- revisão final ----
+
+#[test]
+fn a_provider_error_shows_its_text_and_an_empty_one_says_so() {
+    let e = Env::new();
+    let mut c = e.command(&["note", "banco vai ser postgres #notas"]);
+    c.env("IBID_FAKE_ERROR", "Error: You have hit your usage limit");
+    let o = out(c);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout
+            .contains("(Detalhe do provedor: Error: You have hit your usage limit)"),
+        "{}",
+        o.stdout
+    );
+    assert!(!o.stdout.contains("não pôde ser lida"), "{}", o.stdout);
+    let id = id_of(&o.stdout);
+    let mut c = e.command(&["retry", &id]);
+    c.env("IBID_FAKE_ERROR", "");
+    let r = out(c);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stderr.contains("terminou com erro sem dizer o motivo"),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stdout.is_empty(), "{}", r.stdout);
+}
+
+#[test]
+fn a_malformed_response_says_what_was_wrong() {
+    let e = Env::new();
+    e.model_says("isto não é json");
+    let o = e.run(&["note", "banco vai ser postgres #notas"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout
+            .contains("a resposta do modelo não veio no formato combinado"),
+        "{}",
+        o.stdout
+    );
+    e.model_says(r#"{"claims":[{"label":"c1","kind":"decision","text":"Banco: Postgres","entities":[{"kind":"project","name":"financeiro"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#);
+    let id = id_of(&o.stdout);
+    let r = e.run(&["retry", &id]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stderr
+            .contains("a resposta do modelo usou um projeto que não existe («financeiro»)"),
+        "{}",
+        r.stderr
+    );
+}

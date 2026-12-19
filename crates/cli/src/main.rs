@@ -6,9 +6,7 @@ mod model;
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ibid_core::ids::{EntityId, MessageId, QuestionId};
-use ibid_core::model::{
-    Claim, EntityKind, INBOX_NAME, Message, MessageState, RelationKind, StructureFailure,
-};
+use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState, RelationKind};
 use ibid_core::ports::{Clock, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::state::{Standing, standing};
@@ -515,8 +513,8 @@ struct Organized {
     target: Vec<String>,
     /// A nota pedida foi organizada, mas sem nenhum item.
     zero_items: bool,
-    /// Motivo, se a própria nota pedida falhou.
-    failed: Option<StructureFailure>,
+    /// Motivo (em pt-BR), se a própria nota pedida falhou.
+    failed: Option<String>,
 }
 
 impl Organized {
@@ -569,8 +567,8 @@ async fn note(s: &SqliteStore, text: Option<&str>, images: &[PathBuf]) -> Res<u8
         return Ok(0);
     }
     done.print(true);
-    if let Some(why) = done.failed {
-        emit(&messages::organize_failed(why, &code));
+    if let Some(reason) = &done.failed {
+        emit(&messages::organize_failed(reason, &code));
     }
     Ok(0)
 }
@@ -596,7 +594,7 @@ async fn retry(s: &SqliteStore, given: &str) -> Res<u8> {
     let done = organize(s, &m, id).await?;
     done.print(false);
     match done.failed {
-        Some(why) => Err(messages::organize_failed(why, &code)),
+        Some(reason) => Err(messages::organize_failed(&reason, &code)),
         None => {
             if done.zero_items {
                 emit(messages::ZERO_ITEMS_AFTER);
@@ -620,8 +618,8 @@ async fn answer(s: &SqliteStore, given: &str, text: &str) -> Res<u8> {
     let done = organize_with(s, &code, model::load(s).await, message).await?;
     emit(messages::ANSWER_SAVED);
     done.print(true);
-    if let Some(why) = done.failed {
-        emit(&messages::organize_failed(why, &code));
+    if let Some(reason) = &done.failed {
+        emit(&messages::organize_failed(reason, &code));
     }
     Ok(0)
 }
@@ -650,15 +648,20 @@ async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<Orga
                 let (lines, _) = stored_lines(s, &mut names, message, head).await?;
                 done.others.extend(lines);
             }
-            StructureOutcome::Failed { message, why } => {
+            StructureOutcome::Failed {
+                message,
+                why,
+                detail,
+            } => {
+                let reason = messages::failure_reason(why, detail.as_ref());
                 if message == target {
-                    done.failed = Some(why);
+                    done.failed = Some(reason);
                     return Ok(done);
                 }
                 let m = s.message(message).await.map_err(store_err)?;
                 done.others.push(messages::other_failed(
                     &start(&m.text),
-                    why,
+                    &reason,
                     &mcode(message),
                 ));
             }

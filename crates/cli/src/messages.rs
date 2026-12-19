@@ -3,8 +3,9 @@
 
 use ibid_core::model::{ClaimKind, StructureFailure};
 use ibid_core::ports::StoreError;
+use ibid_core::response::ResponseError;
 use ibid_core::state::Standing;
-use ibid_core::usecases::{NameError, UndoError};
+use ibid_core::usecases::{FailureDetail, NameError, UndoError};
 
 pub fn kind(k: ClaimKind) -> &'static str {
     match k {
@@ -32,6 +33,53 @@ pub const PENDING: &str = "aguarda a sua resposta";
 pub const NOTE_WORD: &str = "nota";
 pub const QUESTION_WORD: &str = "pergunta aberta";
 
+/// O motivo da falha: o detalhe, quando há, diz mais que o estado gravado.
+pub fn failure_reason(why: StructureFailure, detail: Option<&FailureDetail>) -> String {
+    match detail {
+        None => failure(why).into(),
+        Some(FailureDetail::Provider(t)) if t.trim().is_empty() => {
+            "o programa do modelo terminou com erro sem dizer o motivo".into()
+        }
+        Some(FailureDetail::Provider(t)) => format!(
+            "o programa do modelo terminou com erro (Detalhe do provedor: {})",
+            t.split_whitespace().collect::<Vec<_>>().join(" ")
+        ),
+        Some(FailureDetail::Response(e)) => response(e),
+    }
+}
+
+/// Trecho vindo do modelo, curto e numa linha.
+fn short(s: &str) -> String {
+    let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(60) {
+        Some((i, _)) => format!("{}…", &flat[..i]),
+        None => flat,
+    }
+}
+
+fn response(e: &ResponseError) -> String {
+    let what = match e {
+        ResponseError::NotJson => "não veio no formato combinado".into(),
+        ResponseError::UnknownKind(k) => format!("usou um tipo desconhecido («{}»)", short(k)),
+        ResponseError::DuplicateLabel(l) => format!("repetiu o rótulo «{}»", short(l)),
+        ResponseError::UnknownLabel(l) => {
+            format!("citou um rótulo que não existe («{}»)", short(l))
+        }
+        ResponseError::CandidateOutOfRange(n) => {
+            format!("citou um item antigo que não foi oferecido (k{n})")
+        }
+        ResponseError::SelfRelation(l) => format!("ligou o item «{}» a ele mesmo", short(l)),
+        ResponseError::EmptyText(l) => format!("trouxe um texto vazio em «{}»", short(l)),
+        ResponseError::UnknownProject(p) => {
+            format!("usou um projeto que não existe («{}»)", short(p))
+        }
+        ResponseError::NeedsAnswerWithoutQuestion => {
+            "marcou um item como dependente de uma pergunta que não fez".into()
+        }
+    };
+    format!("a resposta do modelo {what}")
+}
+
 pub fn failure(why: StructureFailure) -> &'static str {
     match why {
         StructureFailure::ProviderUnavailable => "o modelo não está disponível",
@@ -49,16 +97,14 @@ pub fn not_organized(reason: &str, code: &str) -> String {
         "A nota ainda não foi organizada: {reason}. Depois de resolver, rode `ibid retry {code}`."
     )
 }
-pub fn organize_failed(why: StructureFailure, code: &str) -> String {
+pub fn organize_failed(reason: &str, code: &str) -> String {
     format!(
-        "A nota continua salva, mas não consegui organizar: {}. Para tentar de novo, rode `ibid retry {code}`.",
-        failure(why)
+        "A nota continua salva, mas não consegui organizar: {reason}. Para tentar de novo, rode `ibid retry {code}`."
     )
 }
-pub fn other_failed(start: &str, why: StructureFailure, code: &str) -> String {
+pub fn other_failed(start: &str, reason: &str, code: &str) -> String {
     format!(
-        "A nota «{start}», que estava esperando, continua salva, mas não consegui organizar: {}. Para tentar de novo, rode `ibid retry {code}`.",
-        failure(why)
+        "A nota «{start}», que estava esperando, continua salva, mas não consegui organizar: {reason}. Para tentar de novo, rode `ibid retry {code}`."
     )
 }
 pub const ORGANIZED: &str = "Organizei a nota:";

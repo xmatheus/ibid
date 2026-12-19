@@ -8,7 +8,7 @@ use crate::model::{
 };
 use crate::ports::{Clock, Resolution, Store, StoreError, Structurer, StructurerError};
 use crate::prompt::{DEFAULT_GUIDANCE, PromptInput, build_prompt};
-use crate::response::parse_response;
+use crate::response::{ResponseError, parse_response};
 use crate::state::Standing;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -24,8 +24,22 @@ pub enum StructureOutcome {
     Failed {
         message: MessageId,
         why: StructureFailure,
+        /// O motivo, quando há um; não é gravado.
+        detail: Option<FailureDetail>,
     },
 }
+
+/// Por que a organização falhou, para quem mostra o erro. Sem texto de interface: o
+/// `ResponseError` diz qual regra a resposta quebrou; o texto do provedor vem como ele mandou.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FailureDetail {
+    /// O texto de `StructurerError::Failed`, com no máximo `DETAIL_CAP` caracteres; pode ser vazio.
+    Provider(String),
+    /// A resposta chegou, mas não passou na validação.
+    Response(ResponseError),
+}
+
+pub const DETAIL_CAP: usize = 500;
 
 /// Pega a mensagem Waiting mais antiga e a organiza. Chamado em laço por quem tem a thread de fundo.
 /// Se a mensagem tem pergunta respondida e ainda não completada, manda (pergunta, resposta) ao
@@ -99,17 +113,27 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
     let raw = match model.complete(&prompt, &images).await {
         Ok(raw) => raw,
         Err(e) => {
-            let why = match e {
-                StructurerError::Unavailable => StructureFailure::ProviderUnavailable,
-                StructurerError::Timeout => StructureFailure::Timeout,
-                StructurerError::Failed(_) => StructureFailure::InvalidResponse,
+            let (why, detail) = match e {
+                StructurerError::Unavailable => (StructureFailure::ProviderUnavailable, None),
+                StructurerError::Timeout => (StructureFailure::Timeout, None),
+                StructurerError::Failed(text) => (
+                    StructureFailure::InvalidResponse,
+                    Some(FailureDetail::Provider(
+                        text.chars().take(DETAIL_CAP).collect(),
+                    )),
+                ),
             };
-            return fail(store, id, why, clock.now()).await;
+            return fail_with(store, id, why, detail, clock.now()).await;
         }
     };
     let project_refs: Vec<&str> = projects.iter().map(String::as_str).collect();
-    let Ok(draft) = parse_response(&raw, candidates.len(), &project_refs) else {
-        return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
+    let draft = match parse_response(&raw, candidates.len(), &project_refs) {
+        Ok(draft) => draft,
+        Err(e) => {
+            let detail = Some(FailureDetail::Response(e));
+            let why = StructureFailure::InvalidResponse;
+            return fail_with(store, id, why, detail, clock.now()).await;
+        }
     };
     // Lista vazia vale como "nota sem itens" só na primeira organização; depois de uma resposta
     // ela retrataria o item pendente sem pôr nada no lugar, mesmo trazendo uma pergunta nova.
@@ -197,10 +221,24 @@ async fn fail<S: Store>(
     why: StructureFailure,
     at: DateTime<Utc>,
 ) -> Result<StructureOutcome, StoreError> {
+    fail_with(store, id, why, None, at).await
+}
+
+async fn fail_with<S: Store>(
+    store: &S,
+    id: MessageId,
+    why: StructureFailure,
+    detail: Option<FailureDetail>,
+    at: DateTime<Utc>,
+) -> Result<StructureOutcome, StoreError> {
     store
         .set_message_state(id, MessageState::Unstructured(why), at)
         .await?;
-    Ok(StructureOutcome::Failed { message: id, why })
+    Ok(StructureOutcome::Failed {
+        message: id,
+        why,
+        detail,
+    })
 }
 
 /// O prompt e a lista de projetos que o modelo pode usar (sempre com o inbox).
