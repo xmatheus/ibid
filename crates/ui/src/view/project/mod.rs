@@ -6,6 +6,8 @@ mod host;
 pub(crate) mod row;
 mod sections;
 pub(crate) mod sent;
+#[cfg(test)]
+mod tests_page;
 
 use ibid_core::project_page::ProjectPage;
 use rune::{El, ScrollSpec, Tx, col, icon, row, text};
@@ -128,7 +130,10 @@ fn list(
 fn unorganized(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T) -> El {
     let at = RowKey::Unorganized;
     let says = match page.unorganized.as_slice() {
-        [one] => tr.left_unorganized(&row::start_of(&one.text, 60)),
+        [one] => tr.left_unorganized(&row::start_of(
+            row::without_trailing_projects(&one.text),
+            60,
+        )),
         many => tr.left_unorganized_n(many.len()),
     };
     let newest = page.unorganized.first().map(|m| m.id);

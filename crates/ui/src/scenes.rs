@@ -79,6 +79,16 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-a-mao-vazio", projeto_a_mao_vazio),
     #[cfg(any(test, feature = "scenes"))]
+    ("projeto", projeto),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-issues", projeto_issues),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-a-mao", projeto_a_mao),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-estreita", projeto),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-estados", projeto_estados),
+    #[cfg(any(test, feature = "scenes"))]
     ("sem-projeto", sem_projeto),
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes", ajustes),
@@ -135,6 +145,91 @@ fn projeto_vazio(s: &mut State) {
 fn projeto_a_mao_vazio(s: &mut State) {
     let (notes, id) = crate::sample::by_hand();
     pagina(s, &notes, Some(id));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A página de `projeto/01` lida, com as issues e PRs lidos às 13h08 (há 12 minutos).
+fn pagina_do_site(s: &mut State, notes: &crate::sample::Notes, id: ibid_core::ids::EntityId) {
+    pagina(s, notes, Some(id));
+    let now = ibid_core::ports::Clock::now(notes.clock());
+    s.chat.shell.wall = now;
+    s.chat.shell.now = now;
+    s.chat.shell.host = crate::health::HostHealth::Read {
+        at: now - chrono::Duration::minutes(12),
+    };
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A página do projeto aberta.
+fn pagina_mut(s: &mut State) -> &mut crate::screens::project::ProjectScreen {
+    match &mut s.screen {
+        Screen::Project(p) => p,
+        _ => panic!("a cena abre uma página de projeto"),
+    }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/01`, primeira tela: no topo, com a primeira tarefa escolhida pelo teclado.
+fn projeto(s: &mut State) {
+    let (notes, id) = crate::sample::project_01();
+    pagina_do_site(s, &notes, id);
+    let p = pagina_mut(s);
+    let rows = crate::screens::project::rows(p);
+    p.selected = rows.get(5).cloned();
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/01`, segunda tela: rolada até as issues e PRs.
+fn projeto_issues(s: &mut State) {
+    projeto(s);
+    let p = pagina_mut(s);
+    p.selected = None;
+    p.reveal = Some("section-host".into());
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/01`, quarta tela: o projeto sem repositório ligado, sem a seção do GitHub.
+fn projeto_a_mao(s: &mut State) {
+    let (notes, id) = crate::sample::project_by_hand();
+    pagina_do_site(s, &notes, id);
+    s.chat.shell.host = crate::health::HostHealth::NoRepos;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/02`, a folha: o que não vale mais aberto nas decisões e nas tarefas, as tarefas
+/// inteiras, a leitura que não deu (a lista fica), uma issue aberta com os itens que a citam e a
+/// linha do resultado da nota escrita aqui.
+fn projeto_estados(s: &mut State) {
+    use ibid_core::model::ClaimKind;
+    projeto(s);
+    let wall = s.chat.shell.wall;
+    s.chat.shell.host = crate::health::HostHealth::Failed {
+        failed: vec![(
+            crate::sample::REPO.parse().expect("repositório"),
+            ibid_core::ports::HostError::Timeout,
+        )],
+        of: 2,
+        last: Some(wall - chrono::Duration::minutes(12)),
+    };
+    s.chat.shell.host_failed_at = Some(wall);
+    let sent = s
+        .chat
+        .stream
+        .cards
+        .iter()
+        .find(|c| c.message.text == "sai do ar só depois")
+        .map(|c| c.message.id);
+    let p = pagina_mut(s);
+    p.past_open.extend([ClaimKind::Decision, ClaimKind::Task]);
+    p.shown
+        .insert(ClaimKind::Task, ibid_core::project_page::SECTION_STEP);
+    p.host_open = Some(
+        format!("{}#41", crate::sample::REPO)
+            .parse()
+            .expect("issue"),
+    );
+    p.sent_here = sent;
+    p.selected = None;
 }
 
 #[cfg(any(test, feature = "scenes"))]

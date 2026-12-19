@@ -10,7 +10,7 @@ use rune::{AppHandle, LiveRegion, QuitCleanup, QuitReason, QuitResponse, Tx};
 
 use crate::load::PAGE;
 use crate::screens::settings;
-use crate::state::{Chat, GuidanceStatus, SendError, State};
+use crate::state::{Chat, GuidanceStatus, Screen, SendError, State};
 use crate::view::composer::sync_popup;
 use crate::worker::{Event, Job, JobError, Seq};
 
@@ -142,6 +142,10 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     // primeira abertura, que só escolhe se nenhum programa foi guardado.
     if host_done && matches!(s.screen, crate::state::Screen::Settings(_)) {
         settings::refresh(s);
+    }
+    // Com a página de projeto aberta, as issues e PRs e o «lidos há» vêm do cache novo.
+    if host_done && matches!(s.screen, crate::state::Screen::Project(_)) {
+        crate::screens::project::refresh(s);
     }
     if loaded && !s.settings.started {
         s.settings.started = true;
@@ -531,6 +535,11 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     } = s;
     // O chat vale em toda tela com campo de escrever: os relógios, o pedido de 60 s e a leitura
     // do GitHub andam também com uma página de projeto aberta.
+    if let Screen::Project(p) = screen
+        && let Some(key) = p.reveal.take()
+    {
+        tx.scroll_into_view(key);
+    }
     let (true, c) = (screen.live(), chat) else {
         return false;
     };

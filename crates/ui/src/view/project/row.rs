@@ -37,6 +37,19 @@ impl RowLook {
 }
 
 /// O começo de um texto, numa linha só, com reticências depois de `max` letras.
+/// `text` sem as marcações de projeto do fim (`… #site`): a nota escrita na página leva a dele
+/// no fim, e a linha da página já diz de que projeto é.
+pub(crate) fn without_trailing_projects(text: &str) -> &str {
+    let mut end = text.trim_end();
+    while let Some((r, _)) = tag_spans(end)
+        .into_iter()
+        .rfind(|(r, k)| *k == TagKind::Project && r.end == end.len())
+    {
+        end = end[..r.start].trim_end();
+    }
+    if end.is_empty() { text } else { end }
+}
+
 pub(crate) fn start_of(text: &str, max: usize) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= max {
@@ -156,7 +169,12 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
         }
         return item;
     }
-    match line.replaces.as_slice() {
+    // Pendente, ainda não substituiu nada: a linha diz só que espera a resposta.
+    let replaces = match line.standing {
+        Standing::Pending(_) => &[][..],
+        _ => line.replaces.as_slice(),
+    };
+    match replaces {
         [] => {}
         [old] => {
             let date = tr.date(look.day(old), look.today);

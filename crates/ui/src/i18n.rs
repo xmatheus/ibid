@@ -1573,6 +1573,50 @@ mod tests {
             for b in [0, 4_404_019, 50_331_648] {
                 add("db_size", &|t| t.db_size(b));
             }
+            // A página de projeto.
+            for n in [1, 3] {
+                add("in_effect", &|t| t.in_effect(n));
+                add("completed_n", &|t| t.completed_n(n));
+                add("left_unorganized_n", &|t| t.left_unorganized_n(n));
+                add("cited_by", &|t| t.cited_by(n));
+                add("closed_this_week", &|t| t.closed_this_week(n));
+            }
+            for (i, p) in [(4, 2), (1, 0), (0, 1)] {
+                add("open_on_host", &|t| t.open_on_host(i, p));
+            }
+            for k in [
+                ClaimKind::Decision,
+                ClaimKind::Task,
+                ClaimKind::Question,
+                ClaimKind::Fact,
+                ClaimKind::Idea,
+            ] {
+                add("section_title", &|t| t.section_title(k).to_owned());
+                add("replaced_n", &|t| t.replaced_n(2, k));
+                add("undone_n", &|t| t.undone_n(1, k));
+                add("show_more_of", &|t| t.show_more_of(6, k));
+            }
+            add("replaces_from", &|t| {
+                t.replaces_from("Lançamento em fevereiro", "02/12")
+            });
+            add("replaced_by", &|t| {
+                t.replaced_by("Lançamento passa para março")
+            });
+            add("completed_by_note", &|t| {
+                t.completed_by_note("migração revista")
+            });
+            add("left_unorganized", &|t| {
+                t.left_unorganized("orçamento da Locaweb chegou")
+            });
+            add("not_read_yet_of", &|t| {
+                t.not_read_yet_of("cooperativa-sul/site")
+            });
+            add("list_is_from", &|t| t.list_is_from("hoje, 13h08"));
+            add("items_read", &|t| t.items_read(12, "hoje"));
+            add("items_read", &|t| t.items_read(600, "17/12"));
+            add("see_settings_github", &|t| {
+                t.see_settings_github().to_owned()
+            });
             add("switch_note", &|t| t.switch_note("sonnet"));
             add("first_chosen", &|t| t.first_chosen("claude", "sonnet"));
             add("no_network_read_at", &|t| t.no_network_read_at("às 14h18"));

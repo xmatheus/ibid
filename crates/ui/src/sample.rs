@@ -29,6 +29,8 @@ pub struct Item<'a> {
     pub due: Option<&'a str>,
     /// Espera a resposta da pergunta.
     pub pending: bool,
+    /// As issues e os PRs que o item cita (`dono/repo#12`, `pr:dono/repo#3` para um PR).
+    pub cites: &'a [&'a str],
 }
 
 pub const fn item<'a>(kind: &'a str, text: &'a str, projects: &'a [&'a str]) -> Item<'a> {
@@ -39,6 +41,7 @@ pub const fn item<'a>(kind: &'a str, text: &'a str, projects: &'a [&'a str]) -> 
         people: &[],
         due: None,
         pending: false,
+        cites: &[],
     }
 }
 
@@ -65,6 +68,10 @@ pub fn reply(
                         .iter()
                         .map(|p| format!(r#"{{"kind":"person","name":{}}}"#, quoted(p))),
                 )
+                .chain(it.cites.iter().map(|c| match c.strip_prefix("pr:") {
+                    Some(pr) => format!(r#"{{"kind":"pull_request","name":{}}}"#, quoted(pr)),
+                    None => format!(r#"{{"kind":"issue","name":{}}}"#, quoted(c)),
+                }))
                 .collect();
             format!(
                 r#"{{"label":"c{}","kind":"{}","text":{},"entities":[{}],"due":{},"needs_answer":{}}}"#,
@@ -844,3 +851,380 @@ pub fn settings_data(wall: DateTime<chrono::Utc>) -> crate::screens::settings::S
 
 /// O arquivo de notas dos exemplos (só aparece escrito; nada é aberto).
 pub const DB_PATH: &str = "/home/joao/.local/share/ibid/ibid.db";
+
+/// O segundo repositório do projeto do site em `projeto/01`.
+pub const TOKENS: &str = "cooperativa-sul/design-tokens-portal";
+
+/// Um item do cache de `repo#n` com o endereço dele no GitHub.
+fn cached(
+    repo: &str,
+    n: u64,
+    kind: ibid_core::host::HostItemKind,
+    title: &str,
+) -> ibid_core::host::HostItem {
+    let path = match kind {
+        ibid_core::host::HostItemKind::Issue => "issues",
+        ibid_core::host::HostItemKind::PullRequest => "pull",
+    };
+    ibid_core::host::HostItem {
+        url: format!("https://github.com/{repo}/{path}/{n}"),
+        ..host_item(&format!("{repo}#{n}"), kind, title)
+    }
+}
+
+/// As issues e os PRs abertos de `projeto/01`, e os dois que fecharam nesta semana (abertos
+/// quando as notas que os citam foram escritas).
+fn site_items() -> Vec<ibid_core::host::HostItem> {
+    use ibid_core::host::HostItemKind::{Issue, PullRequest};
+    vec![
+        cached(
+            REPO,
+            41,
+            Issue,
+            "Formulário de adesão não aceita CPF com zero à esquerda",
+        ),
+        cached(
+            REPO,
+            44,
+            Issue,
+            "Contraste do rodapé reprovado no teste de acessibilidade",
+        ),
+        cached(
+            REPO,
+            29,
+            Issue,
+            "Migrar o formulário antigo sem perder inscrições em andamento",
+        ),
+        cached(
+            REPO,
+            38,
+            Issue,
+            "PDFs do conselho fiscal sem texto alternativo",
+        ),
+        cached(
+            REPO,
+            47,
+            PullRequest,
+            "Página de adesão com o texto novo do jurídico",
+        ),
+        cached(TOKENS, 12, PullRequest, "Tokens de cor com contraste AA"),
+        cached(REPO, 43, PullRequest, "Remove o Google Analytics"),
+        cached(REPO, 40, Issue, "Banner de cookies cobre o botão de enviar"),
+    ]
+}
+
+/// Board `projeto/01`: o projeto do site, criado a partir de dois repositórios, com 9 decisões
+/// (uma pendente, três substituídas), 14 tarefas abertas (9 concluídas, uma desfeita), 5 dúvidas,
+/// 7 fatos (dois substituídos), 2 ideias, 4 issues e 2 PRs abertos lidos há 12 minutos, e uma
+/// nota que ficou sem organizar. Hoje é 18/12, 13h20 em Brasília.
+///
+/// As notas que substituem ou concluem vão sem a marcação, com palavras que só o item antigo
+/// tem: a candidata `k1` é ele (a mais nova que divide alguma palavra com a nota).
+pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
+    use ibid_core::host::HostState;
+    use ibid_core::ports::Repos;
+    let n = Notes::new();
+    n.at("2026-12-01T12:00:00Z");
+    for p in ["notas", "api", "infra"] {
+        n.project(p);
+    }
+    n.project(SITE);
+    let id = project_id(&n, SITE);
+    let repos: Vec<ibid_core::host::RepoRef> = [REPO, TOKENS]
+        .iter()
+        .map(|r| r.parse().expect("repositório de exemplo"))
+        .collect();
+    for repo in &repos {
+        block_on(ibid_core::usecases::link_repo(
+            &*n.store, &n.clock, id, repo,
+        ))
+        .expect("ligar o repositório de exemplo");
+    }
+    block_on(n.store.put_host_items(&site_items())).expect("issues de exemplo");
+    let s = &[SITE][..];
+    let day = |d: u32| {
+        let at = DateTime::parse_from_rfc3339(&format!("2026-12-{d:02}T13:00:00Z"))
+            .expect("data de exemplo")
+            .to_utc();
+        if at > n.clock.now() {
+            n.at(&at.to_rfc3339());
+        }
+    };
+    let tagged = |items: &[Item], text: &str| {
+        n.note(
+            &format!("{text} #{SITE}"),
+            Some(Ok(reply(items, &[], None))),
+        )
+    };
+    let one = |kind: &str, text: &str| tagged(&[item(kind, text, s)], text);
+    let instead = |relation: &str, kind: &str, text: &str, said: &str| {
+        n.note(
+            said,
+            Some(Ok(reply(
+                &[item(kind, text, s)],
+                &[(relation, 0, "k1")],
+                None,
+            ))),
+        )
+    };
+    let task = |text: &'static str| item("task", text, s);
+    let done: [&str; 8] = [
+        "Levantar as páginas do site atual",
+        "Pedir o orçamento da hospedagem nova",
+        "Escolher a paleta de cores",
+        "Marcar a reunião com o jurídico",
+        "Exportar as inscrições do formulário atual",
+        "Fazer o inventário das fotos da assembleia",
+        "Revisar o texto da página inicial",
+        "Testar o site atual no leitor de tela",
+    ];
+    day(2);
+    one("decision", "Lançamento em fevereiro");
+    day(3);
+    one("decision", "Fonte do site é a Inter");
+    one(
+        "idea",
+        "Uma página \"como se associar\" em linguagem simples, sem juridiquês",
+    );
+    day(4);
+    one("decision", "Formulário antigo sai do ar na estreia");
+    day(5);
+    one(
+        "decision",
+        "Prazo do jurídico para revisar os textos é 15/01",
+    );
+    let first: Vec<Item> = done.iter().map(|t| task(t)).collect();
+    tagged(&first, "tarefas da primeira semana");
+    day(6);
+    one("decision", "O domínio continua coopsul.com.br");
+    one("task", "Trocar o certificado SSL do site");
+    day(7);
+    let undone = one("task", "Contratar um fotógrafo para a assembleia");
+    day(8);
+    one("decision", "A página de adesão pede só CPF e email");
+    tagged(
+        &[Item {
+            people: &["Rafael"],
+            cites: &["pr:cooperativa-sul/site-institucional-da-cooperativa-2027#43"],
+            ..task("Remover o Google Analytics de todas as páginas")
+        }],
+        "o @Rafael tira o Google Analytics, ver PR #43",
+    );
+    day(9);
+    instead(
+        "supersedes",
+        "decision",
+        "Fonte do site passa a ser a Atkinson Hyperlegible",
+        "fonte Atkinson",
+    );
+    one(
+        "idea",
+        "Publicar as atas das assembleias em texto, não só em PDF",
+    );
+    tagged(
+        &[
+            Item {
+                due: Some("2027-01-10"),
+                ..task(
+                    "Renovar o domínio coopsul.com.br no registro.br (o boleto vai para o email antigo)",
+                )
+            },
+            Item {
+                due: Some("2027-01-15"),
+                people: &["Maria Fernanda de Albuquerque Santos"],
+                ..task("Mandar as fotos da assembleia com as autorizações assinadas")
+            },
+            Item {
+                cites: &["cooperativa-sul/site-institucional-da-cooperativa-2027#44"],
+                ..task("Corrigir o contraste do rodapé #44")
+            },
+            Item {
+                people: &["João Pedro"],
+                cites: &["cooperativa-sul/site-institucional-da-cooperativa-2027#41"],
+                ..task("Aceitar CPF com zero à esquerda no formulário de adesão")
+            },
+        ],
+        "pendências do site",
+    );
+    day(10);
+    one(
+        "fact",
+        "O registro.br manda o boleto para contato@coopsul.com.br, que ninguém lê",
+    );
+    one("fact", "O site atual recebe 1.200 visitas por mês");
+    tagged(
+        &[
+            Item {
+                cites: &["cooperativa-sul/site-institucional-da-cooperativa-2027#41"],
+                ..task("Escrever o teste do CPF com zero à esquerda")
+            },
+            Item {
+                cites: &["cooperativa-sul/site-institucional-da-cooperativa-2027#29"],
+                ..task("Planejar a migração das inscrições em andamento")
+            },
+            Item {
+                cites: &["pr:cooperativa-sul/site-institucional-da-cooperativa-2027#47"],
+                ..task("Revisar o PR da página de adesão")
+            },
+            task("Pedir ao conselho fiscal os PDFs com texto"),
+            task("Configurar o envio de email do formulário"),
+            task("Escrever o aviso do formulário antigo"),
+            task("Combinar com a diretoria a data de estreia"),
+            task("Revisar o texto da página de adesão com a advogada"),
+            task("Criar o redirecionamento das páginas antigas"),
+        ],
+        "mais tarefas do site",
+    );
+    day(11);
+    one("fact", "A Locaweb cobra R$ 89 por mês pela hospedagem");
+    one(
+        "fact",
+        "A assembleia de dezembro aprovou o orçamento do site",
+    );
+    one(
+        "decision",
+        "Fotos da assembleia só entram com autorização assinada",
+    );
+    day(12);
+    one("fact", "O formulário atual tem 214 inscrições em andamento");
+    one("fact", "A Maria Fernanda cuida da página de adesão");
+    one("decision", "O rodapé segue o contraste AA");
+    day(13);
+    instead(
+        "supersedes",
+        "fact",
+        "A Locaweb passa a cobrar R$ 129 por mês pela hospedagem",
+        "locaweb reajustou",
+    );
+    one("question", "Quem assina o termo de uso das fotos?");
+    one("question", "O site precisa de versão em inglês?");
+    day(14);
+    one(
+        "question",
+        "Dá para migrar as inscrições sem tirar o formulário do ar?",
+    );
+    one(
+        "question",
+        "O conselho fiscal aprova os PDFs antes de publicar?",
+    );
+    instead(
+        "concludes",
+        "fact",
+        "O certificado SSL do site foi trocado",
+        "certificado SSL trocado",
+    );
+    instead(
+        "supersedes",
+        "fact",
+        "O site atual recebe 1.500 visitas por mês",
+        "visitas 1.500",
+    );
+    day(15);
+    one(
+        "question",
+        "Quanto tempo o aviso do formulário antigo fica no topo?",
+    );
+    n.undo(undone);
+    day(16);
+    let before = page(&n, id);
+    let tasks = before
+        .sections
+        .iter()
+        .find(|x| x.kind == ibid_core::model::ClaimKind::Task)
+        .expect("a seção de tarefas");
+    for line in &tasks.current {
+        if done.contains(&line.claim.text.as_str()) {
+            n.clock.advance(1);
+            block_on(ibid_core::usecases::conclude_item(
+                &*n.store,
+                &n.clock,
+                line.claim.id,
+            ))
+            .expect("concluir exemplo");
+        }
+    }
+    // Hoje: duas decisões substituem as de antes, uma espera resposta, e uma nota não deu.
+    n.at("2026-12-18T12:10:00Z");
+    instead(
+        "supersedes",
+        "decision",
+        "Lançamento passa para março de 2027",
+        "lançamento março",
+    );
+    n.at("2026-12-18T12:30:00Z");
+    instead(
+        "supersedes",
+        "decision",
+        "O formulário antigo continua no ar durante a troca, com um aviso no topo",
+        "sai do ar só depois",
+    );
+    n.at("2026-12-18T15:40:00Z");
+    n.note(
+        "prazo do jurídico 22/01",
+        Some(Ok(reply(
+            &[Item {
+                pending: true,
+                ..item("decision", "Prazo do jurídico passa para 22/01", s)
+            }],
+            &[("supersedes", 0, "k1")],
+            Some(("O prazo de 15/01 deixa de valer?", &["Sim", "Não"])),
+        ))),
+    );
+    n.at("2026-12-18T15:55:00Z");
+    n.note(
+        &format!("orçamento da Locaweb chegou, 3x o atual #{SITE}"),
+        Some(Err(StructurerError::Offline)),
+    );
+    // A leitura de 13h08: o PR #43 entrou ontem e a issue #40 fechou anteontem.
+    let at = |d: &str| DateTime::parse_from_rfc3339(d).expect("data").to_utc();
+    let mut items = site_items();
+    for i in &mut items {
+        let (state, closed) = match i.at.number {
+            43 => (HostState::Merged, "2026-12-17T18:00:00Z"),
+            40 => (HostState::Closed, "2026-12-16T18:00:00Z"),
+            _ => continue,
+        };
+        i.state = state;
+        i.closed_at = Some(at(closed));
+    }
+    block_on(n.store.put_host_items(&items)).expect("issues de exemplo");
+    for repo in &repos {
+        block_on(n.store.set_last_read(repo, at("2026-12-18T16:08:00Z")))
+            .expect("leitura de exemplo");
+    }
+    n.at("2026-12-18T16:20:00Z");
+    (n, id)
+}
+
+/// `projeto/01`, quarta tela: o mesmo projeto, sem repositório ligado (sem a seção do GitHub).
+pub fn project_by_hand() -> (Notes, ibid_core::ids::EntityId) {
+    let (n, id) = project_01();
+    for r in [REPO, TOKENS] {
+        let repo: ibid_core::host::RepoRef = r.parse().expect("repositório de exemplo");
+        block_on(ibid_core::usecases::unlink_repo(
+            &*n.store, &n.clock, id, &repo,
+        ))
+        .expect("desligar o repositório de exemplo");
+    }
+    (n, id)
+}
+
+/// Um projeto com 300 tarefas abertas, para ver que a página monta poucas linhas.
+pub fn project_300() -> (Notes, ibid_core::ids::EntityId) {
+    let n = Notes::new();
+    n.at("2026-12-01T12:00:00Z");
+    n.project(SITE);
+    let id = project_id(&n, SITE);
+    let texts: Vec<String> = (1..=300)
+        .map(|i| format!("Revisar a página {i} do site antigo"))
+        .collect();
+    for chunk in texts.chunks(50) {
+        let items: Vec<Item> = chunk.iter().map(|t| item("task", t, &[SITE])).collect();
+        n.note(
+            &format!("revisão das páginas #{SITE}"),
+            Some(Ok(reply(&items, &[], None))),
+        );
+    }
+    n.at("2026-12-18T16:20:00Z");
+    (n, id)
+}

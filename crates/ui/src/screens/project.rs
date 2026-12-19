@@ -66,6 +66,9 @@ pub struct ProjectScreen {
     pub host_open: Option<ItemRef>,
     /// «2 fecharam nesta semana» aberto.
     pub closed_open: bool,
+    /// A chave a rolar até a vista no próximo quadro (`events::poll`): a página que abre num
+    /// lugar dela.
+    pub reveal: Option<String>,
 }
 
 impl ProjectScreen {
@@ -85,6 +88,7 @@ impl ProjectScreen {
             past_open: HashSet::new(),
             host_open: None,
             closed_open: false,
+            reveal: None,
         }
     }
 
@@ -425,5 +429,90 @@ mod tests {
             "migração",
             "Notas sem projeto: como veio"
         );
+    }
+
+    use super::{RowKey, listed, past, rows, step};
+    use ibid_core::model::ClaimKind;
+    use ibid_core::project_page::SECTION_STEP;
+
+    /// A página de `projeto/01` como o trabalhador a lê.
+    fn board() -> ProjectScreen {
+        let (notes, id) = crate::sample::project_01();
+        let mut p = ProjectScreen::new(Some(id), crate::sample::SITE.into());
+        p.page = Some(crate::sample::page(&notes, id));
+        p.answered = true;
+        p
+    }
+
+    fn section(p: &ProjectScreen, k: ClaimKind) -> &ibid_core::project_page::Section {
+        let page = p.page.as_ref().unwrap();
+        page.sections.iter().find(|s| s.kind == k).unwrap()
+    }
+
+    /// Os números do board saem das notas de exemplo, pelo core.
+    #[test]
+    fn the_sample_page_has_the_numbers_of_the_board() {
+        let p = board();
+        let count = |k| {
+            let s = section(&p, k);
+            (
+                listed(s).len(),
+                s.replaced.len(),
+                s.concluded.len(),
+                s.undone.len(),
+            )
+        };
+        assert_eq!(count(ClaimKind::Decision), (9, 3, 0, 0));
+        assert_eq!(count(ClaimKind::Task), (14, 0, 9, 1));
+        assert_eq!(count(ClaimKind::Question), (5, 0, 0, 0));
+        assert_eq!(count(ClaimKind::Fact), (7, 2, 0, 0));
+        assert_eq!(count(ClaimKind::Idea), (2, 0, 0, 0));
+        assert_eq!(section(&p, ClaimKind::Decision).pending.len(), 1);
+        let page = p.page.as_ref().unwrap();
+        assert_eq!(page.host_items.len(), 6);
+        assert_eq!(page.recently_closed.len(), 2);
+        assert_eq!(page.unorganized.len(), 1);
+        assert_eq!(
+            page.stale.len(),
+            1,
+            "o PR #43 entrou depois da tarefa que o cita"
+        );
+        assert_eq!(page.repos.len(), 2);
+    }
+
+    #[test]
+    fn rows_go_from_the_unorganized_note_through_each_section_to_the_issues() {
+        let p = board();
+        let r = rows(&p);
+        assert_eq!(r[0], RowKey::Unorganized);
+        // Quatro de cada seção com mais de quatro, todas das outras, e as seis issues e PRs.
+        assert_eq!(r.len(), 1 + 4 + 4 + 4 + 4 + 2 + 6);
+        let first_task = listed(section(&p, ClaimKind::Task))[0].claim.id;
+        assert_eq!(r[5], RowKey::Item(first_task));
+        assert!(matches!(r[r.len() - 6], RowKey::Host(_)));
+        // ↓ na última decisão à mostra vai para a primeira tarefa.
+        assert_eq!(step(&r, Some(&r[4]), true), Some(RowKey::Item(first_task)));
+        assert_eq!(step(&r, Some(&r[5]), false), Some(r[4].clone()));
+        assert_eq!(step(&r, None, true), Some(RowKey::Unorganized));
+    }
+
+    #[test]
+    fn more_and_past_extend_the_rows_in_place() {
+        let mut p = board();
+        let before = rows(&p);
+        p.shown.insert(ClaimKind::Decision, SECTION_STEP);
+        let more = rows(&p);
+        assert_eq!(more.len(), before.len() + 5, "as nove decisões");
+        assert_eq!(more[..5], before[..5]);
+        assert_eq!(more[10..], before[5..], "as tarefas logo depois");
+        p.past_open.insert(ClaimKind::Decision);
+        let with_past = rows(&p);
+        let replaced: Vec<RowKey> = past(section(&p, ClaimKind::Decision))
+            .map(|l| RowKey::Item(l.claim.id))
+            .collect();
+        assert_eq!(with_past[10..13], replaced[..], "sob as que valem");
+        assert_eq!(with_past[13..], before[5..]);
+        p.closed_open = true;
+        assert_eq!(rows(&p).len(), with_past.len() + 2);
     }
 }

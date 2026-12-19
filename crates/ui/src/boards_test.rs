@@ -311,13 +311,15 @@ fn board_10_the_narrow_window_with_the_sidebar_open() {
 
 /// Os textos que podem terminar em "…" (ou ficar só nas três linhas): os nomes de projeto (na
 /// barra lateral e no título das issues da lista de `#`), o texto de uma mensagem longa, as
-/// opções da lista de `#` e `@`. Nenhum outro (o nome de uma imagem recusada quebra a linha).
+/// opções da lista de `#` e `@`, e o prazo e a pessoa no fim de uma linha da página de projeto
+/// (até 40 % da largura). Nenhum outro (o nome de uma imagem recusada quebra a linha).
 fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
     let key = e.key.as_deref().unwrap_or("");
     let parent = e.parent.and_then(|p| all[p].key.as_deref()).unwrap_or("");
     (key.starts_with("project-") && key.ends_with("-label"))
         || (key.starts_with("popup-") && key.ends_with("-place"))
         || key.starts_with("text-")
+        || (key.starts_with("row-") && key.ends_with("-meta") && e.truncate)
         // Numa opção da lista, só o nome (o filho que corta com reticências); o número e o ↵ não.
         || (parent.starts_with("opt-") && e.truncate)
 }
@@ -449,7 +451,109 @@ fn chat_mut(s: &mut State) -> &mut crate::state::Chat {
     }
 }
 
+/// A página de projeto que a cena abriu.
+fn page_mut(s: &mut State) -> &mut crate::screens::project::ProjectScreen {
+    match &mut s.screen {
+        Screen::Project(p) => p,
+        _ => panic!("a cena abre uma página de projeto"),
+    }
+}
+
+/// A página do projeto sem nenhuma leitura do GitHub ainda: sem lista e sem «lidos há».
+fn never_read(s: &mut State) {
+    let page = page_mut(s).page.as_mut().expect("página lida");
+    page.host_items.clear();
+    page.recently_closed.clear();
+    page.stale.clear();
+    for (_, read) in &mut page.repos {
+        *read = None;
+    }
+}
+
 const EXTRAS: &[Extra] = &[
+    // `projeto/02`, «Nunca lidos».
+    (
+        "projeto-nunca-lido",
+        "projeto",
+        |s| {
+            never_read(s);
+            s.chat.shell.host = crate::health::HostHealth::NotYet;
+        },
+        &["host-body", "host-read"],
+    ),
+    // «Lendo pela primeira vez: a seção guarda o lugar».
+    (
+        "projeto-lendo-primeira",
+        "projeto",
+        |s| {
+            never_read(s);
+            s.chat.shell.host = crate::health::HostHealth::Reading;
+            s.chat.shell.host_asked = true;
+        },
+        &["host-body", "host-read-spin"],
+    ),
+    // «Lendo de novo: a lista lida antes continua na tela».
+    (
+        "projeto-lendo-de-novo",
+        "projeto-issues",
+        |s| {
+            s.chat.shell.host = crate::health::HostHealth::Reading;
+            s.chat.shell.host_asked = true;
+        },
+        &["host-read-spin", "issue"],
+    ),
+    // «O gh está sem conta: a lista fica, e diz o que fazer» (nos ajustes).
+    (
+        "projeto-sem-conta",
+        "projeto-issues",
+        |s| {
+            let last = s.chat.shell.wall - chrono::Duration::hours(20);
+            s.chat.shell.host =
+                crate::sample::failed_read(ibid_core::ports::HostError::Unavailable, Some(last));
+        },
+        &["host-settings", "issue"],
+    ),
+    // Várias notas marcadas com o projeto que não foram organizadas.
+    (
+        "projeto-varias-sem-organizar",
+        "projeto",
+        |s| {
+            let page = page_mut(s).page.as_mut().expect("página lida");
+            let one = page.unorganized[0].clone();
+            page.unorganized.extend([one.clone(), one]);
+        },
+        &["unorganized-says", "unorganized-see"],
+    ),
+    // «Nome e repositórios longos: o nome quebra em até duas linhas».
+    (
+        "projeto-nome-longo",
+        "projeto",
+        |s| {
+            let name =
+                "notas-fiscais-importador-legado-cooperativa-sul-filial-pelotas-e-rio-grande";
+            let p = page_mut(s);
+            p.name = name.into();
+            if let Some(page) = &mut p.page {
+                page.project.name = name.into();
+            }
+        },
+        &["page-name"],
+    ),
+    // Uma issue escolhida pelo teclado: as teclas dela no campo.
+    (
+        "projeto-issue-escolhida",
+        "projeto-issues",
+        |s| {
+            let p = page_mut(s);
+            let at: ibid_core::host::ItemRef = format!("{}#41", crate::sample::REPO)
+                .parse()
+                .expect("issue");
+            p.host_open = Some(at.clone());
+            p.selected = Some(crate::screens::project::RowKey::Host(at));
+            s.chat.composer.field.focused = false;
+        },
+        &["page-hint"],
+    ),
     // As imagens no campo sem nada recusado: a dica "2 imagens · 1,4 MB" no lugar das teclas.
     (
         "campo-imagens-sem-recusa",
