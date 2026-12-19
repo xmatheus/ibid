@@ -228,6 +228,13 @@ impl Store for MemStore {
             .cloned())
     }
 
+    async fn messages(&self, limit: usize) -> Result<Vec<Message>, StoreError> {
+        let mut all = self.db().messages.clone();
+        all.sort_by_key(|m| m.sent_at); // estável: empate fica na ordem de gravação
+        let skip = all.len().saturating_sub(limit);
+        Ok(all.split_off(skip))
+    }
+
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {
         let mut db = self.db();
         db.message(b.message)?;

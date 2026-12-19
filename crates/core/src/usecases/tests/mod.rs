@@ -158,6 +158,9 @@ impl Store for SpyStore {
     async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError> {
         self.inner.oldest_waiting().await
     }
+    async fn messages(&self, limit: usize) -> Result<Vec<Message>, StoreError> {
+        self.inner.messages(limit).await
+    }
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {
         let sneak = self.sneak_in.lock().unwrap().take();
         if let Some(e) = sneak {

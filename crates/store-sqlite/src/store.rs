@@ -120,6 +120,21 @@ impl Store for SqliteStore {
         })
     }
 
+    async fn messages(&self, limit: usize) -> Result<Vec<Message>, StoreError> {
+        self.read(|c| {
+            let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+            // Os `limit` mais novos (desempate pela gravação); o mais antigo primeiro na saída.
+            let mut st = c.prepare(
+                "SELECT id FROM (SELECT id, sent_at, rowid AS r FROM messages \
+                 ORDER BY sent_at DESC, rowid DESC LIMIT ?1) ORDER BY sent_at, r",
+            )?;
+            let ids = st
+                .query_map([limit], |r| Ok(MessageId(r.get(0)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            ids.into_iter().map(|id| load_message(c, id)).collect()
+        })
+    }
+
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {
         self.write(|c| {
             if !message_exists(c, b.message)? {

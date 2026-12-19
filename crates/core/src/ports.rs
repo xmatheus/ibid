@@ -96,6 +96,8 @@ pub trait Store {
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
     async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError>;
+    /// As `limit` mensagens mais recentes por `sent_at`, da mais antiga para a mais nova (empate: ordem de gravação).
+    async fn messages(&self, limit: usize) -> Result<Vec<Message>, StoreError>;
     /// Uma transação: grava tudo ou nada. Alvos desconhecidos (relação, entidade, retratação,
     /// pergunta de `answers`) dão NotFound. Conflict se: a mensagem já tem itens ou perguntas
     /// (salvo `answers` = pergunta dela, respondida e ainda não completada); um item ou a

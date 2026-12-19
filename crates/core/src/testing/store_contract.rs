@@ -13,6 +13,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     message_round_trips_with_accents_and_attachment(make());
     state_log_returns_the_latest(make());
     oldest_waiting_follows_sent_order(make());
+    messages_lists_the_most_recent_oldest_first(make());
     commit_batch_is_atomic(make());
     commit_batch_twice_is_conflict(make());
     commit_batch_can_replace_pending_claims(make());
@@ -209,6 +210,31 @@ fn oldest_waiting_follows_sent_order<S: Store>(s: S) {
                 .unwrap();
         }
         assert_eq!(s.oldest_waiting().await, Ok(None));
+    })
+}
+
+fn messages_lists_the_most_recent_oldest_first<S: Store>(s: S) {
+    block_on(async {
+        assert_eq!(s.messages(usize::MAX).await, Ok(vec![]));
+        // Ids fora da ordem de envio: a ordem vem de sent_at.
+        let mut c = msg(&s, "terceira ação", "2026-12-18T14:05:00Z", vec![]);
+        c.id = MessageId::new(t("2026-12-18T14:00:00Z"));
+        let mut a = msg(&s, "primeira", "2026-12-18T14:01:00Z", vec![png("aa")]);
+        a.id = MessageId::new(t("2026-12-18T14:10:00Z"));
+        let b = msg(&s, "segunda", "2026-12-18T14:03:00Z", vec![]);
+        s.add_message(&c, &[]).await.unwrap();
+        s.add_message(&a, &[(png("aa"), vec![1, 2])]).await.unwrap();
+        s.add_message(&b, &[]).await.unwrap();
+        assert_eq!(
+            s.messages(usize::MAX).await,
+            Ok(vec![a.clone(), b.clone(), c.clone()])
+        );
+        assert_eq!(s.messages(2).await, Ok(vec![b.clone(), c.clone()]));
+        assert_eq!(s.messages(0).await, Ok(vec![]));
+        s.purge_message(b.id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(s.messages(usize::MAX).await, Ok(vec![a, c]));
     })
 }
 
