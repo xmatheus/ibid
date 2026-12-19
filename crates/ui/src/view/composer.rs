@@ -181,6 +181,8 @@ pub(crate) fn view(
     tr: &T,
     cx: &mut Cx<State>,
     (label, placeholder): (&str, &str),
+    model: Option<El>,
+    copied: Option<&str>,
 ) -> El {
     let style = chip(t);
     let field = text_input(&chat.composer.field, type_::BODY)
@@ -235,6 +237,8 @@ pub(crate) fn view(
         .child(attach::button(t, tr))
         .child(left)
         .child(el().grow(1.0))
+        // O menu de modelo (board 09): logo antes de «Enviar».
+        .children(model)
         .child(send(t, tr, ready));
     if chat.composer.dropping {
         bar = bar.opacity(0.4);
@@ -268,7 +272,7 @@ pub(crate) fn view(
         (popup::shown(chat), cx.caret("field"), cx.layout("composer"))
     {
         let at = [caret[0], edge[1], caret[2].max(1.0), 0.0];
-        composer = composer.child(popup::view(chat, p, t, tr, at));
+        composer = composer.child(popup::view(chat, p, (t, tr, copied), at));
     }
     composer
 }

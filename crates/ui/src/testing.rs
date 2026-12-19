@@ -51,7 +51,24 @@ pub fn state(screen: Screen) -> State {
         page_asks: Default::default(),
         host_at: None,
         now: None,
+        settings: Default::default(),
+        copy: record_copy,
     }
+}
+
+thread_local! {
+    /// O que a janela deste teste pôs na área de transferência.
+    static COPIED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// O `copy` dos testes e das cenas: anota o texto e não toca a área de transferência real.
+pub fn record_copy(_: &mut rune::Tx, text: &str) {
+    COPIED.with(|c| c.borrow_mut().push(text.to_owned()));
+}
+
+/// O que a janela deste teste copiou até agora.
+pub fn copied() -> Vec<String> {
+    COPIED.with(|c| c.borrow().clone())
 }
 
 /// O estado com este chat na tela.

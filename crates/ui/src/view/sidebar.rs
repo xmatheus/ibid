@@ -4,7 +4,9 @@
 
 use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
-use super::parts::{icon_button, link, nav_link, scrim, spinner, strong, with_commands};
+use super::parts::{
+    command_copies, icon_button, link, nav_link, scrim, spinner, strong, with_commands,
+};
 use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
@@ -162,8 +164,9 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         Screen::Chat => (true, None, false),
         Screen::Project(p) if p.inbox() => (false, None, true),
         Screen::Project(p) => (false, p.id, false),
-        Screen::Fatal(_) => (false, None, false),
+        Screen::Fatal(_) | Screen::Settings(_) => (false, None, false),
     };
+    let on_settings = matches!(s.screen, Screen::Settings(_));
     let logo = el()
         .size(size::BRAND, size::BRAND)
         .child(icon(&icons::BRAND, size::BRAND).color(t.text))
@@ -244,16 +247,31 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         ))
         .child(head)
         .child(projects)
-        .child(status(t, tr, chat, h))
+        // «Ajustes» no pé, acima da linha de estado.
+        .child(nav_item(
+            t,
+            "nav-settings",
+            Some(&icons::GEAR),
+            tr.settings().into(),
+            None,
+            (Dest::Settings, on_settings, drawer),
+        ))
+        .child(status(
+            t,
+            tr,
+            chat,
+            s.settings.copied.as_ref().map(|(k, _)| k.as_str()),
+            h,
+        ))
 }
 
-/// `.sidebar .status`, no pé, abaixo de um traço: a leitura do GitHub. Vazia sem `gh` ou sem
-/// repositório ligado.
-fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
+/// `.sidebar .status`, no pé, abaixo de um traço: a leitura do GitHub. Vazia sem repositório
+/// ligado; sem `gh` ou sem conta, um link para os ajustes, onde está o que fazer.
+fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&str>, h: f32) -> El {
     let foot = col().key("sidebar-status");
     let line = || {
         row()
-            .h(size::STATUS)
+            .min_h(size::STATUS)
             .px(space::S8)
             .gap(space::S8)
             .items_center()
@@ -265,7 +283,8 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
             .color(t.text_muted)
             .grow(1.0)
             .min_w(0.0)
-            .truncate()
+            // «Sem rede · issues e PRs lidos às 14h18» não cabe numa linha ao lado de «Tentar».
+            .wrap()
     };
     let retry = |helps: bool| {
         if !helps {
@@ -321,13 +340,34 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
                     }
                 },
             ));
+        // Os comandos que rodam fora do ibid (`gh --version`), cada um num bloco para copiar.
+        let copies = command_copies(t, tr, copied, "host-cmd", &detail);
         col()
             .child(line)
             .child(details)
             .children(more.map(|m| hint(text(m).key("host-more").wrap()).px(space::S8)))
+            .children(copies.into_iter().map(|c| c.mx(space::S8).mt(space::S4)))
+    };
+    // Sem `gh` ou sem conta: a linha leva aos ajustes, com o foco no que resolve.
+    let to_settings = |says: &str, to: &'static str| {
+        col().child(
+            line()
+                .child(
+                    icon(&icons::WARN, size::ICON)
+                        .color(t.warn_text)
+                        .key("host-icon"),
+                )
+                .child(link(t, "host-settings", says.to_owned(), false).on_press(
+                    move |s: &mut State, tx: &mut Tx| crate::nav::settings_at(s, tx, to),
+                )),
+        )
     };
     let shown = match &chat.shell.host {
-        HostHealth::NotYet | HostHealth::NoGh | HostHealth::NoRepos => return foot,
+        HostHealth::NotYet | HostHealth::NoRepos => return foot,
+        HostHealth::NoGh => to_settings(tr.host_no_gh_link(), "github-look-again"),
+        h if crate::view::settings::github::no_account(h) => {
+            to_settings(tr.host_no_account_link(), "gh-login-copy")
+        }
         HostHealth::Reading => col().child(
             line()
                 .child(spinner(t, "host-spin"))
@@ -340,12 +380,29 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
                 tr.host_read((chat.shell.wall - *at).num_minutes().max(0), &on),
             )))
         }
-        HostHealth::Failed { failed, of, .. } => problem(
-            tr.host_label(failed, *of),
-            failed.iter().any(|(_, e)| retry_helps(e)),
-            tr.host_sentences(&failed[..1.min(failed.len())], &chat.composer.source.linked),
-            (failed.len() > 1).then(|| tr.host_more(failed.len() - 1)),
-        ),
+        HostHealth::Failed { failed, of, last } => {
+            // Nenhum lido, todos sem rede: a linha diz a rede e quando foi a última leitura.
+            let offline = failed.len() >= *of
+                && failed
+                    .iter()
+                    .all(|(_, e)| *e == ibid_core::ports::HostError::Offline);
+            let label = match (offline, last) {
+                (false, _) => tr.host_label(failed, *of),
+                (true, Some(l)) => {
+                    let today = chat.shell.wall.with_timezone(&chat.shell.tz).date_naive();
+                    tr.no_network_read_at(
+                        &tr.read_at(l.with_timezone(&chat.shell.tz).naive_local(), today),
+                    )
+                }
+                (true, None) => tr.no_network_never().into(),
+            };
+            problem(
+                label,
+                failed.iter().any(|(_, e)| retry_helps(e)),
+                tr.host_sentences(&failed[..1.min(failed.len())]),
+                (failed.len() > 1).then(|| tr.host_more(failed.len() - 1)),
+            )
+        }
         HostHealth::NotRead => problem(
             tr.host_not_read().into(),
             true,
@@ -371,6 +428,7 @@ mod tests {
 
     use crate::health::HostHealth;
     use crate::sample::{Notes, SITE, board_01};
+    use crate::state::Screen;
     use crate::testing::{chat_rt, click, el, text_of};
 
     #[test]
@@ -412,7 +470,8 @@ mod tests {
             rt.find("sidebar-status").is_some(),
             "o lugar da linha de estado"
         );
-        for k in ["find", "nav-new-project", "nav-settings"] {
+        assert_eq!(text_of(&rt, "nav-settings-label"), "Ajustes");
+        for k in ["find", "nav-new-project"] {
             assert!(
                 rt.find(k).is_none(),
                 "«{k}» ainda não funciona e não aparece"
@@ -488,7 +547,10 @@ mod tests {
             HostError::Offline,
             Some(at("2026-12-18T17:18:00Z")),
         ));
-        assert_eq!(text_of(&rt, "host-status"), "O GitHub não respondeu");
+        assert_eq!(
+            text_of(&rt, "host-status"),
+            "Sem rede · issues e PRs lidos às 14h18"
+        );
         assert!(rt.find("host-icon").is_some());
         let retry = el(&rt, "host-retry");
         assert_eq!(text_of(&rt, "host-retry"), "Tentar");
@@ -539,9 +601,9 @@ mod tests {
     fn every_github_failure_is_drawn_whole_with_what_to_do(lang: crate::i18n::Lang) {
         use crate::i18n::T;
         let repo: ibid_core::host::RepoRef = crate::sample::REPO.parse().unwrap();
-        let linked = [(repo.clone(), "notas".to_owned())];
+        // Sem conta (`Unavailable`), a linha leva aos ajustes: ver
+        // `without_gh_or_an_account_the_status_line_opens_settings`.
         let errors = [
-            HostError::Unavailable,
             HostError::CannotRun,
             HostError::NotFound,
             HostError::Timeout,
@@ -571,12 +633,16 @@ mod tests {
                 );
                 let side = el(&rt, "sidebar").rect;
                 for (k, want) in [
-                    ("host-status", tr.host_label(&failed, 1)),
-                    // Os comandos sem as crases: em mono, dentro da frase.
                     (
-                        "host-detail",
-                        tr.host_sentences(&failed, &linked).replace('`', ""),
+                        "host-status",
+                        if *e == HostError::Offline {
+                            tr.no_network_never().to_owned()
+                        } else {
+                            tr.host_label(&failed, 1)
+                        },
                     ),
+                    // Os comandos sem as crases: em mono, dentro da frase.
+                    ("host-detail", tr.host_sentences(&failed).replace('`', "")),
                 ] {
                     let at = el(&rt, k);
                     assert_eq!(text_of(&rt, k), want, "{lang:?} {e:?}");
@@ -609,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn a_renamed_repository_names_its_project_in_selectable_commands() {
+    fn a_renamed_repository_says_what_to_do_without_an_ibid_command() {
         let rt = footer(
             crate::sample::failed_read(
                 HostError::Renamed {
@@ -622,14 +688,10 @@ mod tests {
         );
         let detail = text_of(&rt, "host-detail");
         assert!(
-            detail.contains(&format!("ibid github unlink notas {}", crate::sample::REPO)),
+            detail.ends_with("Desligue o nome antigo e ligue o novo."),
             "{detail}"
         );
-        assert!(detail.contains("ibid github link notas cooperativa-sul/site-novo"));
-        assert!(
-            !detail.contains('`') && !detail.contains("<projeto>"),
-            "{detail}"
-        );
+        assert!(!detail.contains("ibid "), "{detail}");
     }
 
     /// O texto do próprio `gh` vem como veio: crases dele não viram comando.
@@ -694,7 +756,7 @@ mod tests {
             );
             assert_eq!(
                 text_of(&rt, "host-detail"),
-                tr.host_sentences(&failed[..1], &[]).replace('`', ""),
+                tr.host_sentences(&failed[..1]).replace('`', ""),
                 "só a primeira frase, inteira"
             );
             assert_eq!(text_of(&rt, "host-more"), "e mais 2 repositórios");
@@ -781,12 +843,78 @@ mod tests {
     }
 
     #[test]
-    fn without_gh_or_a_linked_repository_the_status_line_is_empty() {
-        for h in [HostHealth::NotYet, HostHealth::NoGh, HostHealth::NoRepos] {
+    fn without_a_linked_repository_the_status_line_is_empty() {
+        for h in [HostHealth::NotYet, HostHealth::NoRepos] {
             let rt = with_host(h);
             assert!(rt.find("host-status").is_none());
+            assert!(rt.find("host-settings").is_none());
             assert!(rt.find("sidebar-status").is_some());
         }
+    }
+
+    /// Sem `gh` ou sem conta, a linha de estado leva aos ajustes, com o foco no que resolve.
+    #[test]
+    fn without_gh_or_an_account_the_status_line_opens_settings() {
+        let cases = [
+            (
+                HostHealth::NoGh,
+                "Issues e PRs: sem gh",
+                "github-look-again",
+            ),
+            (
+                crate::sample::failed_read(HostError::Unavailable, None),
+                "Issues e PRs: sem conta no gh",
+                "gh-login-copy",
+            ),
+        ];
+        for (h, says, lands) in cases {
+            let mut rt = with_host(h);
+            assert_eq!(text_of(&rt, "host-settings"), says);
+            assert!(rt.find("host-detail").is_none(), "a frase fica nos ajustes");
+            crate::testing::tab_to(&mut rt, "host-settings");
+            crate::testing::press(&mut rt, rune::Key::Enter, rune::Mods::default());
+            rt.frame(0.016);
+            rt.frame(0.016);
+            assert!(matches!(rt.state.screen, Screen::Settings(_)));
+            let focused = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.focused)
+                .and_then(|e| e.key);
+            assert_eq!(focused.as_deref(), Some(lands), "{says}");
+        }
+    }
+
+    #[test]
+    fn the_status_line_says_no_network_and_when_it_was_read() {
+        let rt = with_host(crate::sample::failed_read(
+            HostError::Offline,
+            Some(at("2026-12-18T17:18:00Z")),
+        ));
+        assert_eq!(
+            text_of(&rt, "host-status"),
+            "Sem rede · issues e PRs lidos às 14h18"
+        );
+        assert!(rt.find("host-retry").is_some(), "com «Tentar»");
+        let rt = with_host(crate::sample::failed_read(HostError::Offline, None));
+        assert_eq!(
+            text_of(&rt, "host-status"),
+            "Sem rede · issues e PRs ainda não lidos"
+        );
+    }
+
+    /// Um comando que roda fora do ibid (`gh --version`) vem num bloco para copiar, sob a frase.
+    #[test]
+    fn a_command_in_a_github_sentence_comes_with_a_copy_block() {
+        let mut rt = with_host(crate::sample::failed_read(HostError::CannotRun, None));
+        assert!(text_of(&rt, "host-detail").contains("gh --version"));
+        assert_eq!(text_of(&rt, "host-cmd-0-text"), "gh --version");
+        click(&mut rt, "host-cmd-0-copy");
+        assert_eq!(
+            crate::testing::copied().last().map(String::as_str),
+            Some("gh --version")
+        );
+        assert_eq!(text_of(&rt, "host-cmd-0-copy"), "Copiado");
     }
 
     #[test]

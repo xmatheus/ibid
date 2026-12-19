@@ -2,12 +2,13 @@
 
 use rune::tok::TextStyle;
 use rune::{
-    El, LoopSpec, PillStyle, Pixels, Span, SurfaceFit, TextDecoration, col, el, icon, rich, row,
-    text,
+    El, LoopSpec, PillStyle, Pixels, Span, SurfaceFit, TextDecoration, Tx, col, el, icon, rich,
+    row, text,
 };
 
 pub(crate) use super::button::{Button, Kind, Size};
 use crate::icons;
+use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 
 thread_local! {
@@ -236,6 +237,79 @@ pub(crate) fn command(t: &Theme, key: &str, line: &str) -> El {
         .font(type_::MONO)
         .color(t.text)
         .selectable(true)
+}
+
+/// A largura do «Copiar» de um bloco de comando: «Copiado» cabe nela, e o bloco não muda de
+/// tamanho ao trocar.
+const COPY_W: f32 = space::S64 + space::S32;
+
+/// Um comando para rodar fora do ibid, num terminal: mono 13/20, selecionável, num bloco com
+/// fundo, e «Copiar» ao lado. Copiado, o botão diz «Copiado» por dois segundos (e o leitor de
+/// tela ouve), sem mudar de tamanho. `copied`: a chave do bloco copiado agora.
+/// Os comandos entre crases de uma frase (os do próprio `gh` já vêm sem crase), na ordem.
+pub(crate) fn commands_in(sentence: &str) -> Vec<String> {
+    sentence
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Um bloco para copiar por comando da frase, com as chaves `{prefix}-0`, `{prefix}-1`…
+pub(crate) fn command_copies(
+    t: &Theme,
+    tr: &crate::i18n::T,
+    copied: Option<&str>,
+    prefix: &str,
+    sentence: &str,
+) -> Vec<El> {
+    commands_in(sentence)
+        .iter()
+        .enumerate()
+        .map(|(i, c)| command_copy(t, tr, copied, &format!("{prefix}-{i}"), c))
+        .collect()
+}
+
+pub(crate) fn command_copy(
+    t: &Theme,
+    tr: &crate::i18n::T,
+    copied: Option<&str>,
+    key: &str,
+    line: &str,
+) -> El {
+    let done = copied == Some(key);
+    let shown = if done { tr.copied() } else { tr.copy() };
+    let button_key = format!("{key}-copy");
+    let (k, l) = (key.to_owned(), line.to_owned());
+    let button = Button::new(&button_key, shown)
+        .kind(Kind::Plain)
+        .icon(if done { &icons::CHECK } else { &icons::COPY })
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            crate::screens::settings::copy(s, tx, &k, &l);
+            tx.announce(crate::i18n::T(s.lang).copied(), rune::LiveRegion::Polite);
+        })
+        .el(t)
+        .label(tr.copy_command())
+        .w(COPY_W)
+        .justify_center();
+    row()
+        .key(key)
+        .w_full()
+        .min_h(size::CONTROL)
+        .pl(space::S8)
+        .pr(space::S4)
+        .gap(space::S8)
+        .items_center()
+        .fill(t.fill_1)
+        .radius(radius::MD)
+        .child(
+            command(t, &format!("{key}-text"), line)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
+        )
+        .child(button)
 }
 
 pub(crate) enum Tag {

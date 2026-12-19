@@ -46,7 +46,15 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                 .px(space::S24)
                 .pt(space::S8)
                 .pb(space::S16)
-                .child(composer::view(chat, t, tr, cx, (&label, &placeholder))),
+                .child(composer::view(
+                    chat,
+                    t,
+                    tr,
+                    cx,
+                    (&label, &placeholder),
+                    super::model_menu::button(s, t, tr),
+                    s.settings.copied.as_ref().map(|(k, _)| k.as_str()),
+                )),
         );
     // Arquivos soltos em qualquer lugar da janela vão para o campo.
     row()

@@ -86,6 +86,21 @@ mod tests {
                 "projeto-vazio",
                 "projeto-a-mao-vazio",
                 "sem-projeto",
+                "ajustes",
+                "ajustes-estreita",
+                "ajustes-nenhum-programa",
+                "ajustes-orientacoes-mudou",
+                "ajustes-orientacoes-guardado",
+                "ajustes-orientacoes-falhou",
+                "ajustes-sem-gh",
+                "ajustes-sem-conta",
+                "ajustes-copiado",
+                "modelo-menu",
+                "modelo-menu-organizando",
+                "modelo-sem-programa",
+                "primeira-abertura",
+                "primeira-abertura-nenhum",
+                "rodape-sem-rede",
             ]
         );
     }

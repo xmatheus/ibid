@@ -9,7 +9,8 @@ use ibid_core::model::MessageState;
 use rune::{AppHandle, LiveRegion, QuitCleanup, QuitReason, QuitResponse, Tx};
 
 use crate::load::PAGE;
-use crate::state::{Chat, SendError, State};
+use crate::screens::settings;
+use crate::state::{Chat, GuidanceStatus, SendError, State};
 use crate::view::composer::sync_popup;
 use crate::worker::{Event, Job, JobError, Seq};
 
@@ -74,6 +75,41 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         // Um pedido de página: diz na página, se ainda é o dela; senão, some. Nunca no campo.
         Event::Failed(Some(seq), _) if s.page_asks.remove(&seq) => {
             crate::screens::project::failed(s, seq);
+            settings::not_read(s, seq);
+            return;
+        }
+        Event::Settings(seq, data) => {
+            s.page_asks.remove(&seq);
+            settings::landed(s, seq, *data);
+            return;
+        }
+        Event::Installed(list) => {
+            settings::installed(s, tx, list);
+            return;
+        }
+        Event::Saved(seq, what) => {
+            settings::saved(s, seq, what);
+            if s.settings.guidance.status == GuidanceStatus::SavedNow
+                && what == crate::worker::Setting::Guidance
+            {
+                let tr = crate::i18n::T(s.lang);
+                tx.announce(tr.guidance_saved_now(), LiveRegion::Polite);
+            }
+            return;
+        }
+        // Um ajuste que não foi guardado: dito nos ajustes, nunca no campo.
+        Event::Failed(Some(seq), _) if s.settings.saving.contains_key(&seq) => {
+            settings::failed(s, seq);
+            let tr = crate::i18n::T(s.lang);
+            tx.announce(
+                format!("{}: {}", tr.setting_not_saved(), tr.create_no_answer()),
+                LiveRegion::Assertive,
+            );
+            return;
+        }
+        Event::FirstRun(decided) => {
+            settings::first_run(s, decided);
+            s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
             return;
         }
         // Toda mudança que a barra lateral conta pode mudar a página aberta.
@@ -96,10 +132,25 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         Event::Finished(card, _) => Some(card.clone()),
         _ => None,
     };
+    let loaded = matches!(ev, Event::Loaded(_));
+    let host_done = matches!(&ev, Event::Host(h) if *h != crate::health::HostHealth::Reading);
     change(c, tx, ev);
     if let Some((text, how)) = before.news(c, finished.as_ref(), &tr) {
         tx.announce(text, how);
     }
+    // Lido o chat pela primeira vez: o que os ajustes guardam (para o menu de modelo) e a
+    // primeira abertura, que só escolhe se nenhum programa foi guardado.
+    if host_done && matches!(s.screen, crate::state::Screen::Settings(_)) {
+        settings::refresh(s);
+    }
+    if loaded && !s.settings.started {
+        s.settings.started = true;
+        settings::refresh(s);
+        if let Some(w) = &s.worker {
+            let _ = w.send(Job::FirstRun);
+        }
+    }
+    let c = &mut s.chat;
     if let Some(w) = &s.worker {
         ask_thumbs(c, w);
         if relink {
@@ -337,6 +388,9 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             if h != crate::health::HostHealth::Reading {
                 c.shell.host_asked = false;
             }
+            if matches!(h, crate::health::HostHealth::Failed { .. }) {
+                c.shell.host_failed_at = Some(c.shell.wall);
+            }
             c.shell.host = h;
         }
         Event::Stale(all) => {
@@ -472,6 +526,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         retry_at,
         host_at,
         now,
+        settings,
         ..
     } = s;
     // O chat vale em toda tela com campo de escrever: os relógios, o pedido de 60 s e a leitura
@@ -516,6 +571,15 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         }
     }
     let mut next: Option<f64> = None;
+    // «Copiado» volta a «Copiar» depois de dois segundos.
+    if let Some((_, until)) = &settings.copied {
+        if t >= *until {
+            settings.copied = None;
+            changed = true;
+        } else {
+            next = Some(*until - t);
+        }
+    }
     if let Some(w) = worker {
         let at = *retry_at.get_or_insert(t + RETRY_EVERY);
         if t >= at {
@@ -526,7 +590,8 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             }
             *retry_at = Some(t + RETRY_EVERY);
         }
-        next = retry_at.map(|at| at - t);
+        let retry = retry_at.map_or(RETRY_EVERY, |at| at - t);
+        next = Some(next.map_or(retry, |n| n.min(retry)));
         // Ao abrir e a cada 15 minutos; com uma leitura em andamento, esta vez não lê.
         let at = *host_at.get_or_insert(t);
         if t >= at {

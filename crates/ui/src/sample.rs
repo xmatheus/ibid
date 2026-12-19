@@ -796,3 +796,51 @@ pub fn page(n: &Notes, id: ibid_core::ids::EntityId) -> ibid_core::project_page:
     .expect("ler a página de exemplo")
     .expect("a página de exemplo existe")
 }
+
+/// Os três programas de modelo, como a procura os conta numa máquina com o Claude Code e o
+/// OpenCode instalados (board `ajustes/01`).
+pub fn programs(claude: bool) -> Vec<ibid_providers::Installed> {
+    use ibid_providers::{Installed, ProviderKind};
+    vec![
+        Installed {
+            kind: ProviderKind::Claude,
+            found: claude,
+            usable: true,
+            version: claude.then(|| "2.1.4 (Claude Code)".into()),
+        },
+        Installed {
+            kind: ProviderKind::OpenCode,
+            found: claude,
+            usable: false,
+            version: None,
+        },
+        Installed {
+            kind: ProviderKind::Cursor,
+            found: false,
+            usable: false,
+            version: None,
+        },
+    ]
+}
+
+/// O que os ajustes leram (board `ajustes/01`): o Claude Code com o Sonnet, as orientações do
+/// ibid, quatro repositórios lidos há 12 min (o último, às 13h08) e um banco de 48 MB.
+pub fn settings_data(wall: DateTime<chrono::Utc>) -> crate::screens::settings::SettingsData {
+    let at = |m: i64| Some(wall - chrono::Duration::minutes(m));
+    let repo = |r: &str| r.parse().expect("repositório de exemplo");
+    crate::screens::settings::SettingsData {
+        provider: Some("claude".into()),
+        model: Some("sonnet".into()),
+        guidance: None,
+        repos: vec![
+            (repo(REPO), at(12)),
+            (repo("cooperativa-sul/design-tokens-portal"), at(12)),
+            (repo("cooperativa-sul/portal-transparencia-coopsul"), at(12)),
+            (repo("cooperativa-sul/relatorios-conselho"), at(252)),
+        ],
+        db_bytes: Some(48 * 1024 * 1024),
+    }
+}
+
+/// O arquivo de notas dos exemplos (só aparece escrito; nada é aberto).
+pub const DB_PATH: &str = "/home/joao/.local/share/ibid/ibid.db";

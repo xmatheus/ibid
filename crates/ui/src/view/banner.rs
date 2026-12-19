@@ -3,7 +3,7 @@
 
 use rune::{El, col, icon, row, text};
 
-use super::parts::{Button, command};
+use super::parts::Button;
 use crate::health::{Banner, banner};
 use crate::i18n::T;
 use crate::icons;
@@ -32,46 +32,26 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
         }
     };
     let sentence = sentence(chat, &which, tr);
-    let mut body = col().grow(1.0).min_w(0.0).child(
+    let body = col().grow(1.0).min_w(0.0).child(
         text(sentence)
             .key("banner-text")
             .font(type_::SMALL)
             .color(t.text)
             .wrap(),
     );
-    let small = |key: &str, s: &str| {
-        text(s.to_owned())
-            .key(key)
-            .font(type_::SMALL)
-            .color(t.text_muted)
+    // O que resolve fica nos ajustes, dentro da janela: o botão leva lá, com o foco no controle
+    // que resolve (a lista de programas; a explicação do login).
+    let settings = match &which {
+        Banner::NotConfigured | Banner::Missing { .. } | Banner::LoggedOut => Some(
+            Button::new("banner-settings", tr.open_settings())
+                .on_press(|s: &mut State, tx: &mut rune::Tx| match settings_focus(s) {
+                    Some(to) => crate::nav::settings_at(s, tx, &to),
+                    None => crate::nav::go(s, tx, crate::nav::Dest::Settings),
+                })
+                .el(t),
+        ),
+        Banner::Offline | Banner::NoAnswer => None,
     };
-    let line = || row().gap(space::S8).items_baseline().flex_wrap();
-    // Ainda não há tela de ajustes: o comando que resolve, para copiar.
-    match &which {
-        Banner::NotConfigured => {
-            body = body.child(
-                line()
-                    .child(small("banner-hint", tr.configure_hint()))
-                    .child(command(t, "banner-command", tr.configure_command())),
-            );
-        }
-        // O programa é procurado de novo a cada volta de organizar (uma nota nova ou o pedido de
-        // um minuto): instalar ou trocar vale sem reabrir a janela.
-        Banner::Missing { provider } => {
-            body = body.child(line().child(small("banner-hint", &tr.missing_hint(provider))));
-        }
-        // Como a CLI diz: `claude` e, dentro dele, `/login`. Só o do Claude Code é conhecido.
-        Banner::LoggedOut if chat.shell.provider.as_deref() == Some("claude") => {
-            body = body.child(
-                line()
-                    .child(small("banner-hint", &format!("{}:", tr.login_hint())))
-                    .child(command(t, "banner-command", "claude"))
-                    .child(small("banner-then", tr.login_then()))
-                    .child(command(t, "banner-login", "/login")),
-            );
-        }
-        _ => {}
-    }
     let mut bar = row()
         .key("banner")
         .w_full()
@@ -84,7 +64,8 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
         .fill(t.fill_1)
         .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider)
         .child(icon(ic, size::ICON).color(ink))
-        .child(body);
+        .child(body)
+        .children(settings);
     if chat.shell.health.down_since().is_some() {
         if let Some(at) = chat.shell.retried_at {
             bar = bar.child(
@@ -102,6 +83,23 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
         );
     }
     Some(bar)
+}
+
+/// Quem fica com o foco nos ajustes, pelo estado de quem organiza: no login do Claude Code, o
+/// primeiro comando para copiar; senão, o programa que dá para escolher (ou «Procurar de novo»).
+/// `None`: a procura ainda não terminou, e o foco vai quando ela chegar.
+fn settings_focus(s: &mut State) -> Option<String> {
+    use crate::health::ProviderHealth;
+    if matches!(s.chat.shell.health, ProviderHealth::LoggedOut { .. })
+        && s.chat.shell.provider.as_deref() == Some("claude")
+    {
+        return Some("login-program-copy".into());
+    }
+    if s.settings.installed.is_none() {
+        s.settings.focus_program = true;
+        return None;
+    }
+    Some(crate::view::settings::first_program(s).unwrap_or_else(|| "look-again".into()))
 }
 
 /// "Tentar agora": um pedido de cada vez; a resposta (`Done`) religa o botão.
@@ -207,46 +205,83 @@ mod tests {
         }
     }
 
+    /// Enter em «Abrir ajustes» (pelo teclado) e alguns quadros: a tela e quem ficou com o foco.
+    fn open_settings_by_keyboard(chat: Chat) -> rune::Runtime<crate::state::State> {
+        let mut rt = chat_rt(chat);
+        crate::testing::tab_to(&mut rt, "banner-settings");
+        crate::testing::press(&mut rt, rune::Key::Enter, rune::Mods::default());
+        let found = crate::sample::programs(true);
+        rt.update(move |s, tx| crate::events::apply(s, tx, Event::Installed(found)));
+        for _ in 0..4 {
+            rt.frame(0.016);
+        }
+        assert!(
+            matches!(rt.state.screen, crate::state::Screen::Settings(_)),
+            "foi aos ajustes"
+        );
+        rt
+    }
+
+    fn focused(rt: &rune::Runtime<crate::state::State>) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key)
+    }
+
+    /// Nenhum comando do ibid na faixa: os ajustes resolvem dentro da janela.
+    fn no_command_in(rt: &rune::Runtime<crate::state::State>) {
+        let banner = el(rt, "banner").path;
+        let all: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.path.starts_with(&banner))
+            .filter_map(|e| e.text)
+            .collect();
+        for t in &all {
+            assert!(!t.contains("ibid "), "{all:?}");
+            assert!(!t.contains("/login") && t != "claude", "{all:?}");
+        }
+        assert!(rt.find("banner-command").is_none());
+    }
+
     #[test]
-    fn not_configured_says_so_and_shows_the_command_in_mono() {
+    fn not_configured_says_so_and_opens_settings_on_the_programs() {
         let rt = chat_rt(with(ProviderHealth::NotConfigured));
         assert_eq!(
             text_of(&rt, "banner-text"),
             "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar."
         );
-        assert_eq!(
-            text_of(&rt, "banner-command"),
-            "ibid config provider claude"
-        );
-        let mono = el(&rt, "banner-command").text_style.unwrap();
-        let body = el(&rt, "banner-text").text_style.unwrap();
-        assert_ne!(mono.family, body.family, "o comando em letra mono");
+        assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
+        assert_eq!(el(&rt, "banner-settings").role, "button");
+        no_command_in(&rt);
         assert!(rt.find("banner-retry").is_none());
+        let rt = open_settings_by_keyboard(with(ProviderHealth::NotConfigured));
+        assert_eq!(focused(&rt).as_deref(), Some("program-claude"), "na lista");
     }
 
     #[test]
-    fn logged_out_names_the_program_and_shows_how_to_log_in_in_mono() {
-        let mut chat = with(ProviderHealth::LoggedOut {
-            since: at("2026-12-18T17:20:00Z"),
-        });
-        chat.shell.provider = Some("claude".into());
-        let rt = chat_rt(chat);
+    fn the_logged_out_banner_opens_settings() {
+        let logged_out = || {
+            let mut chat = with(ProviderHealth::LoggedOut {
+                since: at("2026-12-18T17:20:00Z"),
+            });
+            chat.shell.provider = Some("claude".into());
+            chat
+        };
+        let rt = chat_rt(logged_out());
         assert_eq!(
             text_of(&rt, "banner-text"),
             "O Claude Code está deslogado. Suas notas ficam guardadas, sem organizar."
         );
-        assert_eq!(
-            text_of(&rt, "banner-hint"),
-            "Para entrar, rode no terminal:"
-        );
-        assert_eq!(text_of(&rt, "banner-command"), "claude");
-        assert_eq!(text_of(&rt, "banner-then"), "e, dentro dele,");
-        assert_eq!(text_of(&rt, "banner-login"), "/login");
-        let body = el(&rt, "banner-text").text_style.unwrap().family;
-        for k in ["banner-command", "banner-login"] {
-            assert_ne!(el(&rt, k).text_style.unwrap().family, body, "{k} em mono");
-        }
+        assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
+        no_command_in(&rt);
         assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
+        // Nos ajustes, o foco no que explica o login: o primeiro comando para copiar.
+        let rt = open_settings_by_keyboard(logged_out());
+        assert_eq!(focused(&rt).as_deref(), Some("login-program-copy"));
+        assert_eq!(text_of(&rt, "login-program-text"), "claude");
+        assert_eq!(text_of(&rt, "login-inside-text"), "/login");
     }
 
     #[test]
@@ -262,16 +297,30 @@ mod tests {
             rt.find("banner-retry").is_none(),
             "tentar não acha o programa"
         );
-        // O que fazer: instalar. Nenhum outro programa organiza hoje, então nenhum é sugerido.
-        assert_eq!(
-            text_of(&rt, "banner-hint"),
-            "Instale o Claude Code. O ibid o encontra sozinho em até um minuto, sem reabrir a janela."
-        );
-        assert!(rt.find("banner-command").is_none());
+        assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
+        no_command_in(&rt);
         let rt = chat_rt(with(ProviderHealth::Missing {
             provider: "opencode".into(),
         }));
         assert!(text_of(&rt, "banner-text").starts_with("O OpenCode não foi encontrado"));
+        let rt = open_settings_by_keyboard(with(ProviderHealth::Missing {
+            provider: "claude".into(),
+        }));
+        assert_eq!(focused(&rt).as_deref(), Some("program-claude"), "na lista");
+    }
+
+    #[test]
+    fn offline_and_no_answer_banners_do_not_open_settings() {
+        for h in [
+            ProviderHealth::Offline {
+                since: at("2026-12-18T17:20:00Z"),
+            },
+            ProviderHealth::NoAnswer {
+                since: at("2026-12-18T17:20:00Z"),
+            },
+        ] {
+            assert!(chat_rt(with(h)).find("banner-settings").is_none());
+        }
     }
 
     #[test]
@@ -673,6 +722,26 @@ mod tests {
         let rt = popup_with("falar com @");
         assert!(rt.find("popup").is_some());
         assert!(rt.find("popup-host-note").is_none(), "@ é de pessoas");
+    }
+
+    /// Os comandos que rodam fora do ibid vêm, sob a frase da lista, num bloco para copiar.
+    #[test]
+    fn a_command_in_the_hash_list_note_comes_with_a_copy_block() {
+        let rt = popup_on(
+            "rever o #",
+            crate::sample::failed_read(ibid_core::ports::HostError::Unavailable, None),
+        );
+        assert!(text_of(&rt, "popup-host-note").contains("gh auth login"));
+        assert_eq!(text_of(&rt, "popup-host-cmd-0-text"), "gh auth login");
+        assert_eq!(
+            el(&rt, "popup-host-cmd-0-copy").label.as_deref(),
+            Some("Copiar o comando")
+        );
+        let rt = popup_with("rever o #");
+        assert!(
+            rt.find("popup-host-cmd-0").is_none(),
+            "sem comando, sem bloco"
+        );
     }
 
     #[test]

@@ -673,6 +673,7 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         .into_iter()
         .chain(rows)
         .chain([
+            "nav-settings".to_owned(),
             "host-retry".to_owned(),
             "host-details".to_owned(),
             format!("msg-{newest}"),

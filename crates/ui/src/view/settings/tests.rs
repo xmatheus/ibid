@@ -1,0 +1,521 @@
+//! Os ajustes, o menu de modelo e a primeira abertura, conferidos sem janela.
+
+use std::sync::mpsc::Receiver;
+
+use ibid_core::prompt::DEFAULT_GUIDANCE;
+use rune::{Key, Mods, Runtime};
+
+use crate::i18n::Lang;
+use crate::nav::{Dest, go};
+use crate::scenes::SCENES;
+use crate::screens::settings::MenuFrom;
+use crate::state::{GuidanceStatus, Screen, State};
+use crate::testing::{CTRL, chat_state, click, el, press, rt_sized, text_of, typ};
+use crate::theme::theme;
+use crate::worker::{Event, Job, JobError, Seq, Setting, Worker};
+
+/// Alta o bastante para as quatro seções caberem sem rolar (o corte a 720 e a 1280 é conferido
+/// em `boards_test`).
+const TALL: (f32, f32) = (1280.0, 2000.0);
+
+/// A cena `name`, com um trabalhador parado que só anota os pedidos.
+fn scene(name: &str) -> (Runtime<State>, Receiver<(Seq, Job)>) {
+    let (_, apply) = SCENES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .unwrap_or_else(|| panic!("sem a cena «{name}»"));
+    let mut s = chat_state(Default::default());
+    apply(&mut s);
+    let (worker, jobs) = Worker::idle();
+    s.worker = Some(worker);
+    (rt_sized(s, TALL, false), jobs)
+}
+
+fn jobs(inbox: &Receiver<(Seq, Job)>) -> Vec<(Seq, Job)> {
+    inbox.try_iter().collect()
+}
+
+fn tell(rt: &mut Runtime<State>, ev: Event) {
+    rt.update(move |s, tx| crate::events::apply(s, tx, ev));
+    rt.frame(0.016);
+}
+
+fn field_text(rt: &Runtime<State>) -> String {
+    rt.state.settings.guidance.field.text.clone()
+}
+
+/// Põe o foco nas orientações e escreve `s` no fim.
+fn write_guidance(rt: &mut Runtime<State>, s: &str) {
+    click(rt, "guidance-field");
+    press(rt, Key::End, CTRL);
+    typ(rt, s);
+}
+
+#[test]
+fn board_ajustes_01() {
+    let (rt, _) = scene("ajustes");
+    for k in [
+        "settings-title",
+        "settings-model",
+        "settings-guidance",
+        "settings-github",
+        "settings-data",
+    ] {
+        assert!(rt.find(k).is_some(), "sem «{k}»");
+    }
+    assert_eq!(text_of(&rt, "settings-title"), "Ajustes");
+    assert_eq!(
+        el(&rt, "settings-model-line-k").rect[2],
+        128.0,
+        "o rótulo de 128"
+    );
+    assert_eq!(text_of(&rt, "settings-model-button"), "Sonnet");
+    assert_eq!(
+        text_of(&rt, "program-claude-meta"),
+        "instalado · 2.1.4 (Claude Code)"
+    );
+    assert_eq!(text_of(&rt, "data-size-value"), "48 MB");
+    assert_eq!(text_of(&rt, "data-file-path"), crate::sample::DB_PATH);
+    // Nenhum botão principal além de «Enviar».
+    let primary = theme(false).primary;
+    let strong: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.role == "button" && e.fill == primary)
+        .filter_map(|e| e.key)
+        .filter(|k| k != "send")
+        .collect();
+    assert!(strong.is_empty(), "{strong:?}");
+    // A barra lateral marca «Ajustes».
+    assert_eq!(
+        el(&rt, "nav-settings").fill,
+        theme(false).tint_selected,
+        "a linha aberta"
+    );
+}
+
+#[test]
+fn an_unusable_program_cannot_be_selected_and_says_why() {
+    let (mut rt, inbox) = scene("ajustes");
+    let opencode = el(&rt, "program-opencode");
+    assert!(opencode.disabled && !opencode.focusable);
+    assert_eq!(
+        text_of(&rt, "program-opencode-why"),
+        "o ibid não usa: as ferramentas dele não podem ser desligadas"
+    );
+    click(&mut rt, "program-opencode");
+    assert!(
+        !jobs(&inbox)
+            .iter()
+            .any(|(_, j)| matches!(j, Job::SaveProvider(_))),
+        "nada guardado"
+    );
+}
+
+#[test]
+fn choosing_a_program_saves_it_and_the_default_model_when_none_is_saved() {
+    let (mut rt, inbox) = scene("ajustes-nenhum-programa");
+    rt.update(|s, _| s.settings.installed = Some(crate::sample::programs(true)));
+    rt.frame(0.016);
+    click(&mut rt, "program-claude");
+    let got: Vec<Job> = jobs(&inbox)
+        .into_iter()
+        .map(|(_, j)| j)
+        .filter(|j| matches!(j, Job::SaveProvider(_) | Job::SaveModel(_)))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            Job::SaveProvider("claude".into()),
+            Job::SaveModel("sonnet".into())
+        ]
+    );
+    assert_eq!(text_of(&rt, "settings-model-button"), "Sonnet");
+}
+
+#[test]
+fn choosing_a_model_in_settings_and_in_the_field_shows_the_same_current() {
+    let (mut rt, inbox) = scene("ajustes");
+    click(&mut rt, "settings-model-button");
+    assert_eq!(rt.state.settings.model_menu, Some(MenuFrom::Settings));
+    assert!(
+        rt.find("model-opt-sonnet-current").is_some(),
+        "atual: Sonnet"
+    );
+    click(&mut rt, "model-opt-opus");
+    assert_eq!(rt.state.settings.model_menu, None, "escolher fecha");
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .any(|(_, j)| *j == Job::SaveModel("opus".into()))
+    );
+    assert_eq!(text_of(&rt, "settings-model-button"), "Opus");
+    assert_eq!(text_of(&rt, "model-button"), "Opus", "o campo diz o mesmo");
+    click(&mut rt, "model-button");
+    assert!(rt.find("model-opt-opus-current").is_some());
+    assert!(rt.find("model-opt-sonnet-current").is_none());
+    // Escolhido no campo, os ajustes dizem o mesmo.
+    click(&mut rt, "model-opt-haiku");
+    assert_eq!(text_of(&rt, "settings-model-button"), "Haiku");
+}
+
+#[test]
+fn a_model_the_store_did_not_keep_goes_back_and_is_said_in_settings_not_in_the_field() {
+    let (mut rt, inbox) = scene("ajustes");
+    click(&mut rt, "settings-model-button");
+    click(&mut rt, "model-opt-opus");
+    let seq = jobs(&inbox)
+        .into_iter()
+        .find(|(_, j)| *j == Job::SaveModel("opus".into()))
+        .map(|(s, _)| s)
+        .unwrap();
+    tell(
+        &mut rt,
+        Event::Failed(Some(seq), JobError::Setting(Setting::Model)),
+    );
+    assert_eq!(rt.state.chat.composer.send_error, None, "nada no campo");
+    assert!(rt.find("settings-model-failed-row").is_some());
+    assert!(
+        jobs(&inbox).iter().any(|(_, j)| *j == Job::Settings),
+        "lê de novo o que está guardado"
+    );
+}
+
+#[test]
+fn guidance_save_states() {
+    let (mut rt, inbox) = scene("ajustes");
+    assert_eq!(field_text(&rt), DEFAULT_GUIDANCE);
+    assert!(rt.find("guidance-status").is_none(), "igual: nada");
+    assert!(el(&rt, "guidance-save").disabled, "nada a guardar");
+    write_guidance(&mut rt, "\nmigração não é só trocar");
+    assert_eq!(text_of(&rt, "guidance-status"), "Mudou; ainda não guardado");
+    assert!(!el(&rt, "guidance-save").disabled);
+    click(&mut rt, "guidance-save");
+    let (seq, job) = jobs(&inbox).pop().expect("o pedido");
+    assert_eq!(
+        job,
+        Job::SaveGuidance(Some(format!(
+            "{DEFAULT_GUIDANCE}\nmigração não é só trocar"
+        )))
+    );
+    assert_eq!(text_of(&rt, "guidance-status"), "Guardando");
+    assert!(el(&rt, "guidance-save").disabled, "um pedido de cada vez");
+    tell(&mut rt, Event::Saved(seq, Setting::Guidance));
+    assert_eq!(
+        text_of(&rt, "guidance-status"),
+        "Guardado agora. Vale a partir da próxima nota."
+    );
+    assert!(el(&rt, "guidance-save").disabled, "igual ao guardado");
+    // Não guardado: a etiqueta, o porquê e «Tentar de novo»; o texto fica.
+    write_guidance(&mut rt, " ação");
+    click(&mut rt, "guidance-save");
+    let (seq, _) = jobs(&inbox).pop().expect("o pedido");
+    tell(
+        &mut rt,
+        Event::Failed(Some(seq), JobError::Setting(Setting::Guidance)),
+    );
+    assert_eq!(rt.state.settings.guidance.status, GuidanceStatus::NotSaved);
+    assert_eq!(text_of(&rt, "guidance-not-saved"), "Não guardado");
+    assert_eq!(text_of(&rt, "guidance-save"), "Tentar de novo");
+    assert!(field_text(&rt).ends_with(" ação"), "o texto continua");
+    assert_eq!(rt.state.chat.composer.send_error, None, "nada no campo");
+    // Vazio: a frase, e nada a guardar.
+    rt.update(|s, _| s.settings.guidance.field = rune::TextEdit::new("   "));
+    rt.frame(0.016);
+    assert_eq!(
+        text_of(&rt, "guidance-status"),
+        "As orientações não podem ficar vazias. Para voltar ao texto original, use Restaurar o padrão."
+    );
+    assert!(el(&rt, "guidance-save").disabled);
+}
+
+#[test]
+fn restore_default_fills_the_field_and_does_not_save() {
+    let (mut rt, inbox) = scene("ajustes-orientacoes-mudou");
+    assert!(rt.find("guidance-restore").is_some());
+    click(&mut rt, "guidance-restore");
+    assert_eq!(field_text(&rt), DEFAULT_GUIDANCE);
+    assert!(rt.find("guidance-restore").is_none(), "já é o padrão");
+    assert!(
+        !jobs(&inbox)
+            .iter()
+            .any(|(_, j)| matches!(j, Job::SaveGuidance(_))),
+        "não guarda"
+    );
+}
+
+#[test]
+fn ctrl_s_saves_only_on_the_settings_screen() {
+    let (mut rt, inbox) = scene("ajustes-orientacoes-mudou");
+    press(&mut rt, Key::Command('s'), CTRL);
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .any(|(_, j)| matches!(j, Job::SaveGuidance(Some(_))))
+    );
+    rt.update(|s, tx| go(s, tx, Dest::Chat));
+    rt.frame(0.016);
+    rt.update(|s, _| s.settings.guidance.status = GuidanceStatus::Changed);
+    press(&mut rt, Key::Command('s'), CTRL);
+    assert!(
+        !jobs(&inbox)
+            .iter()
+            .any(|(_, j)| matches!(j, Job::SaveGuidance(_))),
+        "no chat, nada"
+    );
+}
+
+#[test]
+fn the_guidance_text_survives_leaving_the_screen() {
+    let (mut rt, _inbox) = scene("ajustes");
+    write_guidance(&mut rt, "\nmigração");
+    rt.update(|s, tx| go(s, tx, Dest::Chat));
+    rt.frame(0.016);
+    assert!(rt.find("guidance-field").is_none());
+    rt.update(|s, tx| go(s, tx, Dest::Settings));
+    rt.frame(0.016);
+    // O que o banco tem chega de novo e não apaga a mudança.
+    let mut data = rt.state.settings.data.clone().unwrap();
+    data.guidance = None;
+    let asked = match &rt.state.screen {
+        Screen::Settings(p) => p.asked.expect("pediu"),
+        _ => panic!("nos ajustes"),
+    };
+    tell(&mut rt, Event::Settings(asked, Box::new(data)));
+    assert!(field_text(&rt).ends_with("\nmigração"));
+    assert_eq!(text_of(&rt, "guidance-status"), "Mudou; ainda não guardado");
+}
+
+#[test]
+fn a_stale_failed_settings_read_says_nothing_in_the_field() {
+    let (mut rt, inbox) = scene("padrao");
+    rt.update(|s, tx| go(s, tx, Dest::Settings));
+    rt.frame(0.016);
+    let seq = jobs(&inbox)
+        .into_iter()
+        .find(|(_, j)| *j == Job::Settings)
+        .map(|(s, _)| s)
+        .expect("pediu os ajustes");
+    rt.update(|s, tx| go(s, tx, Dest::Chat));
+    rt.frame(0.016);
+    let busy = JobError::Store(ibid_core::ports::StoreError::Backend("ocupado".into()));
+    tell(&mut rt, Event::Failed(Some(seq), busy));
+    assert_eq!(rt.state.chat.composer.send_error, None);
+    // Na tela, a falha do pedido dela diz «Não feito» com «Tentar de novo».
+    rt.update(|s, tx| go(s, tx, Dest::Settings));
+    rt.frame(0.016);
+    let seq = jobs(&inbox)
+        .into_iter()
+        .filter(|(_, j)| *j == Job::Settings)
+        .map(|(s, _)| s)
+        .next_back()
+        .expect("pediu de novo");
+    let busy = JobError::Store(ibid_core::ports::StoreError::Backend("ocupado".into()));
+    tell(&mut rt, Event::Failed(Some(seq), busy));
+    assert!(rt.find("settings-error-row").is_some());
+    assert_eq!(rt.state.chat.composer.send_error, None);
+}
+
+#[test]
+fn opening_settings_looks_for_the_programs_once_and_look_again_looks_again() {
+    let (mut rt, inbox) = scene("padrao");
+    rt.update(|s, tx| go(s, tx, Dest::Settings));
+    rt.frame(0.016);
+    assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::Detect));
+    assert_eq!(
+        text_of(&rt, "programs-looking"),
+        "Procurando os programas instalados"
+    );
+    tell(&mut rt, Event::Installed(crate::sample::programs(true)));
+    assert!(rt.find("programs-looking").is_none());
+    assert!(rt.find("program-claude").is_some());
+    click(&mut rt, "look-again");
+    assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::Detect));
+    assert!(rt.find("look-again-spin").is_some(), "procurando");
+}
+
+#[test]
+fn github_section_states() {
+    // Lido: cada repositório e quando.
+    let (mut rt, inbox) = scene("ajustes");
+    assert_eq!(text_of(&rt, "repo-0-name"), crate::sample::REPO);
+    assert_eq!(text_of(&rt, "repo-0-meta"), "lido há 12 min");
+    assert!(
+        text_of(&rt, "repo-3-meta").starts_with("não respondeu às "),
+        "{}",
+        text_of(&rt, "repo-3-meta")
+    );
+    assert!(text_of(&rt, "repo-3-meta").contains(" · lido às "));
+    click(&mut rt, "github-read");
+    assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::ReadHost));
+    // Sem gh.
+    let (mut rt, inbox) = scene("ajustes-sem-gh");
+    assert_eq!(text_of(&rt, "github-state-tag"), "Sem gh");
+    assert!(text_of(&rt, "github-state-text").starts_with("O programa gh não está instalado."));
+    click(&mut rt, "github-look-again");
+    assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::ReadHost));
+    // Sem conta: o comando do login num bloco para copiar.
+    let (rt, _) = scene("ajustes-sem-conta");
+    assert_eq!(text_of(&rt, "github-state-tag"), "Sem conta");
+    assert_eq!(text_of(&rt, "gh-login-text"), "gh auth login");
+    // Nenhum repositório ligado.
+    let (mut rt, _) = scene("ajustes");
+    rt.update(|s, _| s.settings.data.as_mut().unwrap().repos.clear());
+    rt.frame(0.016);
+    assert_eq!(
+        text_of(&rt, "github-none"),
+        "Nenhum repositório ligado. Para ligar, abra um projeto ou crie um a partir de repositórios."
+    );
+}
+
+#[test]
+fn the_command_block_copies_says_copied_for_two_seconds_and_keeps_its_size() {
+    let (mut rt, _) = scene("ajustes-sem-conta");
+    let before = el(&rt, "gh-login").rect;
+    let button = el(&rt, "gh-login-copy").rect;
+    assert_eq!(
+        el(&rt, "gh-login-copy").label.as_deref(),
+        Some("Copiar o comando")
+    );
+    assert_eq!(text_of(&rt, "gh-login-copy"), "Copiar");
+    let _ = rt.take_announcements();
+    click(&mut rt, "gh-login-copy");
+    assert_eq!(
+        crate::testing::copied().last().map(String::as_str),
+        Some("gh auth login")
+    );
+    assert_eq!(text_of(&rt, "gh-login-copy"), "Copiado");
+    assert_eq!(
+        el(&rt, "gh-login").rect,
+        before,
+        "o bloco não muda de tamanho"
+    );
+    assert_eq!(el(&rt, "gh-login-copy").rect, button);
+    assert!(
+        rt.take_announcements().iter().any(|(t, _)| t == "Copiado"),
+        "o leitor de tela ouve"
+    );
+    for _ in 0..150 {
+        rt.frame(0.016);
+    }
+    assert_eq!(text_of(&rt, "gh-login-copy"), "Copiar", "depois de 2 s");
+}
+
+#[test]
+fn the_model_menu_says_the_change_waits_for_the_next_note() {
+    let (rt, _) = scene("modelo-menu-organizando");
+    assert_eq!(
+        text_of(&rt, "model-menu-note"),
+        "A troca vale para a próxima nota. A que está sendo organizada continua com Sonnet."
+    );
+    assert!(el(&rt, "model-opt-sonnet").focused, "o foco no atual");
+    assert!(rt.find("model-menu-settings").is_some());
+    // Sem nota sendo organizada, sem a nota.
+    let (rt, _) = scene("modelo-menu");
+    assert!(rt.find("model-menu-note").is_none());
+}
+
+#[test]
+fn the_model_menu_walks_with_the_arrows_and_esc_goes_back_to_the_button() {
+    let (mut rt, inbox) = scene("modelo-menu");
+    assert!(el(&rt, "model-opt-sonnet").focused);
+    press(&mut rt, Key::Down, Mods::default());
+    assert!(el(&rt, "model-opt-haiku").focused);
+    press(&mut rt, Key::Enter, Mods::default());
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .any(|(_, j)| *j == Job::SaveModel("haiku".into()))
+    );
+    click(&mut rt, "model-button");
+    press(&mut rt, Key::Escape, Mods::default());
+    assert_eq!(rt.state.settings.model_menu, None);
+    assert!(el(&rt, "model-button").focused, "o foco volta ao botão");
+}
+
+#[test]
+fn with_no_program_the_field_offers_to_choose_one() {
+    let (mut rt, _) = scene("modelo-sem-programa");
+    assert_eq!(text_of(&rt, "model-button"), "Escolher modelo");
+    assert_eq!(
+        text_of(&rt, "model-menu-note"),
+        "Nenhum programa de modelo configurado. As notas ficam guardadas, sem organizar."
+    );
+    assert!(rt.find("model-menu-program").is_none());
+    click(&mut rt, "model-menu-settings");
+    assert!(matches!(rt.state.screen, Screen::Settings(_)));
+    assert_eq!(rt.state.settings.model_menu, None);
+}
+
+#[test]
+fn board_11_first_run_chosen() {
+    let (mut rt, inbox) = scene("primeira-abertura");
+    assert_eq!(text_of(&rt, "first-run-tag"), "Primeira abertura");
+    assert_eq!(
+        text_of(&rt, "first-run-text"),
+        "As notas vão ser organizadas pelo Claude Code, com o modelo Sonnet."
+    );
+    assert!(
+        rt.find("empty").is_some() || rt.find("empty-title").is_some(),
+        "o chat vazio embaixo"
+    );
+    // O campo aceita uma nota.
+    click(&mut rt, "field");
+    typ(&mut rt, "migração não é só trocar");
+    press(&mut rt, Key::Enter, Mods::default());
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .any(|(_, j)| matches!(j, Job::Send { .. }))
+    );
+    click(&mut rt, "first-run-settings");
+    assert!(matches!(rt.state.screen, Screen::Settings(_)));
+}
+
+#[test]
+fn board_11_first_run_none_installed() {
+    let (mut rt, inbox) = scene("primeira-abertura-nenhum");
+    assert_eq!(
+        text_of(&rt, "first-run-text"),
+        "O Claude Code não está instalado. As notas ficam guardadas, sem organizar, até ele ser instalado."
+    );
+    assert_eq!(el(&rt, "first-run-tag").fill, theme(false).warn_bg);
+    click(&mut rt, "first-run-again");
+    assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::FirstRun));
+    click(&mut rt, "field");
+    typ(&mut rt, "ação");
+    press(&mut rt, Key::Enter, Mods::default());
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .any(|(_, j)| matches!(j, Job::Send { .. }))
+    );
+}
+
+#[test]
+fn the_first_chat_load_asks_the_settings_and_the_first_run_once() {
+    let (mut rt, inbox) = scene("padrao");
+    let chat = Box::new(crate::sample::board_01().chat());
+    tell(&mut rt, Event::Loaded(chat));
+    let got: Vec<Job> = jobs(&inbox).into_iter().map(|(_, j)| j).collect();
+    assert!(got.contains(&Job::Settings) && got.contains(&Job::FirstRun));
+    let chat = Box::new(crate::sample::board_01().chat());
+    tell(&mut rt, Event::Loaded(chat));
+    assert!(
+        !jobs(&inbox).iter().any(|(_, j)| *j == Job::FirstRun),
+        "uma vez"
+    );
+}
+
+#[test]
+fn every_new_state_reads_in_english_too() {
+    let (mut rt, _) = scene("ajustes");
+    rt.update(|s, _| s.lang = Lang::En);
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "settings-title"), "Settings");
+    assert_eq!(
+        text_of(&rt, "program-claude-meta"),
+        "installed · 2.1.4 (Claude Code)"
+    );
+    assert_eq!(text_of(&rt, "repo-0-meta"), "read 12 min ago");
+}

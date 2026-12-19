@@ -1,0 +1,233 @@
+//! O texto dos ajustes, do menu de modelo no campo, da primeira abertura e do bloco de comando
+//! para copiar.
+
+use super::{Lang, T, provider_name};
+
+strings! {
+    settings: "Ajustes", "Settings";
+    open_settings: "Abrir ajustes", "Open settings";
+    section_model: "Modelo", "Model";
+    section_guidance: "Orientações", "Guidance";
+    section_github: "GitHub", "GitHub";
+    section_data: "Dados", "Data";
+    model_intro:
+        "O programa que organiza as notas. Ele recebe cada nota com as ferramentas desligadas e só devolve texto.",
+        "The program that organizes the notes. It receives each note with its tools turned off and only returns text.";
+    not_installed: "não instalado", "not installed";
+    not_used:
+        "o ibid não usa: as ferramentas dele não podem ser desligadas",
+        "ibid does not use it: its tools cannot be turned off";
+    looking_programs: "Procurando os programas instalados", "Looking for the installed programs";
+    current: "atual", "current";
+    model_applies:
+        "vale a partir da próxima nota; também muda no campo de escrever",
+        "applies from the next note on; also changes in the writing field";
+    none_installed: "Nenhum instalado", "None installed";
+    none_installed_body:
+        "As notas ficam guardadas, sem organizar, até o Claude Code ser instalado.",
+        "Notes are saved, not organized, until Claude Code is installed.";
+    look_again: "Procurar de novo", "Look again";
+    login_steps:
+        "O ibid não faz o login por você. Num terminal, rode `claude` e, dentro dele, `/login`.",
+        "ibid cannot log in for you. In a terminal, run `claude` and, inside it, `/login`.";
+    guidance_intro:
+        "Um texto seu que vai junto com cada nota, para guiar como o ibid organiza. Vale para todos os projetos.",
+        "A text of yours that goes with each note, to guide how ibid organizes. It applies to all projects.";
+    guidance_label: "Orientações para o modelo", "Guidance for the model";
+    restore_default: "Restaurar o padrão", "Restore the default";
+    save: "Guardar", "Save";
+    ctrl_s: "Ctrl S", "Ctrl S";
+    guidance_changed: "Mudou; ainda não guardado", "Changed; not saved yet";
+    guidance_saving: "Guardando", "Saving";
+    guidance_saved_now:
+        "Guardado agora. Vale a partir da próxima nota.",
+        "Saved just now. Applies from the next note on.";
+    setting_not_saved: "Não guardado", "Not saved";
+    guidance_empty:
+        "As orientações não podem ficar vazias. Para voltar ao texto original, use Restaurar o padrão.",
+        "The guidance cannot be empty. To go back to the original text, use Restore the default.";
+    github_intro:
+        "O ibid só lê issues e PRs dos repositórios ligados aos seus projetos. Nada é escrito, comentado ou fechado no GitHub.",
+        "ibid only reads issues and PRs of the repositories linked to your projects. Nothing is written, commented on or closed on GitHub.";
+    no_gh_tag: "Sem gh", "No gh";
+    no_gh_settings:
+        "O programa `gh` não está instalado. Projetos criados à mão funcionam sem ele. Para instalar: cli.github.com",
+        "The `gh` program is not installed. Projects created by hand work without it. To install: cli.github.com";
+    no_account_tag: "Sem conta", "No account";
+    no_account_settings:
+        "O `gh` está instalado, mas sem conta. Rode `gh auth login` num terminal.",
+        "`gh` is installed, but has no account. Run `gh auth login` in a terminal.";
+    read_through: "Lido pelo", "Read through";
+    repositories: "Repositórios", "Repositories";
+    read_now: "Ler agora", "Read now";
+    repo_reading: "lendo", "reading";
+    repo_never: "ainda não lido", "not read yet";
+    no_repos_linked:
+        "Nenhum repositório ligado. Para ligar, abra um projeto ou crie um a partir de repositórios.",
+        "No repository linked. To link one, open a project or create one from repositories.";
+    data_intro:
+        "Todas as notas ficam num arquivo só, nesta máquina, com as imagens numa pasta ao lado.",
+        "All notes are in a single file, on this machine, with the images in a folder beside it.";
+    file_label: "Arquivo", "File";
+    size_label: "Tamanho", "Size";
+    under_1mb: "menos de 1 MB", "less than 1 MB";
+    choose_model: "Escolher modelo", "Choose model";
+    no_program_note:
+        "Nenhum programa de modelo configurado. As notas ficam guardadas, sem organizar.",
+        "No model program configured. Notes are saved, not organized.";
+    first_run_tag: "Primeira abertura", "First run";
+    switch_in_settings: "Trocar nos ajustes", "Change in settings";
+    first_none:
+        "O Claude Code não está instalado. As notas ficam guardadas, sem organizar, até ele ser instalado.",
+        "Claude Code is not installed. Notes are saved, not organized, until it is installed.";
+    no_network_never: "Sem rede · issues e PRs ainda não lidos", "No network · issues and PRs not read yet";
+    host_no_gh_link: "Issues e PRs: sem gh", "Issues and PRs: no gh";
+    host_no_account_link: "Issues e PRs: sem conta no gh", "Issues and PRs: no gh account";
+    copy: "Copiar", "Copy";
+    copied: "Copiado", "Copied";
+    copy_command: "Copiar o comando", "Copy the command";
+}
+
+impl T {
+    /// "instalado · 2.1.4 (Claude Code)": a primeira linha do `--version`; sem ela, só
+    /// "instalado".
+    pub fn installed_v(&self, version: Option<&str>) -> String {
+        let word = match self.0 {
+            Lang::Pt => "instalado",
+            Lang::En => "installed",
+        };
+        match version {
+            Some(v) => format!("{word}{}{v}", self.meta_sep()),
+            None => word.into(),
+        }
+    }
+
+    /// O nome do modelo como aparece: "Sonnet"; um que não é da família do Claude, como veio.
+    pub fn model_name<'a>(&self, model: &'a str) -> &'a str {
+        match model {
+            "sonnet" => "Sonnet",
+            "opus" => "Opus",
+            "haiku" => "Haiku",
+            other => other,
+        }
+    }
+
+    /// O nome do programa como aparece: "Claude Code".
+    pub fn program_name<'a>(&self, provider: &'a str) -> &'a str {
+        provider_name(provider)
+    }
+
+    /// "lido há 12 min" / "read 12 min ago"; no mesmo formato da linha de estado.
+    pub fn repo_read(&self, minutes: i64, on: &str) -> String {
+        match (self.0, minutes) {
+            (Lang::Pt, ..1) => "lido agora".into(),
+            (Lang::Pt, ..60) => format!("lido há {minutes} min"),
+            (Lang::Pt, ..1440) => format!("lido há {} h", minutes / 60),
+            (Lang::Pt, _) => format!("lido em {on}"),
+            (Lang::En, ..1) => "read just now".into(),
+            (Lang::En, ..60) => format!("read {minutes} min ago"),
+            (Lang::En, ..1440) => format!("read {} h ago", minutes / 60),
+            (Lang::En, _) => format!("read on {on}"),
+        }
+    }
+
+    /// "não respondeu às 14h20 · lido às 13h08": a leitura que falhou e, se houve, a última que
+    /// deu (`at` e `last` de `read_at`).
+    pub fn repo_failed(&self, at: &str, last: Option<&str>) -> String {
+        let failed = match self.0 {
+            Lang::Pt => format!("não respondeu {at}"),
+            Lang::En => format!("did not respond {at}"),
+        };
+        match (self.0, last) {
+            (Lang::Pt, Some(l)) => format!("{failed}{}lido {l}", self.meta_sep()),
+            (Lang::En, Some(l)) => format!("{failed}{}read {l}", self.meta_sep()),
+            (_, None) => failed,
+        }
+    }
+
+    /// O tamanho do arquivo de notas: "48 MB", "4,2 MB" abaixo de 10 MB, "menos de 1 MB".
+    pub fn db_size(&self, bytes: u64) -> String {
+        const MB: u64 = 1024 * 1024;
+        if bytes < MB {
+            return self.under_1mb().into();
+        }
+        if bytes >= 10 * MB {
+            return format!("{} MB", (bytes + MB / 2) / MB);
+        }
+        let tenths = (bytes * 10 + MB / 2) / MB;
+        let sep = match self.0 {
+            Lang::Pt => ',',
+            Lang::En => '.',
+        };
+        format!("{}{sep}{} MB", tenths / 10, tenths % 10)
+    }
+
+    /// A nota do menu de modelo enquanto uma nota é organizada.
+    pub fn switch_note(&self, model: &str) -> String {
+        let m = self.model_name(model);
+        match self.0 {
+            Lang::Pt => format!(
+                "A troca vale para a próxima nota. A que está sendo organizada continua com {m}."
+            ),
+            Lang::En => format!(
+                "The change applies to the next note. The one being organized continues with {m}."
+            ),
+        }
+    }
+
+    /// O cartão da primeira abertura com o programa escolhido.
+    pub fn first_chosen(&self, provider: &str, model: &str) -> String {
+        let (p, m) = (provider_name(provider), self.model_name(model));
+        match self.0 {
+            Lang::Pt => format!("As notas vão ser organizadas pelo {p}, com o modelo {m}."),
+            Lang::En => format!("Notes will be organized by {p}, with the {m} model."),
+        }
+    }
+
+    /// A linha de estado sem rede: quando issues e PRs foram lidos (`at` de `read_at`).
+    pub fn no_network_read_at(&self, at: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Sem rede · issues e PRs lidos {at}"),
+            Lang::En => format!("No network · issues and PRs read {at}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Lang, T};
+
+    #[test]
+    fn sizes_and_readings_read_as_the_board_says() {
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        const MB: u64 = 1024 * 1024;
+        assert_eq!(pt.db_size(48 * MB), "48 MB");
+        assert_eq!(pt.db_size(4 * MB + MB / 5), "4,2 MB");
+        assert_eq!(en.db_size(4 * MB + MB / 5), "4.2 MB");
+        assert_eq!(pt.db_size(MB / 2), "menos de 1 MB");
+        assert_eq!(en.db_size(0), "less than 1 MB");
+        assert_eq!(pt.repo_read(12, ""), "lido há 12 min");
+        assert_eq!(en.repo_read(12, ""), "read 12 min ago");
+        assert_eq!(
+            pt.repo_failed("às 14h20", Some("às 13h08")),
+            "não respondeu às 14h20 · lido às 13h08"
+        );
+        assert_eq!(en.repo_failed("at 14:20", None), "did not respond at 14:20");
+        assert_eq!(
+            pt.installed_v(Some("2.1.4 (Claude Code)")),
+            "instalado · 2.1.4 (Claude Code)"
+        );
+        assert_eq!(
+            pt.first_chosen("claude", "sonnet"),
+            "As notas vão ser organizadas pelo Claude Code, com o modelo Sonnet."
+        );
+        assert_eq!(
+            pt.switch_note("sonnet"),
+            "A troca vale para a próxima nota. A que está sendo organizada continua com Sonnet."
+        );
+        assert_eq!(
+            pt.no_network_read_at("às 14h18"),
+            "Sem rede · issues e PRs lidos às 14h18"
+        );
+    }
+}

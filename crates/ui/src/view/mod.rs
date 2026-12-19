@@ -9,11 +9,14 @@ pub(crate) mod composer;
 pub(crate) mod dialog;
 pub mod empty;
 pub mod fatal;
+pub(crate) mod first_run;
 pub(crate) mod message;
+pub(crate) mod model_menu;
 pub(crate) mod parts;
 pub(crate) mod popup;
 pub(crate) mod project;
 pub(crate) mod result;
+pub(crate) mod settings;
 pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub mod stream;
@@ -22,7 +25,7 @@ use rune::{Cx, El, col, memo};
 
 use crate::i18n::T;
 use crate::state::{Screen, State};
-use crate::theme::{size, theme};
+use crate::theme::{size, space, theme};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(cx.system_dark());
@@ -41,6 +44,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             let main = project::view(s, p, &t, &tr);
             shell::frame(s, &t, &tr, cx, main)
         }
+        Screen::Settings(p) => {
+            let main = settings::view(s, p, &t, &tr);
+            shell::frame(s, &t, &tr, cx, main)
+        }
     };
     let mut root = col().w_full().h_full().fill(t.surface).child(screen);
     if s.screen.live() {
@@ -50,6 +57,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         if let Some(d) = &chat.stream.purge {
             root = root.child(dialog::layers(chat, d, &t, &tr));
+        }
+        if let Some(from) = s.settings.model_menu {
+            root = root.child(model_menu::menu(s, from, &t, &tr));
         }
     }
     root
@@ -66,6 +76,7 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
             s.lang,
             cx.system_dark(),
             chat.shell.provider.clone(),
+            s.settings.first_run.clone(),
             chat.shell.now,
             chat.shell.tz,
             // O "Ctrl Z" do botão Desfazer some enquanto a pessoa escreve.
@@ -93,7 +104,21 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
             } else {
                 empty::not_loaded(chat, t, tr)
             };
-            col().grow(1.0).min_h(0.0).child(inner)
+            // A primeira abertura: o cartão no alto, o chat (vazio ou não) embaixo.
+            let card = s.settings.first_run.as_ref().map(|f| {
+                col()
+                    .w_full()
+                    .px(space::S24)
+                    .pt(space::S24)
+                    .items_center()
+                    .child(
+                        col()
+                            .w_full()
+                            .max_w(size::CONTENT)
+                            .child(first_run::card(f, t, tr)),
+                    )
+            });
+            col().grow(1.0).min_h(0.0).children(card).child(inner)
         },
     )
 }

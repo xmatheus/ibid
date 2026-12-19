@@ -148,7 +148,11 @@ mod tests {
         ] {
             assert!(rt.find(key).is_some(), "falta «{key}»");
         }
-        for key in ["find", "nav-new-project", "nav-settings"] {
+        assert!(
+            rt.find("nav-settings").is_some(),
+            "«Ajustes» no pé da barra"
+        );
+        for key in ["find", "nav-new-project"] {
             assert!(
                 rt.find(key).is_none(),
                 "«{key}» ainda não funciona e não aparece"

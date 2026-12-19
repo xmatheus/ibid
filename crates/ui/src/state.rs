@@ -20,7 +20,7 @@ use crate::worker::{Job, JobError, Seq, Worker};
 
 /// A primeira abertura, sem programa escolhido: o que ficou decidido (o cartão acima do chat
 /// vazio diz).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FirstRun {
     /// O Claude Code estava instalado: ficou escolhido, com este modelo.
     Chosen { provider: String, model: String },
@@ -35,6 +35,33 @@ pub enum Screen {
     Chat,
     /// A página de um projeto, ou a de "Notas sem projeto".
     Project(Box<crate::screens::project::ProjectScreen>),
+    /// Os ajustes: modelo, orientações, GitHub e dados.
+    Settings(Box<crate::screens::settings::SettingsScreen>),
+}
+
+/// As orientações que a pessoa escreve: o texto vale mais que a tela (sair dos ajustes com uma
+/// mudança não a perde); não passa de fechar a janela.
+#[derive(Default)]
+pub struct Guidance {
+    pub field: TextEdit,
+    /// O texto guardado; `None`: as do ibid (`DEFAULT_GUIDANCE`).
+    pub saved: Option<String>,
+    pub status: GuidanceStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GuidanceStatus {
+    /// Igual ao guardado.
+    #[default]
+    Same,
+    /// Mudou; ainda não guardado.
+    Changed,
+    /// O pedido de guardar ainda sem resposta.
+    Saving(Seq),
+    /// Acabou de ser guardado.
+    SavedNow,
+    /// O banco não guardou; o texto continua no campo.
+    NotSaved,
 }
 
 impl Screen {
@@ -78,6 +105,9 @@ pub struct Shell {
     /// Uma leitura foi pedida e ainda não terminou: o pedido de 15 minutos espera e "Tentar" fica
     /// desligado.
     pub host_asked: bool,
+    /// Quando chegou a última leitura do GitHub que não deu (relógio de parede): «não respondeu
+    /// às 14h20» nos ajustes.
+    pub host_failed_at: Option<DateTime<Utc>>,
     /// A altura da frase do rodapé do GitHub, medida na última vez que foi desenhada: passando
     /// de três linhas, a caixa rola e entra no Tab.
     pub host_detail_h: f32,
@@ -247,6 +277,7 @@ impl Default for Shell {
             health: ProviderHealth::Ready,
             host: HostHealth::NotYet,
             host_asked: false,
+            host_failed_at: None,
             host_detail_h: 0.0,
             stale: Vec::new(),
             retrying: None,
@@ -320,6 +351,10 @@ pub struct State {
     /// A hora do relógio de parede, para "Hoje" e "Ontem" depois de suspender; `None` nas
     /// ferramentas e testes de tela, que ficam no dia do chat.
     pub now: Option<Box<dyn Fn() -> DateTime<Utc>>>,
+    /// Os ajustes lidos e o que a pessoa faz com eles, valendo em qualquer tela.
+    pub settings: crate::screens::settings::Settings,
+    /// Põe um texto na área de transferência; os testes e as cenas trocam por um que só anota.
+    pub copy: fn(&mut rune::Tx, &str),
 }
 
 /// Depois de tantos segundos, "Organizando" vira "Ainda organizando".
@@ -352,6 +387,13 @@ pub fn start(
         page_asks: Default::default(),
         host_at: None,
         now: (!tooling).then(|| Box::new(Utc::now) as Box<dyn Fn() -> DateTime<Utc>>),
+        settings: Default::default(),
+        // Nas ferramentas (fotos, cenas), nada vai para a área de transferência.
+        copy: if tooling {
+            |_, _| {}
+        } else {
+            |tx, text| tx.copy(text)
+        },
     };
     if !tooling {
         open_chat(&mut s);

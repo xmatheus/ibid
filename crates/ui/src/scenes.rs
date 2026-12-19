@@ -80,6 +80,36 @@ pub(crate) const SCENES: &[Scene] = &[
     ("projeto-a-mao-vazio", projeto_a_mao_vazio),
     #[cfg(any(test, feature = "scenes"))]
     ("sem-projeto", sem_projeto),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes", ajustes),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-estreita", ajustes),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-nenhum-programa", ajustes_nenhum_programa),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-orientacoes-mudou", ajustes_orientacoes_mudou),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-orientacoes-guardado", ajustes_orientacoes_guardado),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-orientacoes-falhou", ajustes_orientacoes_falhou),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-sem-gh", ajustes_sem_gh),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-sem-conta", ajustes_sem_conta),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-copiado", ajustes_copiado),
+    #[cfg(any(test, feature = "scenes"))]
+    ("modelo-menu", modelo_menu),
+    #[cfg(any(test, feature = "scenes"))]
+    ("modelo-menu-organizando", modelo_menu_organizando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("modelo-sem-programa", modelo_sem_programa),
+    #[cfg(any(test, feature = "scenes"))]
+    ("primeira-abertura", primeira_abertura),
+    #[cfg(any(test, feature = "scenes"))]
+    ("primeira-abertura-nenhum", primeira_abertura_nenhum),
+    #[cfg(any(test, feature = "scenes"))]
+    ("rodape-sem-rede", rodape_sem_rede),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -622,4 +652,156 @@ fn banco_nao_abre(s: &mut State) {
         path,
         detail: "database disk image is malformed".into(),
     });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Os ajustes lidos sobre o chat de `chat`, com os programas de `claude`.
+fn com_ajustes(s: &mut State, chat: Chat, claude: bool) {
+    let wall = chat.shell.wall;
+    s.chat = chat;
+    s.settings.data = Some(crate::sample::settings_data(wall));
+    s.settings.installed = Some(crate::sample::programs(claude));
+    crate::screens::settings::landed_guidance(s);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/01`: as quatro seções, com um repositório que não respondeu.
+fn ajustes(s: &mut State) {
+    let mut chat = crate::sample::board_01().chat();
+    let wall = chat.shell.wall;
+    chat.shell.host = crate::health::HostHealth::Failed {
+        failed: vec![(
+            "cooperativa-sul/relatorios-conselho"
+                .parse()
+                .expect("repositório"),
+            ibid_core::ports::HostError::Timeout,
+        )],
+        of: 4,
+        last: Some(wall - chrono::Duration::minutes(252)),
+    };
+    chat.shell.host_failed_at = Some(wall - chrono::Duration::minutes(180));
+    com_ajustes(s, chat, true);
+    s.db = Some(crate::sample::DB_PATH.into());
+    s.screen = Screen::Settings(Box::default());
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/02`: nenhum programa que o ibid usa nesta máquina, nenhum escolhido.
+fn ajustes_nenhum_programa(s: &mut State) {
+    ajustes(s);
+    s.chat.shell.health = crate::health::ProviderHealth::NotConfigured;
+    s.settings.installed = Some(crate::sample::programs(false));
+    if let Some(d) = &mut s.settings.data {
+        d.provider = None;
+        d.model = None;
+    }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// As orientações, com o texto mudado e ainda não guardado.
+fn ajustes_orientacoes_mudou(s: &mut State) {
+    ajustes(s);
+    let g = &mut s.settings.guidance;
+    let text = format!(
+        "{}\n5. Reunião com a diretoria é sempre fato, não decisão, até alguém confirmar.",
+        ibid_core::prompt::DEFAULT_GUIDANCE
+    );
+    g.field = rune::TextEdit::new(text);
+    g.status = crate::state::GuidanceStatus::Changed;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn ajustes_orientacoes_guardado(s: &mut State) {
+    ajustes_orientacoes_mudou(s);
+    let g = &mut s.settings.guidance;
+    g.saved = Some(g.field.text.clone());
+    g.status = crate::state::GuidanceStatus::SavedNow;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn ajustes_orientacoes_falhou(s: &mut State) {
+    ajustes_orientacoes_mudou(s);
+    s.settings.guidance.status = crate::state::GuidanceStatus::NotSaved;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn ajustes_sem_gh(s: &mut State) {
+    ajustes(s);
+    s.chat.shell.host = crate::health::HostHealth::NoGh;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn ajustes_sem_conta(s: &mut State) {
+    ajustes(s);
+    s.chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::Unavailable, None);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// O comando do login copiado: o botão diz «Copiado» (por dois segundos, no app).
+fn ajustes_copiado(s: &mut State) {
+    ajustes_sem_conta(s);
+    s.settings.copied = Some(("gh-login".into(), s.chat.shell.clock + 3600.0));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `chat/09`, segunda metade: o menu de modelos aberto no campo.
+fn modelo_menu(s: &mut State) {
+    s.screen = Screen::Chat;
+    com_ajustes(s, crate::sample::board_01().chat(), true);
+    s.settings.model_menu = Some(crate::screens::settings::MenuFrom::Field);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// O menu aberto com uma nota sendo organizada: a troca vale para a próxima.
+fn modelo_menu_organizando(s: &mut State) {
+    organizando(s);
+    let chat = std::mem::take(&mut s.chat);
+    com_ajustes(s, chat, true);
+    s.settings.model_menu = Some(crate::screens::settings::MenuFrom::Field);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Sem programa escolhido: o botão diz «Escolher modelo» e o menu aponta os ajustes.
+fn modelo_sem_programa(s: &mut State) {
+    sem_modelo(s);
+    let chat = std::mem::take(&mut s.chat);
+    com_ajustes(s, chat, false);
+    if let Some(d) = &mut s.settings.data {
+        d.provider = None;
+        d.model = None;
+    }
+    s.settings.model_menu = Some(crate::screens::settings::MenuFrom::Field);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `chat/11`: o Claude Code achado e escolhido na primeira abertura.
+fn primeira_abertura(s: &mut State) {
+    vazio(s);
+    let chat = std::mem::take(&mut s.chat);
+    com_ajustes(s, chat, true);
+    s.settings.first_run = Some(crate::state::FirstRun::Chosen {
+        provider: "claude".into(),
+        model: "sonnet".into(),
+    });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `chat/11`: nenhum programa que o ibid usa nesta máquina.
+fn primeira_abertura_nenhum(s: &mut State) {
+    vazio(s);
+    let chat = std::mem::take(&mut s.chat);
+    com_ajustes(s, chat, false);
+    if let Some(d) = &mut s.settings.data {
+        d.provider = None;
+        d.model = None;
+    }
+    s.chat.shell.health = crate::health::ProviderHealth::NotConfigured;
+    s.settings.first_run = Some(crate::state::FirstRun::NoneInstalled);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// O rodapé sem rede quando issues e PRs nunca foram lidos.
+fn rodape_sem_rede(s: &mut State) {
+    sem_rede(s);
+    s.chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
 }

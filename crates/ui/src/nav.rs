@@ -16,6 +16,8 @@ pub enum Dest {
     /// A página de "Notas sem projeto".
     Inbox,
     Project(EntityId),
+    /// Os ajustes.
+    Settings,
 }
 
 /// Vai para `to`: fecha a barra lateral aberta por cima, o menu, o diálogo e a lista de `#`,
@@ -35,10 +37,14 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     let same = match (&s.screen, to) {
         (Screen::Project(p), Dest::Project(id)) => p.id == Some(id),
         (Screen::Project(p), Dest::Inbox) => p.id.is_none(),
+        (Screen::Settings(_), Dest::Settings) => true,
         _ => false,
     };
     if same {
         project::refresh(s);
+        if to == Dest::Settings {
+            crate::screens::settings::refresh(s);
+        }
         tx.focus("field", false);
         return;
     }
@@ -55,12 +61,22 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
                 .unwrap_or_default();
             Screen::Project(Box::new(ProjectScreen::new(Some(id), name)))
         }
+        Dest::Settings => Screen::Settings(Box::default()),
     };
     project::refresh(s);
+    if to == Dest::Settings {
+        crate::screens::settings::open(s);
+    }
     match to {
         Dest::ChatAt(id) => tx.focus_when_shown(format!("msg-{}", id.0), true),
         _ => tx.focus("field", false),
     }
+}
+
+/// Vai para os ajustes com o foco em `key`: o controle que resolve o que a faixa disse.
+pub fn settings_at(s: &mut State, tx: &mut Tx, key: &str) {
+    go(s, tx, Dest::Settings);
+    tx.focus_when_shown(key, true);
 }
 
 /// `Esc` da janela inteira, depois dos atalhos que já existem: o que está aberto por cima (o
@@ -73,7 +89,11 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     }
     let c = &mut s.chat;
     // Abertos por cima, com o Esc deles: o Rune os fecha e devolve o foco.
-    if c.stream.menu.is_some() || c.stream.purge.is_some() || c.shell.drawer {
+    if c.stream.menu.is_some()
+        || c.stream.purge.is_some()
+        || c.shell.drawer
+        || s.settings.model_menu.is_some()
+    {
         return false;
     }
     // Outro campo (a resposta de uma pergunta) tem o seu Esc.
@@ -90,9 +110,10 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// As teclas da janela inteira (`App::on_key_capture`): `Ctrl Z` e `Ctrl Shift Z`, depois `Esc`.
+/// As teclas da janela inteira (`App::on_key_capture`): `Ctrl Z` e `Ctrl Shift Z`, `Ctrl S` nos
+/// ajustes, depois `Esc`.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if crate::view::actions::undo_key(s, ev, tx) {
+    if crate::view::actions::undo_key(s, ev, tx) || crate::screens::settings::on_key(s, ev, tx) {
         return true;
     }
     if !ev.mods.is_empty() {
@@ -562,8 +583,7 @@ mod tests {
         );
         let msg = |id: ibid_core::ids::MessageId| format!("msg-{}", id.0);
         // Do fim da barra lateral até o campo.
-        let last_row = format!("project-{}", project_named(&rt, "notas").0);
-        tab_to(&mut rt, &last_row);
+        tab_to(&mut rt, "nav-settings");
         let mut walk = Vec::new();
         for _ in 0..60 {
             press(&mut rt, Key::Tab, Mods::default());

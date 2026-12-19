@@ -1,0 +1,171 @@
+//! Ajustes › GitHub: o ibid só lê. Sem `gh` ou sem conta, o que fazer; senão, cada repositório
+//! ligado e quando foi lido. Ligar e desligar fica no projeto.
+
+use ibid_core::ports::HostError;
+use rune::{El, col, icon, row, text};
+
+use super::super::parts::{Button, Tag, command, command_copy, tag, with_commands};
+use super::{line, section};
+use crate::health::HostHealth;
+use crate::i18n::T;
+use crate::icons;
+use crate::state::State;
+use crate::theme::{Theme, size, space, type_};
+
+/// O `gh` está instalado, mas sem conta: todos os repositórios deram "sem login".
+pub(crate) fn no_account(h: &HostHealth) -> bool {
+    matches!(h, HostHealth::Failed { failed, .. }
+        if !failed.is_empty() && failed.iter().all(|(_, e)| *e == HostError::Unavailable))
+}
+
+/// «Procurar de novo» e «Ler agora»: uma leitura do GitHub, se nenhuma está em andamento.
+fn read(s: &mut State) {
+    if let (true, Some(w)) = (s.screen.live(), &s.worker) {
+        crate::events::read_host(&mut s.chat, w);
+    }
+}
+
+pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
+    let shell = &s.chat.shell;
+    let sec = section(
+        t,
+        "settings-github",
+        tr.section_github(),
+        tr.github_intro(),
+        false,
+    );
+    let reading = shell.host_asked || shell.host == HostHealth::Reading;
+    let again = || {
+        row().mt(space::S8).child(
+            Button::new("github-look-again", tr.look_again())
+                .loading(reading)
+                .on_press(read)
+                .el(t),
+        )
+    };
+    let problem = |kind: Tag, label: &str, sentence: &str| {
+        row()
+            .key("github-state")
+            .gap(space::S8)
+            .items_start()
+            .child(tag(t, kind, "github-state-tag", label.into()))
+            .child(
+                with_commands(sentence)
+                    .key("github-state-text")
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .min_w(0.0)
+                    .shrink()
+                    .wrap(),
+            )
+    };
+    if shell.host == HostHealth::NoGh {
+        return sec
+            .child(problem(Tag::Neutral, tr.no_gh_tag(), tr.no_gh_settings()))
+            .child(again());
+    }
+    if no_account(&shell.host) {
+        let copied = s.settings.copied.as_ref().map(|(k, _)| k.as_str());
+        return sec
+            .child(problem(
+                Tag::Warn,
+                tr.no_account_tag(),
+                tr.no_account_settings(),
+            ))
+            .child(col().mt(space::S8).child(command_copy(
+                t,
+                tr,
+                copied,
+                "gh-login",
+                "gh auth login",
+            )))
+            .child(again());
+    }
+    let through = line(t, "github-through", Some(tr.read_through())).child(command(
+        t,
+        "github-through-gh",
+        "gh",
+    ));
+    let head = line(t, "github-repos", Some(tr.repositories()))
+        .child(rune::el().grow(1.0))
+        .child(
+            Button::new("github-read", tr.read_now())
+                .loading(reading)
+                .on_press(read)
+                .el(t),
+        );
+    let repos = s.settings.data.as_ref().map_or(&[][..], |d| &d.repos[..]);
+    let mut sec = sec.child(through).child(head);
+    if repos.is_empty() && s.settings.data.is_some() {
+        return sec.child(
+            text(tr.no_repos_linked())
+                .key("github-none")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .wrap(),
+        );
+    }
+    let tz = shell.tz;
+    let today = shell.wall.with_timezone(&tz).date_naive();
+    let at =
+        |d: chrono::DateTime<chrono::Utc>| tr.read_at(d.with_timezone(&tz).naive_local(), today);
+    for (i, (repo, last)) in repos.iter().enumerate() {
+        let failed = match &shell.host {
+            HostHealth::Failed { failed, .. } => failed.iter().any(|(r, _)| r == repo),
+            _ => false,
+        };
+        let (meta, ink) = if shell.host == HostHealth::Reading {
+            (tr.repo_reading().to_owned(), t.text_muted)
+        } else if failed {
+            let when = shell.host_failed_at.map(at).unwrap_or_default();
+            let last = last.map(at);
+            (tr.repo_failed(&when, last.as_deref()), t.danger_text)
+        } else {
+            match last {
+                Some(l) => {
+                    let on = tr.date(l.with_timezone(&tz).date_naive(), today);
+                    (
+                        tr.repo_read((shell.wall - *l).num_minutes().max(0), &on),
+                        t.text_muted,
+                    )
+                }
+                None => (tr.repo_never().to_owned(), t.text_muted),
+            }
+        };
+        sec = sec.child(
+            row()
+                .key(format!("repo-{i}"))
+                .w_full()
+                .min_h(size::ROW)
+                .py(space::S4)
+                .gap(space::S8)
+                .items_start()
+                .child(
+                    row()
+                        .h(type_::BODY.line_height)
+                        .items_center()
+                        .child(icon(&icons::BOOK, size::ICON).color(t.text_muted)),
+                )
+                .child(
+                    text(repo.to_string())
+                        .key(format!("repo-{i}-name"))
+                        .font(type_::MONO)
+                        .color(t.text)
+                        .mt(space::S4)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                )
+                .child(
+                    text(meta)
+                        .key(format!("repo-{i}-meta"))
+                        .font(type_::SMALL)
+                        .color(ink)
+                        .mt(space::S4)
+                        .max_w(size::CONTENT * 0.4)
+                        .wrap(),
+                ),
+        );
+    }
+    sec
+}

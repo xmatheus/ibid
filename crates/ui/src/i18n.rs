@@ -349,13 +349,7 @@ impl T {
     /// O rodapé do cartão: "Sonnet via Claude Code". Nomes de produto, iguais nos dois idiomas;
     /// um modelo que não é da família do Claude aparece como foi gravado.
     pub fn via(&self, provider: &str, model: &str) -> String {
-        let model = match model {
-            "sonnet" => "Sonnet",
-            "opus" => "Opus",
-            "haiku" => "Haiku",
-            other => other,
-        };
-        format!("{model} via {}", provider_name(provider))
+        format!("{} via {}", self.model_name(model), provider_name(provider))
     }
 
     /// "Concluída em 18/12" / "Completed on Dec 18": o item que outro concluiu.
@@ -674,35 +668,7 @@ impl T {
     /// só "ler": nada sugere que o ibid escreve lá.
     /// `projects`: os projetos a que o repositório está ligado, para os comandos de renomear
     /// (sem eles, `<projeto>`).
-    pub fn host_sentence(&self, repos: &str, e: &HostError, projects: &[&str]) -> String {
-        // Os comandos de cada projeto, com o nome entre aspas se tiver espaço.
-        let commands = |verb: &str, repo: &str| {
-            let quoted = |p: &str| {
-                if p.contains(char::is_whitespace) {
-                    format!("\"{p}\"")
-                } else {
-                    p.to_owned()
-                }
-            };
-            let placeholder = [match self.0 {
-                Lang::Pt => "<projeto>",
-                Lang::En => "<project>",
-            }];
-            let names: Vec<String> = if projects.is_empty() {
-                placeholder.iter().map(|p| (*p).to_owned()).collect()
-            } else {
-                projects.iter().map(|p| quoted(p)).collect()
-            };
-            let and = match self.0 {
-                Lang::Pt => " e ",
-                Lang::En => " and ",
-            };
-            names
-                .iter()
-                .map(|p| format!("`ibid github {verb} {p} {repo}`"))
-                .collect::<Vec<_>>()
-                .join(and)
-        };
+    pub fn host_sentence(&self, repos: &str, e: &HostError) -> String {
         const RETRY_PT: &str = "Tente de novo; se continuar, rode `gh auth status`.";
         const RETRY_EN: &str = "Try again; if it keeps happening, run `gh auth status`.";
         let why = match (self.0, e) {
@@ -723,10 +689,9 @@ impl T {
                 "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde."
                     .to_owned()
             }
+            // Sem comando do ibid: ligar e desligar repositórios é coisa da janela.
             (Lang::Pt, HostError::Renamed { now }) => format!(
-                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com {} e ligue o novo com {}.",
-                commands("unlink", repos),
-                commands("link", now)
+                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo e ligue o novo."
             ),
             (Lang::Pt, HostError::BadResponse) => "a resposta do gh não pôde ser lida. Tente de novo; se continuar, confira a versão com `gh --version`.".to_owned(),
             (Lang::Pt, HostError::Failed(t)) if t.trim().is_empty() => {
@@ -752,9 +717,7 @@ impl T {
                 "GitHub is limiting reads for now. Try again later.".to_owned()
             }
             (Lang::En, HostError::Renamed { now }) => format!(
-                "GitHub responded with another repository ({now}): it was probably renamed. Unlink the old name with {} and link the new one with {}.",
-                commands("unlink", repos),
-                commands("link", now)
+                "GitHub responded with another repository ({now}): it was probably renamed. Unlink the old name and link the new one."
             ),
             (Lang::En, HostError::BadResponse) => "the response from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
             (Lang::En, HostError::Failed(t)) if t.trim().is_empty() => {
@@ -772,12 +735,7 @@ impl T {
 
     /// As frases dos repositórios que não deram: uma por motivo, na ordem da leitura, com os
     /// repositórios daquele motivo juntos.
-    /// `linked`: cada repositório ligado com o nome de um projeto (`MentionSource::linked`).
-    pub fn host_sentences(
-        &self,
-        failed: &[(RepoRef, HostError)],
-        linked: &[(RepoRef, String)],
-    ) -> String {
+    pub fn host_sentences(&self, failed: &[(RepoRef, HostError)]) -> String {
         let mut groups: Vec<(&HostError, Vec<String>)> = Vec::new();
         for (repo, e) in failed {
             match groups.iter_mut().find(|(g, _)| *g == e) {
@@ -792,19 +750,13 @@ impl T {
         groups
             .into_iter()
             .map(|(e, mut repos)| {
-                // Só a frase de renomear usa os projetos, e ela é sempre de um repositório só.
-                let projects: Vec<&str> = linked
-                    .iter()
-                    .filter(|(r, _)| r.to_string() == repos[0])
-                    .map(|(_, p)| p.as_str())
-                    .collect();
                 let last = repos.pop().unwrap_or_default();
                 let joined = if repos.is_empty() {
                     last
                 } else {
                     format!("{}{and}{last}", repos.join(", "))
                 };
-                self.host_sentence(&joined, e, &projects)
+                self.host_sentence(&joined, e)
             })
             .collect::<Vec<_>>()
             .join(" ")
@@ -866,13 +818,8 @@ impl T {
 
     /// A nota da lista de `#` quando a última leitura não deu: as frases inteiras e, se houve,
     /// a última leitura (`when`, de `read_at`).
-    pub fn host_note(
-        &self,
-        failed: &[(RepoRef, HostError)],
-        linked: &[(RepoRef, String)],
-        when: Option<String>,
-    ) -> String {
-        let why = self.host_sentences(failed, linked);
+    pub fn host_note(&self, failed: &[(RepoRef, HostError)], when: Option<String>) -> String {
+        let why = self.host_sentences(failed);
         match (self.0, when) {
             (Lang::Pt, Some(w)) => format!("{why} Lidos pela última vez {w}."),
             (Lang::En, Some(w)) => format!("{why} Last read {w}."),
@@ -1021,6 +968,7 @@ macro_rules! strings {
 }
 
 mod project;
+mod settings;
 
 /// Uma crase escrita pelo `gh`, não pelo ibid: `parts::with_commands` a mostra como veio, sem
 /// abrir um comando. Só dentro das frases da leitura do GitHub.
@@ -1160,11 +1108,7 @@ strings! {
     no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
     no_repos_items: "Sem issues e PRs: nenhum repositório ligado a um projeto.", "No issues or PRs: no repository is linked to a project.";
     banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are saved, not organized.";
-    configure_hint: "Para configurar, rode no terminal:", "To set one up, run in a terminal:";
-    configure_command: "ibid config provider claude", "ibid config provider claude";
     banner_no_answer: "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not respond. Your notes are saved and get organized when it responds again.";
-    login_hint: "Para entrar, rode no terminal", "To log in, run in a terminal";
-    login_then: "e, dentro dele,", "and, inside it,";
     banner_offline: "Sem rede. Suas notas ficam guardadas e são organizadas quando a rede voltar.", "No network. Your notes are saved and get organized when the network comes back.";
     try_now: "Tentar agora", "Try now";
     meta_sep: " · ", " · ";
@@ -1193,7 +1137,8 @@ mod tests {
         "list_sep",
         "removed_sign",
         "added_sign",
-        "configure_command",
+        "section_github",
+        "ctrl_s",
     ];
 
     const FORBIDDEN: &[&str] = &[
@@ -1252,7 +1197,7 @@ mod tests {
 
     #[test]
     fn every_text_exists_in_both_languages_and_differs_unless_listed() {
-        for (name, pt, en) in ALL.iter().chain(project::ALL) {
+        for (name, pt, en) in ALL.iter().chain(project::ALL).chain(settings::ALL) {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),
                 "{name} vazio"
@@ -1266,7 +1211,10 @@ mod tests {
         assert!(pt.ends_with("/tmp/ação") && en.ends_with("/tmp/ação") && pt != en);
         for name in SAME {
             assert!(
-                ALL.iter().any(|(n, _, _)| n == name),
+                ALL.iter()
+                    .chain(project::ALL)
+                    .chain(settings::ALL)
+                    .any(|(n, _, _)| n == name),
                 "SAME cita {name}, que não existe"
             );
         }
@@ -1580,20 +1528,36 @@ mod tests {
             ];
             for e in &errors {
                 add("host_sentence", &|t| {
-                    t.host_sentence("cooperativa-sul/site", e, &["notas"])
+                    t.host_sentence("cooperativa-sul/site", e)
                 });
                 let failed = [(repo.clone(), e.clone())];
                 add("host_label", &|t| t.host_label(&failed, 2));
-                add("host_note", &|t| t.host_note(&failed, &[], None));
+                add("host_note", &|t| t.host_note(&failed, None));
             }
             add("host_more", &|t| t.host_more(2));
             for m in [0, 5, 90, 3000] {
                 add("host_read", &|t| t.host_read(m, "ontem"));
+                add("repo_read", &|t| t.repo_read(m, "ontem"));
             }
+            add("installed_v", &|t| {
+                t.installed_v(Some("2.1.4 (Claude Code)"))
+            });
+            add("installed_v", &|t| t.installed_v(None));
+            add("repo_failed", &|t| {
+                t.repo_failed("às 14h20", Some("às 13h08"))
+            });
+            add("repo_failed", &|t| t.repo_failed("às 14h20", None));
+            for b in [0, 4_404_019, 50_331_648] {
+                add("db_size", &|t| t.db_size(b));
+            }
+            add("switch_note", &|t| t.switch_note("sonnet"));
+            add("first_chosen", &|t| t.first_chosen("claude", "sonnet"));
+            add("no_network_read_at", &|t| t.no_network_read_at("às 14h18"));
         }
         let fixed = ALL
             .iter()
             .chain(project::ALL)
+            .chain(settings::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
             let lower = pt.to_lowercase();
@@ -1606,9 +1570,36 @@ mod tests {
             }
             for text in [&pt, &en] {
                 assert!(!text.contains('!'), "{name}: sem exclamação: «{text}»");
+                // Nada da janela manda a pessoa ao terminal para mexer no ibid: os ajustes
+                // ficam na própria janela.
+                for sub in IBID_SUBCOMMANDS {
+                    assert!(
+                        !text.contains(&format!("ibid {sub}")),
+                        "{name}: comando do ibid na janela: «{text}»"
+                    );
+                }
             }
         }
     }
+
+    /// Os comandos da linha de comando `ibid` (crates/cli).
+    const IBID_SUBCOMMANDS: &[&str] = &[
+        "project",
+        "note",
+        "log",
+        "retry",
+        "undo",
+        "redo",
+        "answer",
+        "dismiss",
+        "show",
+        "search",
+        "purge",
+        "providers",
+        "config",
+        "github",
+        "repos",
+    ];
 
     #[test]
     fn no_other_source_file_uses_the_forbidden_words() {
@@ -1714,9 +1705,9 @@ mod tests {
                 .flat_map(|e| {
                     let failed = [(repo.clone(), e.clone())];
                     [
-                        tr.host_sentences(&failed, &[]),
+                        tr.host_sentences(&failed),
                         tr.host_label(&failed, 1),
-                        tr.host_note(&failed, &[], Some("às 14h18".into())),
+                        tr.host_note(&failed, Some("às 14h18".into())),
                         tr.host_more(2),
                     ]
                 })
@@ -1746,11 +1737,11 @@ mod tests {
             "Issues e PRs lidos em 17/12"
         );
         assert_eq!(
-            tr.host_note(&offline, &[], Some("às 14h18".into())),
+            tr.host_note(&offline, Some("às 14h18".into())),
             "Não foi possível ler cooperativa-sul/site: o GitHub não respondeu. Confira a internet e tente de novo. Lidos pela última vez às 14h18."
         );
         assert_eq!(
-            tr.host_sentences(&[(repo.clone(), HostError::CannotRun)], &[]),
+            tr.host_sentences(&[(repo.clone(), HostError::CannotRun)]),
             "Não foi possível ler cooperativa-sul/site: o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
         );
         let other: RepoRef = "cooperativa-sul/api".parse().unwrap();
@@ -1761,7 +1752,7 @@ mod tests {
             (third, HostError::Offline),
         ];
         assert_eq!(
-            tr.host_sentences(&mixed, &[]),
+            tr.host_sentences(&mixed),
             "Não foi possível ler cooperativa-sul/site e cooperativa-sul/app: o GitHub não respondeu. Confira a internet e tente de novo. Não foi possível ler cooperativa-sul/api: o gh está sem login. Rode `gh auth login` e tente de novo."
         );
         assert_eq!(tr.host_label(&mixed, 3), "Issues e PRs não lidos");
@@ -1769,25 +1760,16 @@ mod tests {
         assert_eq!(tr.host_more(1), "e mais 1 repositório");
         assert_eq!(T(Lang::En).host_more(2), "and 2 more repositories");
         assert_eq!(T(Lang::En).host_more(1), "and 1 more repository");
-        // O nome antigo ligado a dois projetos: os comandos com o nome de cada um, nunca
-        // `<projeto>`.
+        // Renomeado: o que fazer, sem comando do ibid (ligar e desligar é coisa da janela).
         let renamed = [(
             repo.clone(),
             HostError::Renamed {
                 now: "cooperativa-sul/site-novo".into(),
             },
         )];
-        let linked = [
-            (repo.clone(), "notas".to_owned()),
-            (
-                "cooperativa-sul/outro".parse().unwrap(),
-                "migração".to_owned(),
-            ),
-            (repo.clone(), "água viva".to_owned()),
-        ];
         assert_eq!(
-            tr.host_sentences(&renamed, &linked),
-            "Não foi possível ler cooperativa-sul/site: o GitHub respondeu com outro repositório (cooperativa-sul/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink notas cooperativa-sul/site` e `ibid github unlink \"água viva\" cooperativa-sul/site` e ligue o novo com `ibid github link notas cooperativa-sul/site-novo` e `ibid github link \"água viva\" cooperativa-sul/site-novo`."
+            tr.host_sentences(&renamed),
+            "Não foi possível ler cooperativa-sul/site: o GitHub respondeu com outro repositório (cooperativa-sul/site-novo): ele deve ter mudado de nome. Desligue o nome antigo e ligue o novo."
         );
         assert_eq!(
             tr.host_label(&[(other, HostError::RateLimited)], 3),

@@ -148,3 +148,14 @@ pub static BRAND_DOT: Icon = Icon {
     view: 89.0,
     body: r#"<circle cx="44.5" cy="14" r="4" fill="currentColor"/>"#,
 };
+// O ok de «Guardado agora» e o «atual» dos menus.
+icon16!(CHECK, "ibid-check", r#"<path d="m3.5 8.5 3 3 6-7""#);
+// A linha «Abrir ajustes» do menu de modelo.
+icon16!(ARROW, "ibid-arrow", r#"<path d="M4 8h8M9 5l3 3-3 3""#);
+// «Copiar» de um bloco de comando: duas folhas.
+icon16!(
+    COPY,
+    "ibid-copy",
+    r#"<rect x="5.5" y="5.5" width="8" height="8" rx="1.5""#,
+    r#"<path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2""#
+);

@@ -168,7 +168,13 @@ pub(crate) fn created(c: &mut Chat, offer: &Offer) {
 
 /// `.popup.is-floating`: 320 de largura, acima do cursor, a lista rolando depois de 272.
 /// `at`: onde a lista se apoia, no x do cursor e na borda de cima do campo.
-pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4]) -> El {
+/// `copied`: o bloco de comando copiado agora (`Settings::copied`).
+pub(crate) fn view(
+    chat: &Chat,
+    p: &PopupState,
+    (t, tr, copied): (&Theme, &T, Option<&str>),
+    at: [f32; 4],
+) -> El {
     let all = rows(&p.offers);
     let selected = p.selected.min(all.len().saturating_sub(1));
     let o = &p.offers;
@@ -297,7 +303,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
                 .date_naive();
             let when =
                 last.map(|l| tr.read_at(l.with_timezone(&chat.shell.tz).naive_local(), today));
-            Some(tr.host_note(failed, &chat.composer.source.linked, when))
+            Some(tr.host_note(failed, when))
         }
         HostHealth::NoGh => Some(tr.no_gh_items().to_owned()),
         HostHealth::NoRepos => Some(tr.no_repos_items().to_owned()),
@@ -327,6 +333,12 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
                                 c.composer.popup_note_h = r[3];
                             }
                         }),
+                )
+                // Os comandos que rodam fora do ibid, cada um num bloco para copiar.
+                .children(
+                    super::parts::command_copies(t, tr, copied, "popup-host-cmd", &note)
+                        .into_iter()
+                        .map(|c| c.mx(space::S8).mb(space::S8)),
                 ),
         );
     }
