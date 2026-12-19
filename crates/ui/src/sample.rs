@@ -632,6 +632,41 @@ pub fn failed_read(
     }
 }
 
+/// A leitura do GitHub com os `n` primeiros de três repositórios renomeados
+/// (`cooperativa-sul/site-institucional-um`, `-dois`, `-tres`), cada um ligado a `notas`; e as
+/// ligações, para `MentionSource::linked`.
+pub fn renamed(
+    n: usize,
+) -> (
+    crate::health::HostHealth,
+    Vec<(ibid_core::host::RepoRef, String)>,
+) {
+    let repos: Vec<ibid_core::host::RepoRef> = ["um", "dois", "tres"][..n]
+        .iter()
+        .map(|r| {
+            format!("cooperativa-sul/site-institucional-{r}")
+                .parse()
+                .expect("repositório de exemplo")
+        })
+        .collect();
+    let failed = repos
+        .iter()
+        .map(|r| {
+            let now = format!("{r}-novo");
+            (r.clone(), ibid_core::ports::HostError::Renamed { now })
+        })
+        .collect();
+    let host = crate::health::HostHealth::Failed {
+        failed,
+        of: n,
+        last: None,
+    };
+    (
+        host,
+        repos.into_iter().map(|r| (r, "notas".into())).collect(),
+    )
+}
+
 pub fn offline() -> Chat {
     let n = Notes::new();
     for p in ["notas", "api"] {

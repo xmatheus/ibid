@@ -521,6 +521,16 @@ mod tests {
     }
 
     fn popup_on(typed: &str, host: HostHealth) -> rune::Runtime<crate::state::State> {
+        popup_sized(typed, host, vec![], (1280.0, 800.0))
+    }
+
+    /// `popup_on` numa janela de `size`, com mais ligações repositório→projeto.
+    fn popup_sized(
+        typed: &str,
+        host: HostHealth,
+        linked: Vec<(ibid_core::host::RepoRef, String)>,
+        size: (f32, f32),
+    ) -> rune::Runtime<crate::state::State> {
         let mut chat = board_01().chat();
         chat.source = crate::sample::mentions();
         chat.field = rune::TextEdit::new(typed).rich();
@@ -528,8 +538,69 @@ mod tests {
         chat.field.focused = true;
         chat.host = host;
         chat.wall = at("2026-12-18T17:20:00Z");
+        chat.source.linked.extend(linked);
         crate::view::composer::sync_popup(&mut chat, None);
-        chat_rt(chat)
+        crate::testing::rt_sized(
+            crate::testing::state(crate::state::Screen::Chat(Box::new(chat))),
+            size,
+            false,
+        )
+    }
+
+    /// Board 07 com um, dois e três repositórios renomeados: a nota tem todas as frases, mas
+    /// para numa altura e rola (Page Down, com o foco no campo); a lista guarda três linhas, e
+    /// nada passa da lista nem cobre o campo.
+    #[test]
+    fn renamed_repositories_never_squeeze_the_hash_list_or_cover_the_field() {
+        use crate::theme::size;
+        for window in [(1280.0, 800.0), size::MIN_WINDOW] {
+            for n in 1..=3 {
+                let (host, linked) = crate::sample::renamed(n);
+                let rt = popup_sized("rever o #", host, linked, window);
+                let at = format!("{window:?}, {n} renomeados");
+                let list = el(&rt, "popup-list").rect;
+                assert!(list[3] >= 3.0 * size::ROW - 0.5, "{at}: lista {list:?}");
+                let popup = el(&rt, "popup").rect;
+                let field = el(&rt, "field").rect;
+                assert!(popup[1] + popup[3] <= field[1] + 0.5, "{at}: sobre o campo");
+                assert!(popup[1] >= -0.5, "{at}: acima da janela");
+                let note = el(&rt, "popup-host-notes");
+                assert!(note.visible[3] > 0.0, "{at}: a nota some");
+                assert!(
+                    note.rect[3] <= 3.0 * size::ROW + 0.5,
+                    "{at}: a nota tem teto"
+                );
+                assert!(
+                    note.visible[1] + note.visible[3] <= popup[1] + popup[3] + 0.5,
+                    "{at}: a nota passa da lista"
+                );
+                let all = text_of(&rt, "popup-host-note");
+                assert!(all.contains("site-institucional-um"), "{at}: {all}");
+                if n == 3 {
+                    assert!(
+                        all.contains("site-institucional-tres"),
+                        "{at}: todas: {all}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn page_down_in_the_field_scrolls_the_long_github_note_of_the_hash_list() {
+        let (host, linked) = crate::sample::renamed(3);
+        let mut rt = popup_sized("rever o #", host, linked, crate::theme::size::MIN_WINDOW);
+        let before = el(&rt, "popup-host-note").rect[1];
+        crate::testing::press(&mut rt, rune::Key::PageDown, rune::Mods::default());
+        assert!(
+            el(&rt, "popup-host-note").rect[1] < before - 0.5,
+            "a nota rolou"
+        );
+        assert!(
+            crate::testing::chat_of(&rt).field.focused,
+            "o foco fica no campo"
+        );
+        assert!(rt.find("popup").is_some(), "a lista continua aberta");
     }
 
     #[test]

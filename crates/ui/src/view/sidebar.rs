@@ -276,15 +276,20 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
             line = line.child(r);
         }
         let hint = |e: El| e.font(type_::HINT).color(t.text_muted);
+        // A caixa entra no Tab: as setas e o Page Down rolam a frase. "E mais" fica fora dela,
+        // sempre à mostra.
         let details = col()
             .key("host-details")
             .max_h(h / 3.0)
             .min_h(0.0)
             .scroll(rune::ScrollSpec::default())
+            .focusable(true)
             .px(space::S8)
-            .child(hint(with_commands(&detail).key("host-detail")))
-            .children(more.map(|m| hint(text(m).key("host-more").wrap())));
-        col().child(line).child(details)
+            .child(hint(with_commands(&detail).key("host-detail")));
+        col()
+            .child(line)
+            .child(details)
+            .children(more.map(|m| hint(text(m).key("host-more").wrap()).px(space::S8)))
     };
     let shown = match &chat.host {
         HostHealth::NotYet | HostHealth::NoGh | HostHealth::NoRepos => return foot,
@@ -610,8 +615,26 @@ mod tests {
                 "só a primeira frase, inteira"
             );
             assert_eq!(text_of(&rt, "host-more"), "e mais 2 repositórios");
-            let shown = el(&rt, "host-details").rect;
+            let details = el(&rt, "host-details");
+            let shown = details.rect;
             assert!(shown[3] <= size.1 / 3.0 + 0.5, "{size:?}: {shown:?}");
+            assert!(
+                details.visible[3] >= 2.0 * crate::theme::type_::HINT.line_height - 0.5,
+                "{size:?}: a frase aparece, ao menos duas linhas: {:?}",
+                details.visible
+            );
+            assert!(details.focusable, "{size:?}: o teclado rola a frase");
+            let more = el(&rt, "host-more");
+            assert!(
+                more.rect[1] >= shown[1] + shown[3] - 0.5,
+                "{size:?}: «e mais» fora da caixa que rola"
+            );
+            assert!(
+                (more.visible[3] - more.rect[3]).abs() < 0.5 && more.rect[3] > 0.0,
+                "{size:?}: «e mais» inteiro à mostra: {:?} de {:?}",
+                more.visible,
+                more.rect
+            );
             for e in rt.elements() {
                 assert!(
                     e.visible[3] <= 0.0 || e.visible[1] + e.visible[3] <= size.1 + 0.5,

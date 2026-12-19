@@ -41,6 +41,17 @@ pub(crate) fn shown(chat: &Chat) -> Option<&PopupState> {
         .then_some(p)
 }
 
+/// A caixa da nota do GitHub embaixo da lista de `#`.
+const NOTE: &str = "popup-host-notes";
+
+/// A leitura do GitHub tem uma nota para a lista de `#`.
+fn host_note(h: &HostHealth) -> bool {
+    !matches!(
+        h,
+        HostHealth::NotYet | HostHealth::Reading | HostHealth::Read { .. }
+    )
+}
+
 /// As teclas do campo com a lista à mostra; sem ela, seguem para o campo.
 pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     with_field(s, |c, w| {
@@ -60,6 +71,10 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             Key::Enter | Key::Tab if !ev.mods.shift => {
                 pick(c, w, selected);
+                return true;
+            }
+            Key::PageDown | Key::PageUp if p.at.sigil == '#' && host_note(&c.host) => {
+                tx.scroll_page(NOTE, if ev.key == Key::PageDown { 1 } else { -1 });
                 return true;
             }
             _ => return false,
@@ -152,7 +167,8 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
     let mut list = col()
         .key("popup-list")
         .w_full()
-        .min_h(0.0)
+        // Três linhas sempre; a nota do GitHub encolhe antes.
+        .min_h((3.0 * size::ROW).min(size::ROW * all.len() as f32))
         .shrink()
         .max_h(size::POPUP_LIST)
         .scroll(ScrollSpec {
@@ -270,13 +286,23 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
         HostHealth::NotYet | HostHealth::Reading | HostHealth::Read { .. } => None,
     };
     if let Some(note) = note {
+        // Todas as frases (a barra lateral mostra só a primeira), até três linhas da lista; o
+        // resto rola, com a roda ou com Page Up e Page Down no campo, que guarda o foco.
         list_and_note = list_and_note.child(
-            super::parts::with_commands(&note)
-                .key("popup-host-note")
-                .font(type_::SMALL)
-                .color(t.text_muted)
-                .wrap()
-                .padding(space::S8),
+            col()
+                .key(NOTE)
+                .max_h(3.0 * size::ROW)
+                .min_h(0.0)
+                .shrink()
+                .scroll(ScrollSpec::default())
+                .child(
+                    super::parts::with_commands(&note)
+                        .key("popup-host-note")
+                        .font(type_::SMALL)
+                        .color(t.text_muted)
+                        .wrap()
+                        .padding(space::S8),
+                ),
         );
     }
     col()
