@@ -13,7 +13,6 @@ use ibid_core::ids::DeviceId;
 use ibid_core::ports::StoreError;
 use rusqlite::{Connection, TransactionBehavior};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -23,6 +22,8 @@ const SCHEMA_VERSION: i64 = 1;
 const BUSY: Duration = Duration::from_secs(5);
 /// Checkpoint feito no caminho de uma escrita: não segura a store esperando um leitor.
 const QUICK: Duration = Duration::from_millis(100);
+/// Intervalo mínimo entre tentativas de um checkpoint devido: cada uma custa até `QUICK`.
+const RETRY: Duration = Duration::from_secs(1);
 
 pub struct SqliteStore {
     conn: Mutex<Connection>,
@@ -30,8 +31,9 @@ pub struct SqliteStore {
     files: PathBuf,
     /// Pasta temporária de `in_memory`: apagada no drop.
     owns_files: bool,
-    /// Um purge não conseguiu zerar o -wal (havia leitor); a próxima escrita tenta de novo.
-    checkpoint_owed: AtomicBool,
+    /// Um purge não conseguiu zerar o -wal (havia leitor): quando foi a última tentativa.
+    /// Só é lido e escrito com a conexão travada.
+    checkpoint_owed: Mutex<Option<Instant>>,
 }
 
 impl SqliteStore {
@@ -90,14 +92,15 @@ impl SqliteStore {
             exists(&tx, "SELECT 1 FROM attachments WHERE sha256 = ?1", [name]).map_err(|E(e)| e)
         })?;
         tx.commit()?;
-        // Restos de um purge anterior (checkpoint que ficou devendo) saem do -wal aqui.
-        let owed = !checkpoint(&conn, BUSY);
+        // Restos de um purge anterior (checkpoint que ficou devendo) saem do -wal aqui; com um
+        // leitor de outra conexão, não espera: fica devendo para as próximas escritas.
+        let owed = (!checkpoint(&conn, QUICK)).then(Instant::now);
         Ok(Self {
             conn: Mutex::new(conn),
             device,
             files,
             owns_files: in_memory,
-            checkpoint_owed: AtomicBool::new(owed),
+            checkpoint_owed: Mutex::new(owed),
         })
     }
 
@@ -125,7 +128,7 @@ impl SqliteStore {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let out = f(&tx)?;
             tx.commit()?;
-            if self.checkpoint_owed.load(Ordering::Relaxed) {
+            if self.owed().is_some_and(|last| last.elapsed() >= RETRY) {
                 self.settle_wal(c);
             }
             Ok(out)
@@ -134,8 +137,18 @@ impl SqliteStore {
 
     /// Tenta zerar o -wal sem esperar muito; se não deu, fica devendo para a próxima escrita.
     fn settle_wal(&self, c: &Connection) {
-        self.checkpoint_owed
-            .store(!checkpoint(c, QUICK), Ordering::Relaxed);
+        let owed = (!checkpoint(c, QUICK)).then(Instant::now);
+        *self
+            .checkpoint_owed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = owed;
+    }
+
+    fn owed(&self) -> Option<Instant> {
+        *self
+            .checkpoint_owed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 }
 

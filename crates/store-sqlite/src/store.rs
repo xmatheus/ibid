@@ -181,7 +181,12 @@ impl Store for SqliteStore {
             for e in &b.new_entities {
                 taken = taken || entity_taken(c, e)?;
             }
-            if !allowed || foreign || taken {
+            // Entidade nova que nenhum item do lote cita não tem razão de existir.
+            let uncited = b
+                .new_entities
+                .iter()
+                .any(|e| !b.claims.iter().any(|x| x.entities.contains(&e.id)));
+            if !allowed || foreign || uncited || taken {
                 return Err(StoreError::Conflict.into());
             }
             check_retractions(c, &b.retractions, Some(b))?;
@@ -642,6 +647,8 @@ impl Store for SqliteStore {
                 }
                 c.execute("DELETE FROM claims WHERE message_id = ?1", [id.0])?;
                 let (person, topic) = (word(&EntityKind::Person)?, word(&EntityKind::Topic)?);
+                let mut cited: Vec<Uuid> = cited.into_iter().collect();
+                cited.sort();
                 for e in &cited {
                     let alone = exists(
                         c,
@@ -650,11 +657,7 @@ impl Store for SqliteStore {
                         params![e, person, topic],
                     )?;
                     if alone {
-                        c.execute(
-                            "DELETE FROM entity_merges WHERE from_id = ?1 OR into_id = ?1",
-                            [e],
-                        )?;
-                        c.execute("DELETE FROM entities WHERE id = ?1", [e])?;
+                        drop_entity(c, self.device, EntityId(*e))?;
                     }
                 }
                 let questions = "SELECT id FROM questions WHERE message_id = ?1";

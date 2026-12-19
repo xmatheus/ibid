@@ -462,11 +462,22 @@ fn a_purged_message_leaves_no_trace_on_disk() {
     ];
     let s = SqliteStore::open(&path).unwrap();
     let gone = block_on(async {
+        // Pedrinho fica (citado por outra mensagem) e foi fundido em Quetzalbina, que some:
+        // a fusão é refeita sem deixar o nome dela no arquivo.
+        let pedrinho = Entity {
+            id: EntityId::new(t("2026-12-18T14:00:00Z")),
+            kind: EntityKind::Person,
+            name: "Pedrinho".into(),
+        };
+        s.add_entity(&pedrinho).await.unwrap();
         let keep = msg(&s, "banco novo", "2026-12-18T14:01:00Z", vec![]);
         s.add_message(&keep, &[]).await.unwrap();
-        s.commit_batch(&batch(&keep, vec![claim(&s, &keep, "banco novo", vec![])]))
-            .await
-            .unwrap();
+        s.commit_batch(&batch(
+            &keep,
+            vec![claim(&s, &keep, "banco novo", vec![pedrinho.id])],
+        ))
+        .await
+        .unwrap();
         let a = png("marcasha9137");
         let m = msg(
             &s,
@@ -484,8 +495,11 @@ fn a_purged_message_leaves_no_trace_on_disk() {
         };
         let c = claim(&s, &m, "Xilofônicoqz da Wumbração", vec![person.id]);
         let mut b = batch(&m, vec![c]);
-        b.new_entities = vec![person];
+        b.new_entities = vec![person.clone()];
         s.commit_batch(&b).await.unwrap();
+        s.merge_entities(pedrinho.id, person.id, t("2026-12-18T14:02:30Z"))
+            .await
+            .unwrap();
         s.set_message_state(m.id, MessageState::Structured, t("2026-12-18T14:03:00Z"))
             .await
             .unwrap();
@@ -500,6 +514,7 @@ fn a_purged_message_leaves_no_trace_on_disk() {
             .await
             .unwrap();
         assert_eq!(s.search_text("xilofonicoqz", 10).await, Ok(vec![]));
+        assert_eq!(s.entities(EntityKind::Person).await.map(|v| v.len()), Ok(1));
         m.id
     });
     assert_no_trace(&path, &markers, "aberto");
@@ -693,7 +708,8 @@ fn a_reader_does_not_stall_purge_and_the_owed_checkpoint_runs_later() {
     assert!(took.as_millis() < 1000, "purge levou {took:?}");
     reader.execute_batch("COMMIT").unwrap();
     drop(reader);
-    // A próxima escrita paga o checkpoint devido.
+    // A próxima escrita, passado o intervalo mínimo de 1 s entre tentativas, paga o checkpoint devido.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     block_on(s.set_setting("tema", "escuro", t("2026-12-18T15:01:00Z"))).unwrap();
     assert_no_trace(&path, &markers, "depois da escrita seguinte");
 }
@@ -731,4 +747,71 @@ fn claims_of_entity_follows_more_than_five_hundred_merges() {
         s.commit_batch(&batch(&m, claims.clone())).await.unwrap();
         assert_eq!(s.claims_of_entity(target.id).await, Ok(claims));
     });
+}
+
+/// Purge com um leitor aberto: o checkpoint fica devendo. Devolve o caminho e as marcas.
+fn owed_purge(dir: &Path) -> (std::path::PathBuf, SqliteStore, rusqlite::Connection) {
+    let path = dir.join("ibid.db");
+    let s = SqliteStore::open(&path).unwrap();
+    block_on(async {
+        let m = msg(&s, "Zorbatrônico", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        s.commit_batch(&batch(&m, vec![claim(&s, &m, "Zorbatrônico", vec![])]))
+            .await
+            .unwrap();
+        let reader = rusqlite::Connection::open(&path).unwrap();
+        reader.execute_batch("BEGIN").unwrap();
+        let _: i64 = reader
+            .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+            .unwrap();
+        s.purge_message(m.id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        (path, s, reader)
+    })
+}
+
+#[test]
+fn opening_with_a_reader_present_does_not_stall() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, _s, _reader) = owed_purge(dir.path());
+    let start = Instant::now();
+    let other = SqliteStore::open(&path).unwrap();
+    let took = start.elapsed();
+    assert!(took.as_millis() < 1000, "abrir levou {took:?}");
+    drop(other);
+}
+
+#[test]
+fn a_crash_with_a_checkpoint_owed_is_settled_at_the_next_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let (path, s, reader) = owed_purge(dir.path());
+    reader.execute_batch("COMMIT").unwrap();
+    drop(reader);
+    // Queda: a store não fecha (fechar faria o SQLite limpar o -wal sozinho).
+    std::mem::forget(s);
+    let wal = std::fs::read(format!("{}-wal", path.display())).unwrap();
+    assert!(
+        wal.windows(12)
+            .any(|w| w == "Zorbatrônico".as_bytes()[..12].as_ref()),
+        "a marca devia estar no -wal antes de reabrir"
+    );
+    let _s = SqliteStore::open(&path).unwrap();
+    assert_no_trace(
+        &path,
+        &["Zorbatrônico", "zorbatronico"],
+        "reaberto após queda",
+    );
+}
+
+#[test]
+fn an_owed_checkpoint_is_tried_at_most_once_per_second() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_path, s, _reader) = owed_purge(dir.path());
+    let start = Instant::now();
+    for i in 0..10 {
+        block_on(s.set_setting("tema", &format!("tom {i}"), t("2026-12-18T15:01:00Z"))).unwrap();
+    }
+    let took = start.elapsed();
+    assert!(took.as_millis() < 500, "10 escritas levaram {took:?}");
 }
