@@ -3,19 +3,19 @@
 use crate::codec::*;
 use crate::merges::*;
 use crate::rows::*;
-use crate::{SqliteStore, attachments};
+use crate::{SqliteStore, attachments, colors};
 use chrono::{DateTime, Utc};
 use ibid_core::ids::{
     ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId, RetractionId,
 };
 use ibid_core::model::{
-    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation,
-    RelationKind, Retraction, RetractionTarget,
+    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
+    Relation, RelationKind, Retraction, RetractionTarget,
 };
 use ibid_core::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, StructureBatch};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
 impl Store for SqliteStore {
@@ -765,5 +765,18 @@ impl Store for SqliteStore {
             self.settle_wal(conn);
             Ok(orphans)
         })
+    }
+
+    async fn set_project_color(
+        &self,
+        project: EntityId,
+        color: ProjectColor,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| colors::set(c, self.device, project, color, at))
+    }
+
+    async fn project_colors(&self) -> Result<HashMap<EntityId, ProjectColor>, StoreError> {
+        self.read(colors::in_force)
     }
 }

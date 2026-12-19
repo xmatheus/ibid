@@ -534,6 +534,36 @@ fn ten_thousand_claims_search_under_50_ms() {
     });
 }
 
+#[test]
+#[ignore = "performance; run with --ignored --nocapture"]
+fn the_sidebar_of_300_projects_and_100_merges_with_colours() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = SqliteStore::open(&dir.path().join("ibid.db")).unwrap();
+    block_on(async {
+        let base = t("2026-12-18T00:00:00Z");
+        let mut ids = vec![];
+        for i in 0..400i64 {
+            let e = Entity {
+                id: EntityId::new(base + chrono::Duration::seconds(i)),
+                kind: EntityKind::Project,
+                name: format!("migração {i}"),
+            };
+            s.add_entity(&e).await.unwrap();
+            let c = ProjectColor::ALL[i as usize % ProjectColor::ALL.len()];
+            s.set_project_color(e.id, c, base).await.unwrap();
+            ids.push(e.id);
+        }
+        for i in 0..100 {
+            s.merge_entities(ids[300 + i], ids[i], base).await.unwrap();
+        }
+        let start = Instant::now();
+        let (_, rows) = ibid_core::usecases::sidebar(&s).await.unwrap();
+        let took = start.elapsed();
+        assert_eq!(rows.len(), 300);
+        println!("sidebar of 300 projects and 100 merges: {took:?}");
+    });
+}
+
 /// Bytes of the database, the -wal, the -shm and every file in the attachments folder.
 fn disk_bytes(db: &Path) -> Vec<(String, Vec<u8>)> {
     let mut out = vec![];
@@ -1090,11 +1120,19 @@ fn a_v2_database_gets_project_colors_and_keeps_its_links() {
         block_on(s.repos_of_project(p)).unwrap(),
         vec![repo("acme/site")]
     );
-    assert_eq!(block_on(s.project_color(p)).unwrap(), ProjectColor::Default);
+    assert_eq!(color_of(&s, p), ProjectColor::Default);
     block_on(s.set_project_color(p, ProjectColor::Moss, t("2026-12-18T15:00:00Z"))).unwrap();
     drop(s);
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(block_on(s.project_color(p)).unwrap(), ProjectColor::Moss);
+    assert_eq!(color_of(&s, p), ProjectColor::Moss);
+}
+
+fn color_of(s: &SqliteStore, p: EntityId) -> ProjectColor {
+    block_on(s.project_colors())
+        .unwrap()
+        .get(&p)
+        .copied()
+        .unwrap_or_default()
 }
 
 /// Rows of `project_color_log` and the device of each, read straight from the file.
@@ -1153,10 +1191,7 @@ fn an_unknown_stored_color_reads_as_the_default() {
             [p.id.0],
         )
         .unwrap();
-    assert_eq!(
-        block_on(s.project_color(p.id)).unwrap(),
-        ProjectColor::Default
-    );
+    assert_eq!(color_of(&s, p.id), ProjectColor::Default);
 }
 
 #[test]

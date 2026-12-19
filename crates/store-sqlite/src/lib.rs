@@ -3,6 +3,7 @@
 
 mod attachments;
 mod codec;
+mod colors;
 mod merges;
 mod repos;
 mod rows;
