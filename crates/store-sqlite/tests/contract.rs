@@ -354,6 +354,34 @@ fn opening_a_small_text_file_leaves_it_untouched() {
 }
 
 #[test]
+fn opening_another_applications_database_leaves_it_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("outro.db");
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE contatos (nome TEXT); INSERT INTO contatos VALUES ('João');")
+            .unwrap();
+    }
+    let before = std::fs::read(&path).unwrap();
+    assert!(matches!(
+        SqliteStore::open(&path),
+        Err(StoreError::NotADatabase)
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(!dir.path().join("outro.db.files").exists());
+}
+
+#[test]
+fn opening_a_database_without_tables_initializes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("novo.db");
+    drop(rusqlite::Connection::open(&path).unwrap());
+    assert!(SqliteStore::open(&path).is_ok());
+    // Reabrir um banco do ibid continua valendo (user_version 1).
+    assert!(SqliteStore::open(&path).is_ok());
+}
+
+#[test]
 fn opening_an_empty_file_creates_the_database() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");

@@ -15,6 +15,7 @@ const DECISION: &str =
     include_str!("../../../tests/fixtures/responses/ok_decision_supersedes.json");
 const TWO: &str = include_str!("../../../tests/fixtures/responses/ok_two_claims.json");
 const QUESTION: &str = include_str!("../../../tests/fixtures/responses/ok_question.json");
+const EMPTY: &str = include_str!("../../../tests/fixtures/responses/bad_empty.json");
 const NOT_JSON: &str = include_str!("../../../tests/fixtures/responses/bad_not_json.json");
 
 /// Resposta com um item só, opcionalmente ligado a um projeto.

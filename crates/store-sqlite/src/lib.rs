@@ -56,9 +56,19 @@ impl SqliteStore {
     fn setup(mut conn: Connection, files: PathBuf, in_memory: bool) -> R<Self> {
         conn.busy_timeout(BUSY)?;
         // Primeira leitura: arquivo que não é banco falha aqui, antes de qualquer escrita.
-        let version = user_version(&conn)?;
+        // Numa consulta só (um instante): versão e quantas tabelas o arquivo já tem.
+        let (version, tables): (i64, i64) = conn.query_row(
+            "SELECT (SELECT user_version FROM pragma_user_version), \
+             (SELECT count(*) FROM sqlite_master WHERE type = 'table')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         if version > SCHEMA_VERSION {
             return Err(newer(version).into());
+        }
+        // Banco de outro programa (versão 0, mas com tabelas): o esquema nosso não vai nele.
+        if version == 0 && tables > 0 {
+            return Err(StoreError::NotADatabase.into());
         }
         conn.pragma_update(None, "foreign_keys", true)?;
         // Apagado vira zeros no arquivo, não espaço livre com o conteúdo antigo.

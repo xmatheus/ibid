@@ -68,8 +68,6 @@ pub enum ResponseError {
     UnknownProject(String),
     #[error("needs_answer without a question")]
     NeedsAnswerWithoutQuestion,
-    #[error("empty response")]
-    Empty,
 }
 
 /// `null` explícito vale o mesmo que campo ausente.
@@ -160,9 +158,6 @@ pub fn parse_response(
     known_projects: &[&str],
 ) -> Result<Draft, ResponseError> {
     let parsed = extract(raw).ok_or(ResponseError::NotJson)?;
-    if parsed.claims.is_empty() && parsed.question.is_none() {
-        return Err(ResponseError::Empty);
-    }
 
     let mut claims: Vec<DraftClaim> = Vec::new();
     for c in parsed.claims {
@@ -353,10 +348,9 @@ mod tests {
             parse_response(NOT_JSON, 0, PROJECTS),
             Err(ResponseError::NotJson)
         );
-        assert_eq!(
-            parse_response(EMPTY, 0, PROJECTS),
-            Err(ResponseError::Empty)
-        );
+        // Lista vazia e sem pergunta não é erro: a nota não tinha itens.
+        let draft = parse_response(EMPTY, 0, PROJECTS).unwrap();
+        assert!(draft.claims.is_empty() && draft.question.is_none());
     }
 
     fn claim(label: &str, extra: &str) -> String {

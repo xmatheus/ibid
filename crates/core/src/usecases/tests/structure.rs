@@ -441,3 +441,62 @@ fn failed_model_call_is_invalid_response() {
         })
     );
 }
+
+#[test]
+fn claim_without_a_project_goes_to_the_inbox_view() {
+    let (store, clock) = setup();
+    let reply = one_claim("task", "Comprar pão", None);
+    let model = replying(&[Ok(&reply)]);
+    send(&store, &clock, "comprar pão, não é só ação");
+    assert!(matches!(
+        block_on(structure_next(&store, &model, &clock)).unwrap(),
+        StructureOutcome::Stored { .. }
+    ));
+    let inbox = block_on(store.entity_by_name(EntityKind::Project, INBOX_NAME))
+        .unwrap()
+        .expect("inbox criado sob demanda");
+    let view = block_on(crate::project_view::load_project(&store, inbox.id)).unwrap();
+    assert_eq!(view.open_tasks.len(), 1);
+    assert_eq!(view.open_tasks[0].text, "Comprar pão");
+}
+
+#[test]
+fn claim_with_only_a_person_also_goes_to_the_inbox() {
+    let (store, clock) = setup();
+    let reply = r#"{"claims":[{"label":"c1","kind":"task","text":"Ligar para o João","entities":[{"kind":"person","name":"João"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+    let model = replying(&[Ok(reply)]);
+    send(&store, &clock, "ligar para o @João");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    let inbox = block_on(store.entity_by_name(EntityKind::Project, INBOX_NAME))
+        .unwrap()
+        .unwrap();
+    assert_eq!(block_on(store.claims_of_entity(inbox.id)).unwrap().len(), 1);
+}
+
+#[test]
+fn an_empty_claims_list_is_organized_with_zero_items() {
+    let (store, clock) = setup();
+    let model = replying(&[Ok(EMPTY)]);
+    let id = send(&store, &clock, "só um oi");
+    assert_eq!(
+        block_on(structure_next(&store, &model, &clock)),
+        Ok(StructureOutcome::Stored {
+            message: id,
+            claims: vec![],
+            question: None
+        })
+    );
+    assert_eq!(state(&store, id), MessageState::Structured);
+    assert!(block_on(store.claims_of_message(id)).unwrap().is_empty());
+}
+
+#[test]
+fn a_blank_stored_prompt_means_the_built_in_one() {
+    let (store, clock) = setup();
+    block_on(store.set_setting("default_prompt", "  \n ", clock.now())).unwrap();
+    let reply = one_claim("task", "Comprar pão", Some("notas"));
+    let model = replying(&[Ok(&reply)]);
+    send(&store, &clock, "comprar pão #notas");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(model.calls()[0].contains(crate::prompt::DEFAULT_PROMPT));
+}

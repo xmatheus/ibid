@@ -35,6 +35,17 @@ pub(super) async fn to_batch<S: Store>(
                 entities.push(eid);
             }
         }
+        // Item sem projeto vai para o inbox: senão nenhuma visão de projeto o mostraria.
+        if !d.entities.iter().any(|e| e.kind == EntityKind::Project) {
+            let inbox = DraftEntity {
+                kind: EntityKind::Project,
+                name: INBOX_NAME.to_owned(),
+            };
+            let Some(eid) = resolve_entity(store, &mut new_entities, &inbox, now).await? else {
+                return Ok(None);
+            };
+            entities.push(eid);
+        }
         claims.push(Claim {
             id: ClaimId::new(now),
             device: store.device(),

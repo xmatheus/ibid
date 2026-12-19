@@ -211,6 +211,8 @@ async fn assemble_prompt<S: Store>(
     let default_prompt = store
         .setting("default_prompt")
         .await?
+        // Vazio ou só espaços vale o prompt embutido.
+        .filter(|p| !p.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_PROMPT.to_owned());
     let mut project_prompts: Vec<(String, String)> = Vec::new();
     for e in tagged.iter().filter(|e| e.kind == EntityKind::Project) {
