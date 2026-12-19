@@ -631,6 +631,8 @@ mod slow_search {
         pub(crate) panic_next: AtomicBool,
         /// As gravações de retratação e de conclusão falham sem gravar nada.
         pub(crate) fail_writes: AtomicBool,
+        /// A leitura dos itens de uma mensagem falha (o cartão não se monta).
+        pub(crate) fail_reads: AtomicBool,
     }
 
     impl SlowSearch {
@@ -643,6 +645,7 @@ mod slow_search {
                 calls: AtomicUsize::new(0),
                 panic_next: AtomicBool::new(false),
                 fail_writes: AtomicBool::new(false),
+                fail_reads: AtomicBool::new(false),
             };
             (Arc::new(me), release)
         }
@@ -685,6 +688,12 @@ mod slow_search {
             }
             self.inner.add_retractions(rs).await
         }
+        async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError> {
+            if self.fail_reads.load(Ordering::SeqCst) {
+                return Err(StoreError::Backend("banco de teste fora do ar".into()));
+            }
+            self.inner.claims_of_message(m).await
+        }
         async fn conclude_claim(&self, relation: &Relation) -> Result<(), StoreError> {
             if self.fail_writes.load(Ordering::SeqCst) {
                 return Err(StoreError::Backend("banco de teste fora do ar".into()));
@@ -707,7 +716,6 @@ mod slow_search {
             merge_entities(from: EntityId, into: EntityId, at: DateTime<Utc>) -> Result<(), StoreError>;
             claims_of_entity(e: EntityId) -> Result<Vec<Claim>, StoreError>;
             claim(id: ClaimId) -> Result<Option<Claim>, StoreError>;
-            claims_of_message(m: MessageId) -> Result<Vec<Claim>, StoreError>;
             relations_touching(claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
             retractions() -> Result<Vec<Retraction>, StoreError>;
             supersede_claim(new: &Claim, relation: &Relation) -> Result<(), StoreError>;

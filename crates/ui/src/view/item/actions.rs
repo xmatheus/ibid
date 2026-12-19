@@ -2,7 +2,7 @@
 //! principal; e, acima deles, por que a última ação não deu.
 
 use ibid_core::ids::ClaimId;
-use ibid_core::item_page::{ItemAction, ItemPage, Step};
+use ibid_core::item_page::{ItemAction, ItemPage, Step, moved_away, moved_from};
 use ibid_core::model::INBOX_NAME;
 use ibid_core::state::Standing;
 use ibid_core::usecases::{ItemError, MoveError};
@@ -16,7 +16,20 @@ use crate::theme::{Theme, size, space, type_};
 use crate::view::parts::{Button, error_row, link};
 use crate::worker::JobError;
 
-fn label(tr: &T, a: ItemAction) -> &'static str {
+/// O item do painel é uma das pontas de um movimento: «Desfazer» na cópia e «Desfazer a troca»
+/// no original desfazem o movimento.
+pub(super) fn of_a_move(page: &ItemPage, a: ItemAction) -> bool {
+    match a {
+        ItemAction::Undo => moved_from(&page.line).is_some(),
+        ItemAction::Unreplace => moved_away(&page.line),
+        _ => false,
+    }
+}
+
+fn label(tr: &T, page: &ItemPage, a: ItemAction) -> &'static str {
+    if of_a_move(page, a) {
+        return tr.undo_move();
+    }
     match a {
         ItemAction::Complete => tr.act_complete(),
         ItemAction::Move => tr.move_item(),
@@ -37,47 +50,46 @@ fn not_done(tr: &T, a: ItemAction) -> &'static str {
     }
 }
 
-/// O item `by` como a janela o conhece (no painel ou nos cartões carregados) e se ele concluiu
-/// (`Some(true)`) ou substituiu (`Some(false)`) o item, quando se sabe.
-fn known(s: &State, page: &ItemPage, by: ClaimId) -> (Option<String>, Option<bool>) {
+/// Se o item `by` concluiu (`Some(true)`) ou substituiu (`Some(false)`) o item do painel,
+/// quando o painel sabe. A cópia de um movimento não conta: é o próprio item.
+fn concluded(page: &ItemPage, by: ClaimId) -> Option<bool> {
     let line = &page.line;
-    if let Some(c) = line.concluded_by.as_ref().filter(|c| c.id == by) {
-        return (Some(c.text.clone()), Some(true));
+    let is_copy =
+        |c: &ibid_core::model::Claim| moved_away(line) && line.replaced_by.as_ref() == Some(c);
+    if line.concluded_by.as_ref().is_some_and(|c| c.id == by) {
+        return Some(true);
     }
-    if let Some(c) = line.replaced_by.as_ref().filter(|c| c.id == by) {
-        return (Some(c.text.clone()), Some(false));
+    if line
+        .replaced_by
+        .as_ref()
+        .is_some_and(|c| c.id == by && !is_copy(c))
+    {
+        return Some(false);
     }
-    for st in &page.steps {
-        match &st.what {
-            Step::Completed { by: Some(c) } if c.id == by => {
-                return (Some(c.text.clone()), Some(true));
-            }
-            Step::ReplacedBy(c) if c.id == by => return (Some(c.text.clone()), Some(false)),
-            _ => {}
-        }
-    }
-    let text = s
-        .chat
-        .stream
-        .cards
-        .iter()
-        .flat_map(|c| c.lines.iter().chain(&c.undone_lines))
-        .find(|l| l.claim.id == by)
-        .map(|l| l.claim.text.clone());
-    (text, None)
+    page.steps.iter().find_map(|st| match &st.what {
+        Step::Completed { by: Some(c) } if c.id == by => Some(true),
+        Step::ReplacedBy(c) if c.id == by && !is_copy(c) => Some(false),
+        _ => None,
+    })
 }
 
 /// Por que a ação `a` não deu, numa frase.
-fn why(s: &State, p: &ItemPanel, a: ItemAction, e: &JobError, tr: &T) -> String {
+fn why(_s: &State, p: &ItemPanel, a: ItemAction, e: &JobError, tr: &T) -> String {
     let page = p.page.as_ref();
     match e {
         JobError::Item(ItemError::Store(_)) if a == ItemAction::Complete => {
             tr.store_item_open().into()
         }
         JobError::Item(ItemError::Store(_)) => tr.store_item_same().into(),
+        // As frases do «Desfazer» do chat.
         JobError::Item(ItemError::Blocked { by }) => {
-            let (text, concluded) = page.map_or((None, None), |pg| known(s, pg, *by));
-            tr.blocked_by(text.as_deref(), concluded)
+            let c = page.and_then(|pg| concluded(pg, *by));
+            let kind = page.map(|pg| pg.line.claim.kind);
+            match (a, c, kind) {
+                (ItemAction::Redo, Some(c), _) => tr.redo_blocked(c).into(),
+                (_, Some(c), Some(k)) => tr.undo_blocked(k, c),
+                _ => tr.undo_blocked_any().into(),
+            }
         }
         JobError::Item(ItemError::AwaitingAnswer) => tr.undo_awaits_answer().into(),
         JobError::Item(_) => tr.item_changed_panel().into(),
@@ -140,7 +152,7 @@ pub(super) fn foot(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T)
         } else if failed {
             tr.try_again()
         } else {
-            label(tr, a)
+            label(tr, page, a)
         };
         let loading = p.acting.is_some_and(|(_, x)| x == a);
         let mut b = Button::new(&key, shown)
@@ -155,12 +167,14 @@ pub(super) fn foot(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T)
         }
         buttons = buttons.child(b.el(t));
         let beside = match a {
-            _ if completing => Some(tr.gone_in_8()),
-            ItemAction::Unreplace => Some(tr.earlier_back()),
+            _ if completing => Some(tr.gone_in_8().to_owned()),
+            ItemAction::Unreplace if !of_a_move(page, a) => {
+                Some(tr.earlier_back(page.line.claim.kind))
+            }
             _ => None,
         };
         if let Some(b) = beside {
-            buttons = buttons.child(small(t, &format!("{key}-note"), b.into()));
+            buttons = buttons.child(small(t, &format!("{key}-note"), b));
         }
     }
     Some(

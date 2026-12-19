@@ -368,6 +368,19 @@ pub fn refresh_recent(s: &mut State, card: &ibid_core::card::Card) {
     }
 }
 
+/// O item `was` foi movido: o recente passa a abrir a cópia `now`, a que vale.
+// shortcut: o texto e os projetos do recente ficam os de antes até a busca achar a cópia de
+// novo; o painel aberto por ele lê a cópia inteira.
+pub fn moved_recent(s: &mut State, was: ClaimId, now: ClaimId) {
+    for r in &mut s.recent {
+        if let Recent::Item(l) = r
+            && l.claim.id == was
+        {
+            l.claim.id = now;
+        }
+    }
+}
+
 /// A mensagem `id` foi apagada: os itens dela saem dos recentes.
 pub fn forget_message(s: &mut State, id: ibid_core::ids::MessageId) {
     s.recent

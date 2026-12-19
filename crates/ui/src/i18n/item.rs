@@ -31,7 +31,7 @@ strings! {
     act_complete: "Concluir", "Complete";
     act_unreplace: "Desfazer a troca", "Undo the replacement";
     act_reopen: "Desfazer a conclusão", "Undo the completion";
-    earlier_back: "a anterior volta a valer", "the earlier one is back in effect";
+    move_undone: "Movimento desfeito", "Move undone";
     gone_in_8: "some em 8 s", "goes away in 8 s";
     not_completed: "Não concluída", "Not completed";
     store_item_open: "O banco de notas não respondeu. O item continua aberto.", "The notes database did not respond. The item is still open.";
@@ -41,10 +41,7 @@ strings! {
     open_that_item: "Abrir esse item", "Open that item";
 }
 
-/// O fim do particípio no gênero do tipo: só "fato" é masculino.
-fn g(k: ClaimKind) -> &'static str {
-    if k == ClaimKind::Fact { "o" } else { "a" }
-}
+use super::gender as g;
 
 impl T {
     /// O nome do painel para o leitor de tela: «Painel do item: Tarefa».
@@ -52,22 +49,6 @@ impl T {
         match self.0 {
             Lang::Pt => format!("Painel do item: {kind}"),
             Lang::En => format!("Item panel: {kind}"),
-        }
-    }
-
-    /// «Substituída em 18/12» / «Substituído em 18/12» (`date` já escrita).
-    pub fn replaced_on(&self, k: ClaimKind, date: &str) -> String {
-        match self.0 {
-            Lang::Pt => format!("Substituíd{} em {date}", g(k)),
-            Lang::En => format!("Replaced on {date}"),
-        }
-    }
-
-    /// «Desfeita em 14/12» / «Desfeito em 14/12».
-    pub fn undone_tag(&self, k: ClaimKind, date: &str) -> String {
-        match self.0 {
-            Lang::Pt => format!("Desfeit{} em {date}", g(k)),
-            Lang::En => format!("Undone on {date}"),
         }
     }
 
@@ -85,6 +66,27 @@ impl T {
         match self.0 {
             Lang::Pt => format!("{}{n} passos", self.meta_sep()),
             Lang::En => format!("{}{n} steps", self.meta_sep()),
+        }
+    }
+
+    /// «a anterior volta a valer» / «o anterior…» (fato), ao lado de «Desfazer a troca».
+    pub fn earlier_back(&self, k: ClaimKind) -> String {
+        match self.0 {
+            Lang::Pt => format!("{} anterior volta a valer", g(k)),
+            Lang::En => "the earlier one is back in effect".into(),
+        }
+    }
+
+    /// «foi mesclado» / «foi fechada»: o estado de uma issue ou PR fechado, depois de
+    /// «PR 43: título», sem repetir o número.
+    pub fn closed_state(&self, item: &HostItem) -> &'static str {
+        use ibid_core::host::HostState;
+        match (self.0, item.kind, item.state) {
+            (Lang::Pt, HostItemKind::PullRequest, HostState::Merged) => "foi mesclado",
+            (Lang::Pt, HostItemKind::PullRequest, _) => "foi fechado",
+            (Lang::Pt, HostItemKind::Issue, _) => "foi fechada",
+            (Lang::En, HostItemKind::PullRequest, HostState::Merged) => "was merged",
+            (Lang::En, _, _) => "was closed",
         }
     }
 
@@ -199,16 +201,17 @@ impl T {
         }
     }
 
-    /// «Concluída pela nota "…"», ou à mão «Concluída por você».
+    /// «Concluída pela nota "…"» (as palavras da nota), ou à mão «Concluída».
     pub fn step_completed(&self, by_note: Option<&str>) -> String {
         match by_note {
             Some(text) => match self.0 {
                 Lang::Pt => format!("Concluída pela nota \"{text}\""),
                 Lang::En => format!("Completed by the note \"{text}\""),
             },
+            // Quem concluiu («você») vem embaixo, como em todo passo.
             None => match self.0 {
-                Lang::Pt => format!("Concluída {}", self.completed_by_you()),
-                Lang::En => format!("Completed {}", self.completed_by_you()),
+                Lang::Pt => "Concluída".into(),
+                Lang::En => "Completed".into(),
             },
         }
     }
@@ -250,24 +253,6 @@ impl T {
             Lang::En => format!("Left {from}; stays in {stays}"),
         }
     }
-
-    /// Por que a ação não deu: outro item está no lugar. `concluded`: `None` quando não se sabe
-    /// se substituiu ou concluiu; `text`: o item, quando a janela o conhece.
-    pub fn blocked_by(&self, text: Option<&str>, concluded: Option<bool>) -> String {
-        let who = match (self.0, text) {
-            (_, Some(t)) => format!("\"{t}\""),
-            (Lang::Pt, None) => "outro item".into(),
-            (Lang::En, None) => "another item".into(),
-        };
-        match (self.0, concluded) {
-            (Lang::Pt, Some(true)) => format!("porque {who} o concluiu"),
-            (Lang::Pt, Some(false)) => format!("porque {who} o substituiu"),
-            (Lang::Pt, None) => format!("porque {who} o substituiu ou concluiu"),
-            (Lang::En, Some(true)) => format!("because {who} completed it"),
-            (Lang::En, Some(false)) => format!("because {who} replaced it"),
-            (Lang::En, None) => format!("because {who} replaced or completed it"),
-        }
-    }
 }
 
 /// O que um passo «desfeito» de uma relação tirou: a conclusão, a troca ou a mudança.
@@ -287,16 +272,8 @@ mod tests {
         let (pt, en) = (T(Lang::Pt), T(Lang::En));
         let d = |m, day| NaiveDate::from_ymd_opt(2026, m, day).unwrap();
         let today = d(12, 19);
-        assert_eq!(
-            pt.replaced_on(ClaimKind::Decision, "18/12"),
-            "Substituída em 18/12"
-        );
-        assert_eq!(
-            pt.replaced_on(ClaimKind::Fact, "18/12"),
-            "Substituído em 18/12"
-        );
-        assert_eq!(en.undone_tag(ClaimKind::Task, "Dec 14"), "Undone on Dec 14");
-        assert_eq!(pt.undone_tag(ClaimKind::Task, "14/12"), "Desfeita em 14/12");
+        assert_eq!(pt.earlier_back(ClaimKind::Fact), "o anterior volta a valer");
+        assert_eq!(pt.earlier_back(ClaimKind::Idea), "a anterior volta a valer");
         assert_eq!(pt.was_due(d(12, 16), today), "era até 16/12");
         assert_eq!(en.was_due(d(12, 16), today), "was due Dec 16");
         assert_eq!(pt.steps_n(8), " · 8 passos");
@@ -324,11 +301,13 @@ mod tests {
             "PR 43, cited here, was merged yesterday at 19:02."
         );
         assert_eq!(pt.cite(&pr), "PR 43: Remove o Google Analytics");
+        assert_eq!(pt.closed_state(&pr), "foi mesclado");
+        assert_eq!(en.closed_state(&pr), "was merged");
         assert_eq!(
             pt.not_in_effect_instead(ClaimKind::Decision),
             "Não vale mais. No lugar dela:"
         );
-        assert_eq!(pt.step_completed(None), "Concluída por você");
+        assert_eq!(pt.step_completed(None), "Concluída");
         assert_eq!(
             pt.step_completed(Some("o login voltou")),
             "Concluída pela nota \"o login voltou\""
@@ -337,14 +316,6 @@ mod tests {
         assert_eq!(
             pt.step_asked("muda onde?"),
             "Pergunta feita: \"muda onde?\""
-        );
-        assert_eq!(
-            pt.blocked_by(Some("Banco: SQLite"), Some(false)),
-            "porque \"Banco: SQLite\" o substituiu"
-        );
-        assert_eq!(
-            en.blocked_by(None, None),
-            "because another item replaced or completed it"
         );
     }
 }

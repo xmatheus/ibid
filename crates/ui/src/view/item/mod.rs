@@ -8,7 +8,7 @@ mod history;
 mod tests;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
-use ibid_core::item_page::{HistoryStep, ItemAction, ItemPage, Step};
+use ibid_core::item_page::{HistoryStep, ItemAction, ItemPage, Step, moved_away, moved_from};
 use ibid_core::model::{ClaimKind, INBOX_NAME};
 use ibid_core::state::Standing;
 use rune::tok::TextStyle;
@@ -36,9 +36,15 @@ const FACT_LABEL: f32 = 80.0;
 /// `.origin .text.is-clamped`: três linhas de 24 (72 px).
 const ORIGIN_LINES: usize = 3;
 
-/// A nota de onde veio passa de três linhas na coluna de 336: «Mostrar tudo».
+/// A largura do texto da nota de onde veio: o painel menos 24 de cada lado e 16 de cada lado
+/// dentro da caixa.
+const ORIGIN_W: f32 = size::PANEL - 2.0 * space::S24 - 2.0 * space::S16;
+
+/// A nota de onde veio passa de três linhas na coluna dela, medida como o Rune a põe:
+/// «Mostrar tudo».
 fn origin_long(text: &str) -> bool {
-    text.lines().count() > ORIGIN_LINES || text.chars().count() > ORIGIN_LINES * 40
+    let (_, h) = rune::text::measure(text, &[], type_::BODY, Some(ORIGIN_W));
+    h > ORIGIN_LINES as f32 * type_::BODY.line_height + 0.5
 }
 
 /// O que um link do aviso faz.
@@ -61,11 +67,6 @@ impl Days {
 
     fn day(&self, at: DateTime<Utc>) -> NaiveDate {
         at.with_timezone(&self.tz).date_naive()
-    }
-
-    /// «18/12» / «Dec 18».
-    fn date(&self, tr: &T, at: DateTime<Utc>) -> String {
-        tr.date(self.day(at), self.today)
     }
 }
 
@@ -154,14 +155,12 @@ fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
 }
 
 /// O estado na barra: «aberta» / «valendo» em cinza, ou a etiqueta do que tirou o item de vigor,
-/// com a data do passo do histórico.
+/// com o dia em que deixou de valer (o mesmo da página do projeto).
 fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let days = Days::of(s);
     let line = &page.line;
     let kind = line.claim.kind;
-    let date_of = |f: &dyn Fn(&Step) -> bool, fallback: DateTime<Utc>| {
-        days.date(tr, newest(page, f).map_or(fallback, |st| st.at))
-    };
+    let ended = days.day(line.ended_at.unwrap_or(s.chat.shell.now));
     let muted = |label: &str| {
         text(label.to_owned())
             .key("item-state")
@@ -175,25 +174,16 @@ fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
         Standing::Current if kind == ClaimKind::Task => muted(tr.state_open()),
         Standing::Current => muted(tr.state_in_effect()),
         Standing::SupersededBy(_) => {
-            let at = line
-                .replaced_by
-                .as_ref()
-                .map_or(line.claim.created_at, |c| c.created_at);
-            let date = date_of(
-                &|w| matches!(w, Step::ReplacedBy(_) | Step::Moved { .. }),
-                at,
-            );
-            tag(t, Tag::Neutral, "item-state", tr.replaced_on(kind, &date))
+            let label = tr.superseded_on(kind, ended, days.today);
+            tag(t, Tag::Neutral, "item-state", label)
         }
         Standing::ConcludedBy(_) => {
-            let at = newest(page, |w| matches!(w, Step::Completed { .. }))
-                .map_or(line.claim.created_at, |st| st.at);
-            let label = tr.concluded_on(days.day(at), days.today);
+            let label = tr.concluded_on(ended, days.today);
             tag(t, Tag::Success, "item-state", label)
         }
         Standing::Retracted => {
-            let date = date_of(&|w| *w == Step::Undone, line.claim.created_at);
-            tag(t, Tag::Neutral, "item-state", tr.undone_tag(kind, &date))
+            let label = tr.undone_on(kind, ended, days.today);
+            tag(t, Tag::Neutral, "item-state", label)
         }
         Standing::Pending(_) => tag(t, Tag::Neutral, "item-state", tr.pending_tag().into()),
     }
@@ -208,7 +198,8 @@ fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
         .font(LEAD)
         .color(if in_effect { t.text } else { t.text_muted })
         .wrap_anywhere();
-    if line.standing == Standing::Retracted {
+    // Uma cópia movida desfeita não foi riscada pela pessoa: o movimento é que foi desfeito.
+    if line.standing == Standing::Retracted && moved_from(line).is_none() {
         lead = lead.strike(0, line.claim.text.len(), Some(t.border_hover));
     }
     let content = col()
@@ -288,6 +279,25 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
                 ),
             ]
         }
+        // Movido: diz de onde saiu e onde ficou; o que está no lugar é ele mesmo.
+        Standing::SupersededBy(_) if moved_away(line) => {
+            let (from, to) = newest(page, |w| matches!(w, Step::Moved { .. })).and_then(|st| {
+                match &st.what {
+                    Step::Moved { from, to } => Some((from.clone(), to.clone())),
+                    _ => None,
+                }
+            })?;
+            vec![
+                small(
+                    t,
+                    "item-notice-text",
+                    tr.step_moved(&history::names(tr, &from), &history::names(tr, &to)),
+                )
+                // Um nome de projeto longo, sem espaço, quebra onde precisar.
+                .wrap_anywhere()
+                .grow(1.0),
+            ]
+        }
         Standing::SupersededBy(_) => {
             let mut v = vec![small(t, "item-notice-text", tr.not_in_effect_instead(kind))];
             if let Some(new) = &line.replaced_by {
@@ -313,15 +323,28 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
                 "item-notice-text",
                 tr.completed_by_the_note().into(),
             )];
-            if let Some(by) = &line.concluded_by {
-                let msg = by.message;
+            // As palavras da nota, não as do item que ela gravou.
+            let note = line
+                .concluded_by
+                .as_ref()
+                .and_then(|by| page.notes.iter().find(|m| m.id == by.message));
+            if let Some(note) = note {
+                let msg = note.id;
                 v.push(opener(
                     "item-notice-link",
-                    start(&by.text),
+                    start(&note.text),
                     Box::new(move |s, tx| crate::nav::go(s, tx, crate::nav::Dest::ChatAt(msg))),
                 ));
             }
             v
+        }
+        // Uma cópia movida desfeita: o movimento é que foi desfeito.
+        Standing::Retracted if moved_from(line).is_some() => {
+            vec![small(
+                t,
+                "item-notice-text",
+                tr.step_reopened(crate::i18n::Reopened::Move).into(),
+            )]
         }
         Standing::Retracted => {
             // Só quando foi a pessoa: um item que saiu com a pergunta não foi desfeito por ela.
@@ -400,7 +423,7 @@ fn facts(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
             page.cites.iter().enumerate().map(|(i, it)| {
                 let url = it.url.clone();
                 let closed = (it.state != ibid_core::host::HostState::Open)
-                    .then(|| format!("{}{}", tr.meta_sep(), tr.closed_what(it, false)));
+                    .then(|| format!("{}{}", tr.meta_sep(), tr.closed_state(it)));
                 row()
                     .flex_wrap()
                     .items_baseline()
@@ -446,9 +469,10 @@ fn facts(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
 fn origin(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let days = Days::of(s);
     let note = &page.origin;
-    let long = origin_long(&note.text);
-    let clamped = long && !p.origin_full;
     let (shown, ranges) = super::message::chips(&note.text);
+    // Medida como aparece: as marcações viram pílulas.
+    let long = origin_long(&shown);
+    let clamped = long && !p.origin_full;
     let pills: Vec<_> = ranges.into_iter().map(|r| (r, chip(t))).collect();
     let mut words = text(shown)
         .key("item-origin-text")

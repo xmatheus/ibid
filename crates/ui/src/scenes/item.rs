@@ -32,6 +32,7 @@ fn painel(s: &mut State, notes: &Notes, id: ClaimId, back_to: String) {
         error: None,
         origin_full: false,
         back_to,
+        after: None,
     });
 }
 
@@ -221,6 +222,86 @@ fn escolher(s: &mut State, line: &CardLine) -> String {
     p.selected = Some(row);
     p.reveal = Some(key.clone());
     key
+}
+
+const DOMINIO_RENOVAR: &str =
+    "Renovar o domínio coopsul.com.br no registro.br (o boleto vai para o email antigo)";
+
+/// O item movido para «financeiro»: o original diz para onde foi, nunca «substituído por ele
+/// mesmo».
+pub(super) fn item_movida(s: &mut State) {
+    let (n, project) = crate::sample::project_01();
+    let copy = mover(&n);
+    let page = block_on(item_page(n.store(), copy))
+        .expect("ler a cópia de exemplo")
+        .expect("a cópia de exemplo");
+    let original = ibid_core::item_page::moved_from(&page.line)
+        .expect("o original")
+        .id;
+    pagina_do_site(s, &n, project);
+    painel(s, &n, original, "field".into());
+}
+
+/// A cópia movida, no painel: «Desfazer o movimento».
+pub(super) fn item_copia_movida(s: &mut State) {
+    let (n, project) = crate::sample::project_01();
+    let copy = mover(&n);
+    pagina_do_site(s, &n, project);
+    s.chat = n.chat();
+    painel(s, &n, copy, "field".into());
+}
+
+/// Depois de «Desfazer o movimento» na cópia: o painel no item, de volta ao site.
+pub(super) fn item_movimento_desfeito(s: &mut State) {
+    let (n, project) = crate::sample::project_01();
+    let copy = mover(&n);
+    n.clock().advance(60);
+    block_on(retract_item(n.store(), n.clock(), copy)).expect("desfazer o movimento exemplo");
+    pagina_do_site(s, &n, project);
+    let line = achar(s, DOMINIO_RENOVAR);
+    let key = escolher(s, &line);
+    painel(s, &n, line.claim.id, key);
+}
+
+/// Move a renovação do domínio do site para «financeiro»; devolve a cópia.
+fn mover(n: &Notes) -> ClaimId {
+    use crate::sample::{SITE, project_id};
+    use ibid_core::ports::Clock;
+    n.project("financeiro");
+    let site = project_id(n, SITE);
+    let to = project_id(n, "financeiro");
+    let id = block_on(ibid_core::usecases::project_page(
+        n.store(),
+        site,
+        n.clock().now(),
+    ))
+    .expect("a página de exemplo")
+    .expect("o projeto de exemplo")
+    .sections
+    .iter()
+    .flat_map(|x| x.current.iter())
+    .find(|l| l.claim.text == DOMINIO_RENOVAR)
+    .expect("a renovação")
+    .claim
+    .id;
+    n.clock().advance(60);
+    block_on(ibid_core::usecases::move_claim(
+        n.store(),
+        n.clock(),
+        id,
+        site,
+        to,
+    ))
+    .expect("mover exemplo")
+}
+
+/// O histórico de oito passos visto no ano seguinte: as datas levam o ano.
+pub(super) fn item_historico_ano_que_vem(s: &mut State) {
+    item_historico(s);
+    let next_year = chrono::DateTime::parse_from_rfc3339("2027-01-04T10:00:00Z")
+        .expect("data de exemplo")
+        .to_utc();
+    s.chat.shell.now = next_year;
 }
 
 /// «Mover» aberto: a mesma lista do board 09, presa ao botão.

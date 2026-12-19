@@ -3,7 +3,9 @@
 //! linha de um cartão aberto e da busca; `Esc` fecha e devolve o foco a quem o abriu.
 
 use ibid_core::ids::{ClaimId, MessageId};
-use ibid_core::item_page::{ItemAction, ItemPage};
+use ibid_core::item_page::{ItemAction, ItemPage, moved_from};
+use ibid_core::ports::StoreError;
+use ibid_core::usecases::ItemError;
 use rune::{Key, KeyEvent, LiveRegion, Tx};
 
 use crate::i18n::T;
@@ -42,6 +44,9 @@ pub struct ItemPanel {
     pub origin_full: bool,
     /// A chave que recebe o foco ao fechar (a linha, o link ou o controle que abriu).
     pub back_to: String,
+    /// A linha vizinha de `back_to` quando uma ação foi pedida: recebe o foco se a linha saiu
+    /// da lista (concluída, desfeita, movida).
+    pub after: Option<String>,
 }
 
 /// Abre o painel no item `id` sobre a tela atual, com o foco nele; ao fechar, o foco volta a
@@ -51,6 +56,12 @@ pub fn open(s: &mut State, tx: &mut Tx, id: ClaimId, back_to: &str) {
         return;
     }
     s.picker = None;
+    // Aberto de dentro do painel (um link, a busca): ao fechar, o foco volta a quem abriu o
+    // primeiro.
+    let back_to = match &s.panel {
+        Some(p) if back_to.starts_with("item-") => p.back_to.clone(),
+        _ => back_to.to_owned(),
+    };
     s.panel = Some(ItemPanel {
         id,
         page: None,
@@ -58,7 +69,8 @@ pub fn open(s: &mut State, tx: &mut Tx, id: ClaimId, back_to: &str) {
         acting: None,
         error: None,
         origin_full: false,
-        back_to: back_to.to_owned(),
+        back_to,
+        after: None,
     });
     ask(s);
     tx.focus_when_shown(KEY, false);
@@ -82,11 +94,39 @@ pub fn follow(s: &mut State, id: ClaimId, back_to: Option<String>) {
     ask(s);
 }
 
-/// Fecha o painel; o foco volta a quem o abriu.
+/// Fecha o painel; o foco volta a quem o abriu. Se foi uma linha da página que saiu da lista,
+/// vai para a vizinha (ou a escolhida, ou a primeira); nunca para o campo de baixo.
 pub fn close(s: &mut State, tx: &mut Tx) {
-    if let Some(p) = s.panel.take() {
-        tx.focus(p.back_to, true);
+    let Some(p) = s.panel.take() else {
+        return;
+    };
+    let to = match &s.screen {
+        Screen::Project(pg) if p.back_to.starts_with("row-") => {
+            let rows: Vec<String> = project::rows(pg).iter().map(RowKey::key).collect();
+            let listed = |k: &String| rows.contains(k);
+            Some(p.back_to)
+                .filter(listed)
+                .or(p.after.filter(listed))
+                .or(pg.selected.as_ref().map(RowKey::key).filter(listed))
+                .or(rows.first().cloned())
+        }
+        _ => Some(p.back_to),
+    };
+    if let Some(k) = to {
+        tx.focus(k, true);
     }
+}
+
+/// A linha depois (ou, na última, antes) de `key` na página aberta.
+fn neighbour(s: &State, key: &str) -> Option<String> {
+    let Screen::Project(pg) = &s.screen else {
+        return None;
+    };
+    let rows: Vec<String> = project::rows(pg).iter().map(RowKey::key).collect();
+    let at = rows.iter().position(|k| k == key)?;
+    rows.get(at + 1)
+        .or_else(|| at.checked_sub(1).and_then(|i| rows.get(i)))
+        .cloned()
 }
 
 /// Pede o painel de novo ao trabalhador (ao abrir, depois de cada ação, quando a barra lateral
@@ -141,6 +181,15 @@ pub fn act(s: &mut State, tx: &mut Tx, a: ItemAction) {
     if p.acting.is_some() || !offered || page.line.claim.id != p.id {
         return;
     }
+    let back_to = p.back_to.clone();
+    let after = neighbour(s, &back_to);
+    let Some(p) = &mut s.panel else {
+        return;
+    };
+    p.after = after;
+    let Some(page) = &p.page else {
+        return;
+    };
     if a == ItemAction::Move {
         p.error = None;
         let line = page.line.clone();
@@ -179,8 +228,24 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     let (_, a) = p.acting.take().expect("a ação do pedido");
     let kind = p.page.as_ref().map(|pg| pg.line.claim.kind);
     let id = p.id;
+    // «Desfazer» numa cópia movida desfez o movimento: o painel volta ao item, que vale de novo
+    // onde estava.
+    let back = p
+        .page
+        .as_ref()
+        .filter(|_| a == ItemAction::Undo)
+        .and_then(|pg| moved_from(&pg.line))
+        .map(|c| c.id);
+    if let Some(original) = back {
+        s.moved.take_if(|m| m.what == Took::Move && m.now == id);
+        s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
+        tx.announce(tr.move_undone(), LiveRegion::Polite);
+        follow(s, original, None);
+        return true;
+    }
     match a {
-        ItemAction::Complete => {
+        // Os 8 s de um movimento ainda de pé ficam: concluir não os apaga.
+        ItemAction::Complete if !s.moved.as_ref().is_some_and(|m| m.what == Took::Move) => {
             s.moved = Some(Moved {
                 was: id,
                 now: id,
@@ -214,8 +279,13 @@ pub fn failed(s: &mut State, tx: &mut Tx, seq: Seq, e: &JobError) -> bool {
         return false;
     };
     let (_, a) = p.acting.take().expect("a ação do pedido");
-    // Gravou, e só a leitura depois falhou: nada a dizer como falha; o painel lê de novo.
-    if !matches!(e, JobError::Store(_)) {
+    // Gravou, e só a leitura depois falhou: nada a dizer como falha; o painel lê de novo. O item
+    // não existe mais (a nota foi apagada para sempre): a leitura de novo fecha o painel.
+    let quiet = matches!(
+        e,
+        JobError::Store(_) | JobError::Item(ItemError::Store(StoreError::NotFound))
+    );
+    if !quiet {
         p.error = Some((a, e.clone()));
         tx.announce(
             crate::view::item::said_failed(s, a, e),

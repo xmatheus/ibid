@@ -143,8 +143,12 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
         let why = match line.standing {
             Standing::SupersededBy(_) => Some((
                 Tag::Neutral,
-                tr.superseded_on(day, look.today),
-                line.replaced_by.as_ref().map(|by| tr.replaced_by(&by.text)),
+                tr.superseded_on(line.claim.kind, day, look.today),
+                // Movido: o que está no lugar é ele mesmo, em outro projeto.
+                line.replaced_by
+                    .as_ref()
+                    .filter(|_| !ibid_core::item_page::moved_away(line))
+                    .map(|by| tr.replaced_by(&by.text)),
             )),
             Standing::ConcludedBy(_) => Some((
                 Tag::Success,
@@ -157,7 +161,11 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
                         .map(|by| tr.replaced_by(&by.text))
                 },
             )),
-            Standing::Retracted => Some((Tag::Neutral, tr.undone_on(day, look.today), None)),
+            Standing::Retracted => Some((
+                Tag::Neutral,
+                tr.undone_on(line.claim.kind, day, look.today),
+                None,
+            )),
             Standing::Current | Standing::Pending(_) => None,
         };
         if let Some((kind, label, by)) = why {

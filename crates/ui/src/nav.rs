@@ -35,6 +35,8 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     s.settings
         .model_menu
         .take_if(|m| *m == crate::screens::settings::MenuFrom::Field);
+    // «Ver no chat» de antes para de procurar: a pessoa foi para outro lugar.
+    s.chat.stream.seeking = None;
     let c = &mut s.chat;
     c.shell.drawer = false;
     c.stream.menu = None;

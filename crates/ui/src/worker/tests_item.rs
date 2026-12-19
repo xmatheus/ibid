@@ -264,3 +264,37 @@ where
     .expect("as threads do trabalhador");
     (worker, events)
 }
+
+/// Finding 11: um item apagado para sempre não é falha do banco (o painel fecha quieto), e uma
+/// leitura que falha antes de gravar é «nada gravado», não «gravou e a leitura falhou».
+#[test]
+fn a_purged_item_and_a_read_failure_before_writing_are_told_apart() {
+    let (n, id, msg) = notes();
+    let (slow, release) = SlowSearch::new(n.shared());
+    drop(release);
+    slow.fail_reads.store(true, Ordering::SeqCst);
+    let (tx, events) = channel();
+    let backend = TestBackend::new(slow.clone(), FixedClock::at(AT), None);
+    let (worker, events) = spawned_on(backend, tx, events);
+    while events.recv_timeout(Duration::from_millis(150)).is_ok() {}
+    let seq = worker.send(Job::ItemAct(id, ItemAction::Complete)).unwrap();
+    match next(&events) {
+        Event::Failed(Some(s), JobError::Item(ItemError::Store(_))) => assert_eq!(s, seq),
+        ev => panic!("esperava «nada gravado», veio {}", super::tests::name(&ev)),
+    }
+    assert_eq!(concludes(&n, id), 0, "nada gravado");
+    slow.fail_reads.store(false, Ordering::SeqCst);
+    block_on(purge(n.store(), n.clock(), msg)).unwrap();
+    let seq = worker.send(Job::ItemAct(id, ItemAction::Complete)).unwrap();
+    match next(&events) {
+        Event::Failed(Some(s), e) => {
+            assert_eq!(s, seq);
+            // O mesmo «não existe» do core: a janela fecha o painel sem dizer falha.
+            assert_eq!(
+                e,
+                JobError::Item(ItemError::Store(ibid_core::ports::StoreError::NotFound))
+            );
+        }
+        ev => panic!("esperava Failed, veio {}", super::tests::name(&ev)),
+    }
+}

@@ -260,10 +260,14 @@ fn claim(
         meta.push(tr.concludes(&dated(&line.concludes), days.today));
     }
     // Num cartão antigo aberto, o item que já não vale leva a etiqueta quieta do seu estado.
-    let date_of = |c: &Option<Claim>| c.as_ref().map(|c| days.day(c)).unwrap_or(days.today);
+    // O dia em que deixou de valer, o mesmo da página do projeto e do painel.
+    let ended = line
+        .ended_at
+        .map_or(days.today, |at| at.with_timezone(&days.tz).date_naive());
+    let kind = line.claim.kind;
     let state = match line.standing {
-        Standing::SupersededBy(_) => Some(tr.superseded_on(date_of(&line.replaced_by), days.today)),
-        Standing::ConcludedBy(_) => Some(tr.concluded_on(date_of(&line.concluded_by), days.today)),
+        Standing::SupersededBy(_) => Some(tr.superseded_on(kind, ended, days.today)),
+        Standing::ConcludedBy(_) => Some(tr.concluded_on(ended, days.today)),
         // O core tira do cartão os itens desfeitos: `Retracted` não chega aqui.
         Standing::Current | Standing::Pending(_) | Standing::Retracted => None,
     };
@@ -454,11 +458,18 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
         );
     let lines = shown_lines(card);
     let replaced = lines.iter().find_map(|l| match l.standing {
-        Standing::SupersededBy(_) => l.replaced_by.as_ref(),
+        Standing::SupersededBy(_) => l.replaced_by.as_ref().map(|new| (l, new)),
         _ => None,
     });
-    if let Some(new) = replaced {
-        let (msg, when) = (new.message, tr.superseded_on(days.day(new), days.today));
+    if let Some((l, new)) = replaced {
+        let ended = l.ended_at.map_or_else(
+            || days.day(new),
+            |at| at.with_timezone(&days.tz).date_naive(),
+        );
+        let (msg, when) = (
+            new.message,
+            tr.superseded_on(l.claim.kind, ended, days.today),
+        );
         // Board 07: a substituída leva à nova, aberta e à vista.
         return line
             .child(tag(t, Tag::Neutral, &k("superseded"), when))

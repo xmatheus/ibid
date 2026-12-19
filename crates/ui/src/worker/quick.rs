@@ -302,7 +302,11 @@ impl<D: Backend> Quick<'_, D> {
                 let copy = block_on(store.claim(id))
                     .map_err(|e| JobError::Item(ItemError::Store(e)))?
                     .ok_or(JobError::Item(ItemError::Store(StoreError::NotFound)))?;
-                let before = card(copy.message)?;
+                // Nada foi gravado ainda: uma leitura que falha aqui é «não gravou».
+                let before = card(copy.message).map_err(|e| match e {
+                    JobError::Store(e) => JobError::Item(ItemError::Store(e)),
+                    e => e,
+                })?;
                 super::pages::item_act(store, clock, id, act)?;
                 let changed = card(copy.message)?;
                 // As notas na outra ponta do item, antes e depois (a troca desfeita some do

@@ -237,10 +237,8 @@ fn a_completed_item_names_the_note_and_offers_to_reopen() {
     let (rt, _) = scene("item-concluida", SIZE);
     assert_eq!(text_of(&rt, "item-state"), "Concluída em 14/12");
     assert_eq!(text_of(&rt, "item-notice-text"), "Concluída pela nota");
-    assert_eq!(
-        text_of(&rt, "item-notice-link"),
-        "O certificado SSL do site foi trocado"
-    );
+    // As palavras da nota, não as do item que ela gravou.
+    assert_eq!(text_of(&rt, "item-notice-link"), "certificado SSL trocado");
     assert_eq!(actions(&rt), ["Desfazer a conclusão"]);
 }
 
@@ -410,6 +408,21 @@ fn move_from_the_panel_uses_the_same_list() {
         "Esc fecha a lista antes do painel"
     );
     assert!(rt.state.panel.is_some());
+
+    // E move de verdade: o item vai para api, e o painel segue a cópia lá.
+    let notes = crate::sample::board_09();
+    let mut rt = domain_on(&notes, notes.shared());
+    let was = panel_id(&rt).unwrap();
+    click(&mut rt, "item-act-move");
+    crate::testing::typ(&mut rt, "api");
+    press(&mut rt, Key::Enter, Mods::default());
+    settle(&mut rt, "movido, o painel na cópia", |rt| {
+        rt.state.panel.as_ref().is_some_and(|p| {
+            p.id != was && p.page.as_ref().is_some_and(|pg| pg.line.claim.id == p.id)
+        })
+    });
+    assert_eq!(text_of(&rt, "item-fact-projects"), "api");
+    assert_eq!(focused(&rt).as_deref(), Some("item-act-move"));
 }
 
 #[test]
@@ -485,4 +498,492 @@ fn see_in_chat_reaches_a_note_outside_the_loaded_page() {
         focused(rt).as_deref() == Some(key.as_str())
     });
     assert!(rt.state.chat.stream.seeking.is_none());
+}
+
+// ---- Fix round 1 ----
+
+/// A página do painel aberto (as cenas trazem o item já lido).
+fn page_of(rt: &Runtime<State>) -> ibid_core::item_page::ItemPage {
+    rt.state
+        .panel
+        .as_ref()
+        .and_then(|p| p.page.clone())
+        .expect("o painel lido")
+}
+
+/// Os pedidos de ação do painel desde a última olhada.
+fn acts(inbox: &Receiver<(Seq, Job)>) -> Vec<(Seq, ibid_core::item_page::ItemAction)> {
+    inbox
+        .try_iter()
+        .filter_map(|(s, j)| match j {
+            Job::ItemAct(_, a) => Some((s, a)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// «Concluir» apertado na cena `item`: o pedido que saiu.
+fn completing(rt: &mut Runtime<State>, inbox: &Receiver<(Seq, Job)>) -> Seq {
+    inbox.try_iter().count();
+    click(rt, "item-act-complete");
+    let sent = acts(inbox);
+    assert_eq!(sent.len(), 1, "um pedido");
+    sent[0].0
+}
+
+#[test]
+fn a_reply_for_an_older_read_is_dropped() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    rt.update(|s, _| crate::screens::item::ask(s));
+    rt.update(|s, _| crate::screens::item::ask(s));
+    let asked: Vec<Seq> = inbox
+        .try_iter()
+        .filter(|(_, j)| matches!(j, Job::Item(_)))
+        .map(|(s, _)| s)
+        .collect();
+    let (old, new) = (asked[asked.len() - 2], asked[asked.len() - 1]);
+    let mut other = page_of(&rt);
+    other.line.claim.text = "Texto de uma leitura antiga".into();
+    tell(&mut rt, Event::Item(old, Some(Box::new(other.clone()))));
+    assert_ne!(text_of(&rt, "item-text"), "Texto de uma leitura antiga");
+    other.line.claim.text = "Texto da leitura nova".into();
+    tell(&mut rt, Event::Item(new, Some(Box::new(other))));
+    assert_eq!(text_of(&rt, "item-text"), "Texto da leitura nova");
+}
+
+#[test]
+fn pressing_twice_sends_one_action_and_unoffered_ones_none() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    inbox.try_iter().count();
+    click(&mut rt, "item-act-complete");
+    rt.update(|s, tx| crate::screens::item::act(s, tx, ibid_core::item_page::ItemAction::Complete));
+    assert_eq!(acts(&inbox).len(), 1, "um aperto só");
+
+    let (mut rt, inbox) = scene("item-pendente", SIZE);
+    inbox.try_iter().count();
+    for a in [
+        ibid_core::item_page::ItemAction::Complete,
+        ibid_core::item_page::ItemAction::Undo,
+        ibid_core::item_page::ItemAction::Redo,
+    ] {
+        rt.update(move |s, tx| crate::screens::item::act(s, tx, a));
+    }
+    assert!(acts(&inbox).is_empty(), "o core não ofereceu nada");
+}
+
+#[test]
+fn done_failed_and_the_sidebar_read_the_panel_again() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let seq = completing(&mut rt, &inbox);
+    tell(&mut rt, Event::Done(seq));
+    assert_eq!(item_asks(&inbox).len(), 1, "depois de dar certo");
+
+    let (mut rt, inbox) = scene("item", SIZE);
+    let seq = completing(&mut rt, &inbox);
+    tell(
+        &mut rt,
+        Event::Failed(
+            Some(seq),
+            crate::worker::JobError::Item(ibid_core::usecases::ItemError::NotCurrent),
+        ),
+    );
+    assert_eq!(item_asks(&inbox).len(), 1, "depois de uma recusa");
+    assert_eq!(
+        text_of(&rt, "item-error-why"),
+        "O item mudou; o painel mostra como ele está agora."
+    );
+
+    let (mut rt, inbox) = scene("item", SIZE);
+    inbox.try_iter().count();
+    let rows = rt.state.chat.shell.projects.clone();
+    tell(&mut rt, Event::Sidebar(0, rows));
+    assert!(!item_asks(&inbox).is_empty(), "a barra lateral mudou");
+}
+
+#[test]
+fn a_failure_of_another_request_is_not_the_panels() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let seq = completing(&mut rt, &inbox);
+    tell(
+        &mut rt,
+        Event::Failed(
+            Some(seq + 1000),
+            crate::worker::JobError::Item(ibid_core::usecases::ItemError::NotCurrent),
+        ),
+    );
+    assert!(rt.state.panel.as_ref().unwrap().error.is_none());
+    assert!(rt.state.panel.as_ref().unwrap().acting.is_some());
+}
+
+#[test]
+fn a_blocked_action_says_why_with_the_same_words_and_opens_the_blocker() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let seq = completing(&mut rt, &inbox);
+    let by = ClaimId::new(chrono::Utc::now());
+    tell(
+        &mut rt,
+        Event::Failed(
+            Some(seq),
+            crate::worker::JobError::Item(ibid_core::usecases::ItemError::Blocked { by }),
+        ),
+    );
+    assert_eq!(
+        text_of(&rt, "item-error-why"),
+        "outra nota já substituiu ou concluiu um item desta"
+    );
+    click(&mut rt, "item-error-link");
+    assert_eq!(panel_id(&rt), Some(by), "abre o item no caminho");
+}
+
+#[test]
+fn a_move_follows_the_copy_and_focuses_move() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let was = panel_id(&rt).unwrap();
+    let now = ClaimId::new(chrono::Utc::now());
+    let mut copy = page_of(&rt);
+    copy.line.claim.id = now;
+    tell(
+        &mut rt,
+        Event::Moved {
+            seq: 999_999,
+            was,
+            now,
+        },
+    );
+    assert_eq!(panel_id(&rt), Some(now), "o painel segue a cópia");
+    assert_eq!(item_asks(&inbox).last(), Some(&now));
+    let seq = rt.state.panel.as_ref().unwrap().asked.unwrap();
+    tell(&mut rt, Event::Item(seq, Some(Box::new(copy))));
+    rt.frame(0.016);
+    assert_eq!(focused(&rt).as_deref(), Some("item-act-move"));
+}
+
+#[test]
+fn completed_by_a_note_quotes_the_note_and_leads_to_it() {
+    let (mut rt, _) = scene("item-concluida", SIZE);
+    assert_eq!(text_of(&rt, "item-notice-link"), "certificado SSL trocado");
+    assert!(
+        text_of(&rt, "item-step-0-what").contains("certificado SSL trocado"),
+        "o histórico cita a nota: {}",
+        text_of(&rt, "item-step-0-what")
+    );
+    click(&mut rt, "item-notice-link");
+    assert!(
+        matches!(rt.state.screen, Screen::Chat),
+        "vai à nota no chat"
+    );
+}
+
+#[test]
+fn completed_by_hand_says_you_once() {
+    let (rt, _) = scene("item-concluida-agora", SIZE);
+    assert_eq!(text_of(&rt, "item-step-0-what"), "Concluída");
+    assert_eq!(text_of(&rt, "item-step-0-who"), "você");
+}
+
+#[test]
+fn a_cited_pr_says_its_state_without_repeating_its_number() {
+    let (rt, _) = scene("item", SIZE);
+    assert_eq!(text_of(&rt, "item-cite-0-state"), " · foi mesclado");
+}
+
+#[test]
+fn another_years_dates_fit_beside_the_steps() {
+    for lang in [crate::i18n::Lang::Pt, crate::i18n::Lang::En] {
+        let (mut rt, _) = scene("item-historico-ano-que-vem", SIZE);
+        rt.update(move |s, _| s.lang = lang);
+        rt.frame(0.016);
+        let when = text_of(&rt, "item-step-7-when");
+        assert!(when.contains("2026"), "a data diz o ano: {when}");
+        for i in 0..8 {
+            let key = format!("item-step-{i}-when");
+            let w = el(&rt, &key).rect;
+            let what = el(&rt, &format!("item-step-{i}-what")).rect;
+            // A data inteira, como o Rune a mede, cabe antes do texto do passo.
+            let (ink, _) =
+                rune::text::measure(&text_of(&rt, &key), &[], crate::theme::type_::NUM, None);
+            assert!(
+                w[0] + ink <= what[0] + 0.5 && ink <= w[2] + 0.5,
+                "{lang:?} passo {i}: a data ({ink} em {w:?}) passa por cima do texto ({what:?})"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_tag_date_is_when_the_item_ended() {
+    let (mut rt, _) = scene("item-substituida", SIZE);
+    rt.update(|s, _| {
+        let p = s.panel.as_mut().unwrap().page.as_mut().unwrap();
+        p.line.ended_at = Some(
+            chrono::DateTime::parse_from_rfc3339("2026-12-11T15:00:00Z")
+                .unwrap()
+                .to_utc(),
+        );
+    });
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "item-state"), "Substituída em 11/12");
+}
+
+#[test]
+fn esc_after_the_row_left_the_list_goes_to_a_row_never_to_attach() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let id = panel_id(&rt).unwrap();
+    let rows = |rt: &Runtime<State>| match &rt.state.screen {
+        Screen::Project(p) => crate::screens::project::rows(p),
+        _ => Vec::new(),
+    };
+    let all = rows(&rt);
+    let at = all.iter().position(|r| *r == RowKey::Item(id)).unwrap();
+    let next = all[at + 1].key();
+    completing(&mut rt, &inbox);
+    // Concluída: a linha sai das abertas.
+    rt.update(move |s, _| {
+        if let Screen::Project(p) = &mut s.screen {
+            for x in &mut p.page.as_mut().unwrap().sections {
+                x.current.retain(|l| l.claim.id != id);
+            }
+        }
+    });
+    rt.frame(0.016);
+    rt.update(|_, tx| tx.focus("item-panel", false));
+    rt.frame(0.016);
+    press(&mut rt, Key::Escape, Mods::default());
+    assert!(rt.state.panel.is_none());
+    assert_eq!(focused(&rt), Some(next), "a linha que vinha depois");
+}
+
+#[test]
+fn a_panel_opened_from_inside_the_panel_keeps_the_first_opener() {
+    let (mut rt, _) = scene("item", SIZE);
+    let row = rt.state.panel.as_ref().unwrap().back_to.clone();
+    let other = ClaimId::new(chrono::Utc::now());
+    rt.update(move |s, tx| crate::screens::item::open(s, tx, other, "item-panel"));
+    assert_eq!(rt.state.panel.as_ref().unwrap().back_to, row);
+}
+
+#[test]
+fn a_short_origin_has_no_show_all_and_a_long_one_does() {
+    let (rt, _) = scene("item", SIZE);
+    assert!(rt.find("item-origin-more").is_none());
+    let (rt, _) = scene("item-longo", SIZE);
+    assert!(rt.find("item-origin-more").is_some());
+    // 130 letras estreitas cabem em três linhas de 304: sem «Mostrar tudo».
+    let (mut rt, _) = scene("item", SIZE);
+    rt.update(|s, _| {
+        let p = s.panel.as_mut().unwrap().page.as_mut().unwrap();
+        p.origin.text = "a ".repeat(65);
+    });
+    rt.frame(0.016);
+    assert!(rt.find("item-origin-more").is_none());
+}
+
+#[test]
+fn leaving_the_chat_stops_seeking_and_a_purged_target_too() {
+    use ibid_core::ports::Clock;
+    let notes = crate::sample::Notes::new();
+    notes.project("notas");
+    let mut first = None;
+    for i in 0..120 {
+        let id = notes.note(&format!("nota {i} #notas"), None);
+        first.get_or_insert(id);
+    }
+    let first = first.unwrap();
+    let _ = notes.clock().now();
+    let mut s = chat_state(notes.chat());
+    let (worker, inbox) = Worker::idle();
+    s.worker = Some(worker);
+    let mut rt = rt_sized(s, SIZE, false);
+    rt.update(move |s, tx| crate::nav::go(s, tx, crate::nav::Dest::ChatAt(first)));
+    assert_eq!(rt.state.chat.stream.seeking, Some(first));
+    rt.update(|s, tx| crate::nav::go(s, tx, crate::nav::Dest::Inbox));
+    assert_eq!(rt.state.chat.stream.seeking, None, "foi para outra tela");
+    rt.update(move |s, tx| crate::nav::go(s, tx, crate::nav::Dest::ChatAt(first)));
+    tell(&mut rt, Event::Removed(first));
+    assert_eq!(rt.state.chat.stream.seeking, None, "a nota foi apagada");
+    drop(inbox);
+}
+
+#[test]
+fn recents_follow_a_move() {
+    let (mut rt, _) = scene("item", SIZE);
+    let page = page_of(&rt);
+    let was = page.line.claim.id;
+    rt.update(move |s, _| s.recent = vec![crate::state::Recent::Item(Box::new(page.line.clone()))]);
+    let now = ClaimId::new(chrono::Utc::now());
+    tell(
+        &mut rt,
+        Event::Moved {
+            seq: 999_999,
+            was,
+            now,
+        },
+    );
+    assert!(matches!(
+        rt.state.recent.as_slice(),
+        [crate::state::Recent::Item(l)] if l.claim.id == now
+    ));
+}
+
+#[test]
+fn a_moved_original_says_where_it_went_never_replaced_by_itself() {
+    let (rt, _) = scene("item-movida", SIZE);
+    let notice = text_of(&rt, "item-notice-text");
+    assert_eq!(
+        notice,
+        "Saiu de site-institucional-da-cooperativa-2027; fica em financeiro"
+    );
+    assert!(
+        rt.find("item-notice-link").is_none(),
+        "nada de «No lugar dela: [ele mesmo]»"
+    );
+    assert_eq!(text_of(&rt, "item-act-unreplace"), "Desfazer o movimento");
+    assert!(rt.find("item-act-unreplace-note").is_none());
+}
+
+/// Desfeito o movimento, o item vale de novo no site, sem «Você desfez» nem risco.
+#[test]
+fn after_undoing_the_move_the_item_is_open_where_it_was() {
+    let (rt, _) = scene("item-movimento-desfeito", SIZE);
+    assert_eq!(text_of(&rt, "item-state"), "aberta");
+    assert!(rt.find("item-notice").is_none());
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer"]);
+    let (rt, _) = scene("item-copia-movida", SIZE);
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer o movimento"]);
+    assert_eq!(text_of(&rt, "item-fact-projects"), "financeiro");
+}
+
+/// Item 1: «Desfazer» numa cópia movida desfaz o movimento: o botão diz isso, e o painel volta
+/// ao item, que vale de novo no projeto de antes. No banco de verdade.
+#[test]
+fn undoing_the_move_from_the_panel_follows_the_item_back() {
+    use ibid_core::testing::FakeStructurer;
+    use ibid_core::usecases::{capture, create_project, structure_next};
+    let db = crate::testing::db();
+    for p in ["notas", "api"] {
+        pollster::block_on(create_project(&*db.store, &db.clock, p)).unwrap();
+    }
+    db.clock.advance(1);
+    let msg = pollster::block_on(capture(
+        &*db.store,
+        &db.clock,
+        "renovar o domínio #notas",
+        vec![],
+    ))
+    .unwrap();
+    let reply = crate::sample::reply(
+        &[crate::sample::item("task", "Renovar o domínio", &["notas"])],
+        &[],
+        None,
+    );
+    let model = FakeStructurer::replying(vec![Ok(reply.as_str())]);
+    pollster::block_on(structure_next(&*db.store, &model, &db.clock)).unwrap();
+    db.clock.advance(1);
+    let mut rt = crate::testing::on(&db);
+    let original = pollster::block_on(ibid_core::usecases::card_of(&*db.store, msg))
+        .unwrap()
+        .unwrap()
+        .lines[0]
+        .claim
+        .id;
+    rt.update(move |s, tx| crate::screens::item::open(s, tx, original, "field"));
+    settle(&mut rt, "o painel leu", |rt| {
+        rt.state.panel.as_ref().is_some_and(|p| p.page.is_some())
+    });
+    // Um movimento de verdade, pela mesma lista.
+    click(&mut rt, "item-act-move");
+    crate::testing::typ(&mut rt, "api");
+    press(&mut rt, Key::Enter, Mods::default());
+    settle(&mut rt, "o painel na cópia", |rt| {
+        rt.state.panel.as_ref().is_some_and(|p| {
+            p.id != original && p.page.as_ref().is_some_and(|pg| pg.line.claim.id == p.id)
+        })
+    });
+    let copy = panel_id(&rt).unwrap();
+    // Item 18: «Desfazer o movimento» também no painel (na cópia, «Desfazer» é isso, e não
+    // some depois de 8 s).
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer o movimento"]);
+    rt.take_announcements();
+    click(&mut rt, "item-act-undo");
+    settle(&mut rt, "o painel de volta no item", |rt| {
+        rt.state.panel.as_ref().is_some_and(|p| {
+            p.id == original
+                && p.asked.is_none()
+                && p.page.as_ref().is_some_and(|pg| {
+                    pg.line.claim.id == original
+                        && pg.line.standing == ibid_core::state::Standing::Current
+                })
+        })
+    });
+    assert_ne!(copy, original);
+    assert_eq!(text_of(&rt, "item-state"), "aberta");
+    assert_eq!(text_of(&rt, "item-fact-projects"), "notas");
+    assert!(
+        rt.find("item-notice").is_none(),
+        "nada de «Você desfez este item»"
+    );
+    assert!(
+        rt.take_announcements()
+            .iter()
+            .any(|(a, _)| a.contains("Movimento desfeito")),
+        "o leitor de tela ouve que o movimento foi desfeito"
+    );
+}
+
+/// Finding 11: o item apagado para sempre enquanto a ação ia: o painel fecha quieto.
+#[test]
+fn an_item_gone_while_acting_closes_the_panel_quietly() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let seq = completing(&mut rt, &inbox);
+    rt.take_announcements();
+    tell(
+        &mut rt,
+        Event::Failed(
+            Some(seq),
+            crate::worker::JobError::Item(ibid_core::usecases::ItemError::Store(
+                ibid_core::ports::StoreError::NotFound,
+            )),
+        ),
+    );
+    assert!(
+        rt.state.panel.as_ref().is_none_or(|p| p.error.is_none()),
+        "sem falha"
+    );
+    assert!(rt.take_announcements().is_empty(), "nada a ouvir");
+    let seq = rt
+        .state
+        .panel
+        .as_ref()
+        .and_then(|p| p.asked)
+        .expect("lê de novo");
+    tell(&mut rt, Event::Item(seq, None));
+    assert!(rt.state.panel.is_none());
+}
+
+/// Finding 13: a resposta de uma ação que chega com o painel fechado não deixa os 8 s de pé;
+/// concluir não apaga os 8 s de um movimento.
+#[test]
+fn a_late_reply_and_a_pending_move_undo_are_left_alone() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let seq = completing(&mut rt, &inbox);
+    press(&mut rt, Key::Escape, Mods::default());
+    tell(&mut rt, Event::Done(seq));
+    assert!(rt.state.moved.is_none(), "painel fechado: nada de 8 s");
+
+    let (mut rt, inbox) = scene("item", SIZE);
+    let id = panel_id(&rt).unwrap();
+    let other = ClaimId::new(chrono::Utc::now());
+    rt.update(move |s, _| {
+        s.moved = Some(crate::screens::picker::Moved {
+            was: other,
+            now: other,
+            until: 1e9,
+            what: crate::screens::picker::Took::Move,
+        })
+    });
+    let seq = completing(&mut rt, &inbox);
+    tell(&mut rt, Event::Done(seq));
+    let m = rt.state.moved.as_ref().unwrap();
+    assert_eq!((m.now, m.what), (other, crate::screens::picker::Took::Move));
+    let _ = id;
 }

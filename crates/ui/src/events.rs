@@ -135,6 +135,8 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
                 s.picker = None;
             }
             crate::screens::item::removed(s, tx, id);
+            // «Ver no chat» procurava ela: para de carregar o histórico.
+            s.chat.stream.seeking.take_if(|m| *m == id);
             ev
         }
         // Uma busca que não deu: some, nunca no campo.
@@ -208,6 +210,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         Event::Moved { seq, was, now } => {
             crate::screens::picker::moved(s, tx, seq, was, now);
             crate::screens::item::moved(s, tx, was, now);
+            crate::screens::palette::moved_recent(s, was, now);
             return;
         }
         // O pedido de mover respondeu: a lista que esperava por ele fecha; o «Desfazer» de 8 s

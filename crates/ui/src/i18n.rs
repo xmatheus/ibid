@@ -66,6 +66,11 @@ fn kind_the(lang: Lang, k: ClaimKind) -> String {
 }
 
 /// O tipo em minúsculas, com o demonstrativo: "esta tarefa", "este fato" / "this task".
+/// O fim do particípio no gênero do tipo: só "fato" é masculino.
+pub(crate) fn gender(k: ClaimKind) -> &'static str {
+    if k == ClaimKind::Fact { "o" } else { "a" }
+}
+
 fn kind_this(lang: Lang, k: ClaimKind) -> String {
     let lower = kind_name(lang, k).to_lowercase();
     match (lang, k) {
@@ -259,11 +264,19 @@ impl T {
         }
     }
 
-    /// "Substituída em 18/12" / "Replaced on Dec 18".
-    pub fn superseded_on(&self, d: NaiveDate, today: NaiveDate) -> String {
+    /// "Substituída em 18/12" / "Substituído em 18/12" (fato) / "Replaced on Dec 18".
+    pub fn superseded_on(&self, k: ClaimKind, d: NaiveDate, today: NaiveDate) -> String {
         match self.0 {
-            Lang::Pt => format!("Substituída em {}", self.date(d, today)),
+            Lang::Pt => format!("Substituíd{} em {}", gender(k), self.date(d, today)),
             Lang::En => format!("Replaced on {}", self.date(d, today)),
+        }
+    }
+
+    /// "Desfeita em 14/12" / "Desfeito em 14/12" (fato) / "Undone on Dec 14".
+    pub fn undone_on(&self, k: ClaimKind, d: NaiveDate, today: NaiveDate) -> String {
+        match self.0 {
+            Lang::Pt => format!("Desfeit{} em {}", gender(k), self.date(d, today)),
+            Lang::En => format!("Undone on {}", self.date(d, today)),
         }
     }
 
@@ -1525,7 +1538,9 @@ mod tests {
         }
         add("saved_items", &|t| t.saved_items(12));
         add("via", &|t| t.via("claude", "sonnet"));
-        add("superseded_on", &|t| t.superseded_on(d, today));
+        for k in [ClaimKind::Task, ClaimKind::Fact] {
+            add("superseded_on", &|t| t.superseded_on(k, d, today));
+        }
         add("concluded_on", &|t| t.concluded_on(d, today));
         add("show_more", &|t| t.show_more(9));
         add("write_in", &|t| t.write_in("água viva"));
@@ -1677,6 +1692,7 @@ mod tests {
             });
             add("undone_on", &|t| {
                 t.undone_on(
+                    ClaimKind::Fact,
                     chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap(),
                     chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
                 )
@@ -1734,24 +1750,21 @@ mod tests {
                 add("step_reopened", &|t| t.step_reopened(what).into());
             }
             for k in [ClaimKind::Task, ClaimKind::Fact] {
-                add("replaced_on", &|t| t.replaced_on(k, "18/12"));
-                add("undone_tag", &|t| t.undone_tag(k, "14/12"));
+                add("earlier_back", &|t| t.earlier_back(k));
                 add("not_in_effect_instead", &|t| t.not_in_effect_instead(k));
                 add("step_replaced_by", &|t| t.step_replaced_by(k, "migração"));
                 add("step_undone", &|t| t.step_undone(k));
                 add("step_redone", &|t| t.step_redone(k));
             }
-            for c in [None, Some(true), Some(false)] {
-                add("blocked_by", &|t| t.blocked_by(Some("migração"), c));
-                add("blocked_by", &|t| t.blocked_by(None, c));
-            }
             for state in [HostState::Open, HostState::Merged, HostState::Closed] {
                 pr.state = state;
                 add("cite", &|t| t.cite(&pr));
+                add("closed_state", &|t| t.closed_state(&pr).into());
                 add("cited_closed", &|t| t.cited_closed(&pr, at, today));
             }
             pr.kind = HostItemKind::Issue;
             add("cited_closed", &|t| t.cited_closed(&pr, at, today));
+            add("closed_state", &|t| t.closed_state(&pr).into());
         }
         for n in [1, 12] {
             add("items_of", &|t| {

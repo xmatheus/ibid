@@ -216,6 +216,19 @@ pub(crate) const SCENES: &[Scene] = &[
     ("item-nao-concluida", item::item_nao_concluida),
     #[cfg(any(test, feature = "scenes"))]
     ("item-concluida-agora", item::item_concluida_agora),
+    // O item movido (o original) e a cópia no projeto novo.
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-movida", item::item_movida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-copia-movida", item::item_copia_movida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-movimento-desfeito", item::item_movimento_desfeito),
+    // O histórico visto no ano seguinte: a data de cada passo leva o ano.
+    #[cfg(any(test, feature = "scenes"))]
+    (
+        "item-historico-ano-que-vem",
+        item::item_historico_ano_que_vem,
+    ),
     #[cfg(any(test, feature = "scenes"))]
     ("ligar-desmarcado", ligar_desmarcado),
     #[cfg(any(test, feature = "scenes"))]

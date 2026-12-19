@@ -205,14 +205,6 @@ impl T {
         }
     }
 
-    /// "Desfeita em 14/12" / "Undone on Dec 14".
-    pub fn undone_on(&self, d: NaiveDate, today: NaiveDate) -> String {
-        match self.0 {
-            Lang::Pt => format!("Desfeita em {}", self.date(d, today)),
-            Lang::En => format!("Undone on {}", self.date(d, today)),
-        }
-    }
-
     /// ""orçamento da Locaweb…" ficou sem organizar" / "… was not organized".
     pub fn left_unorganized(&self, start: &str) -> String {
         match self.0 {
@@ -438,7 +430,7 @@ mod tests {
                 ("responder no chat", "answer in chat"),
             ),
             (
-                both(&|t| t.superseded_on(on(18), today)),
+                both(&|t| t.superseded_on(ibid_core::model::ClaimKind::Decision, on(18), today)),
                 ("Substituída em 18/12", "Replaced on Dec 18"),
             ),
             (
@@ -457,8 +449,16 @@ mod tests {
                 ("por você", "by you"),
             ),
             (
-                both(&|t| t.undone_on(on(14), today)),
+                both(&|t| t.undone_on(ibid_core::model::ClaimKind::Task, on(14), today)),
                 ("Desfeita em 14/12", "Undone on Dec 14"),
+            ),
+            (
+                both(&|t| t.undone_on(ibid_core::model::ClaimKind::Fact, on(14), today)),
+                ("Desfeito em 14/12", "Undone on Dec 14"),
+            ),
+            (
+                both(&|t| t.superseded_on(ibid_core::model::ClaimKind::Fact, on(18), today)),
+                ("Substituído em 18/12", "Replaced on Dec 18"),
             ),
             (
                 both(&|t| t.left_unorganized("orçamento da Locaweb chegou")),
