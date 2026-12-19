@@ -237,7 +237,9 @@ pub trait CodeHost {
 ///   de novo após desligar leva o repositório ao fim; ligar o já ligado não grava e mantém o
 ///   lugar). Com o id de um projeto fundido, dá a mesma resposta que o projeto que sobrou;
 ///   `set_repo_link` com esse id age sobre o projeto que sobrou.
-/// - `linked_repos`: sem repetição, na mesma ordem, entre todos os projetos.
+/// - `linked_repos`: sem repetição, entre todos os projetos, na ordem da linha que hoje liga
+///   cada par (projeto, repositório); um repositório ligado por vários projetos fica no lugar
+///   do primeiro desses pares.
 /// - `host_items`: `updated_at` decrescente; empate, número decrescente.
 /// - `last_read`: vale a última gravação, mesmo com instante anterior.
 pub trait Repos {

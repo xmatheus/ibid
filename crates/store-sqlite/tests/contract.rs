@@ -1,11 +1,12 @@
 use chrono::{DateTime, Utc};
+use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId, RetractionId};
 use ibid_core::model::{
     AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, Message, MessageState, Question,
     Relation, RelationKind, Retraction, RetractionTarget,
 };
-use ibid_core::ports::{SearchMode, Store, StoreError, StructureBatch};
-use ibid_core::testing::store_contract;
+use ibid_core::ports::{Repos, SearchMode, Store, StoreError, StructureBatch};
+use ibid_core::testing::{repos_contract, store_contract};
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
 use std::cell::Cell;
@@ -408,7 +409,7 @@ fn opening_a_database_without_tables_initializes_it() {
     let path = dir.path().join("novo.db");
     drop(rusqlite::Connection::open(&path).unwrap());
     assert!(SqliteStore::open(&path).is_ok());
-    // Reabrir um banco do ibid continua valendo (user_version 1).
+    // Reabrir um banco do ibid continua valendo.
     assert!(SqliteStore::open(&path).is_ok());
 }
 
@@ -433,7 +434,7 @@ fn opening_a_newer_schema_is_an_error() {
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
             found: 99,
-            supported: 1
+            supported: 2
         })
     );
 }
@@ -882,4 +883,168 @@ fn an_owed_checkpoint_is_tried_at_most_once_per_second() {
     }
     let took = start.elapsed();
     assert!(took.as_millis() < 500, "10 escritas levaram {took:?}");
+}
+
+#[test]
+fn repos_contract_on_sqlite() {
+    repos_contract::run(|| SqliteStore::in_memory().unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let n = Cell::new(0);
+    repos_contract::run(|| {
+        n.set(n.get() + 1);
+        SqliteStore::open(&dir.path().join(format!("repos-{}.db", n.get()))).unwrap()
+    });
+}
+
+fn repo(s: &str) -> RepoRef {
+    s.parse().unwrap()
+}
+
+/// Banco como a versão 1 deixava: só o `schema.sql`, `user_version = 1`, uma mensagem e um
+/// projeto. Devolve os ids dos dois.
+fn v1_database(path: &Path) -> (MessageId, EntityId) {
+    let sent = t("2026-12-18T14:00:00Z");
+    let (device, m, p) = (
+        ibid_core::ids::DeviceId::new(sent),
+        MessageId::new(sent),
+        EntityId::new(sent),
+    );
+    let c = rusqlite::Connection::open(path).unwrap();
+    c.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    c.execute("INSERT INTO device (id) VALUES (?1)", [device.0])
+        .unwrap();
+    c.execute(
+        "INSERT INTO messages (id, device_id, text, sent_at) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            m.0,
+            device.0,
+            "migração não é só ação",
+            "2026-12-18T14:00:00.000000000Z"
+        ],
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO entities (id, device_id, kind, name, name_key) \
+         VALUES (?1, ?2, 'project', 'Migração', 'migração')",
+        rusqlite::params![p.0, device.0],
+    )
+    .unwrap();
+    c.pragma_update(None, "user_version", 1).unwrap();
+    (m, p)
+}
+
+fn user_version(path: &Path) -> i64 {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_v1_database_is_migrated_and_keeps_its_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let (m, p) = v1_database(&path);
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(user_version(&path), 2);
+    block_on(async {
+        assert_eq!(s.message(m).await.unwrap().text, "migração não é só ação");
+        assert_eq!(s.entity(p).await.unwrap().unwrap().name, "Migração");
+        s.set_repo_link(p, &repo("acme/site"), true, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(
+            s.repos_of_project(p).await.unwrap(),
+            vec![repo("acme/site")]
+        );
+    });
+    drop(s);
+    // Reabrir o banco já migrado não migra de novo.
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(
+        block_on(s.repos_of_project(p)).unwrap(),
+        vec![repo("acme/site")]
+    );
+}
+
+#[test]
+fn a_v3_database_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    drop(SqliteStore::open(&path).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "user_version", 3)
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        SqliteStore::open(&path).err(),
+        Some(StoreError::NewerVersion {
+            found: 3,
+            supported: 2
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn two_opens_at_once_migrate_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let (_, p) = v1_database(&path);
+    let devices: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..8)
+            .map(|_| sc.spawn(|| SqliteStore::open(&path).map(|s| s.device())))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    // Uma migração dupla daria erro ("table already exists") em alguma das aberturas.
+    let first = devices[0].clone().unwrap();
+    for d in devices {
+        assert_eq!(d, Ok(first));
+    }
+    assert_eq!(user_version(&path), 2);
+    let s = SqliteStore::open(&path).unwrap();
+    block_on(s.set_repo_link(p, &repo("acme/site"), true, t("2026-12-18T15:00:00Z"))).unwrap();
+}
+
+#[test]
+fn a_purge_leaves_links_and_cache_intact() {
+    let s = SqliteStore::in_memory().unwrap();
+    block_on(async {
+        let at = t("2026-12-18T14:00:00Z");
+        let p = Entity {
+            id: EntityId::new(at),
+            kind: EntityKind::Project,
+            name: "ibid".into(),
+        };
+        s.add_entity(&p).await.unwrap();
+        let m = msg(&s, "migração do acme/site", "2026-12-18T14:00:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let c = claim(&s, &m, "ação no site", vec![p.id]);
+        s.commit_batch(&batch(&m, vec![c])).await.unwrap();
+        s.set_repo_link(p.id, &repo("acme/site"), true, at)
+            .await
+            .unwrap();
+        let item = HostItem {
+            at: "acme/site#12".parse().unwrap(),
+            kind: HostItemKind::Issue,
+            title: "Migração".into(),
+            state: HostState::Open,
+            url: "https://github.com/acme/site/issues/12".into(),
+            updated_at: at,
+            closed_at: None,
+        };
+        s.put_host_items(std::slice::from_ref(&item)).await.unwrap();
+        s.set_last_read(&repo("acme/site"), at).await.unwrap();
+        s.purge_message(m.id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(
+            s.repos_of_project(p.id).await.unwrap(),
+            vec![repo("acme/site")]
+        );
+        assert_eq!(s.host_item(&item.at).await.unwrap(), Some(item));
+        assert_eq!(s.last_read(&repo("acme/site")).await.unwrap(), Some(at));
+    });
 }

@@ -1,8 +1,10 @@
-//! Adaptador SQLite da porta `Store`. Só INSERT, exceto em `purge_message`.
+//! Adaptador SQLite das portas `Store` e `Repos`. Só INSERT, exceto em `purge_message` e no
+//! cache do GitHub (`host_item`, `host_read`), que é sobrescrito.
 
 mod attachments;
 mod codec;
 mod merges;
+mod repos;
 mod rows;
 mod store;
 
@@ -16,8 +18,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+/// Versão 1; as migrações seguintes vêm depois dele.
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i64 = 1;
+/// 1 → 2: ligações projeto↔repositório e cache do GitHub.
+const GITHUB: &str = include_str!("migrations/002_github.sql");
+const SCHEMA_VERSION: i64 = 2;
 /// Espera por uma trava de outra conexão.
 const BUSY: Duration = Duration::from_secs(5);
 /// Checkpoint feito no caminho de uma escrita: não segura a store esperando um leitor.
@@ -80,19 +85,25 @@ impl SqliteStore {
                 StoreError::Backend(format!("journal_mode ficou {mode:?}, não wal")).into(),
             );
         }
-        // Duas aberturas ao mesmo tempo: só uma cria o esquema; a outra relê a versão e segue.
+        // Duas aberturas ao mesmo tempo: só uma cria ou migra o esquema; a outra relê a versão
+        // e segue. Esquema, migrações e versão nova numa transação só.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        match user_version(&tx)? {
+        let found = user_version(&tx)?;
+        match found {
             0 => {
                 tx.execute_batch(SCHEMA)?;
                 tx.execute(
                     "INSERT INTO device (id) VALUES (?1)",
                     [DeviceId::new(Utc::now()).0],
                 )?;
-                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+                tx.execute_batch(GITHUB)?;
             }
+            1 => tx.execute_batch(GITHUB)?,
             SCHEMA_VERSION => {}
             v => return Err(newer(v).into()),
+        }
+        if found != SCHEMA_VERSION {
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         tx.commit()?;
         let device = DeviceId(conn.query_row("SELECT id FROM device", [], |r| r.get(0))?);
