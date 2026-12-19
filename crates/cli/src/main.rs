@@ -553,8 +553,8 @@ async fn note(s: &SqliteStore, text: Option<&str>, images: &[PathBuf]) -> Res<u8
     let id = usecases::capture(s, &SystemClock, text.unwrap_or(""), files)
         .await
         .map_err(|e| match e {
-            StoreError::Conflict => messages::EMPTY_NOTE.to_owned(),
-            e => store_err(e),
+            usecases::CaptureError::Empty => messages::EMPTY_NOTE.to_owned(),
+            usecases::CaptureError::Store(e) => store_err(e),
         })?;
     let code = mcode(id);
     // A primeira linha sai já: quem interromper durante a chamada do modelo sabe que a nota está

@@ -6,7 +6,7 @@ fn message_is_stored_before_any_model_call() {
     let model = replying(&[]);
     assert_eq!(
         block_on(capture(&store, &clock, "  \n", vec![])),
-        Err(StoreError::Conflict)
+        Err(CaptureError::Empty)
     );
     let id = send(
         &store,

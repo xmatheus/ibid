@@ -14,7 +14,7 @@ mod structure;
 mod tests;
 mod undo;
 
-pub use capture::capture;
+pub use capture::{CaptureError, capture};
 pub use delete::purge;
 pub use entities::{MergeError, NameError, create_project, merge};
 pub use move_claim::{MoveError, move_claim};

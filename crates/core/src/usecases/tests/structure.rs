@@ -651,3 +651,27 @@ fn a_note_organized_with_zero_items_can_be_retried() {
         Err(StoreError::Conflict)
     );
 }
+
+#[test]
+fn a_relation_to_a_claim_outside_the_candidates_stores_nothing() {
+    let (store, clock) = setup();
+    let bad = include_str!("../../../tests/fixtures/responses/bad_relation_target.json");
+    let model = replying(&[Ok(bad)]);
+    let id = send(&store, &clock, "trocar a ação de build");
+    assert_eq!(
+        block_on(structure_next(&store, &model, &clock)),
+        Ok(StructureOutcome::Failed {
+            message: id,
+            why: StructureFailure::InvalidResponse,
+            detail: Some(FailureDetail::Response(
+                crate::response::ResponseError::CandidateOutOfRange(5)
+            ))
+        })
+    );
+    assert_eq!(
+        state(&store, id),
+        MessageState::Unstructured(StructureFailure::InvalidResponse)
+    );
+    assert!(block_on(store.claims_of_message(id)).unwrap().is_empty());
+    assert!(block_on(store.questions_of_message(id)).unwrap().is_empty());
+}
