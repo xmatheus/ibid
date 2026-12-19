@@ -990,6 +990,7 @@ macro_rules! strings {
     };
 }
 
+mod palette;
 mod project;
 mod settings;
 
@@ -1171,6 +1172,9 @@ mod tests {
         "ctrl_s",
         "up_down",
         "ctrl_enter",
+        "ctrl_k",
+        "tab",
+        "backspace",
     ];
 
     const FORBIDDEN: &[&str] = &[
@@ -1229,7 +1233,12 @@ mod tests {
 
     #[test]
     fn every_text_exists_in_both_languages_and_differs_unless_listed() {
-        for (name, pt, en) in ALL.iter().chain(project::ALL).chain(settings::ALL) {
+        for (name, pt, en) in ALL
+            .iter()
+            .chain(project::ALL)
+            .chain(palette::ALL)
+            .chain(settings::ALL)
+        {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),
                 "{name} vazio"
@@ -1245,6 +1254,7 @@ mod tests {
             assert!(
                 ALL.iter()
                     .chain(project::ALL)
+                    .chain(palette::ALL)
                     .chain(settings::ALL)
                     .any(|(n, _, _)| n == name),
                 "SAME cita {name}, que não existe"
@@ -1638,9 +1648,18 @@ mod tests {
             add("first_chosen", &|t| t.first_chosen("claude", "sonnet"));
             add("no_network_read_at", &|t| t.no_network_read_at("às 14h18"));
         }
+        for n in [1, 12] {
+            add("items_of", &|t| t.items_of("Maria Fernanda", n));
+            add("person_items", &|t| t.person_items(n));
+            add("results", &|t| t.results(n));
+        }
+        add("section_count", &|t| t.section_count("Itens", 46));
+        add("results_over", &|t| t.results_over());
+        add("nothing_with", &|t| t.nothing_with("orçamento hostgator"));
         let fixed = ALL
             .iter()
             .chain(project::ALL)
+            .chain(palette::ALL)
             .chain(settings::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {

@@ -426,6 +426,36 @@ pub(crate) fn with_commands(sentence: &str) -> El {
     rich(plain, spans).selectable(true)
 }
 
+/// `.find`: o controle de 32 com borda que abre a busca, com a tecla `Ctrl K`.
+pub(crate) fn find_control(t: &Theme, tr: &crate::i18n::T, key: &str) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(tr.find_control())
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+        .h(size::CONTROL)
+        .min_w(0.0)
+        .px(space::S8)
+        .gap(space::S8)
+        .items_center()
+        .radius(radius::MD)
+        .fill(t.surface)
+        .border(size::STROKE, t.border)
+        .hover_border(t.border_hover)
+        .child(icon(&icons::SEARCH, size::ICON).color(t.text_placeholder))
+        .child(
+            text(tr.find_control())
+                .font(type_::SMALL)
+                .color(t.text_placeholder)
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(kbd(t, tr.ctrl_k()))
+        .on_press(|s: &mut State, tx: &mut Tx| crate::screens::palette::open(s, tx))
+}
+
 #[cfg(test)]
 mod tests {
     use rune::{Key, KeyEvent, Mods, col, text};

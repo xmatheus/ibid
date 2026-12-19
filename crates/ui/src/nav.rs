@@ -79,13 +79,18 @@ pub fn settings_at(s: &mut State, tx: &mut Tx, key: &str) {
     tx.focus_when_shown(key, true);
 }
 
-/// `Esc` da janela inteira, depois dos atalhos que já existem: o que está aberto por cima (o
+/// `Esc` da janela inteira, depois dos atalhos que já existem: a busca fecha primeiro; o que está aberto por cima (o
 /// menu "mais", o diálogo, a barra lateral) fecha sozinho e devolve o foco a quem o abriu; a
 /// lista de `#` e `@` fecha até a consulta mudar; o campo de uma resposta volta às opções. Com
 /// nada disso, o cursor vai para o campo de escrever.
 pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     if !s.screen.live() {
         return false;
+    }
+    // A busca está acima de tudo: fecha e devolve o foco a quem o tinha.
+    if s.palette.is_some() {
+        crate::screens::palette::close(s, tx);
+        return true;
     }
     let c = &mut s.chat;
     // Abertos por cima, com o Esc deles: o Rune os fecha e devolve o foco.
@@ -110,12 +115,26 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// As teclas da janela inteira (`App::on_key_capture`): `Ctrl Z` e `Ctrl Shift Z`, `Ctrl S` nos
-/// ajustes, ↑ ↓ e Enter na página de um projeto, depois `Esc`.
+/// As teclas da janela inteira (`App::on_key_capture`): `Ctrl K` e as da busca aberta; com a
+/// busca fechada, `Ctrl Z` e `Ctrl Shift Z`, `Ctrl S` nos ajustes, ↑ ↓ e Enter na página de um
+/// projeto; depois `Esc`.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if crate::view::actions::undo_key(s, ev, tx)
-        || crate::screens::settings::on_key(s, ev, tx)
-        || project::on_key(s, ev, tx)
+    // Ctrl K abre ou fecha a busca, de qualquer tela menos a de erro; o texto de um campo fica.
+    if ev.is_command('k') && !ev.mods.shift && !ev.mods.alt && s.screen.live() {
+        if s.palette.is_some() {
+            crate::screens::palette::close(s, tx);
+        } else {
+            crate::screens::palette::open(s, tx);
+        }
+        return true;
+    }
+    if crate::screens::palette::on_key(s, ev, tx) {
+        return true;
+    }
+    if s.palette.is_none()
+        && (crate::view::actions::undo_key(s, ev, tx)
+            || crate::screens::settings::on_key(s, ev, tx)
+            || project::on_key(s, ev, tx))
     {
         return true;
     }

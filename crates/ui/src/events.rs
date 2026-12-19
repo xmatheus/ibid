@@ -72,6 +72,15 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::project::landed(s, seq, page.map(|p| *p));
             return;
         }
+        Event::Found(seq, found) => {
+            crate::screens::palette::landed(s, seq, *found);
+            return;
+        }
+        // Uma busca que não deu: some, nunca no campo.
+        Event::Failed(Some(seq), _) if s.finds.contains(&seq) => {
+            crate::screens::palette::failed(s, seq);
+            return;
+        }
         // Um pedido de página: diz na página, se ainda é o dela; senão, some. Nunca no campo.
         Event::Failed(Some(seq), _) if s.page_asks.remove(&seq) => {
             crate::screens::project::failed(s, seq);

@@ -12,6 +12,7 @@ pub mod fatal;
 pub(crate) mod first_run;
 pub(crate) mod message;
 pub(crate) mod model_menu;
+pub(crate) mod palette;
 pub(crate) mod parts;
 pub(crate) mod popup;
 pub(crate) mod project;
@@ -60,6 +61,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         if let Some(from) = s.settings.model_menu {
             root = root.child(model_menu::menu(s, from, &t, &tr));
+        }
+        if let Some(p) = &s.palette {
+            root = root.child(palette::view(s, p, &t, &tr));
         }
     }
     root

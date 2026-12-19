@@ -309,6 +309,84 @@ fn board_10_the_narrow_window_with_the_sidebar_open() {
     }
 }
 
+#[test]
+fn busca_01_the_search_over_the_project_page() {
+    let common = [
+        "palette-scrim",
+        "palette",
+        "palette-filter",
+        "palette-field",
+        "palette-foot",
+        "palette-hints",
+    ];
+    for dark in [false, true] {
+        for (name, size, lang, keys) in [
+            (
+                "busca",
+                SIZE,
+                Lang::Pt,
+                &[
+                    "palette-list",
+                    "palette-sec",
+                    "palette-row",
+                    "palette-count",
+                    "find-control",
+                ][..],
+            ),
+            (
+                "busca-vazia",
+                SIZE,
+                Lang::Pt,
+                &["palette-list", "palette-sec", "palette-row"],
+            ),
+            (
+                "busca-estreita",
+                MIN_WINDOW,
+                Lang::Pt,
+                &["palette-list", "palette-row", "find-control-top"],
+            ),
+            (
+                "busca-estreita",
+                MIN_WINDOW,
+                Lang::En,
+                &["palette-list", "palette-row"],
+            ),
+            (
+                "busca-nada",
+                SIZE,
+                Lang::Pt,
+                &["palette-nothing-title", "palette-nothing-help"],
+            ),
+            (
+                "busca-muitos",
+                SIZE,
+                Lang::Pt,
+                &["palette-list", "palette-count"],
+            ),
+            (
+                "busca-pessoa",
+                SIZE,
+                Lang::Pt,
+                &["palette-chip", "palette-list", "palette-count"],
+            ),
+            (
+                "busca-nao-valem",
+                SIZE,
+                Lang::Pt,
+                &["palette-list", "palette-row"],
+            ),
+        ] {
+            let rt = scene(name, lang, size, dark);
+            let keys: Vec<&str> = common.iter().chain(keys).copied().collect();
+            board(&rt, size, &keys, &[]);
+            assert!(
+                el(&rt, "composer").inert,
+                "{name}: a tela atrás não recebe nada"
+            );
+        }
+    }
+}
+
 /// Os textos que podem terminar em "…" (ou ficar só nas três linhas): os nomes de projeto (na
 /// barra lateral e no título das issues da lista de `#`), o texto de uma mensagem longa, as
 /// opções da lista de `#` e `@`, e o prazo e a pessoa no fim de uma linha da página de projeto
@@ -322,6 +400,11 @@ fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
         || (key.starts_with("row-") && key.ends_with("-meta") && e.truncate)
         // Numa opção da lista, só o nome (o filho que corta com reticências); o número e o ↵ não.
         || (parent.starts_with("opt-") && e.truncate)
+        // Na busca, o nome ou o texto de uma linha, os projetos de um item, a pessoa do filtro
+        // e o título de uma seção com o nome dela.
+        || (parent.starts_with("palette-") && e.truncate)
+        || key.starts_with("palette-row-") && e.truncate
+        || key.starts_with("palette-sec-")
 }
 
 /// O texto cortado de `rt`: com reticências, mais largo ou mais alto que a própria caixa, fora de
@@ -772,7 +855,7 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         .projects
         .iter()
         .map(|p| format!("project-{}", p.id.0));
-    let wanted: Vec<String> = ["attach", "send", "nav-chat", "nav-inbox"]
+    let wanted: Vec<String> = ["attach", "send", "find-control", "nav-chat", "nav-inbox"]
         .map(str::to_owned)
         .into_iter()
         .chain(rows)

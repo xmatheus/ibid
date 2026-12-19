@@ -167,6 +167,14 @@ pub mod size {
     pub const ITEM_META: f32 = 0.4;
     /// A coluna do tipo sob uma issue aberta (`.item .kindw`, 56 no board `projeto/02`).
     pub const KIND_COL: f32 = 56.0;
+    /// `.popup.is-palette .filter { height: 48px }`: o campo da busca.
+    pub const PALETTE_FILTER: f32 = 48.0;
+    /// `.popup.is-palette .list.is-scroll { max-height: 416px }`.
+    pub const PALETTE_LIST: f32 = 416.0;
+    /// `.popup.is-palette .opt .kindw { width: 64px }`: a coluna do tipo do item.
+    pub const KIND_W: f32 = 64.0;
+    /// `.popup.is-palette .opt .meta { max-width: 200px }`: os projetos de um item.
+    pub const PALETTE_META: f32 = 200.0;
 }
 
 /// `--motion-*`, em milissegundos (o runtime zera com "reduzir movimento").

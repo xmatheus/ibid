@@ -1,6 +1,6 @@
 //! A barra lateral: marca, Chat, Notas sem projeto e os projetos com o número de abertas, cada
-//! linha um destino. Só o que já funciona neste plano: a busca, "Novo projeto" e "Ajustes"
-//! voltam quando suas telas existirem.
+//! linha um destino, e no alto «Buscar ou ir para» (`Ctrl K`). "Novo projeto" volta quando a
+//! tela dele existir.
 
 use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
@@ -136,6 +136,7 @@ pub(crate) fn topbar(t: &Theme, tr: &T, chat: &Chat) -> El {
         .fill(t.fill_1)
         .border_sides(TOPBAR_LINE, t.divider)
         .child(open)
+        .child(super::parts::find_control(t, tr, "find-control-top").grow(1.0))
 }
 
 /// A linha da barra de cima, `[cima, direita, baixo, esquerda]`: só embaixo, separando do chat.
@@ -236,6 +237,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         side.border_sides([0.0, size::STROKE, 0.0, 0.0], t.divider)
     };
     side.child(brand)
+        .child(super::parts::find_control(t, tr, "find-control").mb(space::S16))
         .child(nav_chat)
         .child(nav_item(
             t,

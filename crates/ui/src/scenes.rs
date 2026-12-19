@@ -126,6 +126,20 @@ pub(crate) const SCENES: &[Scene] = &[
     ("cancelando", cancelando),
     #[cfg(any(test, feature = "scenes"))]
     ("cancelada", cancelada),
+    #[cfg(any(test, feature = "scenes"))]
+    ("busca", busca::busca),
+    #[cfg(any(test, feature = "scenes"))]
+    ("busca-vazia", busca::busca_vazia),
+    #[cfg(any(test, feature = "scenes"))]
+    ("busca-estreita", busca::busca),
+    #[cfg(any(test, feature = "scenes"))]
+    ("busca-nada", busca::busca_nada),
+    #[cfg(any(test, feature = "scenes"))]
+    ("busca-muitos", busca::busca_muitos),
+    #[cfg(any(test, feature = "scenes"))]
+    ("busca-pessoa", busca::busca_pessoa),
+    #[cfg(any(test, feature = "scenes"))]
+    ("busca-nao-valem", busca::busca_nao_valem),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -966,4 +980,164 @@ fn cancelada(s: &mut State) {
     let mut chat = notes.chat();
     chat.stream.started.clear();
     s.chat = chat;
+}
+
+/// As cenas da busca (`--snap --scene busca…`): a página do site com a busca aberta por cima.
+#[cfg(any(test, feature = "scenes"))]
+pub(crate) mod busca {
+    use ibid_core::ids::EntityId;
+    use ibid_core::palette::Found;
+    use rune::TextEdit;
+
+    use crate::sample::{Item, Notes, SITE, item, page, project_id, reply};
+    use crate::screens::palette::Palette;
+    use crate::screens::palette::sample::{MARIA, found, notes};
+    use crate::screens::project::ProjectScreen;
+    use crate::state::{Recent, Screen, State};
+
+    /// A página de `SITE` já lida, com a busca aberta em `text` (e na pessoa), com a resposta.
+    fn open_on(s: &mut State, n: &Notes, text: &str, person: Option<(EntityId, String)>) {
+        let id = project_id(n, SITE);
+        let mut p = ProjectScreen::new(Some(id), String::new());
+        p.page = Some(page(n, id));
+        p.answered = true;
+        s.chat = n.chat();
+        s.screen = Screen::Project(Box::new(p));
+        let found: Option<Found> = (!text.is_empty() || person.is_some())
+            .then(|| found(n, text, person.as_ref().map(|(_, name)| name.as_str())));
+        let mut field = TextEdit::new(text);
+        field.focused = true;
+        field.focus = text.len();
+        field.anchor = text.len();
+        s.palette = Some(Palette {
+            field,
+            person,
+            found,
+            found_for: text.into(),
+            asked: None,
+            selected: 0,
+            back_to: None,
+        });
+    }
+
+    /// Board `busca/01`, primeira tela: «mar» na página do site.
+    pub(crate) fn busca(s: &mut State) {
+        let (n, _) = notes();
+        open_on(s, &n, "mar", None);
+    }
+
+    /// Segunda tela: o campo vazio, com recentes e «Ir para».
+    pub(crate) fn busca_vazia(s: &mut State) {
+        let (n, _) = notes();
+        open_on(s, &n, "", None);
+        let f = found(&n, "mar", None);
+        let line = |text: &str| {
+            let l = f.items.iter().find(|l| l.claim.text.starts_with(text));
+            let l = l.expect("o item de exemplo");
+            Recent::Item(
+                l.claim.id,
+                l.claim.kind,
+                l.claim.text.clone(),
+                l.projects.clone(),
+            )
+        };
+        let maria = f.people.iter().find(|(e, _)| e.name == MARIA);
+        let maria = maria.expect("a pessoa de exemplo").0.id;
+        s.recent = vec![
+            Recent::Project(project_id(&n, SITE), SITE.into()),
+            line("Marcar a reunião"),
+            Recent::Person(maria, MARIA.into()),
+            Recent::Project(
+                project_id(&n, crate::sample::RELATORIOS),
+                crate::sample::RELATORIOS.into(),
+            ),
+            line("Lançamento passa"),
+        ];
+    }
+
+    /// A folha: nada encontrado.
+    pub(crate) fn busca_nada(s: &mut State) {
+        let (n, _) = notes();
+        open_on(s, &n, "orçamento hostgator", None);
+    }
+
+    /// A folha: muitos resultados (mais que a leitura alcança), a lista rola e o pé conta.
+    pub(crate) fn busca_muitos(s: &mut State) {
+        let (n, _) = notes();
+        let texts = [
+            "Menu principal do site com no máximo cinco entradas",
+            "Configurar o redirecionamento do site antigo do WordPress",
+            "O site antigo recebe 40 inscrições por mês",
+            "Versão do site em espanhol para as filiais da fronteira",
+            "Tirar o site antigo do Google depois do lançamento",
+            "O certificado do site vence em 02/02",
+            "Pedir à agência os arquivos do site antigo",
+        ];
+        for i in 0..ibid_core::palette::PALETTE_SCAN + 5 {
+            let text = match i {
+                i if i < texts.len() => texts[i].to_owned(),
+                i => format!("{} ({})", texts[i % texts.len()], i / texts.len()),
+            };
+            n.note(
+                &format!("#{SITE} {text}"),
+                Some(Ok(reply(&[item("fact", &text, &[SITE])], &[], None))),
+            );
+        }
+        open_on(s, &n, "site", None);
+    }
+
+    /// A folha: a pessoa como filtro.
+    pub(crate) fn busca_pessoa(s: &mut State) {
+        let (n, _) = notes();
+        let maria = found(&n, "mar", None)
+            .people
+            .into_iter()
+            .find(|(e, _)| e.name == MARIA)
+            .expect("a pessoa de exemplo")
+            .0
+            .id;
+        open_on(s, &n, "", Some((maria, MARIA.into())));
+    }
+
+    /// A folha: itens que não valem mais (desfeito, pendente, substituído, concluído) depois
+    /// dos que valem, e um possivelmente vencido.
+    pub(crate) fn busca_nao_valem(s: &mut State) {
+        use ibid_core::host::{HostItemKind, HostState};
+        let (n, launch) = notes();
+        n.at("2026-12-18T17:10:00Z");
+        let undone = n.note(
+            &format!("#{SITE} pedir o orçamento de março à gráfica"),
+            Some(Ok(reply(
+                &[item(
+                    "task",
+                    "Pedir o orçamento de março à gráfica",
+                    &[SITE],
+                )],
+                &[],
+                None,
+            ))),
+        );
+        n.undo(undone);
+        n.at("2026-12-18T17:12:00Z");
+        n.note(
+            &format!("#{SITE} a assembleia de março muda de lugar"),
+            Some(Ok(reply(
+                &[Item {
+                    pending: true,
+                    ..item("decision", "A assembleia de março muda de lugar", &[SITE])
+                }],
+                &[],
+                Some(("Muda para onde?", &["Salão da sede", "Auditório"])),
+            ))),
+        );
+        n.at("2026-12-18T17:20:00Z");
+        open_on(s, &n, "março", None);
+        let mut pr = crate::sample::host_item(
+            &format!("{}#43", crate::sample::REPO),
+            HostItemKind::PullRequest,
+            "Lançamento em março",
+        );
+        pr.state = HostState::Closed;
+        s.chat.shell.stale = vec![(pr, vec![launch])];
+    }
 }

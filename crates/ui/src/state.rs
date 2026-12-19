@@ -5,8 +5,9 @@ use std::time::Duration;
 use chrono::{DateTime, FixedOffset, Utc};
 use ibid_core::card::Card;
 use ibid_core::host::HostItem;
-use ibid_core::ids::MessageId;
+use ibid_core::ids::{ClaimId, EntityId, MessageId};
 use ibid_core::mentions::{MentionSource, Offers};
+use ibid_core::model::ClaimKind;
 use ibid_core::usecases::NameError;
 use ibid_core::usecases::{PurgePreview, SidebarRow};
 use rune::{AppHandle, TextEdit};
@@ -361,6 +362,21 @@ pub struct State {
     pub copy: fn(&mut rune::Tx, &str, &str) -> Option<bool>,
     /// O bloco de comando copiado agora.
     pub copied: Option<crate::clip::Copied>,
+    /// A busca (`Ctrl K`) aberta por cima da tela.
+    pub palette: Option<crate::screens::palette::Palette>,
+    /// O que foi aberto pela busca nesta sessão, o mais novo primeiro, no máximo 5.
+    pub recent: Vec<Recent>,
+    /// As buscas pedidas ainda sem resposta: a falha de uma delas nunca vira erro no campo.
+    pub finds: std::collections::BTreeSet<Seq>,
+}
+
+/// Algo aberto pela busca: volta na seção «Recentes».
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recent {
+    Project(EntityId, String),
+    Person(EntityId, String),
+    /// O item, o tipo, o texto e os projetos dele.
+    Item(ClaimId, ClaimKind, String, Vec<String>),
 }
 
 /// Depois de tantos segundos, "Organizando" vira "Ainda organizando".
@@ -401,6 +417,9 @@ pub fn start(
             crate::clip::system
         },
         copied: None,
+        palette: None,
+        recent: Vec::new(),
+        finds: Default::default(),
     };
     if !tooling {
         open_chat(&mut s);

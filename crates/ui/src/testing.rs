@@ -54,6 +54,9 @@ pub fn state(screen: Screen) -> State {
         settings: Default::default(),
         copy: record_copy,
         copied: None,
+        palette: None,
+        recent: Vec::new(),
+        finds: Default::default(),
     }
 }
 

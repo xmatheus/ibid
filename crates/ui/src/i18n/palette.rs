@@ -1,0 +1,134 @@
+//! O texto da busca (`Ctrl K`).
+
+use ibid_core::palette::PALETTE_SCAN;
+
+use super::{Lang, T};
+
+strings! {
+    find_control: "Buscar ou ir para", "Search or go to";
+    find_placeholder: "Buscar itens, ir para um projeto ou pessoa", "Search items, go to a project or person";
+    section_recent: "Recentes", "Recent";
+    section_go: "Ir para", "Go to";
+    section_people: "Pessoas", "People";
+    section_items: "Itens", "Items";
+    meta_project: "projeto", "project";
+    meta_person: "pessoa", "person";
+    tag_replaced: "Substituída", "Replaced";
+    tag_completed: "Concluída", "Completed";
+    tag_pending: "Pendente", "Pending";
+    tag_stale: "possivelmente vencido", "possibly outdated";
+    hint_choose: "escolher", "choose";
+    hint_next_group: "próximo grupo", "next group";
+    hint_closes: "fecha", "closes";
+    hint_unfilter: "tira a pessoa do filtro", "removes the person from the filter";
+    nothing_help: "A busca olha itens que valem e que não valem mais, projetos e pessoas. Ela acha começos de palavra: tente uma palavra mais curta.", "Search looks at items in effect and no longer in effect, projects and people. It matches the start of words: try a shorter word.";
+    ctrl_k: "Ctrl K", "Ctrl K";
+    tab: "Tab", "Tab";
+    backspace: "⌫", "⌫";
+}
+
+impl T {
+    /// O título de uma seção com o total à direita: «Itens · 46».
+    pub fn section_count(&self, title: &str, n: usize) -> String {
+        format!("{title}{}{n}", self.meta_sep())
+    }
+
+    /// «Itens de Maria · 12»: a seção dos itens da pessoa do filtro.
+    pub fn items_of(&self, person: &str, n: usize) -> String {
+        match self.0 {
+            Lang::Pt => format!("Itens de {person}{}{n}", self.meta_sep()),
+            Lang::En => format!("Items of {person}{}{n}", self.meta_sep()),
+        }
+    }
+
+    /// «12 itens» / "12 items": quantos itens em vigor citam a pessoa.
+    pub fn person_items(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "1 item".to_owned(),
+            (Lang::Pt, _) => format!("{n} itens"),
+            (Lang::En, 1) => "1 item".to_owned(),
+            (Lang::En, _) => format!("{n} items"),
+        }
+    }
+
+    /// «48 resultados» / "48 results", no pé da lista.
+    pub fn results(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "1 resultado".to_owned(),
+            (Lang::Pt, _) => format!("{n} resultados"),
+            (Lang::En, 1) => "1 result".to_owned(),
+            (Lang::En, _) => format!("{n} results"),
+        }
+    }
+
+    /// A busca parou no limite da leitura: «mais de 200 resultados».
+    pub fn results_over(&self) -> String {
+        match self.0 {
+            Lang::Pt => format!("mais de {PALETTE_SCAN} resultados"),
+            Lang::En => format!("more than {PALETTE_SCAN} results"),
+        }
+    }
+
+    /// Nada achado: o que foi buscado, entre as aspas de cada idioma.
+    pub fn nothing_with(&self, q: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Nada com «{q}»."),
+            Lang::En => format!("Nothing with “{q}”."),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Lang, T};
+
+    #[test]
+    fn the_search_sentences_in_both_languages() {
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        assert_eq!(pt.find_control(), "Buscar ou ir para");
+        assert_eq!(en.find_control(), "Search or go to");
+        assert_eq!(
+            pt.find_placeholder(),
+            "Buscar itens, ir para um projeto ou pessoa"
+        );
+        assert_eq!(
+            en.find_placeholder(),
+            "Search items, go to a project or person"
+        );
+        assert_eq!(pt.section_count("Itens", 46), "Itens · 46");
+        assert_eq!(
+            pt.items_of("Maria Fernanda", 12),
+            "Itens de Maria Fernanda · 12"
+        );
+        assert_eq!(
+            en.items_of("Maria Fernanda", 12),
+            "Items of Maria Fernanda · 12"
+        );
+        assert_eq!(pt.person_items(12), "12 itens");
+        assert_eq!(pt.person_items(1), "1 item");
+        assert_eq!(en.person_items(12), "12 items");
+        assert_eq!(en.person_items(1), "1 item");
+        assert_eq!(pt.results(48), "48 resultados");
+        assert_eq!(pt.results(1), "1 resultado");
+        assert_eq!(en.results(48), "48 results");
+        assert_eq!(en.results(1), "1 result");
+        assert_eq!(pt.results_over(), "mais de 200 resultados");
+        assert_eq!(en.results_over(), "more than 200 results");
+        assert_eq!(
+            pt.nothing_with("orçamento hostgator"),
+            "Nada com «orçamento hostgator»."
+        );
+        assert_eq!(
+            en.nothing_with("orçamento hostgator"),
+            "Nothing with “orçamento hostgator”."
+        );
+        assert_eq!(
+            pt.nothing_help(),
+            "A busca olha itens que valem e que não valem mais, projetos e pessoas. Ela acha começos de palavra: tente uma palavra mais curta."
+        );
+        assert_eq!(
+            en.nothing_help(),
+            "Search looks at items in effect and no longer in effect, projects and people. It matches the start of words: try a shorter word."
+        );
+    }
+}

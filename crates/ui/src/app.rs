@@ -109,6 +109,13 @@ mod tests {
                 "ainda-organizando",
                 "cancelando",
                 "cancelada",
+                "busca",
+                "busca-vazia",
+                "busca-estreita",
+                "busca-nada",
+                "busca-muitos",
+                "busca-pessoa",
+                "busca-nao-valem",
             ]
         );
     }
