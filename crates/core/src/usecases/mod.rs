@@ -20,7 +20,7 @@ mod undo;
 
 pub use capture::{CaptureError, capture};
 pub use delete::purge;
-pub use entities::{MergeError, NameError, create_person, create_project, merge};
+pub use entities::{MergeError, NameError, create_person, create_project, merge, valid_name};
 pub use move_claim::{MoveError, move_claim};
 pub use question::{answer, dismiss};
 pub use repos::{ReadReport, RepoError, import_repo, link_repo, read_host, unlink_repo};

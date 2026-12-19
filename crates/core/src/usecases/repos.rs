@@ -67,7 +67,9 @@ pub async fn import_repo<S: Store + Repos, C: Clock>(
         .map_err(|e| match e {
             NameError::Store(e) => RepoError::Store(e),
             // Um RepoRef nunca tem nome vazio; "inbox" é reservado.
-            NameError::Empty | NameError::Reserved | NameError::Taken => RepoError::NameTaken,
+            NameError::Empty | NameError::Reserved | NameError::Taken | NameError::Invalid => {
+                RepoError::NameTaken
+            }
         })?;
     link_repo(store, clock, id, repo).await?;
     Ok(id)

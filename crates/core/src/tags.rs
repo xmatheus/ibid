@@ -34,7 +34,7 @@ fn name_end(after: &str) -> usize {
 /// número. Um `#a/b#12` dá duas marcações que se sobrepõem; quem desenha escolhe.
 ///
 /// Nome com espaço vai entre aspas: `#"água viva"`, `@"Maria Fernanda"`. A marcação vai do sinal
-/// à aspa que fecha, na mesma linha; sem ela não há marcação. O que está entre as aspas não é
+/// à aspa que fecha, na mesma linha (`\n` ou `\r` cortam); sem ela não há marcação. O que está entre as aspas não é
 /// lido de novo. O nome sem sinal e sem aspas é `tag_name`.
 pub fn tag_spans(text: &str) -> Vec<(Range<usize>, TagKind)> {
     let mut out = Vec::new();
@@ -53,7 +53,7 @@ pub fn tag_spans(text: &str) -> Vec<(Range<usize>, TagKind)> {
             .next_back()
             .is_some_and(char::is_alphanumeric);
         if let Some(inner) = after.strip_prefix('"')
-            && let Some(close) = inner.find(['"', '\n'])
+            && let Some(close) = inner.find(['"', '\n', '\r'])
             && inner[close..].starts_with('"')
             && boundary
             && !inner[..close].trim().is_empty()
@@ -208,6 +208,7 @@ mod tests {
         for text in [
             r#"#"água viva"#,
             "#\"água\nviva\"",
+            "#\"água\rviva\"",
             r#"#"" e @"   ""#,
             r#"x#"água viva""#,
         ] {

@@ -106,3 +106,32 @@ fn merge_refuses_different_kinds_unknown_entities_and_self_merge() {
         );
     }
 }
+
+#[test]
+fn a_name_cannot_have_quotes_or_line_breaks() {
+    use crate::usecases::create_person;
+    let (store, clock) = setup();
+    for bad in ["água \"viva\"", "ação\nnova", "migração\r2", "\"notas"] {
+        clock.advance(1);
+        assert_eq!(
+            block_on(create_project(&store, &clock, bad)),
+            Err(NameError::Invalid),
+            "{bad:?}"
+        );
+        assert_eq!(
+            block_on(create_person(&store, &clock, bad)),
+            Err(NameError::Invalid),
+            "{bad:?}"
+        );
+    }
+    assert!(block_on(store.entities(EntityKind::Project)).unwrap().len() <= 1);
+    clock.advance(1);
+    assert!(
+        block_on(create_person(
+            &store,
+            &clock,
+            "Maria Fernanda de Albuquerque Santos"
+        ))
+        .is_ok()
+    );
+}

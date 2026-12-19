@@ -11,6 +11,8 @@ pub enum NameError {
     /// "inbox".
     Reserved,
     Taken,
+    /// Aspas ou quebra de linha: o nome não caberia numa marcação `#"…"`.
+    Invalid,
     Store(StoreError),
 }
 
@@ -34,8 +36,13 @@ impl From<StoreError> for MergeError {
     }
 }
 
+/// Um nome que uma marcação `#"…"` lê inteiro: sem aspas e sem quebra de linha.
+pub fn valid_name(name: &str) -> bool {
+    !name.contains(['"', '\n', '\r'])
+}
+
 /// Só o usuário cria projetos. Nome sem espaços nas pontas; igual a outro sem contar caixa
-/// (e seguindo fusões) é `Taken`.
+/// (e seguindo fusões) é `Taken`; com aspas ou quebra de linha, `Invalid`.
 pub async fn create_project<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -44,6 +51,9 @@ pub async fn create_project<S: Store, C: Clock>(
     let name = name.trim();
     if name.is_empty() {
         return Err(NameError::Empty);
+    }
+    if !valid_name(name) {
+        return Err(NameError::Invalid);
     }
     if fold(name) == INBOX_NAME {
         return Err(NameError::Reserved);
@@ -60,6 +70,9 @@ pub async fn create_person<S: Store, C: Clock>(
     let name = name.trim();
     if name.is_empty() {
         return Err(NameError::Empty);
+    }
+    if !valid_name(name) {
+        return Err(NameError::Invalid);
     }
     create_entity(store, clock, EntityKind::Person, name).await
 }

@@ -278,6 +278,7 @@ pub fn name(e: &NameError, given: &str) -> String {
         }
         NameError::Reserved => reserved_name(given),
         NameError::Taken => format!("O projeto «{given}» já existe. Escolha outro nome."),
+        NameError::Invalid => "O nome não pode ter aspas nem quebra de linha.".into(),
         NameError::Store(e) => store(e),
     }
 }
@@ -562,6 +563,14 @@ pub fn stale_tags(items: &[&HostItem]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_with_quotes_or_line_breaks_is_refused_with_a_sentence() {
+        assert_eq!(
+            name(&NameError::Invalid, "água \"viva\""),
+            "O nome não pode ter aspas nem quebra de linha."
+        );
+    }
 
     #[test]
     fn project_names_in_suggested_commands_can_be_pasted() {
