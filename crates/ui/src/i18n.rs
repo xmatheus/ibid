@@ -1062,7 +1062,7 @@ strings! {
     name_reserved: "Esse nome é reservado.", "That name is reserved.";
     project_taken: "Já existe um projeto com esse nome.", "A project with that name already exists.";
     person_taken: "Já existe uma pessoa com esse nome.", "A person with that name already exists.";
-    name_invalid: "O nome não pode ter aspas nem quebra de linha.", "The name cannot have quotes or line breaks.";
+    name_invalid: "O nome não pode começar com # nem com @, nem ter aspas ou quebra de linha.", "The name cannot start with # or @, or have quotes or line breaks.";
     popup_list: "Sugestões para marcar", "Suggestions to tag";
     // lista de # e @: "Issues em notas", com o nome como está gravado depois
     issues_in: "Issues em", "Issues in";

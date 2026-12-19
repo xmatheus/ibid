@@ -108,10 +108,25 @@ fn merge_refuses_different_kinds_unknown_entities_and_self_merge() {
 }
 
 #[test]
+fn a_name_cannot_start_with_a_tag_sign() {
+    use crate::usecases::valid_name;
+    assert!(!valid_name("#sede") && !valid_name("@joão"));
+    assert!(valid_name("sede #2") && valid_name("joão@casa") && valid_name("água viva"));
+}
+
+#[test]
 fn a_name_cannot_have_quotes_or_line_breaks() {
     use crate::usecases::create_person;
     let (store, clock) = setup();
-    for bad in ["água \"viva\"", "ação\nnova", "migração\r2", "\"notas"] {
+    for bad in [
+        "água \"viva\"",
+        "ação\nnova",
+        "migração\r2",
+        "\"notas",
+        "#sede",
+        "@joão",
+        "  #sede",
+    ] {
         clock.advance(1);
         assert_eq!(
             block_on(create_project(&store, &clock, bad)),

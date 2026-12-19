@@ -11,7 +11,8 @@ pub enum NameError {
     /// "inbox".
     Reserved,
     Taken,
-    /// Aspas ou quebra de linha: o nome não caberia numa marcação `#"…"`.
+    /// Começa com `#` ou `@`, ou tem aspas ou quebra de linha: o nome não caberia numa marcação
+    /// `#"…"`.
     Invalid,
     Store(StoreError),
 }
@@ -36,9 +37,10 @@ impl From<StoreError> for MergeError {
     }
 }
 
-/// Um nome que uma marcação `#"…"` lê inteiro: sem aspas e sem quebra de linha.
+/// Um nome que uma marcação `#"…"` lê inteiro: sem aspas e sem quebra de linha, e que não começa
+/// com `#` nem `@` (`##sede` não seria lido como o projeto «#sede»).
 pub fn valid_name(name: &str) -> bool {
-    !name.contains(['"', '\n', '\r'])
+    !name.contains(['"', '\n', '\r']) && !name.starts_with(['#', '@'])
 }
 
 /// Só o usuário cria projetos. Nome sem espaços nas pontas; igual a outro sem contar caixa

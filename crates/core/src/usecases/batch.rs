@@ -196,9 +196,11 @@ async fn resolve_entity<S: Store>(
     Ok(Some(id))
 }
 
-/// O nome que o modelo deu, legível por uma marcação `@"…"`: aspas viram `'` e cada trecho de
-/// espaços ou quebras de linha vira um espaço só. A resposta nunca é recusada por isso.
+/// O nome que o modelo deu, legível por uma marcação `@"…"`: aspas viram `'`, cada trecho de
+/// espaços ou quebras de linha vira um espaço só e `#` ou `@` no começo saem (`valid_name`). A
+/// resposta nunca é recusada por isso.
 fn taggable(name: &str) -> String {
+    let name = name.trim_start_matches(|c: char| c == '#' || c == '@' || c.is_whitespace());
     name.replace('"', "'")
         .split_whitespace()
         .collect::<Vec<_>>()

@@ -285,7 +285,9 @@ pub fn name(e: &NameError, given: &str) -> String {
         }
         NameError::Reserved => reserved_name(given),
         NameError::Taken => format!("O projeto «{given}» já existe. Escolha outro nome."),
-        NameError::Invalid => "O nome não pode ter aspas nem quebra de linha.".into(),
+        NameError::Invalid => {
+            "O nome não pode começar com # nem com @, nem ter aspas ou quebra de linha.".into()
+        }
         NameError::Store(e) => store(e),
     }
 }
@@ -623,7 +625,7 @@ mod tests {
     fn a_name_with_quotes_or_line_breaks_is_refused_with_a_sentence() {
         assert_eq!(
             name(&NameError::Invalid, "água \"viva\""),
-            "O nome não pode ter aspas nem quebra de linha."
+            "O nome não pode começar com # nem com @, nem ter aspas ou quebra de linha."
         );
     }
 
