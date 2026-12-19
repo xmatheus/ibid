@@ -106,6 +106,8 @@ pub(crate) fn link(t: &Theme, key: &str, label: String) -> El {
 
 pub(crate) enum Tag {
     Neutral,
+    /// `.tag.warn`: talvez vencido.
+    Warn,
     Danger,
 }
 
@@ -113,6 +115,7 @@ pub(crate) enum Tag {
 pub(crate) fn tag(t: &Theme, kind: Tag, key: &str, label: String) -> El {
     let (fill, ink) = match kind {
         Tag::Neutral => (t.fill_1, t.text_muted),
+        Tag::Warn => (t.warn_bg, t.warn_text),
         Tag::Danger => (t.danger_bg, t.danger_text),
     };
     row()

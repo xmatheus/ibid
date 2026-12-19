@@ -10,6 +10,7 @@ use rune::{Align, El, Key, KeyEvent, ScrollSpec, Side, TextCase, Tx, col, icon, 
 
 use super::composer::{note_of, tagged_projects, with_field};
 use crate::compose_text::trigger;
+use crate::health::HostHealth;
 use crate::i18n::T;
 use crate::icons;
 use crate::state::{Chat, PopupState, SendError, State};
@@ -253,6 +254,20 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
             option(t, &icons::PLUS, t.text_muted, &label, meta, false),
         );
     }
+    let mut list_and_note = body.min_h(0.0).shrink().child(list);
+    // Board 07, "# com o GitHub fora do ar": as issues e PRs do cache são de antes.
+    if let (true, HostHealth::Failed { why, last }) = (p.at.sigil == '#', &chat.host) {
+        let today = chat.wall.max(chat.now).with_timezone(&chat.tz).date_naive();
+        let when = last.map(|l| tr.read_at(l.with_timezone(&chat.tz).naive_local(), today));
+        list_and_note = list_and_note.child(
+            text(tr.host_note(why, when))
+                .key("popup-host-note")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .wrap()
+                .padding(space::S8),
+        );
+    }
     col()
         .key("popup")
         // Clicar numa opção não tira o foco do campo: a marcação entra e a escrita continua.
@@ -268,7 +283,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
         // Sem lugar acima, a lista encolhe e rola; nunca vira para baixo, sobre o campo.
         .anchored_rect_fit(at, Side::Top, Align::Start, space::S4)
         .anchored_flip(false)
-        .child(body.min_h(0.0).shrink().child(list))
+        .child(list_and_note)
 }
 
 fn repo_of(o: &Offer) -> Option<&RepoRef> {

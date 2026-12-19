@@ -76,6 +76,19 @@ icon16!(
     r#"<path d="M8 3v10M4 9l4 4 4-4""#
 );
 
+// As faixas e a linha de estado (boards 04 e 07): aviso e sem rede.
+icon16!(
+    WARN,
+    "ibid-warn",
+    r#"<path d="M8 2.5 14 13H2z""#,
+    r#"<path d="M8 6.5v3M8 11.2v.1""#
+);
+icon16!(
+    OFFLINE,
+    "ibid-offline",
+    r#"<path d="M2 6.5a9 9 0 0 1 12 0M4.5 9.2a5.2 5.2 0 0 1 7 0M8 12.2v.1M2.5 2.5l11 11""#
+);
+
 // A lista de `#` e `@` (board 07): livro é projeto com repositório do GitHub, pasta é projeto
 // criado à mão.
 icon16!(

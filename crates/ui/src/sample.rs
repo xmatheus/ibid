@@ -217,6 +217,8 @@ pub fn print_png(w: u32, h: u32) -> Vec<u8> {
 }
 
 pub const SITE: &str = "site-institucional-da-cooperativa-2027";
+/// O repositório do site, ligado ao projeto `SITE` nas cenas do GitHub.
+pub const REPO: &str = "cooperativa-sul/site-institucional-da-cooperativa-2027";
 pub const MARIA: &str = "Maria Fernanda de Albuquerque Santos";
 
 /// A ata com 12 itens, de 02/12.
@@ -614,4 +616,83 @@ pub fn concluded() -> (Notes, MessageId, MessageId) {
     );
     n.at("2026-12-18T17:06:00Z");
     (n, task, done)
+}
+
+/// Board 04: uma decisão organizada antes e duas notas que ficaram sem resposta do modelo depois
+/// que a rede caiu às 14h20 (Brasília). O chat já diz "sem rede desde 14h20".
+pub fn offline() -> Chat {
+    let n = Notes::new();
+    for p in ["notas", "api"] {
+        n.project(p);
+    }
+    n.at("2026-12-18T17:02:00Z");
+    n.note(
+        "mudamos pra sqlite, postgres era exagero #notas",
+        Some(Ok(reply(
+            &[item(
+                "decision",
+                "Banco: SQLite (Postgres era exagero)",
+                &["notas"],
+            )],
+            &[],
+            None,
+        ))),
+    );
+    n.at("2026-12-18T17:31:00Z");
+    n.note(
+        "cliente pediu export em csv, ver se cabe no #api antes do release",
+        Some(Err(StructurerError::Unavailable)),
+    );
+    n.at("2026-12-18T17:33:00Z");
+    n.note(
+        "o healthcheck da Fly tava com timeout de 2s, subi pra 10",
+        Some(Err(StructurerError::Unavailable)),
+    );
+    let mut chat = n.chat();
+    chat.health = crate::health::ProviderHealth::Offline {
+        since: DateTime::parse_from_rfc3339("2026-12-18T17:20:00Z")
+            .expect("data de exemplo")
+            .to_utc(),
+    };
+    chat.wall = n.clock.now();
+    chat
+}
+
+/// Board 07: duas notas citam a issue 14 do site, que fechou depois delas; a leitura do GitHub
+/// já contou. Devolve o chat e as duas mensagens.
+pub fn closed_issue() -> (Chat, [MessageId; 2]) {
+    use ibid_core::host::{HostItemKind, HostState};
+    let n = Notes::new();
+    n.project(SITE);
+    let at = format!("{REPO}#14");
+    let task = |text: &str| {
+        format!(
+            r#"{{"claims":[{{"label":"c1","kind":"task","text":{},"entities":[{{"kind":"project","name":{}}}],"due":null,"needs_answer":false}}],"relations":[],"question":null}}"#,
+            quoted(text),
+            quoted(SITE)
+        )
+    };
+    n.at("2026-12-17T13:10:00Z");
+    let a = n.note(
+        &format!("o formulário de adesão não envia no celular, ver {at} #{SITE}"),
+        Some(Ok(task(
+            "Corrigir o envio do formulário de adesão no celular",
+        ))),
+    );
+    n.at("2026-12-18T12:40:00Z");
+    let b = n.note(
+        &format!("a Maria vai testar o formulário no iPhone depois do {at} #{SITE}"),
+        Some(Ok(task("Testar o formulário de adesão no iPhone"))),
+    );
+    let mut issue = host_item(
+        &at,
+        HostItemKind::Issue,
+        "Formulário de adesão não envia no celular",
+    );
+    issue.state = HostState::Closed;
+    issue.closed_at = Some(n.clock.now());
+    let mut chat = n.chat();
+    chat.stale = vec![(issue, vec![a, b])];
+    chat.wall = n.clock.now();
+    (chat, [a, b])
 }

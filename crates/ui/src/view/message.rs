@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use ibid_core::card::Card;
-use ibid_core::model::MessageState;
+use ibid_core::model::{MessageState, StructureFailure};
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
 use rune::{El, col, row, text};
 
@@ -11,6 +11,7 @@ use ibid_core::ids::MessageId;
 
 use super::parts::{Tag, button_sm, chip, link, spinner, tag, thumb};
 use super::{ask, dialog, result};
+use crate::health::ProviderHealth;
 use crate::i18n::T;
 use crate::state::{Chat, STILL_AFTER, Screen, State};
 use crate::theme::{Theme, size, space, type_};
@@ -122,6 +123,30 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
                 .children(super::actions::error_parts(chat, card, e, t, tr)),
         );
     }
+    // Itens do GitHub que fecharam depois desta nota: talvez ela tenha vencido.
+    let closed: Vec<El> = chat
+        .stale
+        .iter()
+        .filter(|(_, messages)| messages.contains(&id))
+        .enumerate()
+        .map(|(i, (item, messages))| {
+            tag(
+                t,
+                Tag::Warn,
+                &k(&format!("stale-{i}")),
+                tr.stale_tag(item, messages.len()),
+            )
+        })
+        .collect();
+    if !closed.is_empty() {
+        body = body.child(
+            row()
+                .mt(space::S8)
+                .gap(space::S8)
+                .flex_wrap()
+                .children(closed),
+        );
+    }
     // Uma linha só, mesmo com várias imagens; nem enquanto espera nem sob a nota que não foi
     // organizada (lá o aviso de falha já diz o que houve). Só nesta sessão: não fica gravado.
     let organized = matches!(
@@ -192,9 +217,30 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
     let small = |key: String, s: String| text(s).key(key).font(type_::SMALL).color(t.text_muted);
     let err = chat.card_errors.get(&id);
     let shown = match (&card.state, &card.question) {
-        // Sem quem organize, a nota espera guardada, sem o anel.
+        // Sem quem organize, a nota espera guardada, sem o anel (board 04: a etiqueta).
         (MessageState::Waiting, _) if chat.queued && !chat.started.contains_key(&id) => {
-            status().child(small(k("waiting"), tr.queued().into()))
+            status().child(tag(t, Tag::Neutral, &k("waiting"), tr.queued().into()))
+        }
+        // Sem resposta do modelo porque a rede (ou o login) caiu: espera a volta, "Na fila"; a
+        // faixa do topo tem o "Tentar agora".
+        (
+            MessageState::Unstructured(
+                StructureFailure::ProviderUnavailable | StructureFailure::Timeout,
+            ),
+            _,
+        ) if matches!(
+            chat.health,
+            ProviderHealth::Offline { .. } | ProviderHealth::LoggedOut
+        ) =>
+        {
+            let mut line = status().child(tag(t, Tag::Neutral, &k("queued"), tr.queued().into()));
+            if let ProviderHealth::Offline { since } = chat.health {
+                line = line.child(small(
+                    k("offline-since"),
+                    tr.offline_since(since.with_timezone(&chat.tz).time()),
+                ));
+            }
+            line
         }
         (MessageState::Waiting, _) => {
             // O modelo começou: os segundos contam, e depois de um tempo "Ainda organizando".

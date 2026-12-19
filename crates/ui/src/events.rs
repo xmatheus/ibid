@@ -14,6 +14,8 @@ use crate::worker::{Event, Job, JobError, Seq};
 
 /// De quanto em quanto tempo as que ficaram sem resposta do modelo são tentadas de novo.
 pub const RETRY_EVERY: f64 = 60.0;
+/// De quanto em quanto tempo o GitHub é lido com a janela aberta.
+pub const HOST_EVERY: f64 = 15.0 * 60.0;
 
 /// Ao fechar o app: o trabalhador grava as notas já enviadas, fora da thread da janela. O Rune
 /// espera no máximo `QUIT_WAIT`.
@@ -69,6 +71,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.inbox_open = fresh.inbox_open;
             c.projects = fresh.projects;
             c.now = fresh.now;
+            c.wall = c.wall.max(fresh.now);
             c.tz = fresh.tz;
             c.source = fresh.source;
             c.stream_rev = c.stream_rev.wrapping_add(1);
@@ -152,6 +155,11 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.provider = p;
             c.stream_rev = c.stream_rev.wrapping_add(1);
         }
+        Event::Done(seq) if c.retrying == Some(seq) => {
+            c.retrying = None;
+            // Ainda sem rede: a faixa diz que tentou e quando.
+            c.retried_at = Some(c.wall);
+        }
         Event::Done(seq) => match c.acting.remove(&seq) {
             // Um pedido de cartão: o erro dele sai; só a resposta guardada leva o rascunho dela.
             Some((id, job)) => {
@@ -164,7 +172,36 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             None => c.send_error = None,
         },
         Event::Failed(seq, e) => failed(c, seq, e),
+        Event::Provider(h) => {
+            if !matches!(h, crate::health::ProviderHealth::Offline { .. }) {
+                c.retried_at = None;
+            }
+            c.health = h;
+            c.stream_rev = c.stream_rev.wrapping_add(1);
+        }
+        Event::Host(h) => {
+            if h != crate::health::HostHealth::Reading {
+                c.host_asked = false;
+            }
+            c.host = h;
+        }
+        Event::Stale(closed) => {
+            for (item, messages) in closed {
+                c.stale.retain(|(i, _)| i.at != item.at);
+                c.stale.push((item, messages));
+            }
+            c.stream_rev = c.stream_rev.wrapping_add(1);
+        }
     }
+}
+
+/// Pede a leitura do GitHub, se nenhuma está em andamento; diz se pediu.
+pub(crate) fn read_host(c: &mut Chat, w: &crate::worker::Worker) -> bool {
+    if c.host_asked || w.send(Job::ReadHost).is_err() {
+        return false;
+    }
+    c.host_asked = true;
+    true
 }
 
 /// Põe o cartão no lugar do de mesma mensagem, ou no fim.
@@ -242,6 +279,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         screen,
         worker,
         retry_at,
+        host_at,
         now,
         ..
     } = s;
@@ -260,6 +298,15 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     }
     if let Some(now) = now {
         let wall = now();
+        // "lidos há 2 min" anda de minuto em minuto.
+        if wall.timestamp() / 60 != c.wall.timestamp() / 60 {
+            changed = true;
+        }
+        c.wall = wall;
+        if matches!(c.host, crate::health::HostHealth::Read { .. }) {
+            let left = 60 - wall.timestamp().rem_euclid(60);
+            tx.wake_after(Duration::from_secs(left as u64));
+        }
         let local = wall.with_timezone(&c.tz);
         if local.date_naive() != c.now.with_timezone(&c.tz).date_naive() {
             c.now = wall;
@@ -282,6 +329,14 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             *retry_at = Some(t + RETRY_EVERY);
         }
         next = retry_at.map(|at| at - t);
+        // Ao abrir e a cada 15 minutos; com uma leitura em andamento, esta vez não lê.
+        let at = *host_at.get_or_insert(t);
+        if t >= at {
+            read_host(c, w);
+            *host_at = Some(t + HOST_EVERY);
+        }
+        let to_read = host_at.map_or(HOST_EVERY, |a| a - t);
+        next = Some(next.map_or(to_read, |n| n.min(to_read)));
     }
     for at in c.started.values() {
         let tick = 1.0 - (t - at).rem_euclid(1.0);
@@ -593,6 +648,33 @@ mod tests {
             assert_eq!(asked(&inbox), 0, "aos 59 s, nada");
             rt.frame(1.0);
             assert_eq!(asked(&inbox), 1, "aos 60 s, uma vez");
+        }
+
+        #[test]
+        fn github_is_read_at_start_and_every_fifteen_minutes_never_twice_at_once() {
+            use crate::health::HostHealth;
+            let (worker, inbox) = Worker::idle();
+            let mut rt = crate::testing::rt(State {
+                worker: Some(worker),
+                ..state(Screen::Chat(Box::default()))
+            });
+            let reads = |inbox: &std::sync::mpsc::Receiver<_>| {
+                inbox
+                    .try_iter()
+                    .filter(|(_, j)| *j == Job::ReadHost)
+                    .count()
+            };
+            assert_eq!(reads(&inbox), 1, "ao abrir");
+            rt.frame(899.0);
+            assert_eq!(reads(&inbox), 0, "aos 14 min 59 s, nada");
+            // A leitura de abrir ainda não terminou: a de 15 minutos não sai.
+            rt.frame(1.0);
+            assert_eq!(reads(&inbox), 0, "uma de cada vez");
+            tell(&mut rt, Event::Host(HostHealth::NeverRead));
+            rt.frame(899.0);
+            assert_eq!(reads(&inbox), 0);
+            rt.frame(1.0);
+            assert_eq!(reads(&inbox), 1, "aos 30 min");
         }
 
         #[test]

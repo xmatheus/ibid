@@ -1,5 +1,5 @@
-//! Raiz de composição: onde o banco é encontrado e aberto, o relógio do sistema e o modelo que
-//! organiza.
+//! Raiz de composição: onde o banco é encontrado e aberto, o relógio do sistema, o modelo que
+//! organiza e o `gh` que lê o GitHub (só lê).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use ibid_core::ports::{Clock, Store, StoreError};
+use ibid_github::GhHost;
 use ibid_providers::{CliStructurer, DEFAULT_MODEL, Model, detect_in, kind_named};
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
@@ -118,6 +119,7 @@ impl Backend for AppBackend {
     type Store = SqliteStore;
     type Model = Model;
     type Clock = SystemClock;
+    type Host = GhHost;
     fn store(&self) -> &SqliteStore {
         &self.deps.store
     }
@@ -128,6 +130,19 @@ impl Backend for AppBackend {
     /// novo a cada procura.
     fn find_model(&self) -> Option<Model> {
         load_model(&*self.deps.store, &self.vars)
+    }
+    fn provider_configured(&self) -> bool {
+        let vars = &self.vars;
+        vars.fake_error.is_some() || vars.fake_response.is_some() || {
+            let setting = block_on(self.deps.store.setting("provider")).ok().flatten();
+            setting.is_some_and(|p| kind_named(&p).is_some())
+        }
+    }
+    /// O `gh` do `PATH` que a janela recebeu (não o do processo), procurado a cada leitura: instalar
+    /// com a janela aberta vale na próxima.
+    fn find_host(&self) -> Option<GhHost> {
+        let dirs: Vec<PathBuf> = std::env::split_paths(self.vars.path.as_ref()?).collect();
+        GhHost::find_in(&dirs)
     }
 }
 
@@ -303,5 +318,66 @@ mod tests {
         );
         let fresh = dir.path().join("ibid.db");
         assert!(open(&fresh).is_ok());
+    }
+
+    #[test]
+    fn the_gh_is_looked_up_only_in_the_given_path_and_only_read_with_get() {
+        use crate::worker::Backend;
+        use ibid_core::ports::Repos;
+        assert!(
+            AppBackend::new(
+                open(&tempfile::tempdir().unwrap().path().join("a.db")).unwrap(),
+                &|_| None
+            )
+            .find_host()
+            .is_none(),
+            "sem PATH, nenhum gh"
+        );
+        let bin = tempfile::tempdir().unwrap();
+        let log = bin.path().join("chamadas do gh.txt");
+        let fake = bin.path().join("gh");
+        std::fs::write(
+            &fake,
+            format!("#!/bin/sh\necho \"$@\" >> '{}'\necho '[]'\n", log.display()),
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path: OsString = bin.path().into();
+        let env = move |k: &str| (k == "PATH").then(|| path.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let deps = open(&dir.path().join("ibid de migração.db")).unwrap();
+        let store = deps.store.clone();
+        let project = block_on(ibid_core::usecases::create_project(
+            &*store,
+            &SystemClock,
+            "site-institucional-da-cooperativa-2027",
+        ))
+        .unwrap();
+        let repo = "cooperativa-sul/site-institucional-da-cooperativa-2027"
+            .parse()
+            .unwrap();
+        block_on(ibid_core::usecases::link_repo(
+            &*store,
+            &SystemClock,
+            project,
+            &repo,
+        ))
+        .unwrap();
+        let backend = AppBackend::new(deps, &env);
+        let gh = backend.find_host().expect("o gh de mentira");
+        let report = block_on(ibid_core::usecases::read_host(
+            &*store,
+            &gh,
+            &SystemClock,
+            None,
+        ))
+        .unwrap();
+        assert!(report.failed.is_empty(), "{report:?}");
+        assert!(block_on(store.last_read(&repo)).unwrap().is_some());
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "api --paginate repos/cooperativa-sul/site-institucional-da-cooperativa-2027/issues?state=open&per_page=100\n"
+        );
     }
 }

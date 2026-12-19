@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, Utc};
 use ibid_core::card::Card;
+use ibid_core::host::HostItem;
 use ibid_core::ids::MessageId;
 use ibid_core::mentions::{MentionSource, Offers};
 use ibid_core::usecases::NameError;
@@ -13,6 +14,7 @@ use rune::{AppHandle, TextEdit};
 use crate::attach::{Attached, Refused};
 use crate::compose::{AppBackend, DataDir, Env, OpenError, db_path, open};
 use crate::compose_text::Trigger;
+use crate::health::{HostHealth, ProviderHealth};
 use crate::i18n::{Lang, lang_from_env};
 use crate::worker::{Job, JobError, Seq, Worker};
 
@@ -105,6 +107,21 @@ pub struct Chat {
     /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
     /// não a cada tecla do campo.
     pub stream_rev: u64,
+    /// Quem organiza: decide a faixa do topo e o "Na fila" das notas sem resposta.
+    pub health: ProviderHealth,
+    /// A leitura do GitHub: a linha de estado da barra lateral e a nota da lista de `#`.
+    pub host: HostHealth,
+    /// Uma leitura foi pedida e ainda não terminou: o pedido de 15 minutos espera e "Tentar" fica
+    /// desligado.
+    pub host_asked: bool,
+    /// Itens que fecharam nas leituras desta sessão e as mensagens que talvez tenham vencido.
+    pub stale: Vec<(HostItem, Vec<MessageId>)>,
+    /// "Tentar agora" pedido e ainda sem resposta: o botão fica desligado.
+    pub retrying: Option<Seq>,
+    /// Quando "Tentar agora" terminou, se a rede continuou fora.
+    pub retried_at: Option<DateTime<Utc>>,
+    /// A hora do relógio de parede, trocada a cada minuto: "lidos há 2 min".
+    pub wall: DateTime<Utc>,
 }
 
 /// A resposta em texto de uma pergunta.
@@ -197,6 +214,13 @@ impl Default for Chat {
             menu: None,
             purge: None,
             stream_rev: 0,
+            health: ProviderHealth::Ready,
+            host: HostHealth::NoGh,
+            host_asked: false,
+            stale: Vec::new(),
+            retrying: None,
+            retried_at: None,
+            wall: DateTime::UNIX_EPOCH,
         }
     }
 }
@@ -221,6 +245,8 @@ pub struct State {
     pub worker: Option<Worker>,
     /// Quando (relógio dos quadros) pedir de novo as que ficaram sem resposta do modelo.
     pub retry_at: Option<f64>,
+    /// Quando (relógio dos quadros) ler o GitHub de novo; o primeiro quadro lê.
+    pub host_at: Option<f64>,
     /// A hora do relógio de parede, para "Hoje" e "Ontem" depois de suspender; `None` nas
     /// ferramentas e testes de tela, que ficam no dia do chat.
     pub now: Option<Box<dyn Fn() -> DateTime<Utc>>>,
@@ -250,6 +276,7 @@ pub fn start(
         handle,
         worker: None,
         retry_at: None,
+        host_at: None,
         now: (!tooling).then(|| Box::new(Utc::now) as Box<dyn Fn() -> DateTime<Utc>>),
     };
     if !tooling {

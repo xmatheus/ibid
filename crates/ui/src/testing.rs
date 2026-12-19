@@ -6,8 +6,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ibid_core::ports::{Repos, Store, Structurer, StructurerError};
-use ibid_core::testing::FixedClock;
+use ibid_core::host::{HostItem, ItemRef, RepoRef};
+use ibid_core::ports::{CodeHost, HostError, Repos, Store, Structurer, StructurerError};
+use ibid_core::testing::{FakeHost, FixedClock};
 use rune::{ElementInfo, Env, Runtime};
 
 use crate::worker::{Backend, Worker};
@@ -28,6 +29,7 @@ pub fn state(screen: Screen) -> State {
         handle: None,
         worker: None,
         retry_at: None,
+        host_at: None,
         now: None,
     }
 }
@@ -154,6 +156,43 @@ pub struct TestBackend<S> {
     pub model: Arc<Mutex<Option<Scripted>>>,
     /// A procura do modelo espera um sinal aqui antes de responder: um `--version` demorado.
     pub gate: Option<Mutex<Receiver<()>>>,
+    /// Há provedor nas configurações (sem modelo achado, as notas ficam "Na fila").
+    pub configured: bool,
+    /// O GitHub de mentira; `None`: sem `gh`.
+    pub host: Option<TestHost>,
+}
+
+/// O `FakeHost` do core, compartilhado com o teste (que lê as chamadas); com `gate`, cada
+/// leitura de repositório espera um sinal: um `gh` demorado.
+#[derive(Clone)]
+pub struct TestHost {
+    pub fake: Arc<FakeHost>,
+    pub gate: Option<Arc<Mutex<Receiver<()>>>>,
+}
+
+impl TestHost {
+    pub fn new(fake: FakeHost) -> Self {
+        Self {
+            fake: Arc::new(fake),
+            gate: None,
+        }
+    }
+}
+
+impl CodeHost for TestHost {
+    async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
+        self.fake.repos().await
+    }
+    async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
+        let calls = self.fake.open_items(repo).await;
+        if let Some(gate) = &self.gate {
+            let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        }
+        calls
+    }
+    async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
+        self.fake.item(at).await
+    }
 }
 
 impl<S> TestBackend<S> {
@@ -163,6 +202,8 @@ impl<S> TestBackend<S> {
             clock,
             model: Arc::new(Mutex::new(model)),
             gate: None,
+            configured: true,
+            host: None,
         }
     }
 }
@@ -171,6 +212,7 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
     type Store = S;
     type Model = Scripted;
     type Clock = FixedClock;
+    type Host = TestHost;
     fn store(&self) -> &S {
         &self.store
     }
@@ -182,6 +224,12 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
         self.model.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+    fn provider_configured(&self) -> bool {
+        self.configured
+    }
+    fn find_host(&self) -> Option<TestHost> {
+        self.host.clone()
     }
 }
 

@@ -54,7 +54,116 @@ const SCENES: &[Scene] = &[
     ("apagar", apagar),
     #[cfg(any(test, feature = "scenes"))]
     ("descartada", descartada),
+    #[cfg(any(test, feature = "scenes"))]
+    ("github-lendo", github_lendo),
+    #[cfg(any(test, feature = "scenes"))]
+    ("github-lido", github_lido),
+    #[cfg(any(test, feature = "scenes"))]
+    ("github-falhou", github_falhou),
+    #[cfg(any(test, feature = "scenes"))]
+    ("sem-modelo", sem_modelo),
+    #[cfg(any(test, feature = "scenes"))]
+    ("deslogado", deslogado),
+    #[cfg(any(test, feature = "scenes"))]
+    ("sem-rede", sem_rede),
+    #[cfg(any(test, feature = "scenes"))]
+    ("vencida", vencida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("campo-github-fora", campo_github_fora),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+fn utc(s: &str) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::parse_from_rfc3339(s)
+        .expect("data de exemplo")
+        .to_utc()
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// O board 01 com a leitura do GitHub em `host`, às 14h20 de Brasília.
+fn com_github(s: &mut State, host: crate::health::HostHealth) {
+    let mut chat = crate::sample::board_01().chat();
+    chat.host = host;
+    chat.wall = utc("2026-12-18T17:20:00Z");
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, linha de estado: lendo.
+fn github_lendo(s: &mut State) {
+    com_github(s, crate::health::HostHealth::Reading);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, linha de estado: lidos há 2 min.
+fn github_lido(s: &mut State) {
+    let at = utc("2026-12-18T17:18:00Z");
+    com_github(s, crate::health::HostHealth::Read { at });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, linha de estado: o GitHub não respondeu, com "Tentar".
+fn github_falhou(s: &mut State) {
+    com_github(
+        s,
+        crate::health::HostHealth::Failed {
+            why: ibid_core::ports::HostError::Offline,
+            last: Some(utc("2026-12-18T17:18:00Z")),
+        },
+    );
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A faixa de nenhum modelo configurado, com o comando.
+fn sem_modelo(s: &mut State) {
+    let mut chat = crate::sample::board_01().chat();
+    chat.health = crate::health::ProviderHealth::NotConfigured;
+    chat.queued = true;
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, faixa: o Claude Code deslogado.
+fn deslogado(s: &mut State) {
+    let mut chat = crate::sample::board_01().chat();
+    chat.health = crate::health::ProviderHealth::LoggedOut;
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 04: sem rede, duas notas na fila e o GitHub lido às 14h18.
+fn sem_rede(s: &mut State) {
+    let mut chat = crate::sample::offline();
+    chat.host = crate::health::HostHealth::Failed {
+        why: ibid_core::ports::HostError::Offline,
+        last: Some(utc("2026-12-18T17:18:00Z")),
+    };
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A issue 14 fechou: as duas notas que a citam levam a etiqueta.
+fn vencida(s: &mut State) {
+    let mut chat = crate::sample::closed_issue().0;
+    chat.host = crate::health::HostHealth::Read { at: chat.wall };
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, "# com o GitHub fora do ar".
+fn campo_github_fora(s: &mut State) {
+    com_campo(s, "rever o #");
+    if let Screen::Chat(chat) = &mut s.screen {
+        chat.source.projects.truncate(2);
+        chat.host = crate::health::HostHealth::Failed {
+            why: ibid_core::ports::HostError::Offline,
+            last: Some(utc("2026-12-18T17:18:00Z")),
+        };
+        chat.wall = utc("2026-12-18T17:20:00Z");
+        chat.popup = None;
+        crate::view::composer::sync_popup(chat, None);
+    }
+}
 
 #[cfg(any(test, feature = "scenes"))]
 /// Boards 01 e 08: o cartão de pergunta com as opções, "Responder com texto" e "Descartar".
@@ -374,7 +483,15 @@ mod tests {
                 "desfeita",
                 "nao-desfeita",
                 "apagar",
-                "descartada"
+                "descartada",
+                "github-lendo",
+                "github-lido",
+                "github-falhou",
+                "sem-modelo",
+                "deslogado",
+                "sem-rede",
+                "vencida",
+                "campo-github-fora"
             ]
         );
     }

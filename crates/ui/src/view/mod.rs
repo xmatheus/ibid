@@ -3,6 +3,7 @@
 pub(crate) mod actions;
 pub(crate) mod ask;
 pub(crate) mod attach;
+pub(crate) mod banner;
 pub(crate) mod composer;
 pub(crate) mod dialog;
 pub mod empty;
@@ -62,14 +63,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     col().grow(1.0).min_h(0.0).child(inner)
                 },
             );
-            let main = col().grow(1.0).h_full().min_w(0.0).child(stream).child(
-                col()
-                    .items_center()
-                    .px(space::S24)
-                    .pt(space::S8)
-                    .pb(space::S16)
-                    .child(composer::view(chat, &t, &tr, cx)),
-            );
+            let main = col()
+                .grow(1.0)
+                .h_full()
+                .min_w(0.0)
+                .children(banner::view(chat, &t, &tr))
+                .child(stream)
+                .child(
+                    col()
+                        .items_center()
+                        .px(space::S24)
+                        .pt(space::S8)
+                        .pb(space::S16)
+                        .child(composer::view(chat, &t, &tr, cx)),
+                );
             // Arquivos soltos em qualquer lugar da janela vão para o campo.
             row()
                 .w_full()

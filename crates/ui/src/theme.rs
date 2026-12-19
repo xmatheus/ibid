@@ -145,6 +145,8 @@ pub mod size {
     pub const THUMB_X: f32 = 20.0;
     pub const THUMB_X_OUT: f32 = 8.0;
     pub const THUMB_X_ICON: f32 = 12.0;
+    /// `.sidebar .status { line-height: 24px }`: a linha de estado.
+    pub const STATUS: f32 = 24.0;
     /// `.diff > div { padding: 2px … }`.
     pub const DIFF_PAD: f32 = 2.0;
 }
@@ -173,6 +175,8 @@ pub mod type_ {
     pub const TAG: TextStyle = TextStyle::new(12.0, REGULAR).lh(20.0);
     /// `.hint`, `.day`: 12/16.
     pub const HINT: TextStyle = TextStyle::new(12.0, REGULAR).lh(16.0);
+    /// `.sidebar .status`: 12/24.
+    pub const STATUS: TextStyle = TextStyle::new(12.0, REGULAR).lh(24.0);
     /// `.popup .opt .num`: 12/20 mono.
     pub const NUM: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(20.0);
     /// `.msg .time`: 12/24 mono.

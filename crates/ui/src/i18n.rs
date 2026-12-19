@@ -2,8 +2,10 @@
 //! crate escreve texto para a pessoa.
 
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
+use ibid_core::host::{HostItem, HostItemKind, HostState};
 use ibid_core::image::ImageError;
 use ibid_core::model::{ClaimKind, StructureFailure};
+use ibid_core::ports::HostError;
 
 use crate::attach::Why;
 
@@ -612,6 +614,137 @@ impl T {
     }
 
     /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
+    /// O que deu errado ao ler o GitHub, como uma oração que começa em minúscula: toda frase
+    /// sobre um `HostError` vem daqui. Para o GitHub, só "ler": nada sugere que o ibid escreve lá.
+    pub fn host_error(&self, e: &HostError) -> String {
+        let plain = match (self.0, e) {
+            (_, HostError::Renamed { now }) => {
+                return match self.0 {
+                    Lang::Pt => format!("um repositório ligado mudou de nome para {now}"),
+                    Lang::En => format!("a linked repository was renamed to {now}"),
+                };
+            }
+            (Lang::Pt, HostError::Unavailable) => "o gh está sem login",
+            (Lang::Pt, HostError::NotFound) => "um repositório ligado não foi encontrado",
+            (Lang::Pt, HostError::Timeout) => "o GitHub demorou demais para responder",
+            (Lang::Pt, HostError::Offline) => "o GitHub não respondeu",
+            (Lang::Pt, HostError::RateLimited) => "o GitHub limitou as leituras por enquanto",
+            (Lang::Pt, HostError::BadResponse) => "a resposta do gh não pôde ser lida",
+            (Lang::Pt, HostError::Failed(_)) => "o gh terminou com erro",
+            (Lang::En, HostError::Unavailable) => "gh is not logged in",
+            (Lang::En, HostError::NotFound) => "a linked repository was not found",
+            (Lang::En, HostError::Timeout) => "GitHub took too long to answer",
+            (Lang::En, HostError::Offline) => "GitHub did not respond",
+            (Lang::En, HostError::RateLimited) => "GitHub is limiting reads for now",
+            (Lang::En, HostError::BadResponse) => "the answer from gh could not be read",
+            (Lang::En, HostError::Failed(_)) => "gh ended with an error",
+        };
+        plain.into()
+    }
+
+    /// A linha de estado depois de uma leitura que não deu: "O GitHub não respondeu".
+    pub fn host_failed(&self, e: &HostError) -> String {
+        let clause = self.host_error(e);
+        let mut c = clause.chars();
+        c.next()
+            .map(|f| f.to_uppercase().chain(c).collect())
+            .unwrap_or_default()
+    }
+
+    /// "Issues e PRs lidos há 2 min".
+    pub fn host_read_ago(&self, minutes: i64) -> String {
+        match (self.0, minutes) {
+            (Lang::Pt, ..1) => "Issues e PRs lidos agora".into(),
+            (Lang::Pt, ..60) => format!("Issues e PRs lidos há {minutes} min"),
+            (Lang::Pt, _) => format!("Issues e PRs lidos há {} h", minutes / 60),
+            (Lang::En, ..1) => "Issues and PRs read just now".into(),
+            (Lang::En, ..60) => format!("Issues and PRs read {minutes} min ago"),
+            (Lang::En, _) => format!("Issues and PRs read {} h ago", minutes / 60),
+        }
+    }
+
+    /// A nota da lista de `#` quando a última leitura não deu. `when`: "às 14h18" ou "em 17/12"
+    /// (de `read_at`), ou nenhuma leitura ainda.
+    pub fn host_note(&self, e: &HostError, when: Option<String>) -> String {
+        let why = self.host_error(e);
+        match (self.0, when) {
+            (Lang::Pt, Some(w)) => {
+                format!("Issues e PRs indisponíveis: {why}. Lidos pela última vez {w}.")
+            }
+            (Lang::Pt, None) => format!("Issues e PRs indisponíveis: {why}."),
+            (Lang::En, Some(w)) => format!("Issues and PRs unavailable: {why}. Last read {w}."),
+            (Lang::En, None) => format!("Issues and PRs unavailable: {why}."),
+        }
+    }
+
+    /// "às 14h18" no mesmo dia, senão "em 17/12" / "at 14:18", "on Dec 17".
+    pub fn read_at(&self, at: chrono::NaiveDateTime, today: NaiveDate) -> String {
+        let same = at.date() == today;
+        match (self.0, same) {
+            (Lang::Pt, true) => format!("às {}", self.time(at.time())),
+            (Lang::Pt, false) => format!("em {}", self.date(at.date(), today)),
+            (Lang::En, true) => format!("at {}", self.time(at.time())),
+            (Lang::En, false) => format!("on {}", self.date(at.date(), today)),
+        }
+    }
+
+    /// "issue 14 fechou: 2 notas possivelmente vencidas".
+    pub fn stale_tag(&self, item: &HostItem, notes: usize) -> String {
+        let n = item.at.number;
+        let what = match (self.0, item.kind, item.state) {
+            (Lang::Pt, HostItemKind::PullRequest, HostState::Merged) => format!("PR {n} entrou"),
+            (Lang::Pt, HostItemKind::PullRequest, _) => format!("PR {n} foi fechado"),
+            (Lang::Pt, HostItemKind::Issue, _) => format!("issue {n} fechou"),
+            (Lang::En, HostItemKind::PullRequest, HostState::Merged) => {
+                format!("PR {n} was merged")
+            }
+            (Lang::En, HostItemKind::PullRequest, _) => format!("PR {n} was closed"),
+            (Lang::En, HostItemKind::Issue, _) => format!("issue {n} closed"),
+        };
+        let count = match (self.0, notes) {
+            (Lang::Pt, 1) => "1 nota possivelmente vencida".to_owned(),
+            (Lang::Pt, _) => format!("{notes} notas possivelmente vencidas"),
+            (Lang::En, 1) => "1 note possibly out of date".to_owned(),
+            (Lang::En, _) => format!("{notes} notes possibly out of date"),
+        };
+        format!("{what}: {count}")
+    }
+
+    /// "sem rede desde 14h20", ao lado do "Na fila".
+    pub fn offline_since(&self, t: NaiveTime) -> String {
+        match self.0 {
+            Lang::Pt => format!("sem rede desde {}", self.time(t)),
+            Lang::En => format!("no network since {}", self.time(t)),
+        }
+    }
+
+    /// Depois de "Tentar agora", se a rede continuou fora.
+    pub fn retried(&self, t: NaiveTime) -> String {
+        match self.0 {
+            Lang::Pt => format!("Tentado às {}: continua sem rede.", self.time(t)),
+            Lang::En => format!("Tried at {}: still no network.", self.time(t)),
+        }
+    }
+
+    /// A faixa de quem organiza sem login, com o nome do programa quando se sabe.
+    pub fn banner_logged_out(&self, provider: Option<&str>) -> String {
+        match (self.0, provider.map(provider_name)) {
+            (Lang::Pt, Some(p)) => {
+                format!("O {p} está deslogado. Suas notas ficam guardadas, sem organizar.")
+            }
+            (Lang::Pt, None) => {
+                "O programa do modelo está deslogado. Suas notas ficam guardadas, sem organizar."
+                    .into()
+            }
+            (Lang::En, Some(p)) => {
+                format!("{p} is logged out. Your notes are kept, not organized.")
+            }
+            (Lang::En, None) => {
+                "The model's program is logged out. Your notes are kept, not organized.".into()
+            }
+        }
+    }
+
     pub fn folder_not_opened(&self, dir: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Não foi possível abrir a pasta. Ela fica em {dir}"),
@@ -745,6 +878,14 @@ strings! {
     purge_no_answer: "o arquivo de notas não respondeu. A mensagem continua.", "the notes file did not respond. The message stays.";
     saved_no_items: "Guardada sem itens", "Saved with no items";
     jump_latest: "Ir para a última", "Jump to the latest";
+    // GitHub (o ibid só lê) e as faixas do app inteiro
+    host_reading: "Lendo issues e PRs do GitHub", "Reading GitHub issues and PRs";
+    host_try: "Tentar", "Try";
+    banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are kept, not organized.";
+    configure_hint: "Para configurar, rode no terminal:", "To set one up, run in a terminal:";
+    configure_command: "ibid config provider claude", "ibid config provider claude";
+    banner_offline: "Sem rede. Suas notas ficam guardadas e são organizadas quando a rede voltar.", "No network. Your notes are kept and organized when the network comes back.";
+    try_now: "Tentar agora", "Try now";
     meta_sep: " · ", " · ";
     list_sep: ", ", ", ";
     removed_sign: "−", "−";
@@ -771,6 +912,7 @@ mod tests {
         "list_sep",
         "removed_sign",
         "added_sign",
+        "configure_command",
     ];
 
     const FORBIDDEN: &[&str] = &[
@@ -1116,5 +1258,81 @@ mod tests {
             }
         }
         assert!(seen > 3, "leu os arquivos de src: {seen}");
+    }
+
+    #[test]
+    fn github_sentences_only_ever_say_read() {
+        let errors = [
+            HostError::Unavailable,
+            HostError::NotFound,
+            HostError::Timeout,
+            HostError::Offline,
+            HostError::RateLimited,
+            HostError::Renamed {
+                now: "cooperativa-sul/site-novo".into(),
+            },
+            HostError::BadResponse,
+            HostError::Failed("erro de migração".into()),
+        ];
+        let words = [
+            "atualiz",
+            "sincroniz",
+            "envi",
+            "import",
+            "refresh",
+            "sync",
+            "updat",
+            "fetch",
+            "push",
+            "send",
+            "upload",
+        ];
+        let item = crate::sample::host_item(
+            "cooperativa-sul/site-institucional-da-cooperativa-2027#14",
+            HostItemKind::Issue,
+            "Formulário de adesão",
+        );
+        for lang in [Lang::Pt, Lang::En] {
+            let tr = T(lang);
+            let mut all: Vec<String> = errors
+                .iter()
+                .flat_map(|e| {
+                    [
+                        tr.host_error(e),
+                        tr.host_failed(e),
+                        tr.host_note(e, Some("às 14h18".into())),
+                    ]
+                })
+                .collect();
+            all.extend([0, 2, 90].map(|m| tr.host_read_ago(m)));
+            all.extend([
+                tr.host_reading().into(),
+                tr.host_try().into(),
+                tr.stale_tag(&item, 2),
+            ]);
+            for text in &all {
+                let low = text.to_lowercase();
+                assert!(!words.iter().any(|w| low.contains(w)), "{text}");
+                assert!(!text.contains('!'), "{text}");
+            }
+        }
+        let tr = T(Lang::Pt);
+        assert_eq!(
+            tr.host_failed(&HostError::Offline),
+            "O GitHub não respondeu"
+        );
+        assert_eq!(tr.host_read_ago(2), "Issues e PRs lidos há 2 min");
+        assert_eq!(
+            tr.host_note(&HostError::Offline, Some("às 14h18".into())),
+            "Issues e PRs indisponíveis: o GitHub não respondeu. Lidos pela última vez às 14h18."
+        );
+        assert_eq!(
+            tr.stale_tag(&item, 2),
+            "issue 14 fechou: 2 notas possivelmente vencidas"
+        );
+        assert_eq!(
+            tr.stale_tag(&item, 1),
+            "issue 14 fechou: 1 nota possivelmente vencida"
+        );
     }
 }

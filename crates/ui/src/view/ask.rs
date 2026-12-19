@@ -401,15 +401,16 @@ mod tests {
         settle(&mut rt, "a resposta guardada", |rt| {
             state_of(rt, id) == MessageState::Waiting
         });
+        // Demorou demais (sem rede, seria "Na fila" com a faixa: ver `banner`).
         model
-            .send(Reply::Err(ibid_core::ports::StructurerError::Unavailable))
+            .send(Reply::Err(ibid_core::ports::StructurerError::Timeout))
             .unwrap();
         settle(&mut rt, "não organizada", |rt| {
             matches!(state_of(rt, id), MessageState::Unstructured(_))
         });
         assert_eq!(
             state_of(&rt, id),
-            MessageState::Unstructured(StructureFailure::ProviderUnavailable)
+            MessageState::Unstructured(StructureFailure::Timeout)
         );
         assert!(text_of(&rt, &key("said", id)).contains("\"Muda nos dois\""));
         assert_eq!(text_of(&rt, &key("failed", id)), "Não organizada");
@@ -532,7 +533,10 @@ mod tests {
             ..crate::testing::state(Screen::Chat(Box::new(notes.chat())))
         });
         let fail = |rt: &mut rune::Runtime<crate::state::State>, e: StoreError| {
-            let (seq, job) = inbox.try_recv().expect("o pedido");
+            let (seq, job) = inbox
+                .try_iter()
+                .find(|(_, j)| *j != Job::ReadHost)
+                .expect("o pedido");
             assert!(matches!(job, Job::Answer(..)));
             rt.update(move |s, tx| {
                 crate::events::apply(s, tx, Event::Failed(Some(seq), JobError::Store(e)))
@@ -579,7 +583,10 @@ mod tests {
         click(&mut rt, &key("answer-text", id));
         typ(&mut rt, "muda só em api, por enquanto");
         press(&mut rt, Key::Enter, Mods::default());
-        let (seq, job) = inbox.try_recv().expect("o pedido");
+        let (seq, job) = inbox
+            .try_iter()
+            .find(|(_, j)| *j != Job::ReadHost)
+            .expect("o pedido");
         assert!(matches!(job, Job::Answer(_, ref t) if t == "muda só em api, por enquanto"));
         press(&mut rt, Key::Enter, Mods::default());
         assert!(inbox.try_recv().is_err(), "um pedido por vez");

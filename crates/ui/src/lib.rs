@@ -5,6 +5,7 @@ pub mod attach;
 pub mod compose;
 pub mod compose_text;
 pub mod events;
+pub mod health;
 pub mod i18n;
 #[path = "../assets/icons.rs"]
 pub mod icons;
