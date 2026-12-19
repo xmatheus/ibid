@@ -2,7 +2,7 @@
 
 use rune::{El, IntoPressHandler, LoopSpec, TxHandler, icon, row, text};
 
-use super::parts::{kbd, strong};
+use super::parts::{kbd, strong, tab_stop};
 use crate::icons;
 use crate::theme::{Theme, radius, size, space, type_};
 
@@ -135,7 +135,7 @@ impl<'a> Button<'a> {
             Size::Sm => (size::CONTROL_SM, space::S8),
         };
         let off = self.disabled;
-        let mut b = row()
+        let mut b = tab_stop(row())
             .key(self.key)
             .role("button")
             .label(self.label)

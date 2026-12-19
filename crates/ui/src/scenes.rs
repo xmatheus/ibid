@@ -74,7 +74,46 @@ pub(crate) const SCENES: &[Scene] = &[
     ("campo-renomeados", campo_renomeados),
     #[cfg(any(test, feature = "scenes"))]
     ("fechando", fechando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-vazio", projeto_vazio),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-a-mao-vazio", projeto_a_mao_vazio),
+    #[cfg(any(test, feature = "scenes"))]
+    ("sem-projeto", sem_projeto),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+/// A página de `id` já lida, sobre as notas de exemplo.
+fn pagina(s: &mut State, notes: &crate::sample::Notes, id: Option<ibid_core::ids::EntityId>) {
+    use crate::screens::project::ProjectScreen;
+    let mut p = ProjectScreen::new(id, String::new());
+    p.page = id.map(|id| crate::sample::page(notes, id));
+    s.chat = notes.chat();
+    s.screen = Screen::Project(Box::new(p));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/01`, terceira tela sem a seção do GitHub: criado a partir de um repositório, sem item.
+fn projeto_vazio(s: &mut State) {
+    let (notes, id) = crate::sample::portal();
+    pagina(s, &notes, Some(id));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Um projeto criado à mão em 02/12, sem repositório e sem item.
+fn projeto_a_mao_vazio(s: &mut State) {
+    let (notes, id) = crate::sample::by_hand();
+    pagina(s, &notes, Some(id));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// "Notas sem projeto" antes de a primeira nota cair nela: a barra lateral sem contagem nela.
+fn sem_projeto(s: &mut State) {
+    let notes = crate::sample::Notes::new();
+    notes.project("notas");
+    notes.project("api");
+    pagina(s, &notes, None);
+}
 
 #[cfg(any(test, feature = "scenes"))]
 /// A pessoa fechou a janela com uma nota ainda sendo guardada: no lugar da dica, o aviso.

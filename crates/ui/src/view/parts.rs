@@ -10,6 +10,25 @@ pub(crate) use super::button::{Button, Kind, Size};
 use crate::icons;
 use crate::theme::{Theme, radius, size, space, type_};
 
+thread_local! {
+    /// Montando as peças de uma mensagem sem o foco: os controles dela ficam fora do Tab.
+    static TAB_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Monta `f` com os controles fora do Tab (`off`), ainda clicáveis e lidos pelo leitor de tela:
+/// no fluxo, só os da mensagem com o foco entram no Tab.
+pub(crate) fn outside_tab<R>(off: bool, f: impl FnOnce() -> R) -> R {
+    let was = TAB_OFF.replace(off);
+    let r = f();
+    TAB_OFF.set(was);
+    r
+}
+
+/// Um controle no Tab, a não ser dentro de `outside_tab`.
+pub(crate) fn tab_stop(e: El) -> El {
+    if TAB_OFF.get() { e.tab_index(-1) } else { e }
+}
+
 pub(crate) const fn strong(style: TextStyle) -> TextStyle {
     TextStyle {
         weight: type_::STRONG,
@@ -19,7 +38,7 @@ pub(crate) const fn strong(style: TextStyle) -> TextStyle {
 
 /// `.btn.sm.plain` só com o ícone: 24×24; `name` é o que o leitor de tela diz.
 pub(crate) fn icon_button(t: &Theme, key: &str, ic: &'static rune::Icon, name: &str) -> El {
-    row()
+    tab_stop(row())
         .key(key)
         .role("button")
         .label(name)
@@ -37,7 +56,7 @@ pub(crate) fn icon_button(t: &Theme, key: &str, ic: &'static rune::Icon, name: &
 
 /// `.thumb .x`: o × redondo de 20 no canto de uma miniatura; `name` é o que o leitor de tela diz.
 pub(crate) fn thumb_x(t: &Theme, key: &str, name: &str) -> El {
-    row()
+    tab_stop(row())
         .key(key)
         .role("button")
         .label(name)
@@ -76,11 +95,26 @@ pub(crate) fn link(t: &Theme, key: &str, label: String, disabled: bool) -> El {
     if disabled {
         l.disabled(true)
     } else {
-        l.focusable(true).press_on_return().focus_ring(
+        tab_stop(l).focusable(true).press_on_return().focus_ring(
             size::FOCUS_RING,
             size::FOCUS_OFFSET,
             t.focus,
         )
+    }
+}
+
+/// Uma linha que leva a outra tela (`.nav-item`): papel `link`, no Tab, Enter aperta; o fundo
+/// ao passar, menos na selecionada, que já tem o seu.
+pub(crate) fn nav_link(t: &Theme, row_: El, selected: bool) -> El {
+    let l = row_
+        .role("link")
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus);
+    if selected {
+        l
+    } else {
+        l.hover_fill(t.tint_hover).press_fill(t.tint_pressed)
     }
 }
 

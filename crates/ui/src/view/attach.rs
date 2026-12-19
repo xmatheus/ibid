@@ -87,7 +87,7 @@ pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
                 .child(
                     link(t, "cancel-read", tr.cancel_read().into(), false).on_press(
                         |s: &mut State| {
-                            if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                            if let (true, c) = (s.screen.live(), &mut s.chat) {
                                 attach::cancel_reading(c);
                             }
                         },

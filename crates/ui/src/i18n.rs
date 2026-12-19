@@ -1005,9 +1005,11 @@ macro_rules! strings {
         }
 
         #[cfg(test)]
-        const ALL: &[(&str, &str, &str)] = &[$((stringify!($name), $pt, $en)),*];
+        pub(super) const ALL: &[(&str, &str, &str)] = &[$((stringify!($name), $pt, $en)),*];
     };
 }
+
+mod project;
 
 /// Uma crase escrita pelo `gh`, não pelo ibid: `parts::with_commands` a mostra como veio, sem
 /// abrir um comando. Só dentro das frases da leitura do GitHub.
@@ -1239,7 +1241,7 @@ mod tests {
 
     #[test]
     fn every_text_exists_in_both_languages_and_differs_unless_listed() {
-        for (name, pt, en) in ALL {
+        for (name, pt, en) in ALL.iter().chain(project::ALL) {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),
                 "{name} vazio"
@@ -1476,6 +1478,9 @@ mod tests {
         add("superseded_on", &|t| t.superseded_on(d, today));
         add("concluded_on", &|t| t.concluded_on(d, today));
         add("show_more", &|t| t.show_more(9));
+        add("write_in", &|t| t.write_in("água viva"));
+        add("created_on", &|t| t.created_on(d, today));
+        add("no_items_body", &|t| t.no_items_body("#\"água viva\""));
         add("show_all", &|t| t.show_all(412));
         add("due", &|t| t.due(d, today));
         add("in_projects", &|t| t.in_projects("notas"));
@@ -1576,6 +1581,7 @@ mod tests {
         }
         let fixed = ALL
             .iter()
+            .chain(project::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
             let lower = pt.to_lowercase();

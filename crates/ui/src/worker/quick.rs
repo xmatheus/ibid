@@ -175,6 +175,8 @@ impl<D: Backend> Quick<'_, D> {
             }
             // Vai direto para a thread de ler (`Worker::send`); aqui não chega.
             Job::ReadHost => Ok(()),
+            Job::Project(id) => super::pages::project(store, clock, report, seq, Some(id)),
+            Job::Inbox => super::pages::project(store, clock, report, seq, None),
             Job::Thumbs(shas) => {
                 // Ler e desenhar leva tempo: uma tarefa só lê e desenha todas, na ordem, fora
                 // desta thread que guarda as notas e sem segurar a vez da janela.

@@ -11,7 +11,7 @@ use super::actions::{busy, card_error};
 use super::message::{act, with_chat};
 use super::parts::{Button, FieldLook, Tag, field_box, key_hints, link, tag};
 use crate::i18n::T;
-use crate::state::{Answering, Chat, Screen, State};
+use crate::state::{Answering, Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::worker::{Job, JobError};
 
@@ -143,15 +143,17 @@ pub(crate) fn answered(chat: &Chat, card: &Card, status: El, t: &Theme, tr: &T) 
 /// `.ask .reply`: o campo de uma linha que cresce até 4 e "Responder ↵" com borda.
 fn reply(chat: &Chat, id: MessageId, a: &Answering, qid: QuestionId, t: &Theme, tr: &T) -> El {
     let k = |part: &str| format!("{part}-{}", id.0);
-    let field = text_input(&a.field, type_::BODY)
+    let field = super::parts::tab_stop(text_input(&a.field, type_::BODY))
         .key(k("answer-field"))
         .label(tr.answer_placeholder())
         .placeholder(tr.answer_placeholder(), t.text_placeholder)
         .color(t.text)
         .w_full()
-        .on_edit_opt(move |s: &mut State| match (&s.screen, &mut s.chat) {
-            (Screen::Chat, c) => c.stream.drafts.get_mut(&id).map(|a| &mut a.field),
-            (Screen::Fatal(_), _) => None,
+        .on_edit_opt(move |s: &mut State| {
+            s.screen
+                .live()
+                .then(|| s.chat.stream.drafts.get_mut(&id).map(|a| &mut a.field))
+                .flatten()
         })
         .on_input_change(|s: &mut State, _: &mut Tx| {
             with_chat(s, |_| ());
@@ -221,14 +223,12 @@ fn open(s: &mut State, tx: &mut Tx, id: MessageId) {
 
 /// Enter ou "Responder": a resposta vai para o trabalhador; o campo fica até ela ser guardada.
 fn send(s: &mut State, id: MessageId, qid: QuestionId) {
-    let answer = match (&s.screen, &s.chat) {
-        (Screen::Chat, c) => c
-            .stream
-            .drafts
-            .get(&id)
-            .map(|a| a.field.text.trim().to_owned()),
-        (Screen::Fatal(_), _) => None,
-    };
+    let answer = s
+        .screen
+        .live()
+        .then(|| s.chat.stream.drafts.get(&id))
+        .flatten()
+        .map(|a| a.field.text.trim().to_owned());
     if let Some(answer) = answer.filter(|a| !a.is_empty()) {
         act(s, id, Job::Answer(qid, answer));
     }

@@ -1,4 +1,4 @@
-//! A janela: escolhe a tela e monta o chat (barra lateral, fluxo e campo de escrever).
+//! A janela: escolhe a tela; o chat e as páginas ficam dentro da moldura de `shell`.
 
 pub(crate) mod actions;
 pub(crate) mod ask;
@@ -12,15 +12,17 @@ pub mod fatal;
 pub(crate) mod message;
 pub(crate) mod parts;
 pub(crate) mod popup;
+pub(crate) mod project;
 pub(crate) mod result;
+pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub mod stream;
 
-use rune::{Cx, El, col, memo, row};
+use rune::{Cx, El, col, memo};
 
 use crate::i18n::T;
 use crate::state::{Screen, State};
-use crate::theme::{size, space, theme};
+use crate::theme::{size, theme};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(cx.system_dark());
@@ -32,83 +34,68 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
         Screen::Chat => {
-            let chat = &s.chat;
-            // O fluxo só é montado de novo quando o que ele mostra muda, não a cada tecla: a
-            // chave tem tudo o que ele lê fora dos cartões; os cartões mudam com `stream_rev`.
-            let stream = memo(
-                "stream-pane",
-                (
-                    chat.stream.stream_rev,
-                    s.lang,
-                    cx.system_dark(),
-                    chat.shell.provider.clone(),
-                    chat.shell.now,
-                    chat.shell.tz,
-                    // O "Ctrl Z" do botão Desfazer some enquanto a pessoa escreve.
-                    actions::undo_key_acts(chat),
-                    // As respostas em texto ficam no fluxo: cada tecla e o cursor delas o redesenham.
-                    chat.stream
-                        .drafts
-                        .iter()
-                        .map(|(id, a)| {
-                            (
-                                *id,
-                                a.field.text.clone(),
-                                a.field.anchor,
-                                a.field.focus,
-                                a.field.focused,
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-                || {
-                    let inner = if !chat.stream.cards.is_empty() {
-                        stream::view(chat, &t, &tr)
-                    } else if chat.shell.loaded {
-                        empty::stream(&t, &tr)
-                    } else {
-                        empty::not_loaded(chat, &t, &tr)
-                    };
-                    col().grow(1.0).min_h(0.0).child(inner)
-                },
-            );
-            let main = col()
-                .grow(1.0)
-                .h_full()
-                .min_w(0.0)
-                .children(narrow.then(|| sidebar::topbar(&t, &tr, chat)))
-                .children(banner::view(chat, &t, &tr))
-                .child(stream)
-                .child(
-                    col()
-                        .items_center()
-                        .px(space::S24)
-                        .pt(space::S8)
-                        .pb(space::S16)
-                        .child(composer::view(chat, &t, &tr, cx)),
-                );
-            // Arquivos soltos em qualquer lugar da janela vão para o campo.
-            row()
-                .w_full()
-                .h_full()
-                .on_drop_files(crate::attach::dropped)
-                .on_drop_hover(crate::attach::hover)
-                .children(
-                    (!narrow).then(|| sidebar::view(&t, &tr, chat, false, cx.window_size().1)),
-                )
-                .child(main)
+            let main = chat(s, &t, &tr, cx);
+            shell::frame(s, &t, &tr, cx, main)
+        }
+        Screen::Project(p) => {
+            let main = project::view(s, p, &t, &tr);
+            shell::frame(s, &t, &tr, cx, main)
         }
     };
     let mut root = col().w_full().h_full().fill(t.surface).child(screen);
-    if let (Screen::Chat, chat) = (&s.screen, &s.chat) {
+    if s.screen.live() {
+        let chat = &s.chat;
         if chat.shell.drawer && narrow {
-            root = root.child(sidebar::drawer(&t, &tr, chat, cx.window_size().1));
+            root = root.child(sidebar::drawer(&t, &tr, s, cx.window_size().1));
         }
         if let Some(d) = &chat.stream.purge {
             root = root.child(dialog::layers(chat, d, &t, &tr));
         }
     }
     root
+}
+
+/// O fluxo do chat, só montado de novo quando o que ele mostra muda, não a cada tecla: a chave
+/// tem tudo o que ele lê fora dos cartões; os cartões mudam com `stream_rev`.
+fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
+    let chat = &s.chat;
+    memo(
+        "stream-pane",
+        (
+            chat.stream.stream_rev,
+            s.lang,
+            cx.system_dark(),
+            chat.shell.provider.clone(),
+            chat.shell.now,
+            chat.shell.tz,
+            // O "Ctrl Z" do botão Desfazer some enquanto a pessoa escreve.
+            actions::undo_key_acts(chat),
+            // As respostas em texto ficam no fluxo: cada tecla e o cursor delas o redesenham.
+            chat.stream
+                .drafts
+                .iter()
+                .map(|(id, a)| {
+                    (
+                        *id,
+                        a.field.text.clone(),
+                        a.field.anchor,
+                        a.field.focus,
+                        a.field.focused,
+                    )
+                })
+                .collect::<Vec<_>>(),
+        ),
+        || {
+            let inner = if !chat.stream.cards.is_empty() {
+                stream::view(chat, t, tr)
+            } else if chat.shell.loaded {
+                empty::stream(t, tr)
+            } else {
+                empty::not_loaded(chat, t, tr)
+            };
+            col().grow(1.0).min_h(0.0).child(inner)
+        },
+    )
 }
 
 #[cfg(test)]
@@ -291,7 +278,8 @@ mod tests {
             click(&mut rt, "drawer-open");
             press(&mut rt, Key::Enter, Mods::default());
             assert!(rt.find("sidebar").is_none(), "escolher Chat fecha");
-            assert_eq!(focused(&rt).as_deref(), Some("drawer-open"));
+            // O foco vai para a tela escolhida (o campo de escrever), não de volta ao botão.
+            assert_eq!(focused(&rt).as_deref(), Some("field"));
         }
 
         /// A lista de `#` aberta e a barra aberta por cima: a lista fecha, e ao fechar a barra o

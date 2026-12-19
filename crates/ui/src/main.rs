@@ -1,6 +1,6 @@
 use ibid_ui::app::app;
 use ibid_ui::i18n::{T, lang_from_env};
-use ibid_ui::state::{start, system_open_folder};
+use ibid_ui::state::{start, system_open_folder, system_open_url};
 
 /// Como o programa abre.
 #[derive(Debug, PartialEq)]
@@ -75,11 +75,15 @@ fn main() {
         }
     };
     app(move |handle| {
+        let tooling = mode != Mode::Window;
+        // Com uma ferramenta (`--snap`), nada abre o navegador.
+        let open_url: fn(&str) -> bool = if tooling { |_| false } else { system_open_url };
         let mut s = start(
-            mode != Mode::Window,
+            tooling,
             Box::new(|k| std::env::var_os(k)),
             dirs::data_dir,
             system_open_folder,
+            open_url,
             handle,
         );
         if let Mode::Snap { lang: Some(v) } = &mode {

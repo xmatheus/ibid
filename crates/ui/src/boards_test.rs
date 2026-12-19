@@ -169,6 +169,55 @@ fn board_05_the_narrow_window() {
     }
 }
 
+/// `projeto/01`, terceira tela (sem a seção do GitHub), o projeto criado à mão e "Notas sem
+/// projeto": o cabeçalho, o vazio e o campo de escrever na página.
+#[test]
+fn projeto_01_the_empty_pages() {
+    const PAGE: &[&str] = &["page", "page-head", "page-name", "page-empty"];
+    for dark in [false, true] {
+        let rt = scene("projeto-vazio", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                PAGE,
+                &["page-icon-book", "page-created", "page-repo-0"],
+                COMPOSER,
+                SIDEBAR,
+            ]
+            .concat(),
+            &["page-icon-folder", "page-error", "msg", "stream"],
+        );
+        let rt = scene("projeto-a-mao-vazio", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                PAGE,
+                &["page-icon-folder", "page-created"],
+                COMPOSER,
+                SIDEBAR,
+            ]
+            .concat(),
+            &["page-icon-book", "page-repo", "page-error"],
+        );
+        let rt = scene("sem-projeto", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[PAGE, &["page-icon-folder"], COMPOSER, SIDEBAR].concat(),
+            &["page-meta", "page-error"],
+        );
+        let rt = scene("projeto-vazio", Lang::Pt, MIN_WINDOW, dark);
+        board(
+            &rt,
+            MIN_WINDOW,
+            &[PAGE, &["topbar", "drawer-open"], COMPOSER].concat(),
+            &["sidebar"],
+        );
+    }
+}
+
 #[test]
 fn board_06_the_window_in_english() {
     for (size, dark) in [
@@ -337,8 +386,7 @@ fn walk(part: usize) {
     {
         let mut s = chat_state(Default::default());
         apply(&mut s);
-        let host =
-            matches!(&s.screen, Screen::Chat if !matches!(s.chat.shell.host, HostHealth::NotYet));
+        let host = s.screen.live() && !matches!(s.chat.shell.host, HostHealth::NotYet);
         let mut rt = rt_sized(s, MIN_WINDOW, dark);
         for lang in [Lang::Pt, Lang::En] {
             for (size, drawer) in [(MIN_WINDOW, false), (SIZE, false), (MIN_WINDOW, true)] {
@@ -347,8 +395,8 @@ fn walk(part: usize) {
                 }
                 rt.update(move |s, _| {
                     s.lang = lang;
-                    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
-                        c.shell.drawer = drawer;
+                    if s.screen.live() {
+                        s.chat.shell.drawer = drawer;
                     }
                 });
                 rt.set_viewport(size, 1.0);
@@ -396,8 +444,8 @@ type Extra = (
 
 fn chat_mut(s: &mut State) -> &mut crate::state::Chat {
     match &s.screen {
-        Screen::Chat => &mut s.chat,
         Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
+        _ => &mut s.chat,
     }
 }
 
@@ -545,8 +593,8 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
                 }
                 rt.update(move |s, _| {
                     s.lang = lang;
-                    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
-                        c.shell.drawer = drawer;
+                    if s.screen.live() {
+                        s.chat.shell.drawer = drawer;
                     }
                 });
                 rt.set_viewport(size, 1.0);
@@ -592,11 +640,12 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Do campo com texto, o Tab passa, nesta ordem, por anexar, enviar, a linha do GitHub (tentar
-/// e a caixa da frase, que rola pelo teclado), as ações do cartão anterior (mais, desfazer) e as
-/// do mais novo (mais, as opções, a resposta em texto, descartar), e volta ao campo; o anel de
-/// foco só aparece depois de uma tecla, e um clique não o acende. As linhas de projeto e "Notas
-/// sem projeto" não recebem foco até o plano 4: não fazem nada.
+/// Do campo com texto, o Tab passa, nesta ordem, por anexar, enviar, as linhas da barra lateral
+/// (chat, "Notas sem projeto", os projetos), a linha do GitHub (tentar e a caixa da frase, que
+/// rola pelo teclado), a mensagem mais nova (o fluxo é uma parada só; o anel fica em volta do
+/// corpo dela) e as ações dela (mais, as opções, a resposta em texto, descartar), e volta ao
+/// campo; as do cartão anterior ficam para as setas. O anel de foco só aparece depois de uma
+/// tecla, e um clique não o acende.
 #[test]
 fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() {
     let mut rt = scene("pergunta", Lang::Pt, SIZE, false);
@@ -613,24 +662,27 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
     );
     crate::testing::typ(&mut rt, "ação");
     let cards = &crate::testing::chat_of(&rt).stream.cards;
-    let (prev, newest) = (
-        cards[cards.len() - 2].message.id.0,
-        cards[cards.len() - 1].message.id.0,
-    );
-    let wanted: Vec<String> = [
-        "attach".to_owned(),
-        "send".to_owned(),
-        "host-retry".to_owned(),
-        "host-details".to_owned(),
-        format!("more-{prev}"),
-        format!("undo-{prev}"),
-        format!("more-{newest}"),
-        format!("option-{newest}-0"),
-        format!("option-{newest}-1"),
-        format!("answer-text-{newest}"),
-        format!("dismiss-{newest}"),
-    ]
-    .into();
+    let newest = cards[cards.len() - 1].message.id.0;
+    let rows = crate::testing::chat_of(&rt)
+        .shell
+        .projects
+        .iter()
+        .map(|p| format!("project-{}", p.id.0));
+    let wanted: Vec<String> = ["attach", "send", "nav-chat", "nav-inbox"]
+        .map(str::to_owned)
+        .into_iter()
+        .chain(rows)
+        .chain([
+            "host-retry".to_owned(),
+            "host-details".to_owned(),
+            format!("msg-{newest}"),
+            format!("more-{newest}"),
+            format!("option-{newest}-0"),
+            format!("option-{newest}-1"),
+            format!("answer-text-{newest}"),
+            format!("dismiss-{newest}"),
+        ])
+        .collect();
 
     let mut reached = Vec::new();
     for _ in 0..200 {
@@ -645,9 +697,10 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         if k == "field" {
             break;
         }
+        let ring = k.replace("msg-", "body-");
         assert!(
-            crate::testing::drawn_ring(&rt, &k),
-            "«{k}»: o quadro não desenhou o anel"
+            crate::testing::drawn_ring(&rt, &ring),
+            "«{k}»: o quadro não desenhou o anel em «{ring}»"
         );
         reached.push(k);
     }

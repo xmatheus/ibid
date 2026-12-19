@@ -13,7 +13,7 @@ use crate::compose_text::trigger;
 use crate::health::HostHealth;
 use crate::i18n::T;
 use crate::icons;
-use crate::state::{Chat, PopupState, Screen, SendError, State};
+use crate::state::{Chat, PopupState, SendError, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 use crate::worker::{Job, Worker};
 
@@ -323,7 +323,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
                         .wrap()
                         .padding(space::S8)
                         .on_layout(|s: &mut State, r: [f32; 4]| {
-                            if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                            if let (true, c) = (s.screen.live(), &mut s.chat) {
                                 c.composer.popup_note_h = r[3];
                             }
                         }),

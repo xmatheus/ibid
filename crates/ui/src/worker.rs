@@ -15,9 +15,10 @@ use std::time::Duration;
 
 use ibid_core::card::Card;
 use ibid_core::host::HostItem;
-use ibid_core::ids::{MessageId, QuestionId};
+use ibid_core::ids::{EntityId, MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::ports::{Clock, CodeHost, Repos, Store, StoreError, Structurer};
+use ibid_core::project_page::ProjectPage;
 use ibid_core::usecases::{NameError, PurgePreview, SidebarRow, UndoError};
 
 use crate::attach::Pending;
@@ -26,6 +27,7 @@ use crate::state::Chat;
 
 mod host;
 mod organizer;
+mod pages;
 mod quick;
 use host::reader;
 use organizer::organizer;
@@ -69,6 +71,10 @@ pub enum Job {
     /// Lê issues e PRs dos repositórios ligados (só leitura), na thread de ler. Só a janela pede:
     /// ao abrir, a cada 15 minutos e no "Tentar" da linha de estado.
     ReadHost,
+    /// A página deste projeto (`Event::Project`).
+    Project(EntityId),
+    /// A página de "Notas sem projeto"; sem página se o projeto reservado ainda não existe.
+    Inbox,
 }
 
 impl Job {
@@ -84,6 +90,8 @@ impl Job {
                 | Job::RetryStalled
                 | Job::RetryNow
                 | Job::ReadHost
+                | Job::Project(_)
+                | Job::Inbox
         )
     }
 
@@ -97,6 +105,8 @@ impl Job {
                 | Job::Reload
                 | Job::LoadOlder(_)
                 | Job::Thumbs(_)
+                | Job::Project(_)
+                | Job::Inbox
         )
     }
 }
@@ -146,6 +156,8 @@ pub enum Event {
     /// Itens que fecharam nesta leitura e as mensagens com itens vigentes que os citam e que
     /// talvez tenham vencido.
     Stale(Vec<(HostItem, Vec<MessageId>)>),
+    /// A página do pedido; `None` se o projeto não existe (ou ainda não há "Notas sem projeto").
+    Project(Seq, Option<Box<ProjectPage>>),
 }
 
 /// Por que um trabalho não deu. O texto para a pessoa fica em `i18n`.

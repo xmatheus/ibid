@@ -13,7 +13,7 @@ use super::parts::{Button, Tag, chip, error_row, link, spinner, tag, thumb};
 use super::{ask, dialog, result};
 use crate::health::ProviderHealth;
 use crate::i18n::T;
-use crate::state::{Chat, STILL_AFTER, Screen, State};
+use crate::state::{Chat, STILL_AFTER, State};
 use crate::theme::{Theme, size, space, type_};
 use crate::worker::Job;
 
@@ -83,7 +83,13 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     if clamped {
         message = message.max_lines(CLAMP_LINES);
     }
-    let mut body = col().grow(1.0).min_w(0.0);
+    // O anel do foco da mensagem fica em volta do corpo, não da linha com a hora.
+    let mut body = col().key(k("body")).grow(1.0).min_w(0.0).focus_ring_for(
+        k("msg"),
+        size::FOCUS_RING,
+        size::FOCUS_OFFSET,
+        t.focus,
+    );
     // Uma nota só de imagens não tem linha de texto.
     if !full.is_empty() {
         body = body.child(message);
@@ -166,8 +172,36 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
                 .wrap(),
         );
     }
+    // Um item do fluxo: as setas andam entre as mensagens, Enter abre ou fecha o cartão
+    // (`nav::keys`). Só pelo teclado: um clique no texto seleciona, não põe o foco.
     let mut msg = row()
         .key(k("msg"))
+        .role("listitem")
+        .label(full.clone())
+        .focusable(true)
+        .keyboard_focus_only()
+        .no_focus_ring()
+        .on_focus_change(move |s: &mut State, on: bool, _: &mut rune::Tx| {
+            with_chat(s, |c| {
+                if on {
+                    c.stream.on_message = Some(id);
+                } else if c.stream.on_message == Some(id) {
+                    c.stream.on_message = None;
+                }
+            });
+        })
+        .on_focus_within_change(move |s: &mut State, inside: bool, _: &mut rune::Tx| {
+            with_chat(s, |c| {
+                if inside {
+                    c.stream.focused = Some(id);
+                } else if c.stream.focused == Some(id) {
+                    c.stream.focused = None;
+                } else {
+                    return;
+                }
+                c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
+            });
+        })
         .gap(space::S8)
         .mb(space::S24)
         // O "mais" fica sob a hora: dentro da coluna, sem tomar largura do texto nem cobri-lo.
@@ -194,7 +228,7 @@ pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
         worker,
         ..
     } = s;
-    let (Screen::Chat, c, Some(w)) = (screen, chat, worker.as_ref()) else {
+    let (true, c, Some(w)) = (screen.live(), chat, worker.as_ref()) else {
         return false;
     };
     if super::actions::busy(c, id) {

@@ -9,7 +9,7 @@ use ibid_core::model::MessageState;
 use rune::{AppHandle, LiveRegion, QuitCleanup, QuitReason, QuitResponse, Tx};
 
 use crate::load::PAGE;
-use crate::state::{Chat, Screen, SendError, State};
+use crate::state::{Chat, SendError, State};
 use crate::view::composer::sync_popup;
 use crate::worker::{Event, Job, JobError, Seq};
 
@@ -37,8 +37,9 @@ pub fn quit_request(s: &mut State, reason: QuitReason, _: &mut Tx) -> QuitRespon
     if reason.is_session_end() {
         return QuitResponse::Quit;
     }
-    match (&s.screen, &mut s.chat) {
-        (Screen::Chat, c) if !c.composer.sending.is_empty() => {
+    // Em qualquer tela com campo de escrever: a nota enviada de uma página de projeto também.
+    match (s.screen.live(), &mut s.chat) {
+        (true, c) if !c.composer.sending.is_empty() => {
             c.shell.closing = true;
             QuitResponse::Defer
         }
@@ -63,6 +64,24 @@ pub fn report_to(handle: AppHandle<State>) -> impl Fn(Event) + Send + Sync + 'st
 
 /// Aplica o que o trabalhador contou e pede as miniaturas que faltam.
 pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
+    // O que é de uma página: só ela muda.
+    let ev = match ev {
+        Event::Project(seq, page) => {
+            crate::screens::project::landed(s, seq, page.map(|p| *p));
+            return;
+        }
+        Event::Failed(Some(seq), _) if crate::screens::project::failed(s, seq) => return,
+        // Toda mudança que a barra lateral conta pode mudar a página aberta.
+        Event::Sidebar(..) => {
+            crate::screens::project::refresh(s);
+            ev
+        }
+        Event::Captured(seq, ref card) => {
+            crate::screens::project::captured(s, seq, card.message.id);
+            ev
+        }
+        ev => ev,
+    };
     // A frase de um repositório renomeado nomeia o projeto dele: as ligações de agora.
     let relink = matches!(ev, Event::Host(crate::health::HostHealth::Failed { .. }));
     let tr = crate::i18n::T(s.lang);
@@ -319,6 +338,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.shell.stale = all;
             c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
+        // Tratado em `apply`, antes do chat.
+        Event::Project(..) => {}
     }
 }
 
@@ -442,7 +463,9 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         now,
         ..
     } = s;
-    let (Screen::Chat, c) = (screen, chat) else {
+    // O chat vale em toda tela com campo de escrever: os relógios, o pedido de 60 s e a leitura
+    // do GitHub andam também com uma página de projeto aberta.
+    let (true, c) = (screen.live(), chat) else {
         return false;
     };
     let mut changed = false;
@@ -1469,6 +1492,275 @@ mod tests {
             });
             rt.frame(0.016);
             assert!(!chat_of(&rt).stream.loading_older);
+        }
+    }
+
+    /// Com uma página de projeto aberta, o chat continua valendo: nada do que ele faz para.
+    mod on_a_project_page {
+        use std::time::Duration;
+
+        use chrono::{DateTime, Utc};
+        use ibid_core::ids::{EntityId, MessageId};
+        use rune::{Key, KeyEvent, Mods, Runtime};
+
+        use crate::nav::{Dest, go};
+        use crate::screens::project::ProjectScreen;
+        use crate::state::{Screen, SendError, State};
+        use crate::testing::{chat_of, chat_state, db, on, settle, text_of};
+        use crate::worker::{Job, Worker};
+
+        fn press(rt: &mut Runtime<State>, key: Key) {
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+            rt.frame(0.016);
+            rt.frame(0.016);
+        }
+
+        fn typ(rt: &mut Runtime<State>, s: &str) {
+            for c in s.chars() {
+                press(rt, Key::Text(c.to_string()));
+            }
+        }
+
+        fn to(rt: &mut Runtime<State>, dest: Dest) {
+            rt.update(move |s, tx| go(s, tx, dest));
+            rt.frame(0.016);
+        }
+
+        fn project(rt: &Runtime<State>, name: &str) -> EntityId {
+            chat_of(rt)
+                .shell
+                .projects
+                .iter()
+                .find(|p| p.name == name)
+                .expect("o projeto")
+                .id
+        }
+
+        /// O que está gravado, do mais antigo para o mais novo.
+        fn saved(db: &crate::testing::Db) -> Vec<String> {
+            let all: Vec<String> = pollster::block_on(ibid_core::ports::Store::messages_before(
+                &*db.store, None, 10,
+            ))
+            .unwrap()
+            .into_iter()
+            .map(|m| m.text)
+            .collect();
+            all
+        }
+
+        fn with_project(name: &str, busy: Duration) -> (crate::testing::Db, Runtime<State>) {
+            let db = db();
+            pollster::block_on(ibid_core::usecases::create_project(
+                &*db.store, &db.clock, name,
+            ))
+            .unwrap();
+            db.store.set_busy_timeout(busy).unwrap();
+            let rt = on(&db);
+            (db, rt)
+        }
+
+        fn lock(db: &crate::testing::Db) -> rusqlite::Connection {
+            let lock = rusqlite::Connection::open(db.dir.path().join("ibid de teste.db")).unwrap();
+            lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+            lock
+        }
+
+        #[test]
+        fn a_note_sent_before_leaving_the_chat_is_captured_or_put_back() {
+            // O banco solta antes da espera acabar: a nota é guardada e aparece no chat.
+            let (db, mut rt) = with_project("água viva", Duration::from_secs(3));
+            let id = project(&rt, "água viva");
+            let held = lock(&db);
+            typ(&mut rt, "rever a migração");
+            press(&mut rt, Key::Enter);
+            to(&mut rt, Dest::Project(id));
+            held.execute_batch("ROLLBACK").unwrap();
+            settle(&mut rt, "a nota guardada", |rt| {
+                chat_of(rt).composer.sending.is_empty() && !chat_of(rt).stream.cards.is_empty()
+            });
+            to(&mut rt, Dest::Chat);
+            assert_eq!(
+                chat_of(&rt).stream.cards[0].message.text,
+                "rever a migração"
+            );
+            assert_eq!(saved(&db), ["rever a migração"], "do chat: sem marcação");
+
+            // O banco não solta: o texto volta ao campo, com «Não guardada», na página também.
+            let (db, mut rt) = with_project("água viva", Duration::from_millis(50));
+            let id = project(&rt, "água viva");
+            let held = lock(&db);
+            typ(&mut rt, "não é só trocar");
+            press(&mut rt, Key::Enter);
+            to(&mut rt, Dest::Project(id));
+            settle(&mut rt, "o aviso de não guardada", |rt| {
+                chat_of(rt).composer.send_error.is_some()
+            });
+            assert_eq!(chat_of(&rt).composer.field.text, "não é só trocar");
+            assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Note));
+            assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
+            assert!(matches!(rt.state.screen, Screen::Project(_)));
+            held.execute_batch("ROLLBACK").unwrap();
+        }
+
+        #[test]
+        fn a_note_written_on_a_project_page_is_tagged_with_it() {
+            let (db, mut rt) = with_project("água viva", Duration::from_secs(3));
+            pollster::block_on(ibid_core::usecases::create_project(
+                &*db.store, &db.clock, "notas",
+            ))
+            .unwrap();
+            let id = project(&rt, "água viva");
+            to(&mut rt, Dest::Project(id));
+            typ(&mut rt, "rever a migração");
+            press(&mut rt, Key::Enter);
+            settle(&mut rt, "guardada", |rt| {
+                chat_of(rt).stream.cards.len() == 1
+            });
+            // Já marcado (escrito no campo sem a lista): não marca duas vezes.
+            rt.update(|s, _| {
+                s.chat
+                    .composer
+                    .field
+                    .insert("ação do #\"Água Viva\" amanhã")
+            });
+            press(&mut rt, Key::Enter);
+            settle(&mut rt, "guardada", |rt| {
+                chat_of(rt).stream.cards.len() == 2
+            });
+            to(&mut rt, Dest::Inbox);
+            typ(&mut rt, "sem projeto: migração");
+            press(&mut rt, Key::Enter);
+            settle(&mut rt, "guardada", |rt| {
+                chat_of(rt).stream.cards.len() == 3
+            });
+            assert_eq!(
+                saved(&db),
+                [
+                    "rever a migração #\"água viva\"",
+                    "ação do #\"Água Viva\" amanhã",
+                    "sem projeto: migração",
+                ]
+            );
+        }
+
+        #[test]
+        fn quitting_from_a_project_page_waits_for_the_note_in_flight_and_stores_it() {
+            let (db, mut rt) = with_project("notas", Duration::from_secs(3));
+            let id = project(&rt, "notas");
+            to(&mut rt, Dest::Project(id));
+            let held = lock(&db);
+            typ(&mut rt, "enviada ao fechar: migração");
+            press(&mut rt, Key::Enter);
+            assert_eq!(
+                rt.request_quit(rune::QuitReason::User),
+                rune::QuitResponse::Defer,
+                "a nota ainda não foi guardada"
+            );
+            held.execute_batch("ROLLBACK").unwrap();
+            let limit = std::time::Instant::now() + Duration::from_secs(5);
+            let mut asked = None;
+            while asked.is_none() {
+                assert!(std::time::Instant::now() < limit, "não pediu para fechar");
+                rt.frame(0.016);
+                asked = rt.take_shell_request();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(asked, Some(rune::Shell::Quit));
+            assert_eq!(saved(&db), ["enviada ao fechar: migração #notas"]);
+        }
+
+        #[test]
+        fn with_a_project_open_the_clocks_the_retries_and_the_github_read_go_on() {
+            let (worker, inbox) = Worker::idle();
+            let wall: DateTime<Utc> = "2026-12-18T17:20:00Z".parse().unwrap();
+            // Sem relógio de parede: os despertares dele (o minuto, a meia-noite) contam da hora
+            // real do computador e confundiriam o que se confere aqui.
+            let mut s = State {
+                worker: Some(worker),
+                screen: Screen::Project(Box::new(ProjectScreen::new(None, String::new()))),
+                ..chat_state(Default::default())
+            };
+            s.chat.stream.started.insert(MessageId::new(wall), 0.0);
+            let jobs = |inbox: &std::sync::mpsc::Receiver<(u64, Job)>| {
+                inbox.try_iter().map(|(_, j)| j).collect::<Vec<_>>()
+            };
+            let mut rt = crate::testing::rt(s);
+            assert!(
+                jobs(&inbox).contains(&Job::ReadHost),
+                "o GitHub é lido ao abrir"
+            );
+            let rev = chat_of(&rt).stream.stream_rev;
+            let start = rt.state.retry_at.expect("marcado no primeiro quadro") - 60.0;
+            rt.frame(1.5);
+            assert_ne!(
+                chat_of(&rt).stream.stream_rev,
+                rev,
+                "«Organizando · 1 s» anda"
+            );
+            rt.frame(60.0 - start);
+            assert!(jobs(&inbox).contains(&Job::RetryStalled), "aos 60 s");
+            // Sem o cursor piscando no campo, quem pede o próximo quadro é o relógio da nota.
+            rt.update(|_, tx| tx.blur());
+            rt.frame(0.016);
+            rt.frame(0.016);
+            let wake = rt.next_wake().expect("o poll pede para acordar de novo");
+            assert!(
+                wake > Duration::ZERO && wake <= Duration::from_secs(1),
+                "no próximo segundo: {wake:?}"
+            );
+            assert!(matches!(rt.state.screen, Screen::Project(_)));
+        }
+
+        #[test]
+        fn try_now_works_from_a_project_page() {
+            let mut chat = crate::sample::board_01().chat();
+            chat.shell.health = crate::health::ProviderHealth::Offline {
+                since: "2026-12-18T17:20:00Z".parse().unwrap(),
+            };
+            let mut rt = crate::testing::rt(chat_state(chat));
+            let (worker, inbox) = Worker::idle();
+            rt.update(|s, _| s.worker = Some(worker));
+            to(&mut rt, Dest::Inbox);
+            let _ = inbox.try_iter().count();
+            crate::testing::click(&mut rt, "banner-retry");
+            assert!(inbox.try_iter().any(|(_, j)| j == Job::RetryNow));
+            assert!(chat_of(&rt).shell.retrying.is_some());
+        }
+
+        #[test]
+        fn an_image_attached_on_a_project_page_is_sent_with_the_note() {
+            let (db, mut rt) = with_project("notas", Duration::from_secs(3));
+            let id = project(&rt, "notas");
+            to(&mut rt, Dest::Project(id));
+            let pics = tempfile::tempdir().unwrap();
+            let path = pics.path().join("print do erro às 14h.png");
+            std::fs::write(&path, crate::sample::print_png(64, 40)).unwrap();
+            rt.drop_files(vec![path], Some((640.0, 300.0)));
+            settle(&mut rt, "a imagem no campo", |rt| {
+                chat_of(rt).composer.attached.len() == 1
+            });
+            typ(&mut rt, "print da migração");
+            press(&mut rt, Key::Enter);
+            settle(&mut rt, "guardada", |rt| {
+                chat_of(rt).stream.cards.len() == 1
+            });
+            let card = &chat_of(&rt).stream.cards[0];
+            assert_eq!(card.message.attachments.len(), 1);
+            assert_eq!(card.message.text, "print da migração #notas");
+            assert_eq!(saved(&db), ["print da migração #notas"]);
+
+            // Solta no chat e sai dele antes de a leitura terminar: a imagem entra no campo.
+            to(&mut rt, Dest::Chat);
+            let path = pics.path().join("lousa da reunião.png");
+            std::fs::write(&path, crate::sample::print_png(40, 64)).unwrap();
+            rt.drop_files(vec![path], Some((640.0, 300.0)));
+            to(&mut rt, Dest::Project(id));
+            settle(&mut rt, "a imagem lida no campo", |rt| {
+                chat_of(rt).composer.attached.len() == 1 && chat_of(rt).composer.reading == 0
+            });
         }
     }
 }

@@ -17,6 +17,22 @@ use crate::app::{SIZE, app};
 use crate::i18n::Lang;
 use crate::state::{Chat, Screen, State};
 
+thread_local! {
+    /// Os endereços que a janela deste teste mandou abrir no navegador.
+    static OPENED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// O `open_url` dos testes: anota o endereço e não abre nada.
+pub fn record_url(url: &str) -> bool {
+    OPENED.with(|o| o.borrow_mut().push(url.to_owned()));
+    true
+}
+
+/// O que a janela deste teste mandou abrir no navegador até agora.
+pub fn opened() -> Vec<String> {
+    OPENED.with(|o| o.borrow().clone())
+}
+
 pub fn state(screen: Screen) -> State {
     State {
         screen,
@@ -24,6 +40,7 @@ pub fn state(screen: Screen) -> State {
         lang: Lang::Pt,
         db: None,
         open_folder: |_| true,
+        open_url: record_url,
         folder_failed: false,
         env: Box::new(|_| None),
         data_dir: || None,
@@ -102,8 +119,8 @@ pub fn chat_rt(chat: crate::state::Chat) -> Runtime<State> {
 /// O chat dentro do estado.
 pub fn chat_of(rt: &Runtime<State>) -> &crate::state::Chat {
     match &rt.state.screen {
-        Screen::Chat => &rt.state.chat,
         Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
+        _ => &rt.state.chat,
     }
 }
 
@@ -344,6 +361,38 @@ pub fn drawn_ring(rt: &rune::Runtime<crate::state::State>, key: &str) -> bool {
                 .zip(focus)
                 .all(|(a, b)| (a - b).abs() < 0.01)
     })
+}
+
+/// Um banco numa pasta temporária, que vive enquanto a pasta viver.
+pub struct Db {
+    pub dir: tempfile::TempDir,
+    pub store: Arc<ibid_store_sqlite::SqliteStore>,
+    pub clock: FixedClock,
+}
+
+pub fn db() -> Db {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(
+        ibid_store_sqlite::SqliteStore::open(&dir.path().join("ibid de teste.db")).unwrap(),
+    );
+    let clock = FixedClock::at("2026-12-18T14:02:00Z");
+    Db { dir, store, clock }
+}
+
+/// O chat com um trabalhador sobre `db`, sem modelo, e o campo em foco.
+pub fn on(db: &Db) -> Runtime<State> {
+    let backend = TestBackend::new(
+        db.store.clone(),
+        FixedClock::at(&ibid_core::ports::Clock::now(&db.clock).to_rfc3339()),
+        None,
+    );
+    let chat = crate::load::load_chat(&*db.store, &db.clock, crate::load::PAGE).unwrap();
+    let mut rt = worker_rt(chat, backend);
+    let (x, y) = rt.find("field").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    rt
 }
 
 /// Uma peça da guia sozinha numa janela sem estado do app: os testes de `parts` e `button`.

@@ -23,10 +23,7 @@ pub(crate) fn with_field<R>(
     s: &mut State,
     f: impl FnOnce(&mut Chat, Option<&Worker>) -> R,
 ) -> Option<R> {
-    match (&s.screen, &mut s.chat) {
-        (Screen::Chat, c) => Some(f(c, s.worker.as_ref())),
-        (Screen::Fatal(_), _) => None,
-    }
+    s.screen.live().then(|| f(&mut s.chat, s.worker.as_ref()))
 }
 
 /// As marcações escolhidas no campo: onde ficam e o nome com o sinal (`#água viva`).
@@ -135,11 +132,16 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
 /// não for guardada, o texto e as imagens voltam ao campo. Campo vazio e sem imagem, ou imagem
 /// ainda sendo lida, não faz nada; sem banco ou sem trabalhador, tudo fica.
 pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
+    // Numa página de projeto, a nota vai marcada com ele.
+    let typed = note_of(&s.chat);
+    let note = match &s.screen {
+        Screen::Project(p) => p.tagged(&typed),
+        _ => typed.clone(),
+    };
     let sent = with_field(s, |c, w| {
-        let note = note_of(c);
         // Com uma imagem ainda sendo lida, Enter espera: ela iria faltar na nota.
-        if c.composer.reading > 0 || (note.trim().is_empty() && c.composer.attached.is_empty()) {
-            return false;
+        if c.composer.reading > 0 || (typed.trim().is_empty() && c.composer.attached.is_empty()) {
+            return None;
         }
         let images = c
             .composer
@@ -150,7 +152,7 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
         let sent = w.and_then(|w| w.send(Job::Send { text: note, images }).ok());
         let Some(seq) = sent else {
             c.composer.send_error = Some(SendError::Note);
-            return false;
+            return None;
         };
         c.composer.sending.push((
             seq,
@@ -162,26 +164,27 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
         c.composer.popup = None;
         c.composer.send_error = None;
         c.composer.refused = None;
-        true
+        Some(seq)
     });
-    if sent == Some(true) {
+    if let Some(seq) = sent.flatten() {
+        if let Screen::Project(p) = &mut s.screen {
+            p.sending = Some(seq);
+        }
         tx.scroll_to_bottom("stream");
     }
 }
 
-pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
+/// `placeholder`: o que o campo vazio diz (e o nome dele para o leitor de tela).
+pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>, placeholder: &str) -> El {
     let style = chip(t);
     let field = text_input(&chat.composer.field, type_::BODY)
         .key("field")
-        .label(tr.placeholder())
-        .placeholder(tr.placeholder(), t.text_placeholder)
+        .label(placeholder)
+        .placeholder(placeholder, t.text_placeholder)
         .color(t.text)
         .w_full()
         .pill_style(move |_| style)
-        .on_edit_opt(|s: &mut State| match (&s.screen, &mut s.chat) {
-            (Screen::Chat, c) => Some(&mut c.composer.field),
-            (Screen::Fatal(_), _) => None,
-        })
+        .on_edit_opt(|s: &mut State| s.screen.live().then_some(&mut s.chat.composer.field))
         .on_input_change(|s: &mut State, _: &mut Tx| {
             with_field(s, |c, w| {
                 c.composer.send_error = None;
@@ -331,16 +334,11 @@ fn send(t: &Theme, tr: &T, ready: bool) -> El {
 mod tests {
     use rune::{ClipboardContent, Ime, Key, KeyEvent, Mods, Runtime, clipboard};
 
-    use std::sync::Arc;
-
-    use ibid_core::ports::Clock;
-    use ibid_core::testing::FixedClock;
-    use ibid_store_sqlite::SqliteStore;
     use pollster::block_on;
 
     use crate::sample::{MARIA, SITE, mentions};
     use crate::state::{Chat, SendError, State};
-    use crate::testing::{TestBackend, chat_of, chat_rt, el, settle, text_of, worker_rt};
+    use crate::testing::{Db, chat_of, chat_rt, db, el, on, settle, text_of};
 
     /// O chat com o campo em foco: o clique foca, como a pessoa faz.
     fn focused(chat: Chat) -> Runtime<State> {
@@ -362,36 +360,6 @@ mod tests {
             },
             ..Default::default()
         })
-    }
-
-    /// Um banco numa pasta temporária, que vive enquanto a pasta viver.
-    struct Db {
-        dir: tempfile::TempDir,
-        store: Arc<SqliteStore>,
-        clock: FixedClock,
-    }
-
-    fn db() -> Db {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Arc::new(SqliteStore::open(&dir.path().join("ibid de teste.db")).unwrap());
-        let clock = FixedClock::at("2026-12-18T14:02:00Z");
-        Db { dir, store, clock }
-    }
-
-    /// O chat com um trabalhador sobre `db`, sem modelo, e o campo em foco.
-    fn on(db: &Db) -> Runtime<State> {
-        let backend = TestBackend::new(
-            db.store.clone(),
-            FixedClock::at(&db.clock.now().to_rfc3339()),
-            None,
-        );
-        let chat = crate::load::load_chat(&*db.store, &db.clock, crate::load::PAGE).unwrap();
-        let mut rt = worker_rt(chat, backend);
-        let (x, y) = rt.find("field").unwrap();
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(0.016);
-        rt
     }
 
     /// Com um banco numa pasta temporária e o trabalhador.

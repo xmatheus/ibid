@@ -743,3 +743,56 @@ pub fn closed_issue() -> (Chat, [MessageId; 2]) {
     chat.shell.wall = n.clock.now();
     (chat, [a, b])
 }
+
+/// O projeto de `projeto/01`, terceira tela: criado agora a partir de um repositório, sem item.
+pub const PORTAL: &str = "portal-transparencia-coopsul";
+/// O projeto de `projeto/01`, quarta tela: criado à mão em 02/12.
+pub const RELATORIOS: &str = "relatórios trimestrais da diretoria e conselho fiscal";
+
+/// O projeto `name` (criado agora) e o id dele.
+pub fn project_id(n: &Notes, name: &str) -> ibid_core::ids::EntityId {
+    use ibid_core::model::EntityKind;
+    use ibid_core::ports::Store;
+    block_on(n.store().entity_by_name(EntityKind::Project, name))
+        .expect("ler o projeto de exemplo")
+        .expect("o projeto de exemplo existe")
+        .id
+}
+
+/// O projeto `PORTAL` criado em 18/12 e ligado ao repositório dele, sem item.
+pub fn portal() -> (Notes, ibid_core::ids::EntityId) {
+    let n = Notes::new();
+    n.at("2026-12-18T17:19:00Z");
+    n.project(PORTAL);
+    let id = project_id(&n, PORTAL);
+    let repo: ibid_core::host::RepoRef = format!("cooperativa-sul/{PORTAL}")
+        .parse()
+        .expect("repositório de exemplo");
+    block_on(ibid_core::usecases::link_repo(
+        &*n.store, &n.clock, id, &repo,
+    ))
+    .expect("ligar o repositório de exemplo");
+    n.at("2026-12-18T17:20:00Z");
+    (n, id)
+}
+
+/// O projeto `RELATORIOS`, criado à mão em 02/12, sem item; hoje é 18/12.
+pub fn by_hand() -> (Notes, ibid_core::ids::EntityId) {
+    let n = Notes::new();
+    n.at("2026-12-02T13:00:00Z");
+    n.project(RELATORIOS);
+    n.at("2026-12-18T17:20:00Z");
+    let id = project_id(&n, RELATORIOS);
+    (n, id)
+}
+
+/// A página do projeto `id` como o trabalhador a lê, no relógio das notas.
+pub fn page(n: &Notes, id: ibid_core::ids::EntityId) -> ibid_core::project_page::ProjectPage {
+    block_on(ibid_core::usecases::project_page(
+        &*n.store,
+        id,
+        n.clock.now(),
+    ))
+    .expect("ler a página de exemplo")
+    .expect("a página de exemplo existe")
+}

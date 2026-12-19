@@ -161,6 +161,8 @@ pub mod size {
     pub const SCRIM_TOP: f32 = 96.0;
     /// `.field.is-area { height: 192px }`: a área de texto.
     pub const AREA: f32 = 192.0;
+    /// `.page-head h1 .ic`: o ícone ao lado do nome do projeto.
+    pub const PAGE_ICON: f32 = 20.0;
 }
 
 /// `--motion-*`, em milissegundos (o runtime zera com "reduzir movimento").

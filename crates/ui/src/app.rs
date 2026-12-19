@@ -28,8 +28,9 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
     })
     // As cores de tokens.css têm alfa pensado como no CSS.
     .srgb_blend(true)
-    // Ctrl Z e Ctrl Shift Z: do campo de escrever, ou da mensagem mais nova (`undo_key`).
-    .on_key_capture(crate::view::actions::undo_key)
+    // Ctrl Z e Ctrl Shift Z: do campo de escrever, ou da mensagem mais nova (`undo_key`); Esc
+    // volta ao campo de escrever.
+    .on_key_capture(crate::nav::keys)
     // Fechar com uma nota ainda sendo guardada espera por ela.
     .on_quit_request_with_reason(crate::events::quit_request)
     // Ao fechar, as notas já enviadas são gravadas antes de o processo sair.
@@ -82,6 +83,9 @@ mod tests {
                 "barra-aberta-renomeados",
                 "campo-renomeados",
                 "fechando",
+                "projeto-vazio",
+                "projeto-a-mao-vazio",
+                "sem-projeto",
             ]
         );
     }

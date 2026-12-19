@@ -12,7 +12,7 @@ use rune::image::{ImageLimits, raster_rgba_contain};
 use rune::{AppHandle, ClipboardContent, FileDialogOptions, Pixels, Tx};
 
 use crate::i18n::T;
-use crate::state::{Chat, Screen, State};
+use crate::state::{Chat, State};
 
 /// Quantas imagens se anexam a uma nota. Com 20 MB cada, o campo segura no máximo 200 MB.
 /// A regra vale ao anexar: as de uma nota que não foi guardada sempre voltam ao campo, mesmo
@@ -90,7 +90,7 @@ pub(crate) fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bo
 
 /// Arquivos soltos na janela.
 pub(crate) fn dropped(s: &mut State, paths: &[PathBuf], _: &mut Tx) {
-    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+    if let (true, c) = (s.screen.live(), &mut s.chat) {
         c.composer.dropping = false;
     }
     load(s, paths.iter().cloned().map(Source::File).collect());
@@ -98,7 +98,7 @@ pub(crate) fn dropped(s: &mut State, paths: &[PathBuf], _: &mut Tx) {
 
 /// Um arquivo arrastado sobre a janela: o campo vira o lugar de soltar.
 pub(crate) fn hover(s: &mut State, over: bool, _: &mut Tx) {
-    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+    if let (true, c) = (s.screen.live(), &mut s.chat) {
         c.composer.dropping = over;
     }
 }
@@ -107,7 +107,7 @@ pub(crate) fn hover(s: &mut State, over: bool, _: &mut Tx) {
 /// clique não faz nada.
 pub(crate) fn choose(s: &mut State, tx: &mut Tx) {
     let tr = T(s.lang);
-    let (Screen::Chat, c) = (&s.screen, &mut s.chat) else {
+    let (true, c) = (s.screen.live(), &mut s.chat) else {
         return;
     };
     if c.composer.choosing {
@@ -120,14 +120,14 @@ pub(crate) fn choose(s: &mut State, tx: &mut Tx) {
     }
     .filter(tr.images(), &["png", "jpg", "jpeg", "gif", "webp"]);
     tx.open_files(options, |s: &mut State, answer, _| {
-        if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+        if let (true, c) = (s.screen.live(), &mut s.chat) {
             c.composer.choosing = false;
         }
         match answer {
             Ok(Some(paths)) => load(s, paths.into_iter().map(Source::File).collect()),
             Ok(None) => {}
             Err(_) => {
-                if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                if let (true, c) = (s.screen.live(), &mut s.chat) {
                     c.composer.batch += 1;
                     refuse(c, c.composer.batch, None, Why::NoDialog);
                 }
@@ -155,7 +155,7 @@ fn load(s: &mut State, sources: Vec<Source>) {
     let Some(handle) = s.handle.clone() else {
         return;
     };
-    let (Screen::Chat, c) = (&s.screen, &mut s.chat) else {
+    let (true, c) = (s.screen.live(), &mut s.chat) else {
         return;
     };
     c.composer.batch += 1;
@@ -194,7 +194,7 @@ impl Drop for Landing {
         let (id, batch, got) = (self.id, self.batch, self.got.take());
         self.handle.update(move |s, tx| {
             let tr = crate::i18n::T(s.lang);
-            if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+            if let (true, c) = (s.screen.live(), &mut s.chat) {
                 let before = crate::events::Heard::of(c);
                 match got {
                     Some(got) => land(c, id, batch, got),

@@ -61,14 +61,18 @@ pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !ev.is_command('z') || ev.mods.alt {
         return false;
     }
-    let (Screen::Chat, c) = (&s.screen, &s.chat) else {
-        return false;
-    };
+    let c = &s.chat;
     let other_field = tx.text_focused() && tx.focused() != Some("field");
     if other_field || !undo_key_acts(c) {
         return false;
     }
-    let Some(card) = undo_target(c) else {
+    // No chat, a mensagem mais nova; numa página de projeto, só a nota escrita nela.
+    let target = match &s.screen {
+        Screen::Chat => undo_target(c),
+        Screen::Project(p) => undo_target(c).filter(|k| Some(k.message.id) == p.sent_here),
+        Screen::Fatal(_) => None,
+    };
+    let Some(card) = target else {
         return false;
     };
     let id = card.message.id;

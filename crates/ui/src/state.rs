@@ -23,6 +23,16 @@ pub enum Screen {
     Fatal(OpenError),
     /// O chat (`State::chat`).
     Chat,
+    /// A página de um projeto, ou a de "Notas sem projeto".
+    Project(Box<crate::screens::project::ProjectScreen>),
+}
+
+impl Screen {
+    /// Uma tela com barra lateral e campo de escrever: o chat continua valendo nela (notas sendo
+    /// guardadas, relógios, faixa, anexos). Só a tela de erro do banco é inerte.
+    pub fn live(&self) -> bool {
+        !matches!(self, Screen::Fatal(_))
+    }
 }
 
 /// O chat: vale a sessão inteira, qualquer que seja a tela.
@@ -94,6 +104,12 @@ pub struct Stream {
     pub full_text: HashSet<MessageId>,
     /// Cartões com todos os itens à mostra ("Mostrar mais").
     pub all_items: HashSet<MessageId>,
+    /// O cartão mais novo, que abre sozinho, fechado pela pessoa (Enter na mensagem).
+    pub collapsed: HashSet<MessageId>,
+    /// A mensagem com o foco (ela ou um controle dela): só os controles dela entram no Tab.
+    pub focused: Option<MessageId>,
+    /// A mensagem que tem o foco ela mesma (não um controle dela): Enter abre ou fecha o cartão.
+    pub on_message: Option<MessageId>,
     /// O fluxo está longe do fim: aparece "Ir para a última".
     pub far_from_bottom: bool,
     /// Chegou ao topo e pediu as mensagens anteriores; quem as busca é o trabalhador.
@@ -273,6 +289,9 @@ pub struct State {
     /// Abre uma pasta no gerenciador de arquivos e diz se conseguiu começar; os testes trocam
     /// por um que só anota.
     pub open_folder: fn(&Path) -> bool,
+    /// Abre um endereço no navegador (`xdg-open`) e diz se conseguiu começar; os testes e as
+    /// cenas trocam por um que só anota.
+    pub open_url: fn(&str) -> bool,
     /// A última tentativa de abrir a pasta não começou: a tela mostra onde ela fica.
     pub folder_failed: bool,
     /// Leitura do ambiente (`IBID_DB`, `HOME`…); os testes trocam por uma que não toca o real.
@@ -301,6 +320,7 @@ pub fn start(
     env: Box<Env>,
     data_dir: DataDir,
     open_folder: fn(&Path) -> bool,
+    open_url: fn(&str) -> bool,
     handle: Option<AppHandle<State>>,
 ) -> State {
     let lang = lang_from_env(|k| env(k).and_then(|v| v.into_string().ok()));
@@ -310,6 +330,7 @@ pub fn start(
         lang,
         db: None,
         open_folder,
+        open_url,
         folder_failed: false,
         env,
         data_dir,
@@ -327,7 +348,16 @@ pub fn start(
 
 /// O gerenciador de arquivos do sistema; uma thread espera por ele para não deixar zumbi.
 pub fn system_open_folder(dir: &Path) -> bool {
-    match std::process::Command::new("xdg-open").arg(dir).spawn() {
+    xdg_open(dir.as_os_str())
+}
+
+/// O navegador do sistema, com o endereço de uma página do GitHub (abrir não escreve nada lá).
+pub fn system_open_url(url: &str) -> bool {
+    xdg_open(std::ffi::OsStr::new(url))
+}
+
+fn xdg_open(arg: &std::ffi::OsStr) -> bool {
+    match std::process::Command::new("xdg-open").arg(arg).spawn() {
         Ok(mut child) => {
             std::thread::spawn(move || child.wait());
             true
@@ -394,6 +424,7 @@ mod tests {
             }),
             || panic!("com ferramenta não procura a pasta de dados"),
             |_| true,
+            |_| true,
             None,
         );
         assert!(matches!(&s.screen, Screen::Chat));
@@ -418,6 +449,7 @@ mod tests {
             false,
             Box::new(move |k| (k == "IBID_DB").then(|| d.clone().into())),
             || None,
+            |_| true,
             |_| true,
             None,
         );

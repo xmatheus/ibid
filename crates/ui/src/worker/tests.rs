@@ -187,6 +187,7 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Provider(_) => "Provider",
         Event::Host(_) => "Host",
         Event::Stale(_) => "Stale",
+        Event::Project(..) => "Project",
     }
 }
 
@@ -781,4 +782,41 @@ fn load_older_brings_the_previous_page() {
         }
         ev => panic!("esperava Older, veio {}", name(&ev)),
     }
+}
+
+/// A página de um projeto é lida na thread de guardar, na hora, mesmo com o modelo parado no
+/// meio de uma nota; um projeto que não existe (e "Notas sem projeto" que ainda não existe)
+/// chega sem página.
+#[test]
+fn a_project_page_is_read_on_the_quick_lane_while_the_model_is_busy() {
+    let r = rig();
+    r.send("primeira: ação");
+    let a = r.captured().message.id;
+    assert_eq!(r.started(), a, "o modelo está com a primeira");
+    let id = block_on(ibid_core::usecases::create_project(
+        &*r.store,
+        &*r.clock,
+        "água viva",
+    ))
+    .unwrap();
+    let seq = r.worker.send(Job::Project(id)).unwrap();
+    match r.next() {
+        Event::Project(s, Some(page)) => {
+            assert_eq!(s, seq);
+            assert_eq!(page.project.name, "água viva");
+            assert!(!page.inbox);
+        }
+        ev => panic!("esperava a página, veio {}", name(&ev)),
+    }
+    let unknown = ibid_core::ids::EntityId::new(r.clock.now());
+    let seq = r.worker.send(Job::Project(unknown)).unwrap();
+    assert!(matches!(r.next(), Event::Project(s, None) if s == seq));
+    let seq = r.worker.send(Job::Inbox).unwrap();
+    assert!(matches!(r.next(), Event::Project(s, None) if s == seq));
+    assert!(
+        r.calls.load(Ordering::SeqCst) <= 1,
+        "o modelo ainda na primeira"
+    );
+    r.answer(task("Ação"));
+    assert_eq!(r.finished().message.id, a);
 }

@@ -2,6 +2,7 @@
 
 use chrono::NaiveDate;
 use ibid_core::card::Card;
+use ibid_core::ids::MessageId;
 use ibid_core::model::MessageState;
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
@@ -17,16 +18,50 @@ use crate::worker::Job;
 /// A essa distância do topo (em pontos) já pede as mensagens anteriores.
 const NEAR_TOP: f32 = 240.0;
 
-pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
-    // Só a mais nova organizada abre o cartão (a respondida fica na linha que diz a resposta,
-    // board 07); as outras abrem com um clique.
-    let newest = chat
-        .stream
+/// A mais nova organizada: só ela abre o cartão sozinha (a respondida fica na linha que diz a
+/// resposta, board 07); as outras abrem com um clique ou com Enter.
+fn newest_structured(chat: &Chat) -> Option<MessageId> {
+    chat.stream
         .cards
         .iter()
         .rev()
         .find(|c| c.state == MessageState::Structured)
-        .map(|c| c.message.id);
+        .map(|c| c.message.id)
+}
+
+fn is_open(chat: &Chat, newest: Option<MessageId>, card: &Card) -> bool {
+    let id = card.message.id;
+    (Some(id) == newest && card.answered.is_empty() && !chat.stream.collapsed.contains(&id))
+        || chat.stream.expanded.contains(&id)
+}
+
+/// Enter numa mensagem: abre o cartão fechado, fecha o aberto. Sem cartão (esperando, falhou),
+/// nada, e a tecla segue.
+pub(crate) fn toggle(c: &mut Chat, id: MessageId) -> bool {
+    let newest = newest_structured(c);
+    let Some(card) = c.stream.cards.iter().find(|k| k.message.id == id) else {
+        return false;
+    };
+    if !matches!(
+        card.state,
+        MessageState::Structured | MessageState::AwaitingAnswer
+    ) {
+        return false;
+    }
+    let open = is_open(c, newest, card);
+    let default = Some(id) == newest && card.answered.is_empty();
+    match (open, default) {
+        (true, true) => c.stream.collapsed.insert(id),
+        (true, false) => c.stream.expanded.remove(&id),
+        (false, true) => c.stream.collapsed.remove(&id),
+        (false, false) => c.stream.expanded.insert(id),
+    };
+    c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
+    true
+}
+
+pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
+    let newest = newest_structured(chat);
     let today = chat.shell.now.with_timezone(&chat.shell.tz).date_naive();
     let mut rows = Vec::new();
     let mut last_day = None;
@@ -40,9 +75,12 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
             rows.push(divider(t, tr, day, today));
             last_day = Some(day);
         }
-        let open = (Some(card.message.id) == newest && card.answered.is_empty())
-            || chat.stream.expanded.contains(&card.message.id);
-        rows.push(message::view(chat, card, open, t, tr));
+        let open = is_open(chat, newest, card);
+        // Só os controles da mensagem com o foco entram no Tab.
+        let off = chat.stream.focused != Some(card.message.id);
+        rows.push(super::parts::outside_tab(off, || {
+            message::view(chat, card, open, t, tr)
+        }));
     }
     let list = col()
         .key("stream")
@@ -77,7 +115,20 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
                 .justify_end()
                 .px(space::S24)
                 .items_center()
-                .child(col().w_full().max_w(size::CONTENT).children(rows)),
+                .child({
+                    // O fluxo é uma parada só do Tab, na mensagem mais nova; as setas andam nele.
+                    let list = col()
+                        .w_full()
+                        .max_w(size::CONTENT)
+                        .role("list")
+                        .label(tr.stream_label())
+                        .focus_group()
+                        .children(rows);
+                    match chat.stream.cards.last() {
+                        Some(last) => list.focus_group_active(format!("msg-{}", last.message.id.0)),
+                        None => list,
+                    }
+                }),
         );
     let mut pane = col().grow(1.0).min_h(0.0).child(list);
     if chat.stream.far_from_bottom {

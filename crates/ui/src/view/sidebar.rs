@@ -1,28 +1,31 @@
-//! A barra lateral: marca, Chat, Notas sem projeto e os projetos com o número de abertas.
-//! Só o que já funciona neste plano: a busca, "Novo projeto" e "Ajustes" voltam quando suas
-//! telas existirem, e as linhas ainda não abrem nada (sem foco e sem fundo ao passar).
+//! A barra lateral: marca, Chat, Notas sem projeto e os projetos com o número de abertas, cada
+//! linha um destino. Só o que já funciona neste plano: a busca, "Novo projeto" e "Ajustes"
+//! voltam quando suas telas existirem.
 
 use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
-use super::parts::{icon_button, link, scrim, spinner, strong, with_commands};
+use super::parts::{icon_button, link, nav_link, scrim, spinner, strong, with_commands};
 use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
+use crate::nav::{Dest, go};
 use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, shadow, size, space, type_};
 
-/// `.nav-item`: linha de 32; a selecionada é só um fundo, sem barra e sem mudar o peso.
+/// `.nav-item`: linha de 32 que leva a `to`; a selecionada (a tela aberta) é só um fundo, sem
+/// barra e sem mudar o peso. Na barra aberta por cima, a selecionada recebe o foco ao abrir.
 fn nav_item(
     t: &Theme,
     key: &str,
     ic: Option<&'static rune::Icon>,
     label: String,
     count: Option<usize>,
-    selected: bool,
+    (to, selected, drawer): (Dest, bool, bool),
 ) -> El {
     let ink = if selected { t.text } else { t.text_muted };
     let mut item = row()
         .key(key)
+        .label(label.clone())
         .h(size::ROW)
         .px(space::S8)
         .radius(crate::theme::radius::MD)
@@ -60,7 +63,13 @@ fn nav_item(
                 .align(rune::Align::End),
         );
     }
-    item
+    let item =
+        nav_link(t, item, selected).on_press(move |s: &mut State, tx: &mut Tx| go(s, tx, to));
+    if drawer && selected {
+        item.autofocus()
+    } else {
+        item
+    }
 }
 
 /// `.nav-group`: 11/16, cinza; o da esquerda em caixa alta.
@@ -80,8 +89,8 @@ pub(crate) fn panel_button(t: &Theme, key: &str, label: &'static str, open: bool
 }
 
 fn set_drawer(s: &mut State, open: bool) {
-    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
-        c.shell.drawer = open;
+    if s.screen.live() {
+        s.chat.shell.drawer = open;
     }
 }
 
@@ -134,9 +143,9 @@ const TOPBAR_LINE: [f32; 4] = [0.0, 0.0, size::STROKE, 0.0];
 /// Na janela estreita, a barra lateral aberta por cima do chat (board 10): o véu e a barra, com
 /// o foco em Chat. Esc, um clique fora, o botão ao lado do nome ou escolher Chat fecham, e o
 /// Rune devolve o foco ao botão que a abriu; alargar a janela também fecha.
-pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
+pub(crate) fn drawer(t: &Theme, tr: &T, s: &State, h: f32) -> El {
     // A barra fica no canto, por cima da camada do véu (fora do fluxo, ela não centraliza).
-    let side = view(t, tr, chat, true, h)
+    let side = view(t, tr, s, true, h)
         .absolute(0.0, 0.0)
         .role("dialog")
         .label(tr.sidebar())
@@ -147,7 +156,14 @@ pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
 }
 
 /// `h`: a altura da janela, que é a da barra lateral.
-pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool, h: f32) -> El {
+pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
+    let chat = &s.chat;
+    let (on_chat, open_project, on_inbox) = match &s.screen {
+        Screen::Chat => (true, None, false),
+        Screen::Project(p) if p.inbox() => (false, None, true),
+        Screen::Project(p) => (false, p.id, false),
+        Screen::Fatal(_) => (false, None, false),
+    };
     let logo = el()
         .size(size::BRAND, size::BRAND)
         .child(icon(&icons::BRAND, size::BRAND).color(t.text))
@@ -185,33 +201,24 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool, h: f32) -> El {
         .min_h(0.0)
         .scroll(rune::ScrollSpec::default())
         .children(chat.shell.projects.iter().map(|p| {
+            let selected = open_project == Some(p.id);
             nav_item(
                 t,
                 &format!("project-{}", p.id.0),
                 None,
                 p.name.clone(),
                 Some(p.open),
-                false,
+                (Dest::Project(p.id), selected, drawer),
             )
         }));
-    let mut nav_chat = nav_item(
+    let nav_chat = nav_item(
         t,
         "nav-chat",
         Some(&icons::CHAT),
         tr.chat().into(),
         None,
-        true,
+        (Dest::Chat, on_chat, drawer),
     );
-    // Na barra aberta, Chat é o destino que já funciona: o foco começa nele e escolhê-lo fecha.
-    if drawer {
-        // O aperto faz dele um botão (o papel `group` vira `button`).
-        nav_chat = nav_chat
-            .focusable(true)
-            .autofocus()
-            .press_on_return()
-            .focus_ring(size::FOCUS_RING, 0.0, t.focus)
-            .on_press(|s: &mut State| set_drawer(s, false));
-    }
     let side = col()
         .key("sidebar")
         .w(size::SIDEBAR)
@@ -233,7 +240,7 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool, h: f32) -> El {
             Some(&icons::INBOX),
             tr.inbox().into(),
             Some(chat.shell.inbox_open),
-            false,
+            (Dest::Inbox, on_inbox, drawer),
         ))
         .child(head)
         .child(projects)
@@ -268,8 +275,8 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
         } else {
             Some(
                 link(t, "host-retry", tr.host_try().into(), false).on_press(|s: &mut State| {
-                    if let (Screen::Chat, c, Some(w)) = (&s.screen, &mut s.chat, &s.worker) {
-                        crate::events::read_host(c, w);
+                    if let (true, Some(w)) = (s.screen.live(), &s.worker) {
+                        crate::events::read_host(&mut s.chat, w);
                     }
                 }),
             )
@@ -309,8 +316,8 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
             .px(space::S8)
             .child(hint(with_commands(&detail).key("host-detail")).on_layout(
                 |s: &mut State, r: [f32; 4]| {
-                    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
-                        c.shell.host_detail_h = r[3];
+                    if s.screen.live() {
+                        s.chat.shell.host_detail_h = r[3];
                     }
                 },
             ));
@@ -397,8 +404,9 @@ mod tests {
                 }
             );
             let row = el(&rt, &k);
-            assert!(!row.focusable, "linhas ainda não abrem nada");
-            assert_eq!(row.effective_fill, None, "sem fundo");
+            assert!(row.focusable, "cada projeto é um destino");
+            assert_eq!(row.role, "link");
+            assert_eq!(row.effective_fill, None, "sem fundo: não é a tela aberta");
         }
         assert!(
             rt.find("sidebar-status").is_some(),

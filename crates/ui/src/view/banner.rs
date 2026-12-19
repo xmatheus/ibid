@@ -7,7 +7,7 @@ use super::parts::{Button, command};
 use crate::health::{Banner, banner};
 use crate::i18n::T;
 use crate::icons;
-use crate::state::{Chat, Screen, State};
+use crate::state::{Chat, State};
 use crate::theme::{Theme, size, space, type_};
 use crate::worker::Job;
 
@@ -112,7 +112,7 @@ fn try_now(s: &mut State) {
         worker,
         ..
     } = s;
-    let (Screen::Chat, c, Some(w)) = (screen, chat, worker.as_ref()) else {
+    let (true, c, Some(w)) = (screen.live(), chat, worker.as_ref()) else {
         return;
     };
     if c.shell.retrying.is_none()
