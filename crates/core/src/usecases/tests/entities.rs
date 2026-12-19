@@ -217,8 +217,5 @@ fn notas_sem_projeto_has_no_colour() {
         )),
         Err(StoreError::NotFound)
     );
-    assert_eq!(
-        block_on(store.project_color(inbox)).unwrap(),
-        crate::model::ProjectColor::Default
-    );
+    assert!(block_on(store.project_colors()).unwrap().is_empty());
 }

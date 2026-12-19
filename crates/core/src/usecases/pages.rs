@@ -310,8 +310,9 @@ async fn projects<S: Store + Repos>(
     let mut hits = named(store, EntityKind::Project, text).await?;
     hits.retain(|e| Some(e.id) != inbox);
     let mut rows = Vec::new();
+    let colors = store.project_colors().await?;
     for e in hits.iter().take(PALETTE_NAMES) {
-        rows.push(sidebar_row(store, e).await?);
+        rows.push(sidebar_row(store, e, &colors).await?);
     }
     Ok(rows)
 }

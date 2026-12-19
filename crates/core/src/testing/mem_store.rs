@@ -219,13 +219,8 @@ impl Db {
             .collect()
     }
 
-    /// The last colour recorded for the project (already resolved) or one merged into it.
-    fn color(&self, root: EntityId) -> ProjectColor {
-        self.colors
-            .iter()
-            .rev()
-            .find(|(p, _)| self.resolve(*p) == root)
-            .map_or(ProjectColor::Default, |(_, c)| *c)
+    fn colors(&self) -> HashMap<EntityId, ProjectColor> {
+        crate::model::colors_in_force(&self.colors, |id| self.chain(id))
     }
 
     fn resolve(&self, id: EntityId) -> EntityId {
@@ -779,6 +774,31 @@ impl Store for MemStore {
         }
         Ok(orphans)
     }
+
+    async fn set_project_color(
+        &self,
+        project: EntityId,
+        color: ProjectColor,
+        _at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        let mut db = self.db();
+        if !db
+            .entities
+            .iter()
+            .any(|e| e.id == project && e.kind == EntityKind::Project)
+        {
+            return Err(StoreError::NotFound);
+        }
+        let root = db.resolve(project);
+        if db.colors().get(&root).copied().unwrap_or_default() != color {
+            db.colors.push((root, color));
+        }
+        Ok(())
+    }
+
+    async fn project_colors(&self) -> Result<HashMap<EntityId, ProjectColor>, StoreError> {
+        Ok(self.db().colors())
+    }
 }
 
 impl Repos for MemStore {
@@ -845,32 +865,6 @@ impl Repos for MemStore {
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError> {
         self.db().last_reads.insert(repo.clone(), at);
         Ok(())
-    }
-
-    async fn set_project_color(
-        &self,
-        project: EntityId,
-        color: ProjectColor,
-        _at: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
-        let mut db = self.db();
-        if !db
-            .entities
-            .iter()
-            .any(|e| e.id == project && e.kind == EntityKind::Project)
-        {
-            return Err(StoreError::NotFound);
-        }
-        let root = db.resolve(project);
-        if db.color(root) != color {
-            db.colors.push((project, color));
-        }
-        Ok(())
-    }
-
-    async fn project_color(&self, project: EntityId) -> Result<ProjectColor, StoreError> {
-        let db = self.db();
-        Ok(db.color(db.resolve(project)))
     }
 }
 

@@ -1,6 +1,7 @@
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId, RetractionId};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Reserved project; the UI shows "Notas sem projeto".
 pub const INBOX_NAME: &str = "inbox";
@@ -85,6 +86,33 @@ impl ProjectColor {
             .find(|c| c.as_str() == s)
             .unwrap_or_default()
     }
+}
+
+/// The colour in force of each surviving project that has one; missing means `Default`. `rows` are
+/// the colour rows in the order recorded; `chain(id)` is the merge chain from `id` to its survivor,
+/// `id` first. A colour is an attribute of the survivor, not a union: a project's own last row wins
+/// (an explicit `Default` too). A survivor that never had a row takes the newest last row among the
+/// projects merged into it, counting only those whose way up met no other project with a row.
+pub fn colors_in_force(
+    rows: &[(EntityId, ProjectColor)],
+    chain: impl Fn(EntityId) -> Vec<EntityId>,
+) -> HashMap<EntityId, ProjectColor> {
+    let mut own: HashMap<EntityId, (usize, ProjectColor)> = HashMap::new();
+    for (i, (p, c)) in rows.iter().enumerate() {
+        own.insert(*p, (i, *c));
+    }
+    let mut best: HashMap<EntityId, (usize, ProjectColor)> = HashMap::new();
+    for (&p, &row) in &own {
+        let up = chain(p);
+        if up.iter().skip(1).any(|x| own.contains_key(x)) {
+            continue;
+        }
+        let e = best.entry(*up.last().unwrap_or(&p)).or_insert(row);
+        if row.0 > e.0 {
+            *e = row;
+        }
+    }
+    best.into_iter().map(|(p, (_, c))| (p, c)).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,6 +247,46 @@ mod tests {
             [
                 "default", "amber", "olive", "moss", "green", "teal", "indigo", "violet", "plum"
             ]
+        );
+    }
+
+    #[test]
+    fn a_colour_belongs_to_the_survivor_first() {
+        let t0 = DateTime::parse_from_rfc3339("2026-12-18T14:00:00Z")
+            .unwrap()
+            .to_utc();
+        let [a, b, c, d, e] = std::array::from_fn(|_| EntityId::new(t0));
+        // c into b, b into a, e into d (latest merge per source).
+        let into = [(c, b), (b, a), (e, d)];
+        let chain = |mut id: EntityId| {
+            let mut v = vec![id];
+            while let Some(&(_, to)) = into.iter().find(|(f, _)| *f == id) {
+                v.push(to);
+                id = to;
+            }
+            v
+        };
+        use ProjectColor::*;
+        // b has its own (older) row: c's newer one stops at b, and a, with none, takes b's.
+        let rows = [(b, Amber), (c, Violet), (d, Default), (e, Plum)];
+        let got = colors_in_force(&rows, chain);
+        assert_eq!(got.get(&a), Some(&Amber));
+        // d reset to Default: its own row wins over the absorbed Plum.
+        assert_eq!(got.get(&d), Some(&Default));
+        // Only survivors are keys.
+        assert_eq!(got.len(), 2);
+        // a's own row, even an older one, wins over everything merged into it.
+        let rows = [(a, Teal), (b, Amber), (c, Violet)];
+        assert_eq!(colors_in_force(&rows, chain).get(&a), Some(&Teal));
+        // Without rows of their own on the way, the newest absorbed row wins, and the last row per
+        // project counts.
+        let rows = [(e, Plum), (c, Violet), (c, Green)];
+        assert_eq!(colors_in_force(&rows, chain).get(&a), Some(&Green));
+        let rows = [(d, Moss), (c, Violet), (b, Indigo)];
+        assert_eq!(colors_in_force(&rows, chain).get(&a), Some(&Indigo));
+        assert_eq!(
+            colors_in_force(&[(c, Violet), (e, Plum)], chain).get(&a),
+            Some(&Violet)
         );
     }
 

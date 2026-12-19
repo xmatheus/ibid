@@ -8,6 +8,7 @@ use crate::model::{ClaimKind, Entity, EntityKind, INBOX_NAME, ProjectColor};
 use crate::ports::{Repos, Store, StoreError};
 use crate::state::Standing;
 use crate::usecases::standings;
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidebarRow {
@@ -30,7 +31,7 @@ pub async fn sidebar<S: Store + Repos>(store: &S) -> Result<(usize, Vec<SidebarR
 }
 
 /// What `sidebar` returns and, for each project (the inbox too), the linked repositories: one
-/// `repos_of_project` read per project.
+/// `repos_of_project` read per project, one read for all the colours.
 async fn projects_and_repos<S: Store + Repos>(
     store: &S,
 ) -> Result<(usize, Vec<SidebarRow>, Vec<(RepoRef, String)>), StoreError> {
@@ -41,8 +42,9 @@ async fn projects_and_repos<S: Store + Repos>(
     let mut inbox = 0;
     let mut rows = Vec::new();
     let mut linked = Vec::new();
+    let colors = store.project_colors().await?;
     for e in store.entities(EntityKind::Project).await? {
-        let (row, repos) = row_and_repos(store, &e).await?;
+        let (row, repos) = row_and_repos(store, &e, &colors).await?;
         if Some(e.id) == inbox_id {
             inbox = row.open;
         } else {
@@ -54,18 +56,20 @@ async fn projects_and_repos<S: Store + Repos>(
     Ok((inbox, rows, linked))
 }
 
-/// A project's line in the sidebar.
+/// A project's line in the sidebar; `colors` as `Store::project_colors` gives them.
 pub(crate) async fn sidebar_row<S: Store + Repos>(
     store: &S,
     e: &Entity,
+    colors: &HashMap<EntityId, ProjectColor>,
 ) -> Result<SidebarRow, StoreError> {
-    Ok(row_and_repos(store, e).await?.0)
+    Ok(row_and_repos(store, e, colors).await?.0)
 }
 
 /// A project's line and the repositories linked to it.
 async fn row_and_repos<S: Store + Repos>(
     store: &S,
     e: &Entity,
+    colors: &HashMap<EntityId, ProjectColor>,
 ) -> Result<(SidebarRow, Vec<RepoRef>), StoreError> {
     // As `load_project` counts tasks and questions, without reading the project's issues and PRs.
     let claims = store.claims_of_entity(e.id).await?;
@@ -81,7 +85,7 @@ async fn row_and_repos<S: Store + Repos>(
         from_host: !repos.is_empty(),
         name: e.name.clone(),
         open,
-        color: store.project_color(e.id).await?,
+        color: colors.get(&e.id).copied().unwrap_or_default(),
     };
     Ok((row, repos))
 }

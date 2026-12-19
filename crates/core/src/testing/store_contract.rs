@@ -7,6 +7,8 @@ use crate::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, Str
 use chrono::{DateTime, Utc};
 use pollster::block_on;
 
+mod colors;
+
 /// Every `Store` adapter must pass. Each case starts from a new empty `Store`. Fails by panicking.
 pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     message_round_trips_with_accents_and_attachment(make());
@@ -42,6 +44,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     purge_re_points_merges_through_a_deleted_person(make());
     purge_promotes_the_oldest_source_of_a_deleted_root(make());
     commit_batch_rejects_a_new_entity_no_claim_cites(make());
+    colors::run(&make);
 }
 
 fn t(s: &str) -> DateTime<Utc> {

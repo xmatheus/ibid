@@ -3,7 +3,7 @@
 use crate::fold::fold;
 use crate::ids::EntityId;
 use crate::model::{Entity, EntityKind, INBOX_NAME, ProjectColor};
-use crate::ports::{Clock, Repos, Store, StoreError};
+use crate::ports::{Clock, Store, StoreError};
 
 /// The reserved project («Notas sem projeto»), new and not yet stored. Born on demand: when a note
 /// with no project arrives (`batch.rs`) or when the person moves an item into it.
@@ -151,7 +151,7 @@ pub async fn merge<S: Store, C: Clock>(
 
 /// The colour of the project's icon. NotFound if it is not a project, or is «Notas sem projeto»,
 /// which has no colour. Choosing the colour in force writes nothing.
-pub async fn set_project_color<S: Store + Repos, C: Clock>(
+pub async fn set_project_color<S: Store, C: Clock>(
     store: &S,
     clock: &C,
     project: EntityId,
