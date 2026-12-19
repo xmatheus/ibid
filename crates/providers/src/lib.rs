@@ -5,12 +5,14 @@
 mod claude;
 mod cli;
 mod detect;
+mod model;
 
 use ibid_core::ports::{Structurer, StructurerError};
 use std::path::PathBuf;
 use std::time::Duration;
 
 pub use detect::{Detected, detect, detect_in};
+pub use model::{DEFAULT_MODEL, Model, kind_named};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
