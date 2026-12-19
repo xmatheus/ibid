@@ -45,12 +45,13 @@ pub(super) fn first_run<D: Backend>(
         let saved = block_on(save_provider(store, clock, name))
             .and_then(|()| block_on(save_model(store, clock, DEFAULT_MODEL)));
         if saved.is_ok() {
-            forget.store(true, Ordering::SeqCst);
-            let _ = wake.send(Poke::Organize);
+            // Primeiro a escolha, depois quem organiza acorda: a janela ouve nessa ordem.
             report(Event::FirstRun(FirstRun::Chosen {
                 provider: name.into(),
                 model: DEFAULT_MODEL.into(),
             }));
+            forget.store(true, Ordering::SeqCst);
+            let _ = wake.send(Poke::Organize);
         }
     });
 }

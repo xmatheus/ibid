@@ -218,8 +218,9 @@ impl<D: Backend> Quick<'_, D> {
                 let refused = JobError::Setting(Setting::Provider);
                 provider_choice(&name).map_err(|_| refused.clone())?;
                 block_on(save_provider(store, clock, &name)).map_err(|_| refused)?;
-                self.model_changed();
+                // Primeiro o «guardado», depois quem organiza acorda: a janela ouve nessa ordem.
                 report(Event::Saved(seq, Setting::Provider));
+                self.model_changed();
                 Ok(())
             }
             Job::SaveModel(name) => {
@@ -231,8 +232,8 @@ impl<D: Backend> Quick<'_, D> {
                     .unwrap_or(ProviderKind::Claude);
                 model_choice(kind, &name).map_err(|_| refused.clone())?;
                 block_on(save_model(store, clock, &name)).map_err(|_| refused)?;
-                self.model_changed();
                 report(Event::Saved(seq, Setting::Model));
+                self.model_changed();
                 Ok(())
             }
             Job::SaveGuidance(text) => {
