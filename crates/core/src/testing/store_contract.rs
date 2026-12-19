@@ -33,6 +33,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     resolve_question_uses_the_given_next_state(make());
     resolve_question_validates_before_writing(make());
     follow_up_may_retract_a_relation_of_its_own_batch(make());
+    follow_up_without_pending_items_may_have_no_claims(make());
     add_message_needs_the_bytes_of_a_new_attachment(make());
     commit_batch_rejects_ids_repeated_in_the_batch(make());
     purge_removes_people_and_topics_only_that_message_produced(make());
@@ -1503,6 +1504,43 @@ fn follow_up_may_retract_a_relation_of_its_own_batch<S: Store>(s: S) {
         assert_eq!(s.commit_batch(&follow).await, Ok(()));
         assert_eq!(s.retractions().await, Ok(follow.retractions));
         assert_eq!(s.relations_touching(&[pending.id]).await, Ok(vec![rel]));
+    })
+}
+
+fn follow_up_without_pending_items_may_have_no_claims<S: Store>(s: S) {
+    block_on(async {
+        let m = msg(&s, "a migração começou", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let q = question(&m, "quer lembrar do prazo?");
+        let fact = claim(&s, &m, "a migração começou", vec![]);
+        let mut first = batch(&m, vec![fact.clone()]);
+        first.question = Some(q.clone());
+        first.next = MessageState::AwaitingAnswer;
+        s.commit_batch(&first).await.unwrap();
+        s.resolve_question(
+            q.id,
+            Some("não é só migração"),
+            &[],
+            MessageState::Waiting,
+            t("2026-12-18T14:05:00Z"),
+        )
+        .await
+        .unwrap();
+        let mut follow = batch(&m, vec![]);
+        follow.answers = Some(q.id);
+        follow.at = t("2026-12-18T14:06:00Z");
+        assert_eq!(s.commit_batch(&follow).await, Ok(()));
+        assert_eq!(s.message_state(m.id).await, Ok(MessageState::Structured));
+        assert_eq!(s.claims_of_message(m.id).await, Ok(vec![fact]));
+        let asked = s.questions_of_message(m.id).await.unwrap();
+        assert_eq!(
+            asked[0].resolution,
+            Some(Resolution::Answered {
+                text: "não é só migração".into(),
+                followed_up: true
+            })
+        );
+        assert_eq!(s.oldest_waiting().await, Ok(None));
     })
 }
 

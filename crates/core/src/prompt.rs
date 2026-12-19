@@ -29,7 +29,7 @@ Seções que acompanham este prompt:
 - "Mensagem": o texto que você deve quebrar em itens novos.
 - "Pergunta feita" / "Resposta do usuário": a resposta resolve uma pergunta anterior; produza os itens que ficaram pendentes dela e não pergunte de novo.
 - "Itens já gravados desta mensagem (não repita)": vêm junto com a resposta; já estão guardados, não os emita de novo.
-- "Itens pendentes desta pergunta (reescreva com a resposta)": vêm junto com a resposta; emita cada um de novo, completo com a resposta, como item novo (c1, c2, …). Responda com pelo menos um item.
+- "Itens pendentes desta pergunta (reescreva com a resposta)": vêm junto com a resposta; emita cada um de novo, completo com a resposta, como item novo (c1, c2, …). Se houver itens pendentes, responda com pelo menos um.
 
 Formato:
 {"claims":[{"label":"c1","kind":"decision","text":"Banco: SQLite (Postgres era exagero)","entities":[{"kind":"project","name":"notas"},{"kind":"person","name":"João"}],"due":null,"needs_answer":false}],

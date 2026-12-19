@@ -339,3 +339,39 @@ fn a_follow_up_with_only_a_new_question_fails_and_keeps_the_pending_item() {
     assert_eq!(st["Remarcar a apresentação"], Standing::Retracted);
     assert_eq!(state(&store, id), MessageState::Structured);
 }
+
+#[test]
+fn a_question_with_nothing_pending_ends_organized_after_an_empty_follow_up() {
+    let (store, clock) = setup();
+    let fact_and_question = r#"{"claims":[{"label":"c1","kind":"fact","text":"A migração começou","entities":[],"due":null,"needs_answer":false}],"relations":[],"question":{"text":"Quer lembrar do prazo?","options":["sim","não"]}}"#;
+    let model = replying(&[Ok(fact_and_question), Ok(EMPTY)]);
+    let id = send(&store, &clock, "a migração começou");
+    let StructureOutcome::Stored {
+        question: Some(q), ..
+    } = block_on(structure_next(&store, &model, &clock)).unwrap()
+    else {
+        panic!("esperava pergunta");
+    };
+    clock.advance(60);
+    block_on(answer(&store, &clock, q, "não é só migração")).unwrap();
+
+    // Nada pendente: zero itens é a resposta certa, e a nota fica organizada.
+    let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(
+        outcome,
+        StructureOutcome::Stored {
+            message: id,
+            claims: vec![],
+            question: None
+        }
+    );
+    assert!(model.calls()[1].contains("(reescreva com a resposta):\n(nenhum)"));
+    assert!(!model.calls()[1].contains("Responda com pelo menos um item."));
+    assert_eq!(state(&store, id), MessageState::Structured);
+    assert_eq!(
+        standing_by_text(&store, id)["A migração começou"],
+        Standing::Current
+    );
+    assert!(block_on(store.open_questions()).unwrap().is_empty());
+    assert_eq!(block_on(store.oldest_waiting()).unwrap(), None);
+}

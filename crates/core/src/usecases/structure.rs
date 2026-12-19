@@ -158,9 +158,9 @@ pub async fn structure_next<S: Store + Repos, M: Structurer, C: Clock>(
             }
         }
     };
-    // Lista vazia vale como "nota sem itens" só na primeira organização; depois de uma resposta
-    // ela retrataria o item pendente sem pôr nada no lugar, mesmo trazendo uma pergunta nova.
-    if answered.is_some() && draft.claims.is_empty() {
+    // Depois de uma resposta, lista vazia retrataria o item pendente sem pôr nada no lugar,
+    // mesmo trazendo uma pergunta nova. Sem item pendente, zero itens é a resposta certa.
+    if answered.is_some() && draft.claims.is_empty() && !pending.is_empty() {
         return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
     }
 

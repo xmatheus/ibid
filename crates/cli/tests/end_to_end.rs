@@ -1155,6 +1155,32 @@ fn an_empty_follow_up_after_answer_keeps_the_item_and_retry_completes_it() {
 }
 
 #[test]
+fn an_answer_with_nothing_pending_and_no_new_items_organizes_the_note() {
+    let e = Env::new();
+    e.model_says(r#"{"claims":[{"label":"c1","kind":"fact","text":"A migração começou","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],"relations":[],"question":{"text":"Quer lembrar do prazo?","options":["sim","não"]}}"#);
+    let (o, id) = e.note("a migração começou #notas");
+    let q = o
+        .stdout
+        .split("ibid answer ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    e.model_says(r#"{"claims":[],"relations":[],"question":null}"#);
+    let a = e.run(&["answer", &q, "não"]);
+    assert_eq!(a.code, 0, "{}", a.stderr);
+    assert_eq!(
+        a.stdout,
+        "Resposta salva.\nOrganizei a nota:\n  fato · notas · A migração começou\n"
+    );
+    assert!(!a.stdout.contains("não consegui organizar"), "{}", a.stdout);
+    let log = e.run(&["log"]).stdout;
+    assert!(log.contains(&id) && log.contains("organizada"), "{log}");
+}
+
+#[test]
 fn the_saved_line_comes_first_and_help_to_a_full_disk_fails() {
     let e = Env::new();
     e.model_says(POSTGRES);
