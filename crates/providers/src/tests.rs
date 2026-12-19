@@ -4,7 +4,7 @@ use crate::detect_in;
 use crate::{CliStructurer, ProviderKind, models};
 use ibid_core::ports::{Structurer, StructurerError};
 use ibid_core::prompt::RESPONSE_SCHEMA;
-use ibid_core::response::{Known, parse_response};
+use ibid_core::response::parse_response;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -432,11 +432,7 @@ fn draft_of(
     envelope: &str,
 ) -> Result<ibid_core::response::Draft, ibid_core::response::ResponseError> {
     let text = claude_text(&fixture(envelope)).unwrap();
-    let known = Known {
-        projects: &["notas", "inbox"],
-        host_items: &[],
-    };
-    parse_response(&text, 0, &known)
+    parse_response(&text, 0, &KNOWN)
 }
 
 #[test]
@@ -477,6 +473,34 @@ fn null_structured_output_falls_back_to_result() {
     let expected = v["result"].as_str().unwrap().to_string();
     v["structured_output"] = serde_json::Value::Null;
     assert_eq!(claude_text(&v.to_string()).unwrap(), expected);
+}
+
+#[test]
+fn structured_output_that_is_not_an_object_falls_back_to_result() {
+    for odd in [
+        serde_json::json!("{\"claims\":[]}"),
+        serde_json::json!([1, 2]),
+    ] {
+        let mut v: serde_json::Value =
+            serde_json::from_str(&fixture("claude-envelope-real-schema.json")).unwrap();
+        let expected = v["result"].as_str().unwrap().to_string();
+        v["structured_output"] = odd.clone();
+        assert_eq!(claude_text(&v.to_string()).unwrap(), expected, "{odd}");
+    }
+}
+
+#[test]
+fn an_error_envelope_with_structured_output_is_still_an_error() {
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fixture("claude-envelope-real-schema.json")).unwrap();
+    v["is_error"] = true.into();
+    v["result"] = "falhou a ação".into();
+    assert!(v["structured_output"].is_object());
+    let r = claude_text(&v.to_string());
+    assert!(
+        matches!(&r, Err(StructurerError::Failed(m)) if m.contains("falhou a ação")),
+        "{r:?}"
+    );
 }
 
 #[test]

@@ -38,7 +38,8 @@ Formato:
 Em `entities`, kind é project, person ou topic; issue ou pull_request só para itens da lista "Issues e PRs". Quando perguntar, `question` é {"text":"…","options":["…","…"]} e `needs_answer` é true no item que depende da resposta; sem pergunta, `needs_answer` é sempre false."#;
 
 /// O esquema JSON da resposta, para CLIs que o aceitam (`claude --json-schema`); uma linha só, vai em um argumento.
-pub const RESPONSE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["claims","relations","question"],"properties":{"claims":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["label","kind","text","entities","due","needs_answer"],"properties":{"label":{"type":"string"},"kind":{"type":"string","enum":["decision","task","fact","question","idea"]},"text":{"type":"string"},"entities":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","name"],"properties":{"kind":{"type":"string","enum":["project","person","topic","issue","pull_request"]},"name":{"type":"string"}}}},"due":{"type":["string","null"]},"needs_answer":{"type":"boolean"}}}},"relations":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","from","to"],"properties":{"kind":{"type":"string","enum":["supersedes","concludes","relates"]},"from":{"type":"string"},"to":{"type":"string"}}}},"question":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["text","options"],"properties":{"text":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}}}]}}}"#;
+/// As restrições de formato (`pattern`, `minLength`) ficam só aqui; o core valida de novo ao ler.
+pub const RESPONSE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["claims","relations","question"],"properties":{"claims":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["label","kind","text","entities","due","needs_answer"],"properties":{"label":{"type":"string","pattern":"^c[0-9]+$"},"kind":{"type":"string","enum":["decision","task","fact","question","idea"]},"text":{"type":"string","minLength":1},"entities":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","name"],"properties":{"kind":{"type":"string","enum":["project","person","topic","issue","pull_request"]},"name":{"type":"string","minLength":1}}}},"due":{"type":["string","null"],"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},"needs_answer":{"type":"boolean"}}}},"relations":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","from","to"],"properties":{"kind":{"type":"string","enum":["supersedes","concludes","relates"]},"from":{"type":"string"},"to":{"type":"string"}}}},"question":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["text","options"],"properties":{"text":{"type":"string","minLength":1},"options":{"type":"array","items":{"type":"string"}}}}]}}}"#;
 
 const FOLLOW_UP_STORED: &str = "Itens já gravados desta mensagem (não repita)";
 const FOLLOW_UP_PENDING: &str = "Itens pendentes desta pergunta (reescreva com a resposta)";
@@ -448,6 +449,22 @@ mod tests {
             serde_json::Value::Array(a) => a.iter().for_each(check_closed),
             _ => {}
         }
+    }
+
+    #[test]
+    fn schema_constrains_labels_dates_and_texts() {
+        let s = schema();
+        let claim = &s["properties"]["claims"]["items"]["properties"];
+        assert_eq!(claim["label"]["pattern"], "^c[0-9]+$");
+        assert_eq!(claim["due"]["pattern"], "^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
+        assert_eq!(claim["due"]["type"], serde_json::json!(["string", "null"]));
+        assert_eq!(claim["text"]["minLength"], 1);
+        assert_eq!(
+            claim["entities"]["items"]["properties"]["name"]["minLength"],
+            1
+        );
+        let question = &s["properties"]["question"]["anyOf"][1]["properties"];
+        assert_eq!(question["text"]["minLength"], 1);
     }
 
     #[test]
