@@ -1,7 +1,9 @@
 //! Da resposta validada do modelo ao lote que a `Store` grava.
 
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId};
-use crate::model::{Author, Claim, Entity, EntityKind, INBOX_NAME, Question, Relation};
+use crate::model::{
+    Author, Claim, Entity, EntityKind, INBOX_NAME, MessageState, Question, Relation,
+};
 use crate::ports::{Store, StoreError, StructureBatch};
 use crate::response::{Draft, DraftEntity, DraftTarget};
 use chrono::{DateTime, Utc};
@@ -95,6 +97,12 @@ pub(super) async fn to_batch<S: Store>(
         question,
         retractions: vec![],
         answers: None,
+        next: if question_id.is_some() {
+            MessageState::AwaitingAnswer
+        } else {
+            MessageState::Structured
+        },
+        at: now,
     }))
 }
 

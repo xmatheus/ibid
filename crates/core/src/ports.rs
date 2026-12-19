@@ -45,6 +45,9 @@ pub struct StructureBatch {
     pub retractions: Vec<Retraction>,
     /// Este lote completa a pergunta respondida: única forma de gravar de novo numa mensagem já organizada.
     pub answers: Option<QuestionId>,
+    /// Próximo estado da mensagem, gravado (com `at`) na mesma transação.
+    pub next: MessageState,
+    pub at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +123,8 @@ pub trait Store {
     /// pergunta é de outra mensagem; uma entidade nova já existe (id ou nome) ou nenhum item do
     /// lote a cita; um id de
     /// retratação já existe ou se repete; o lote traz retratações sem `answers`. Alvo de
-    /// retratação: gravado ou criado no mesmo lote.
+    /// retratação: gravado ou criado no mesmo lote. Com sucesso, `next` passa a ser o estado
+    /// da mensagem; com erro, nada muda (nem o estado).
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError>;
     async fn add_entity(&self, e: &Entity) -> Result<(), StoreError>;
     /// Segue fusões, ignora maiúsculas.

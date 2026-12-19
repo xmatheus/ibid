@@ -332,6 +332,7 @@ impl Store for MemStore {
         db.questions.extend(b.question.iter().cloned());
         db.retractions.extend(b.retractions.iter().cloned());
         db.followups.extend(b.answers);
+        db.status.push((b.message, b.next, b.at));
         Ok(())
     }
 

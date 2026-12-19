@@ -541,3 +541,25 @@ fn the_newest_of_many_current_items_is_a_candidate_and_can_be_superseded() {
     assert!(current.contains(&"Decisão 40 revista".to_owned()));
     assert!(!current.contains(&newest.text));
 }
+
+#[test]
+fn stored_items_and_the_new_state_are_one_write() {
+    let (store, clock) = setup();
+    let store = SpyStore::over(store);
+    let reply = one_claim("task", "Revisar a migração", Some("notas"));
+    let model = replying(&[Ok(&reply)]);
+    let id = block_on(capture(&store, &clock, "revisar a migração #notas", vec![])).unwrap();
+    // Uma escrita de estado separada falharia: a queda entre as duas não pode acontecer.
+    store
+        .state_writes_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let outcome = block_on(structure_next(&store, &model, &clock));
+    assert!(
+        matches!(outcome, Ok(StructureOutcome::Stored { message, .. }) if message == id),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        block_on(store.message_state(id)).unwrap(),
+        MessageState::Structured
+    );
+}

@@ -110,20 +110,13 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
     }
     let question_id = batch.question.as_ref().map(|q| q.id);
     let claim_ids = batch.claims.iter().map(|c| c.id).collect();
+    // O lote grava o próximo estado na mesma transação.
     match store.commit_batch(&batch).await {
-        Ok(()) => {
-            let state = if question_id.is_some() {
-                MessageState::AwaitingAnswer
-            } else {
-                MessageState::Structured
-            };
-            store.set_message_state(id, state, now).await?;
-            Ok(StructureOutcome::Stored {
-                message: id,
-                claims: claim_ids,
-                question: question_id,
-            })
-        }
+        Ok(()) => Ok(StructureOutcome::Stored {
+            message: id,
+            claims: claim_ids,
+            question: question_id,
+        }),
         Err(StoreError::Conflict) => {
             let asked = store.questions_of_message(id).await?;
             let open = asked.iter().any(|a| a.resolution.is_none());

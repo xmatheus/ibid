@@ -97,6 +97,8 @@ fn batch(m: &Message, claims: Vec<Claim>) -> StructureBatch {
         question: None,
         retractions: vec![],
         answers: None,
+        next: MessageState::Structured,
+        at: m.sent_at,
     }
 }
 
@@ -264,10 +266,16 @@ fn commit_batch_is_atomic<S: Store>(s: S) {
         let mut b = batch(&m, vec![c.clone()]);
         b.new_entities = vec![topic.clone()];
         b.question = Some(question(&m, "qual banco?"));
+        b.next = MessageState::AwaitingAnswer;
+        let before = MessageState::Unstructured(StructureFailure::Timeout);
+        s.set_message_state(m.id, before, t("2026-12-18T14:02:30Z"))
+            .await
+            .unwrap();
         let nothing_written = || async {
             assert_eq!(s.claims_of_message(m.id).await, Ok(vec![]));
             assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![]));
             assert_eq!(s.open_questions().await, Ok(vec![]));
+            assert_eq!(s.message_state(m.id).await, Ok(before));
         };
 
         // Relação para item inexistente.
@@ -318,6 +326,19 @@ fn commit_batch_is_atomic<S: Store>(s: S) {
         s.commit_batch(&b).await.unwrap();
         assert_eq!(s.claims_of_message(m.id).await, Ok(vec![c]));
         assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![topic]));
+        // O estado vem no mesmo lote.
+        assert_eq!(
+            s.message_state(m.id).await,
+            Ok(MessageState::AwaitingAnswer)
+        );
+        // Lote recusado depois de um aceito também não mexe no estado.
+        let mut again = batch(&m, vec![]);
+        again.next = MessageState::Waiting;
+        assert_eq!(s.commit_batch(&again).await, Err(StoreError::Conflict));
+        assert_eq!(
+            s.message_state(m.id).await,
+            Ok(MessageState::AwaitingAnswer)
+        );
     })
 }
 
@@ -419,10 +440,15 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
             },
         ];
         follow.answers = Some(q.id);
+        follow.next = MessageState::AwaitingAnswer;
         let untouched = || async {
             assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 2);
             assert_eq!(s.retractions().await, Ok(vec![earlier.clone()]));
             assert_eq!(s.questions_of_message(m.id).await.unwrap().len(), 1);
+            assert_ne!(
+                s.message_state(m.id).await,
+                Ok(MessageState::AwaitingAnswer)
+            );
         };
 
         // Pergunta inexistente.
@@ -506,8 +532,12 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
             );
         }
 
-        // Depois das falhas, o lote correto passa.
+        // Depois das falhas, o lote correto passa, com o estado junto.
         s.commit_batch(&follow).await.unwrap();
+        assert_eq!(
+            s.message_state(m.id).await,
+            Ok(MessageState::AwaitingAnswer)
+        );
         let mut texts: Vec<String> = s
             .claims_of_message(m.id)
             .await

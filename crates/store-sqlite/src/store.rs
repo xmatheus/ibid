@@ -237,7 +237,7 @@ impl Store for SqliteStore {
                     params![q.0, self.device.0],
                 )?;
             }
-            Ok(())
+            insert_state(c, self.device, b.message, b.next, b.at)
         })
     }
 

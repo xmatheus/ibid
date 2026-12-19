@@ -53,6 +53,8 @@ fn batch(m: &Message, claims: Vec<Claim>) -> StructureBatch {
         question: None,
         retractions: vec![],
         answers: None,
+        next: MessageState::Structured,
+        at: m.sent_at,
     }
 }
 
