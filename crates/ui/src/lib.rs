@@ -14,6 +14,7 @@ pub mod icons;
 pub mod load;
 #[cfg(any(test, feature = "scenes"))]
 pub mod sample;
+mod scenes;
 pub mod state;
 #[cfg(test)]
 mod testing;

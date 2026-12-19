@@ -8,8 +8,9 @@
 
 use rune::{ElementInfo, Key, Mods, Runtime};
 
-use crate::app::{SCENES, SIZE};
+use crate::app::SIZE;
 use crate::i18n::Lang;
+use crate::scenes::SCENES;
 use crate::state::{Screen, State};
 use crate::testing::{el, press, rt_sized, state, text_of};
 use crate::theme::size::MIN_WINDOW;
