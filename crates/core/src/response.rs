@@ -151,6 +151,14 @@ fn parse_kind<T: for<'de> Deserialize<'de>>(s: &str) -> Result<T, ResponseError>
         .map_err(|_| ResponseError::UnknownKind(s.to_owned()))
 }
 
+/// Sem repetir entidade do mesmo tipo e nome (sem caixa), como a `Store` as reconhece.
+fn push_once(entities: &mut Vec<DraftEntity>, e: DraftEntity) {
+    let same = |d: &DraftEntity| d.kind == e.kind && d.name.to_lowercase() == e.name.to_lowercase();
+    if !entities.iter().any(same) {
+        entities.push(e);
+    }
+}
+
 /// O que o modelo pode citar: projetos existentes e issues/PRs da lista que recebeu.
 pub struct Known<'a> {
     pub projects: &'a [&'a str],
@@ -190,10 +198,13 @@ pub fn parse_response(
             if matches!(kind, EntityKind::Issue | EntityKind::PullRequest) {
                 let at = e.name.trim().parse::<ItemRef>().ok();
                 if let Some(item) = known.host_items.iter().find(|i| Some(&i.at) == at.as_ref()) {
-                    entities.push(DraftEntity {
-                        kind: item.kind.entity_kind(),
-                        name: item.at.to_string(),
-                    });
+                    push_once(
+                        &mut entities,
+                        DraftEntity {
+                            kind: item.kind.entity_kind(),
+                            name: item.at.to_string(),
+                        },
+                    );
                 }
                 continue;
             }
@@ -209,7 +220,7 @@ pub fn parse_response(
             {
                 return Err(ResponseError::UnknownProject(name));
             }
-            entities.push(DraftEntity { kind, name });
+            push_once(&mut entities, DraftEntity { kind, name });
         }
         claims.push(DraftClaim {
             label: c.label,
@@ -570,8 +581,11 @@ mod tests {
 
     #[test]
     fn unknown_issue_is_dropped_and_kind_comes_from_the_cache() {
+        // Mesmos números em outro repositório: casar só pelo número pegaria o item errado.
         let items = [
             listed("acme/site#12", HostItemKind::Issue),
+            listed("acme/api-de-notas#7", HostItemKind::Issue),
+            listed("acme/api-de-notas#99", HostItemKind::Issue),
             listed("acme/site#7", HostItemKind::PullRequest),
         ];
         let known = Known {
@@ -606,5 +620,32 @@ mod tests {
         // O nome vem do cache, na forma canônica.
         assert_eq!(d.claims[0].entities[1].name, "acme/site#12");
         assert_eq!(d.claims[0].entities[1].kind, EntityKind::Issue);
+    }
+
+    #[test]
+    fn same_item_cited_twice_is_one_entity() {
+        let items = [listed("acme/site#7", HostItemKind::PullRequest)];
+        let known = Known {
+            host_items: &items,
+            ..*PROJECTS
+        };
+        let raw = claim(
+            "c1",
+            r#","entities":[{"kind":"issue","name":"acme/site#7"},{"kind":"pull_request","name":"ACME/site#7"},{"kind":"topic","name":"migração"},{"kind":"topic","name":"Migração"}]"#,
+        );
+        let d = parse_response(&doc(&[raw], "", "null"), 0, &known).unwrap();
+        assert_eq!(
+            d.claims[0].entities,
+            vec![
+                DraftEntity {
+                    kind: EntityKind::PullRequest,
+                    name: "acme/site#7".into()
+                },
+                DraftEntity {
+                    kind: EntityKind::Topic,
+                    name: "migração".into()
+                },
+            ]
+        );
     }
 }

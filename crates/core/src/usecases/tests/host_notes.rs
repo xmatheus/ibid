@@ -55,7 +55,7 @@ fn stored_claims(outcome: StructureOutcome) -> Vec<ClaimId> {
 #[test]
 fn item_tags_read_full_and_bare_numbers() {
     let got = item_tags(
-        "fechamos a acme/site#12 e a #7; (Acme/API-de-notas#3). x#4 a/#5 #0 #08 #9a café/site#6 #13.",
+        "fechamos a acme/site#12 e a #7; (Acme/API-de-notas#3). x#4 a/#5 -#14 #0 #08 #9a café/site#6 #13.",
     );
     assert_eq!(
         got,
@@ -269,13 +269,20 @@ fn claims_citing_the_same_issue_are_candidates() {
 
 #[test]
 fn without_linked_repos_the_prompt_is_unchanged() {
-    // Gerado em 8c72863, antes desta mudança. A única diferença permitida é a frase do contrato
-    // sobre issues e PRs, que está em todo prompt: o esperado é o arquivo com ela trocada.
+    // Gerado em 8c72863, antes desta mudança. As únicas diferenças permitidas são duas frases do
+    // contrato, que está em todo prompt: "Issues e PRs não são entidades: não os emita." e a
+    // linha final "Em `entities`, kind é project, person ou topic."; o esperado é o arquivo com
+    // as duas trocadas.
     const BEFORE: &str = include_str!("../../../tests/fixtures/prompts/without_repos.txt");
-    let expected = BEFORE.replace(
-        "Issues e PRs não são entidades: não os emita.",
-        "Em `entities`, `kind` também pode ser `issue` ou `pull_request`, com `name` exatamente como na lista \"Issues e PRs\" (`dono/repo#número`); só da lista.",
-    );
+    let expected = BEFORE
+        .replace(
+            "Issues e PRs não são entidades: não os emita.",
+            "Em `entities`, `kind` também pode ser `issue` ou `pull_request`, com `name` exatamente como na lista \"Issues e PRs\" (`dono/repo#número`); só da lista.",
+        )
+        .replace(
+            "Em `entities`, kind é project, person ou topic.",
+            "Em `entities`, kind é project, person ou topic; issue ou pull_request só para itens da lista \"Issues e PRs\".",
+        );
     assert_ne!(expected, BEFORE);
 
     let (store, clock) = setup();
@@ -291,4 +298,113 @@ fn without_linked_repos_the_prompt_is_unchanged() {
     );
     block_on(structure_next(&store, &model, &clock)).unwrap();
     assert_eq!(model.calls()[1], expected);
+}
+
+/// Projeto `site` ligado a acme/site; acme/api-de-notas ligado a `site` e `notas`; `casa`
+/// ligado a acme/casa. Um item aberto em cada repositório.
+fn three_projects(store: &MemStore, clock: &FixedClock) -> (EntityId, EntityId) {
+    let site = block_on(create_project(store, clock, "site")).unwrap();
+    let casa = block_on(create_project(store, clock, "casa")).unwrap();
+    link(store, clock, site, "acme/site");
+    link(store, clock, site, "acme/api-de-notas");
+    link(store, clock, project(store, "notas"), "acme/api-de-notas");
+    link(store, clock, casa, "acme/casa");
+    block_on(store.put_host_items(&[
+        cached("acme/site#12", HostItemKind::Issue, HostState::Open),
+        cached(
+            "acme/api-de-notas#3",
+            HostItemKind::PullRequest,
+            HostState::Open,
+        ),
+        cached("acme/casa#5", HostItemKind::Issue, HostState::Open),
+    ]))
+    .unwrap();
+    (site, casa)
+}
+
+#[test]
+fn explicit_inbox_gives_way_to_the_issue_project() {
+    let (store, clock) = setup();
+    let (site, _) = three_projects(&store, &clock);
+    let reply = citing(
+        "task",
+        "Destravar a migração",
+        &[("project", "inbox"), ("issue", "acme/site#12")],
+    );
+    let model = replying(&[Ok(&reply)]);
+    send(
+        &store,
+        &clock,
+        "a acme/site#12 está travada, não é só a migração",
+    );
+    let ids = stored_claims(block_on(structure_next(&store, &model, &clock)).unwrap());
+    let claim = block_on(store.claim(ids[0])).unwrap().unwrap();
+    assert!(claim.entities.contains(&site), "{claim:?}");
+    assert!(
+        block_on(store.entity_by_name(EntityKind::Project, INBOX_NAME))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn issues_of_two_projects_stay_in_the_inbox() {
+    let (store, clock) = setup();
+    let (site, casa) = three_projects(&store, &clock);
+    let two_projects = citing(
+        "task",
+        "Revisar a ação de deploy",
+        &[
+            ("project", "inbox"),
+            ("issue", "acme/site#12"),
+            ("issue", "acme/casa#5"),
+        ],
+    );
+    let shared_repo = citing(
+        "task",
+        "Revisar a migração",
+        &[
+            ("project", "inbox"),
+            ("pull_request", "acme/api-de-notas#3"),
+        ],
+    );
+    let model = replying(&[Ok(&two_projects), Ok(&shared_repo)]);
+    send(&store, &clock, "revisar acme/site#12 e acme/casa#5");
+    send(&store, &clock, "revisar a acme/api-de-notas#3");
+    for _ in 0..2 {
+        let ids = stored_claims(block_on(structure_next(&store, &model, &clock)).unwrap());
+        let claim = block_on(store.claim(ids[0])).unwrap().unwrap();
+        let inbox = project(&store, INBOX_NAME);
+        assert!(claim.entities.contains(&inbox), "{claim:?}");
+        assert!(!claim.entities.contains(&site) && !claim.entities.contains(&casa));
+        assert!(!claim.entities.contains(&project(&store, "notas")));
+    }
+}
+
+#[test]
+fn a_late_message_does_not_see_newer_claims_citing_the_issue() {
+    let (store, clock) = setup();
+    link(&store, &clock, project(&store, "notas"), "acme/site");
+    block_on(store.put_host_items(&[cached("acme/site#12", HostItemKind::Issue, HostState::Open)]))
+        .unwrap();
+    let newer = citing(
+        "task",
+        "Trocar o driver de conexão",
+        &[("project", "notas"), ("issue", "acme/site#12")],
+    );
+    let late = citing("fact", "Ação adiada", &[("issue", "acme/site#12")]);
+    let model = replying(&[Err(StructurerError::Timeout), Ok(&newer), Ok(&late)]);
+    let a = send(&store, &clock, "adiamos a acme/site#12");
+    send(&store, &clock, "#notas trocar o driver, ver acme/site#12");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    stored_claims(block_on(structure_next(&store, &model, &clock)).unwrap());
+    clock.advance(1);
+    block_on(retry(&store, &clock, a)).unwrap();
+    stored_claims(block_on(structure_next(&store, &model, &clock)).unwrap());
+    let prompt = &model.calls()[2];
+    assert!(
+        prompt.contains("\nacme/site#12 [issue, aberta] "),
+        "{prompt}"
+    );
+    assert!(prompt.contains("\n\nCandidatas:\n\nMensagem:"), "{prompt}");
 }

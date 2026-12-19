@@ -29,8 +29,22 @@ pub(super) async fn to_batch<S: Store + Repos>(
     let mut new_entities: Vec<Entity> = Vec::new();
     let mut claims: Vec<Claim> = Vec::new();
     for d in &draft.claims {
+        // Sem projeto (ou só o inbox): vai para o projeto das issues e PRs que cita, se há um só.
+        let only_inbox = d
+            .entities
+            .iter()
+            .filter(|e| e.kind == EntityKind::Project)
+            .all(|e| e.name.eq_ignore_ascii_case(INBOX_NAME));
+        let owner = if only_inbox {
+            project_of_items(store, &d.entities).await?
+        } else {
+            None
+        };
         let mut entities = Vec::new();
         for e in &d.entities {
+            if owner.is_some() && e.kind == EntityKind::Project {
+                continue;
+            }
             let Some(eid) = resolve_entity(store, &mut new_entities, e, now).await? else {
                 return Ok(None);
             };
@@ -38,10 +52,9 @@ pub(super) async fn to_batch<S: Store + Repos>(
                 entities.push(eid);
             }
         }
-        // Item sem projeto vai para o projeto das issues e PRs que cita, se há um só; senão para
-        // o inbox: senão nenhuma visão de projeto o mostraria.
-        if !d.entities.iter().any(|e| e.kind == EntityKind::Project) {
-            let project = match project_of_items(store, &d.entities).await? {
+        // Senão, item sem projeto vai para o inbox: nenhuma visão de projeto o mostraria.
+        if owner.is_some() || !d.entities.iter().any(|e| e.kind == EntityKind::Project) {
+            let project = match owner {
                 Some(p) => p,
                 None => {
                     let inbox = DraftEntity {
@@ -115,8 +128,8 @@ pub(super) async fn to_batch<S: Store + Repos>(
     }))
 }
 
-/// O único projeto ligado aos repositórios das issues e PRs citados; `None` se não há citação ou
-/// se há zero ou vários projetos.
+/// O projeto das issues e PRs citados: cada repositório deles está ligado a exatamente um projeto,
+/// e é o mesmo para todos. `None` se não há citação ou se não há um projeto só.
 async fn project_of_items<S: Store + Repos>(
     store: &S,
     entities: &[DraftEntity],
@@ -130,15 +143,22 @@ async fn project_of_items<S: Store + Repos>(
     if repos.is_empty() {
         return Ok(None);
     }
-    let mut found = None;
     // `entities` não devolve projetos fundidos: cada ligação conta uma vez.
+    let mut linking: Vec<(EntityId, Vec<_>)> = Vec::new();
     for p in store.entities(EntityKind::Project).await? {
-        let linked = store.repos_of_project(p.id).await?;
-        if repos.iter().any(|r| linked.contains(r)) {
-            if found.is_some() {
-                return Ok(None);
-            }
-            found = Some(p.id);
+        linking.push((p.id, store.repos_of_project(p.id).await?));
+    }
+    let mut found = None;
+    for r in &repos {
+        let owners: Vec<EntityId> = linking
+            .iter()
+            .filter(|(_, linked)| linked.contains(r))
+            .map(|(p, _)| *p)
+            .collect();
+        match (owners.as_slice(), found) {
+            ([p], None) => found = Some(*p),
+            ([p], Some(f)) if *p == f => {}
+            _ => return Ok(None),
         }
     }
     Ok(found)

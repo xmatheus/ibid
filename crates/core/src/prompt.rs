@@ -35,7 +35,7 @@ Formato:
 {"claims":[{"label":"c1","kind":"decision","text":"Banco: SQLite (Postgres era exagero)","entities":[{"kind":"project","name":"notas"},{"kind":"person","name":"João"}],"due":null,"needs_answer":false}],
  "relations":[{"kind":"supersedes","from":"c1","to":"k1"}],
  "question":null}
-Em `entities`, kind é project, person ou topic. Quando perguntar, `question` é {"text":"…","options":["…","…"]} e `needs_answer` é true no item que depende da resposta."#;
+Em `entities`, kind é project, person ou topic; issue ou pull_request só para itens da lista "Issues e PRs". Quando perguntar, `question` é {"text":"…","options":["…","…"]} e `needs_answer` é true no item que depende da resposta."#;
 
 const FOLLOW_UP_STORED: &str = "Itens já gravados desta mensagem (não repita)";
 const FOLLOW_UP_PENDING: &str = "Itens pendentes desta pergunta (reescreva com a resposta)";
@@ -338,5 +338,19 @@ mod tests {
         let p = build_prompt(&input(&[], "fechamos a #12", None));
         assert!(!p.contains("Issues e PRs:"), "{p}");
         assert!(p.contains("\nPessoas: João\n\nCandidatas:"), "{p}");
+    }
+
+    #[test]
+    fn contract_names_every_entity_kind_once() {
+        let closing = CONTRACT
+            .lines()
+            .find(|l| l.starts_with("Em `entities`, kind é"))
+            .unwrap();
+        assert!(
+            closing.contains("issue") && closing.contains("pull_request"),
+            "{closing}"
+        );
+        assert!(!CONTRACT.contains("não são entidades"), "{CONTRACT}");
+        assert!(!CONTRACT.contains("Issues e PRs não"), "{CONTRACT}");
     }
 }

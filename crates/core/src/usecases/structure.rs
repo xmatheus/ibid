@@ -100,16 +100,13 @@ pub async fn structure_next<S: Store + Repos, M: Structurer, C: Clock>(
             }
         }
     }
-    let (prompt, projects) = assemble_prompt(
-        store,
-        &message,
-        (&tagged, &host_items),
-        &candidates,
-        qa,
-        (&stored, &pending),
-        today,
-    )
-    .await?;
+    let note = Note {
+        message: &message,
+        tagged: &tagged,
+        host_items: &host_items,
+        candidates: &candidates,
+    };
+    let (prompt, projects) = assemble_prompt(store, &note, qa, (&stored, &pending), today).await?;
 
     let mut images = Vec::new();
     if model.accepts_images() {
@@ -279,11 +276,22 @@ async fn fail_with<S: Store>(
 }
 
 /// O prompt e a lista de projetos que o modelo pode usar (sempre com o inbox).
+/// O que a nota traz para o prompt: ela, o que marca, os itens do GitHub e as candidatas.
+struct Note<'a> {
+    message: &'a Message,
+    tagged: &'a [Entity],
+    host_items: &'a [HostItem],
+    candidates: &'a [Claim],
+}
+
 async fn assemble_prompt<S: Store>(
     store: &S,
-    message: &Message,
-    (tagged, host_items): (&[Entity], &[HostItem]),
-    candidates: &[Claim],
+    &Note {
+        message,
+        tagged,
+        host_items,
+        candidates,
+    }: &Note<'_>,
     answer: Option<(&str, &str)>,
     (stored, pending): (&[Claim], &[Claim]),
     today: chrono::NaiveDate,
@@ -369,7 +377,9 @@ pub(super) enum ItemTag {
 }
 
 /// `dono/repo#12` (no início do texto ou depois de algo que não é letra nem dígito) e `#12`
-/// sozinho. Endereços da web (`…/issues/12`) não são lidos.
+/// sozinho. Endereços da web (`…/issues/12`) não são lidos, nem `-#12` (o `-` cola no que vem
+/// antes e não forma repositório). Um `#N` em prosa comum ("#1 prioridade") vale como número de
+/// issue quando a nota marca um projeto só com um repositório só ligado.
 pub(super) fn item_tags(text: &str) -> Vec<ItemTag> {
     let repo_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
     let mut out = Vec::new();
@@ -462,6 +472,8 @@ async fn listed_host_items<S: Store + Repos>(
         }
     }
     if !tagged.iter().any(|e| e.kind == EntityKind::Project) {
+        // shortcut: sem projeto marcado, lê do cache todos os itens de todos os repositórios
+        // ligados antes do teto; trocar por uma consulta com limite na porta se o cache crescer.
         repos = store.linked_repos().await?;
     }
     let mut cached = Vec::new();
