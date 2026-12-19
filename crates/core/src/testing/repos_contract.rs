@@ -394,17 +394,6 @@ fn last_read_round_trips<R: Repos + Store>(s: R) {
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::ids::DeviceId;
-    use crate::testing::MemStore;
-
-    #[test]
-    fn mem_store_passes_the_repos_contract() {
-        super::run(|| MemStore::new(DeviceId::new(super::at())));
-    }
-}
-
 fn color_is_the_default_until_chosen_and_the_last_row_wins<R: Repos + Store>(s: R) {
     let p = add(&s, EntityKind::Project, "migração");
     let q = add(&s, EntityKind::Project, "água viva");
@@ -467,5 +456,16 @@ fn every_color_round_trips<R: Repos + Store>(s: R) {
     for c in ProjectColor::ALL.iter().rev() {
         block_on(s.set_project_color(p, *c, at())).unwrap();
         assert_eq!(block_on(s.project_color(p)).unwrap(), *c);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ids::DeviceId;
+    use crate::testing::MemStore;
+
+    #[test]
+    fn mem_store_passes_the_repos_contract() {
+        super::run(|| MemStore::new(DeviceId::new(super::at())));
     }
 }
