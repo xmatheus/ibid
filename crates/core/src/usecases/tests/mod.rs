@@ -62,6 +62,7 @@ mod delete;
 mod entities;
 mod move_claim;
 mod question;
+mod repos;
 mod search;
 mod structure;
 mod undo;

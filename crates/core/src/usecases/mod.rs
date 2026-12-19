@@ -1,4 +1,5 @@
-//! Casos de uso centrais: capturar, organizar com o modelo, responder perguntas, desfazer e refazer.
+//! Casos de uso centrais: capturar, organizar com o modelo, responder perguntas, desfazer e refazer,
+//! ligar repositórios e ler issues e PRs.
 
 mod batch;
 mod capture;
@@ -7,6 +8,7 @@ mod entities;
 mod gather;
 mod move_claim;
 mod question;
+mod repos;
 mod search;
 mod standing;
 mod structure;
@@ -19,6 +21,7 @@ pub use delete::purge;
 pub use entities::{MergeError, NameError, create_project, merge};
 pub use move_claim::{MoveError, move_claim};
 pub use question::{answer, dismiss};
+pub use repos::{ReadReport, RepoError, import_repo, link_repo, read_host, unlink_repo};
 pub use search::search;
 pub(crate) use standing::standings;
 pub use structure::{

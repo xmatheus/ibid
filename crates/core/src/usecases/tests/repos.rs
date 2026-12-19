@@ -1,0 +1,416 @@
+use super::*;
+use crate::host::{HostItemKind, HostState};
+use crate::ids::RelationId;
+use crate::model::{ClaimKind, RelationKind};
+use crate::ports::{CodeHost, HostError};
+use crate::project_view::load_project;
+use crate::testing::FakeHost;
+
+fn t(s: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(s).unwrap().to_utc()
+}
+
+fn repo(s: &str) -> RepoRef {
+    s.parse().unwrap()
+}
+
+/// `at` = "acme/site#12"; fechado ou mesclado quando `closed` é Some.
+fn item(at: &str, state: HostState, closed: Option<&str>) -> HostItem {
+    let at: ItemRef = at.parse().unwrap();
+    HostItem {
+        url: format!("https://github.com/{}/issues/{}", at.repo, at.number),
+        at,
+        kind: HostItemKind::Issue,
+        title: "Migração do banco".into(),
+        state,
+        updated_at: t("2026-12-18T13:00:00Z"),
+        closed_at: closed.map(t),
+    }
+}
+
+fn open(at: &str) -> HostItem {
+    item(at, HostState::Open, None)
+}
+
+fn notas(store: &MemStore) -> EntityId {
+    block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id
+}
+
+fn link(store: &MemStore, clock: &FixedClock, project: EntityId, r: &str) {
+    block_on(link_repo(store, clock, project, &repo(r))).unwrap();
+}
+
+#[test]
+fn import_creates_the_project_and_links() {
+    let (store, clock) = setup();
+    let id = block_on(import_repo(&store, &clock, &repo("acme/api-de-notas"))).unwrap();
+    let project = block_on(store.entity(id)).unwrap().unwrap();
+    assert_eq!(
+        (project.kind, project.name.as_str()),
+        (EntityKind::Project, "api-de-notas")
+    );
+    assert_eq!(
+        block_on(store.repos_of_project(id)).unwrap(),
+        [repo("acme/api-de-notas")]
+    );
+}
+
+#[test]
+fn import_with_a_taken_name_is_name_taken() {
+    let (store, clock) = setup();
+    block_on(create_project(&store, &clock, "Site")).unwrap();
+    assert_eq!(
+        block_on(import_repo(&store, &clock, &repo("acme/site"))),
+        Err(RepoError::NameTaken)
+    );
+    // O nome reservado também não vira projeto.
+    assert_eq!(
+        block_on(import_repo(&store, &clock, &repo("acme/inbox"))),
+        Err(RepoError::NameTaken)
+    );
+    assert!(block_on(store.linked_repos()).unwrap().is_empty());
+}
+
+#[test]
+fn link_to_a_person_is_not_a_project() {
+    let (store, clock) = setup();
+    let joao = Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Person,
+        name: "João".into(),
+    };
+    block_on(store.add_entity(&joao)).unwrap();
+    let site = repo("acme/site");
+    for id in [joao.id, EntityId::new(clock.now())] {
+        assert_eq!(
+            block_on(link_repo(&store, &clock, id, &site)),
+            Err(RepoError::NotAProject)
+        );
+        assert_eq!(
+            block_on(unlink_repo(&store, &clock, id, &site)),
+            Err(RepoError::NotAProject)
+        );
+    }
+    assert!(block_on(store.linked_repos()).unwrap().is_empty());
+}
+
+#[test]
+fn unlink_removes_the_link() {
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    link(&store, &clock, notas, "acme/api-de-notas");
+    block_on(unlink_repo(&store, &clock, notas, &repo("acme/site"))).unwrap();
+    assert_eq!(
+        block_on(store.repos_of_project(notas)).unwrap(),
+        [repo("acme/api-de-notas")]
+    );
+}
+
+#[test]
+fn read_stores_open_items_and_reports_counts() {
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    link(&store, &clock, notas, "acme/api-de-notas");
+    let host = FakeHost::new().with_items(vec![
+        open("acme/site#12"),
+        open("acme/site#13"),
+        item(
+            "acme/site#14",
+            HostState::Closed,
+            Some("2026-12-18T12:00:00Z"),
+        ),
+        open("acme/api-de-notas#3"),
+    ]);
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(
+        report,
+        ReadReport {
+            read: vec![(repo("acme/site"), 2), (repo("acme/api-de-notas"), 1)],
+            closed: vec![],
+            failed: vec![],
+        }
+    );
+    assert_eq!(
+        block_on(store.host_items(&repo("acme/site")))
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        block_on(store.last_read(&repo("acme/api-de-notas"))).unwrap(),
+        Some(clock.now())
+    );
+    // Só leitura de itens abertos: nada foi lido um a um.
+    assert_eq!(
+        host.calls(),
+        ["open_items acme/site", "open_items acme/api-de-notas"]
+    );
+}
+
+#[test]
+fn an_item_that_left_the_open_list_is_read_alone() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    block_on(store.put_host_items(&[open("acme/site#12"), open("acme/site#13")])).unwrap();
+    let closed = item(
+        "acme/site#12",
+        HostState::Closed,
+        Some("2026-12-18T14:00:00Z"),
+    );
+    let host = FakeHost::new().with_items(vec![closed.clone(), open("acme/site#13")]);
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(host.calls(), ["open_items acme/site", "item acme/site#12"]);
+    assert_eq!(
+        block_on(store.host_item(&closed.at)).unwrap(),
+        Some(closed.clone())
+    );
+    assert_eq!(report.closed, [closed]);
+    assert_eq!(report.read, [(repo("acme/site"), 1)]);
+}
+
+#[test]
+fn an_item_gone_from_the_repo_is_closed_now() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
+    // Transferida ou apagada: `item` devolve NotFound.
+    let host = FakeHost::new();
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    let gone = HostItem {
+        state: HostState::Closed,
+        closed_at: Some(clock.now()),
+        ..open("acme/site#12")
+    };
+    assert_eq!(report.closed, std::slice::from_ref(&gone));
+    assert_eq!(block_on(store.host_item(&gone.at)).unwrap(), Some(gone));
+}
+
+/// Lista os abertos, mas falha ao ler um item sozinho.
+struct ItemTimesOut(FakeHost);
+
+impl CodeHost for ItemTimesOut {
+    async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
+        self.0.repos().await
+    }
+    async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
+        self.0.open_items(repo).await
+    }
+    async fn item(&self, _: &ItemRef) -> Result<HostItem, HostError> {
+        Err(HostError::Timeout)
+    }
+}
+
+#[test]
+fn a_failing_item_read_keeps_the_repo_as_it_was() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
+    let host = ItemTimesOut(FakeHost::new().with_items(vec![open("acme/site#13")]));
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(report.failed, [(repo("acme/site"), HostError::Timeout)]);
+    assert!(report.read.is_empty() && report.closed.is_empty());
+    assert_eq!(
+        block_on(store.host_items(&repo("acme/site"))).unwrap(),
+        [open("acme/site#12")]
+    );
+    assert_eq!(block_on(store.last_read(&repo("acme/site"))).unwrap(), None);
+}
+
+#[test]
+fn a_failing_repo_does_not_stop_the_others() {
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    link(&store, &clock, notas, "acme/api-de-notas");
+    let before = t("2026-12-18T10:00:00Z");
+    block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
+    block_on(store.set_last_read(&repo("acme/site"), before)).unwrap();
+    let host = FakeHost::new()
+        .with_items(vec![open("acme/api-de-notas#3")])
+        .failing(repo("acme/site"), HostError::NotFound);
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(report.failed, [(repo("acme/site"), HostError::NotFound)]);
+    assert_eq!(report.read, [(repo("acme/api-de-notas"), 1)]);
+    assert_eq!(
+        block_on(store.host_items(&repo("acme/site"))).unwrap(),
+        [open("acme/site#12")]
+    );
+    assert_eq!(
+        block_on(store.last_read(&repo("acme/site"))).unwrap(),
+        Some(before)
+    );
+    assert_eq!(
+        block_on(store.last_read(&repo("acme/api-de-notas"))).unwrap(),
+        Some(clock.now())
+    );
+}
+
+#[test]
+fn host_unavailable_fails_every_repo_and_changes_nothing() {
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    link(&store, &clock, notas, "acme/api-de-notas");
+    block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
+    let host = FakeHost::new().unavailable();
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(
+        report,
+        ReadReport {
+            read: vec![],
+            closed: vec![],
+            failed: vec![
+                (repo("acme/site"), HostError::Unavailable),
+                (repo("acme/api-de-notas"), HostError::Unavailable),
+            ],
+        }
+    );
+    assert_eq!(
+        block_on(store.host_items(&repo("acme/site"))).unwrap(),
+        [open("acme/site#12")]
+    );
+    for r in ["acme/site", "acme/api-de-notas"] {
+        assert_eq!(block_on(store.last_read(&repo(r))).unwrap(), None);
+    }
+}
+
+#[test]
+fn read_of_one_project_touches_only_its_repos() {
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    let api = block_on(create_project(&store, &clock, "api")).unwrap();
+    link(&store, &clock, notas, "acme/site");
+    link(&store, &clock, api, "acme/api-de-notas");
+    let host = FakeHost::new().with_items(vec![open("acme/site#12"), open("acme/api-de-notas#3")]);
+    let report = block_on(read_host(&store, &host, &clock, Some(notas))).unwrap();
+    assert_eq!(host.calls(), ["open_items acme/site"]);
+    assert_eq!(report.read, [(repo("acme/site"), 1)]);
+    assert!(
+        block_on(store.host_items(&repo("acme/api-de-notas")))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// Grava uma mensagem com um item do projeto citando as entidades dadas, criado em `at`.
+fn claim_at(
+    store: &MemStore,
+    project: EntityId,
+    cites: &[EntityId],
+    text: &str,
+    at: &str,
+) -> Claim {
+    let at = t(at);
+    let msg = Message {
+        id: MessageId::new(at),
+        device: store.device(),
+        text: text.into(),
+        sent_at: at,
+        attachments: vec![],
+    };
+    block_on(store.add_message(&msg, &[])).unwrap();
+    let claim = Claim {
+        id: ClaimId::new(at),
+        device: store.device(),
+        message: msg.id,
+        kind: ClaimKind::Fact,
+        text: text.into(),
+        entities: [&[project][..], cites].concat(),
+        created_at: at,
+        due: None,
+        author: Author::User,
+        pending_on: None,
+    };
+    block_on(store.commit_batch(&StructureBatch {
+        message: msg.id,
+        claims: vec![claim.clone()],
+        new_entities: vec![],
+        relations: vec![],
+        question: None,
+        retractions: vec![],
+        answers: None,
+        next: MessageState::Structured,
+        at,
+    }))
+    .unwrap();
+    claim
+}
+
+#[test]
+fn a_superseded_claim_is_never_stale() {
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    let issue = Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Issue,
+        name: "Acme/Site#12".into(),
+    };
+    block_on(store.add_entity(&issue)).unwrap();
+    // #12 fechou às 15h; #13 segue aberta.
+    let closed = item(
+        "acme/site#12",
+        HostState::Closed,
+        Some("2026-12-18T15:00:00Z"),
+    );
+    block_on(store.put_host_items(&[closed.clone(), open("acme/site#13")])).unwrap();
+
+    let old = claim_at(
+        &store,
+        notas,
+        &[issue.id],
+        "A migração depende da #12",
+        "2026-12-18T14:00:00Z",
+    );
+    let kept = claim_at(
+        &store,
+        notas,
+        &[issue.id],
+        "Ação: revisar a #12",
+        "2026-12-18T14:10:00Z",
+    );
+    // `old` é substituído por um item criado depois do fechamento.
+    let at = t("2026-12-18T15:30:00Z");
+    let msg = Message {
+        id: MessageId::new(at),
+        device: store.device(),
+        text: "A migração não é só a #12".into(),
+        sent_at: at,
+        attachments: vec![],
+    };
+    block_on(store.add_message(&msg, &[])).unwrap();
+    let new = Claim {
+        id: ClaimId::new(at),
+        message: msg.id,
+        text: msg.text.clone(),
+        created_at: at,
+        ..old.clone()
+    };
+    block_on(store.supersede_claim(
+        &new,
+        &Relation {
+            id: RelationId::new(at),
+            kind: RelationKind::Supersedes,
+            from: new.id,
+            to: old.id,
+            message: msg.id,
+            created_at: at,
+        },
+    ))
+    .unwrap();
+
+    let view = block_on(load_project(&store, notas)).unwrap();
+    assert_eq!(view.stale, [(kept.id, closed)]);
+    let open_refs: Vec<String> = view
+        .host_items
+        .iter()
+        .map(|v| v.item.at.to_string())
+        .collect();
+    assert_eq!(open_refs, ["acme/site#13"]);
+    assert!(view.host_items[0].citing.is_empty());
+}

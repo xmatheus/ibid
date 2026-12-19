@@ -1,10 +1,20 @@
-//! A visão de um projeto: os itens vigentes agrupados por tipo.
+//! A visão de um projeto: os itens vigentes agrupados por tipo, as issues e PRs abertos dos
+//! repositórios ligados e o aviso "possivelmente vencido".
 
-use crate::ids::EntityId;
-use crate::model::{Claim, ClaimKind};
-use crate::ports::{Store, StoreError};
+use crate::host::{HostItem, HostState, ItemRef, stale};
+use crate::ids::{ClaimId, EntityId};
+use crate::model::{Claim, ClaimKind, EntityKind};
+use crate::ports::{Repos, Store, StoreError};
 use crate::state::Standing;
 use crate::usecases::standings;
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostItemView {
+    pub item: HostItem,
+    /// Itens vigentes que o citam.
+    pub citing: Vec<Claim>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProjectView {
@@ -13,6 +23,10 @@ pub struct ProjectView {
     pub open_questions: Vec<Claim>,
     pub facts: Vec<Claim>,
     pub ideas: Vec<Claim>,
+    /// Issues e PRs abertos dos repositórios ligados, do atualizado por último para o primeiro.
+    pub host_items: Vec<HostItemView>,
+    /// Itens vigentes do projeto com aviso: (id do item, issue ou PR que fechou depois dele).
+    pub stale: Vec<(ClaimId, HostItem)>,
 }
 
 /// Agrupa itens vigentes. Tarefas por prazo (sem prazo no fim); o resto por data de criação.
@@ -33,26 +47,111 @@ pub fn project_view(mut current: Vec<Claim>) -> ProjectView {
     v
 }
 
-/// Itens vigentes do projeto (já com as fusões), agrupados.
-pub async fn load_project<S: Store>(
+/// Junta à visão os itens do GitHub. `open`: itens abertos dos repositórios ligados; `refs`: as
+/// entidades Issue/PullRequest pelo item que nomeiam; `cached`: os itens do cache que os itens
+/// vigentes citam, em qualquer estado. Um item vigente cita um do GitHub quando uma das suas
+/// entidades o nomeia. `stale`: itens vigentes na ordem da visão; os citados, por referência.
+pub fn with_host(
+    mut v: ProjectView,
+    mut open: Vec<HostItem>,
+    refs: &HashMap<EntityId, ItemRef>,
+    cached: &[HostItem],
+) -> ProjectView {
+    let cites = |c: &Claim, at: &ItemRef| c.entities.iter().any(|e| refs.get(e) == Some(at));
+    let claims: Vec<&Claim> = [
+        &v.decisions,
+        &v.open_tasks,
+        &v.open_questions,
+        &v.facts,
+        &v.ideas,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    // Vários repositórios: a ordem do cache vale só dentro de cada um.
+    open.sort_by_key(|i| std::cmp::Reverse((i.updated_at, i.at.number)));
+    let host_items = open
+        .into_iter()
+        .map(|item| HostItemView {
+            citing: claims
+                .iter()
+                .filter(|c| cites(c, &item.at))
+                .map(|c| (*c).clone())
+                .collect(),
+            item,
+        })
+        .collect();
+    let mut cached = cached.to_vec();
+    cached.sort_by_cached_key(|i| (i.at.repo.to_string(), i.at.number));
+    let stale = claims
+        .iter()
+        .flat_map(|c| {
+            cached
+                .iter()
+                .filter(|i| cites(c, &i.at) && stale(i, c.created_at))
+                .map(|i| (c.id, i.clone()))
+        })
+        .collect();
+    v.host_items = host_items;
+    v.stale = stale;
+    v
+}
+
+/// Itens vigentes do projeto (já com as fusões), agrupados, com as issues e PRs do cache.
+pub async fn load_project<S: Store + Repos>(
     store: &S,
     project: EntityId,
 ) -> Result<ProjectView, StoreError> {
     let claims = store.claims_of_entity(project).await?;
     let st = standings(store, &claims).await?;
-    let current = claims
+    let current: Vec<Claim> = claims
         .into_iter()
         .filter(|c| st.get(&c.id) == Some(&Standing::Current))
         .collect();
-    Ok(project_view(current))
+    let mut refs = HashMap::new();
+    let mut cached = Vec::new();
+    for e in current.iter().flat_map(|c| &c.entities) {
+        if refs.contains_key(e) {
+            continue;
+        }
+        let Some(entity) = store.entity(*e).await? else {
+            continue;
+        };
+        if !matches!(entity.kind, EntityKind::Issue | EntityKind::PullRequest) {
+            continue;
+        }
+        // O nome é "dono/repo#número"; ItemRef compara sem caixa.
+        let Ok(at) = entity.name.parse::<ItemRef>() else {
+            continue;
+        };
+        if !refs.values().any(|r| *r == at)
+            && let Some(item) = store.host_item(&at).await?
+        {
+            cached.push(item);
+        }
+        refs.insert(*e, at);
+    }
+    let mut open = Vec::new();
+    for repo in store.repos_of_project(project).await? {
+        open.extend(
+            store
+                .host_items(&repo)
+                .await?
+                .into_iter()
+                .filter(|i| i.state == HostState::Open),
+        );
+    }
+    Ok(with_host(project_view(current), open, &refs, &cached))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::{HostItemKind, HostState};
     use crate::ids::{ClaimId, DeviceId, MessageId};
     use crate::model::Author;
     use chrono::{DateTime, Duration, NaiveDate, Utc};
+    use std::collections::HashMap;
 
     fn t0() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-12-18T14:00:00Z")
@@ -119,5 +218,97 @@ mod tests {
             texts(&project_view(vec![b, a]).facts),
             ["primeiro", "segundo"]
         );
+    }
+
+    fn item(at: &str, state: HostState, closed: Option<&str>, updated_mins: i64) -> HostItem {
+        let t = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+        HostItem {
+            at: at.parse().unwrap(),
+            kind: HostItemKind::PullRequest,
+            title: "Migração".into(),
+            state,
+            url: String::new(),
+            updated_at: t0() + Duration::minutes(updated_mins),
+            closed_at: closed.map(t),
+        }
+    }
+
+    fn citing(mut c: Claim, e: EntityId) -> Claim {
+        c.entities.push(e);
+        c
+    }
+
+    #[test]
+    fn view_lists_open_items_with_their_citing_claims() {
+        let (pr12, issue3) = (EntityId::new(t0()), EntityId::new(t0()));
+        let refs = HashMap::from([
+            (pr12, "acme/site#12".parse().unwrap()),
+            (issue3, "acme/api-de-notas#3".parse().unwrap()),
+        ]);
+        let a = citing(claim(ClaimKind::Task, "Revisar a ação", 2, None), pr12);
+        let b = citing(
+            claim(ClaimKind::Fact, "A migração não é só isso", 1, None),
+            pr12,
+        );
+        let other = claim(ClaimKind::Idea, "Sem citação", 3, None);
+        let open = vec![
+            item("acme/api-de-notas#3", HostState::Open, None, 1),
+            item("acme/site#12", HostState::Open, None, 5),
+            item("acme/site#9", HostState::Open, None, 5),
+        ];
+        let v = with_host(project_view(vec![a, b, other]), open, &refs, &[]);
+        let shown: Vec<(String, Vec<&str>)> = v
+            .host_items
+            .iter()
+            .map(|h| (h.item.at.to_string(), texts(&h.citing)))
+            .collect();
+        // Do atualizado por último para o primeiro; empate, número maior antes.
+        assert_eq!(
+            shown,
+            [
+                (
+                    "acme/site#12".into(),
+                    vec!["Revisar a ação", "A migração não é só isso"]
+                ),
+                ("acme/site#9".into(), vec![]),
+                ("acme/api-de-notas#3".into(), vec![]),
+            ]
+        );
+        assert!(v.stale.is_empty());
+    }
+
+    #[test]
+    fn stale_only_when_closed_after_the_item() {
+        let pr = EntityId::new(t0());
+        let refs = HashMap::from([(pr, "acme/site#12".parse().unwrap())]);
+        // Item das 14h citando a #12.
+        let c = citing(claim(ClaimKind::Decision, "Banco: SQLite", 0, None), pr);
+        let stale_with = |cached: HostItem| {
+            with_host(project_view(vec![c.clone()]), vec![], &refs, &[cached]).stale
+        };
+        let late = item(
+            "acme/site#12",
+            HostState::Closed,
+            Some("2026-12-18T15:00:00Z"),
+            60,
+        );
+        assert_eq!(stale_with(late.clone()), [(c.id, late)]);
+        let early = item(
+            "acme/site#12",
+            HostState::Merged,
+            Some("2026-12-18T13:00:00Z"),
+            0,
+        );
+        assert!(stale_with(early).is_empty());
+        let reopened = item("acme/site#12", HostState::Open, None, 90);
+        assert!(stale_with(reopened).is_empty());
+        // Item do cache que nenhum item vigente cita não conta.
+        let other = item(
+            "acme/site#13",
+            HostState::Closed,
+            Some("2026-12-18T15:00:00Z"),
+            60,
+        );
+        assert!(stale_with(other).is_empty());
     }
 }

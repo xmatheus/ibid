@@ -3,7 +3,7 @@
 
 use ibid_core::ids::DeviceId;
 use ibid_core::model::{EntityKind, MessageState};
-use ibid_core::ports::{Clock, Store, StoreError};
+use ibid_core::ports::{Clock, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::testing::{FakeStructurer, FixedClock, MemStore};
 use ibid_core::usecases::{
@@ -21,7 +21,7 @@ fn texts(v: &[ibid_core::model::Claim]) -> Vec<&str> {
     v.iter().map(|c| c.text.as_str()).collect()
 }
 
-fn scenario<S: Store>(s: &S) {
+fn scenario<S: Store + Repos>(s: &S) {
     block_on(async {
         let clock = FixedClock::at("2026-12-18T14:00:00Z");
         let model = FakeStructurer::replying(vec![Ok(POSTGRES), Ok(ASKS), Ok(COMPLETED)]);
