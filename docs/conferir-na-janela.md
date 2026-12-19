@@ -2,12 +2,20 @@
 
 O que os testes sem janela não mostram. Leva uns 15 minutos.
 
+> A janela de verdade chama o `claude` e o `gh` de verdade. Organizar uma nota é uma chamada real ao modelo, na sua assinatura. O ibid só lê o GitHub.
+
 ## Antes de começar
 
 Abra o ibid com um banco descartável, para não tocar nas suas notas:
 
 ```
-IBID_DB=/tmp/ibid-conferir/notas.db cargo run -p ibid-ui
+mkdir -p /tmp/ibid-conferir && IBID_DB=/tmp/ibid-conferir/notas.db cargo run -p ibid-ui
+```
+
+Todo comando `ibid` deste roteiro leva o mesmo `IBID_DB=/tmp/ibid-conferir/notas.db`: sem ele, o comando grava nas suas notas de verdade. Para escolher o modelo deste banco:
+
+```
+IBID_DB=/tmp/ibid-conferir/notas.db cargo run -q -p ibid-cli -- config provider claude
 ```
 
 Para recomeçar do zero, apague `/tmp/ibid-conferir`.
@@ -43,8 +51,8 @@ Para recomeçar do zero, apague `/tmp/ibid-conferir`.
    - Deve acontecer: a janela troca de tema junto, sem reabrir.
 
 8. **Ctrl Z**
-   - Faça: escreva algo no campo e aperte Ctrl Z; depois, com o campo vazio, aperte Ctrl Z de novo.
-   - Deve acontecer: o primeiro desfaz só o que foi escrito; o segundo desfaz a mensagem mais nova («Desfeita às …», com «Refazer»).
+   - Faça: escreva algo no campo e aperte Ctrl Z até o campo esvaziar; aperte Ctrl Z mais uma vez. Depois escreva uma nota com algo a organizar (por exemplo «revisar a migração do importador amanhã»), aperte Enter, espere ela ser organizada e, sem tocar no campo, aperte Ctrl Z.
+   - Deve acontecer: enquanto o campo tem texto ou o que desfazer da escrita, o Ctrl Z é dele: desfaz o que foi escrito e nunca uma nota, nem com o campo já vazio. Enviar limpa o campo e o histórico dele; o Ctrl Z seguinte desfaz a nota organizada mais nova («Desfeita às …», com «Refazer»), e Ctrl Shift Z refaz.
 
 9. **Fechar enquanto guarda**
    - Faça: escreva uma nota, aperte Enter e feche a janela logo em seguida.
@@ -55,5 +63,11 @@ Para recomeçar do zero, apague `/tmp/ibid-conferir`.
     - Deve acontecer: a barra lateral some e aparece a faixa de cima com um botão. O botão abre a barra por cima do chat; Esc, um clique fora ou escolher Chat a fecham. Alargar a janela com ela aberta também fecha. A janela não fica menor que 720×480.
 
 11. **Primeira leitura do GitHub**
-    - Faça: com o `gh` logado e um repositório ligado a um projeto (`ibid github link …`), abra o ibid.
+    - Faça: com o `gh` logado, ligue um repositório seu a um projeto deste banco e abra o ibid:
+
+      ```
+      IBID_DB=/tmp/ibid-conferir/notas.db cargo run -q -p ibid-cli -- github import dono/repo
+      mkdir -p /tmp/ibid-conferir && IBID_DB=/tmp/ibid-conferir/notas.db cargo run -p ibid-ui
+      ```
+
     - Deve acontecer: o rodapé da barra lateral mostra «Lendo issues e PRs do GitHub» e depois «Issues e PRs lidos agora»; no campo, `#` lista as issues abertas. O ibid só lê: nada muda no GitHub.
