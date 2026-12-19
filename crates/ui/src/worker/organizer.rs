@@ -22,9 +22,6 @@ use super::host::Health;
 use super::{Backend, Event, JobError, Poke, RETRY_SCAN, Report, Running, take};
 use crate::health::{Plan, Poked, give_up, keep_draining, plan, recovered};
 
-/// A thread de organizar: a cada aviso, procura o modelo se ainda não achou, decide (`plan`) o
-/// que vai ao modelo e organiza a fila até ela acabar ou o modelo cair. Um erro do banco para a
-/// volta; o próximo aviso (um trabalho ou o pedido de 60 s) começa outra.
 /// O que a thread de organizar divide com as outras.
 pub(super) struct Lanes<'a> {
     pub(super) turn: &'a Mutex<()>,
@@ -36,6 +33,9 @@ pub(super) struct Lanes<'a> {
     pub(super) closing: &'a AtomicBool,
 }
 
+/// A thread de organizar: a cada aviso, procura o modelo se ainda não achou, decide (`plan`) o
+/// que vai ao modelo e organiza a fila até ela acabar ou o modelo cair. Um erro do banco para a
+/// volta; o próximo aviso (um trabalho ou o pedido de 60 s) começa outra.
 pub(super) fn organizer<D: Backend>(
     deps: &D,
     report: &Report,
