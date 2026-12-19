@@ -982,6 +982,87 @@ fn items_of_one_note_replacing_the_same_item_do_not_block_redoing_the_note() {
     assert!(matches!(st(&store, &pg), Standing::SupersededBy(_)));
 }
 
+/// Uma nota com a tarefa T e o item X que a substitui (ou conclui) dentro da própria nota:
+/// (T, X).
+fn in_note(store: &MemStore, clock: &FixedClock, kind: RelationKind) -> (Claim, Claim) {
+    let n = notas(store);
+    clock.advance(60);
+    let now = clock.now();
+    let m = Message {
+        id: MessageId::new(now),
+        device: store.device(),
+        text: "Revisar a migração; revisar também a ação".into(),
+        sent_at: now,
+        attachments: vec![],
+    };
+    block_on(store.add_message(&m, &[])).unwrap();
+    let claim = |kind, text: &str| Claim {
+        id: ClaimId::new(now),
+        device: store.device(),
+        message: m.id,
+        kind,
+        text: text.into(),
+        entities: vec![n],
+        created_at: now,
+        due: None,
+        author: fake_author(),
+        pending_on: None,
+    };
+    let t = claim(ClaimKind::Task, "Revisar a migração");
+    let x = match kind {
+        RelationKind::Concludes => claim(ClaimKind::Fact, "A migração foi revisada"),
+        _ => claim(ClaimKind::Task, "Revisar a migração e a ação"),
+    };
+    block_on(store.commit_batch(&StructureBatch {
+        message: m.id,
+        claims: vec![t.clone(), x.clone()],
+        new_entities: vec![],
+        relations: vec![Relation {
+            id: RelationId::new(now),
+            kind,
+            from: x.id,
+            to: t.id,
+            message: m.id,
+            created_at: now,
+        }],
+        question: None,
+        retractions: vec![],
+        answers: None,
+        next: MessageState::Structured,
+        at: now,
+    }))
+    .unwrap();
+    (t, x)
+}
+
+#[test]
+fn restoring_an_item_is_blocked_by_the_moved_copy_of_what_it_replaced_in_its_note() {
+    use crate::usecases::UndoError;
+    for kind in [RelationKind::Supersedes, RelationKind::Concludes] {
+        let (store, clock) = setup();
+        let n = notas(&store);
+        let api = block_on(create_project(&store, &clock, "api")).unwrap();
+        let (t, x) = in_note(&store, &clock, kind);
+        clock.advance(60);
+        block_on(retract_item(&store, &clock, x.id)).unwrap();
+        clock.advance(60);
+        let c = block_on(move_claim(&store, &clock, t.id, n, api)).unwrap();
+        clock.advance(60);
+        assert_eq!(
+            block_on(restore_item(&store, &clock, x.id)),
+            Err(ItemError::Blocked { by: c }),
+            "{kind:?}"
+        );
+        assert_eq!(
+            block_on(redo_message(&store, &clock, x.message)),
+            Err(UndoError::Blocked { by: c }),
+            "{kind:?}"
+        );
+        assert_eq!(st(&store, &x), Standing::Retracted);
+        assert_eq!(st(&store, &t), Standing::SupersededBy(c));
+    }
+}
+
 /// Um passo da busca: mover o item `i` para o projeto `p`, uma ação do painel no item `i`,
 /// desfazer ou refazer a nota.
 #[derive(Debug, Clone, Copy)]
@@ -992,27 +1073,45 @@ enum Step {
     Redo,
 }
 
+/// De onde a busca parte: uma tarefa só, ou uma nota com T e X, X substituindo T.
+#[derive(Debug, Clone, Copy)]
+enum Start {
+    OneTask,
+    InNote,
+}
+
 struct World {
+    start: Start,
     store: MemStore,
     clock: FixedClock,
-    /// O item da nota e as cópias, na ordem em que foram criados.
+    /// Os itens da nota e as cópias, na ordem em que foram criados.
     ids: Vec<ClaimId>,
     projects: [EntityId; 2],
     message: MessageId,
 }
 
-fn play(path: &[Step]) -> World {
+fn play(start: Start, path: &[Step]) -> World {
     let (store, clock) = setup();
     let n = notas(&store);
     let api = block_on(create_project(&store, &clock, "api")).unwrap();
     let web = block_on(create_project(&store, &clock, "web")).unwrap();
-    let t = task(&store, &clock, "Revisar a migração", &[n]);
+    let (ids, message) = match start {
+        Start::OneTask => {
+            let t = task(&store, &clock, "Revisar a migração", &[n]);
+            (vec![t.id], t.message)
+        }
+        Start::InNote => {
+            let (t, x) = in_note(&store, &clock, RelationKind::Supersedes);
+            (vec![t.id, x.id], t.message)
+        }
+    };
     let mut w = World {
+        start,
         store,
         clock,
-        ids: vec![t.id],
+        ids,
         projects: [api, web],
-        message: t.message,
+        message,
     };
     for s in path {
         apply(&mut w, *s).unwrap_or_else(|e| panic!("{path:?}: {e}"));
@@ -1080,20 +1179,38 @@ fn accepted(w: &World) -> Vec<Step> {
     out
 }
 
-/// Um item só em vigor na linhagem (o item e as cópias), nenhum item substituído ou concluído
-/// por dois, e o painel oferece exatamente o que o core aceita.
+/// Um item só em vigor por linhagem (um item e as cópias dele), nenhum item substituído ou
+/// concluído por dois, e o painel oferece exatamente o que o core aceita.
 fn check(w: &World, path: &[Step]) {
     use ItemAction::*;
     let claims = claims_of(w);
     let sts = block_on(standings(&w.store, &claims)).unwrap();
     let in_effect = |id: &ClaimId| matches!(sts[id], Standing::Current | Standing::ConcludedBy(_));
-    assert!(
-        w.ids.iter().filter(|id| in_effect(id)).count() <= 1,
-        "{path:?}: dois em vigor: {sts:?}"
-    );
     let rs = block_on(w.store.retractions()).unwrap();
     let active = crate::state::active_retractions(&rs);
     let rels = block_on(w.store.relations_touching(&w.ids)).unwrap();
+    let claim = |id: ClaimId| claims.iter().find(|c| c.id == id).unwrap();
+    // A linhagem de um item: o original de onde as mudanças saíram.
+    let origin = |mut id: ClaimId| {
+        while let Some(r) = rels.iter().find(|r| {
+            r.from == id
+                && r.kind == RelationKind::Supersedes
+                && crate::item_page::is_move(claim(r.from), claim(r.to))
+        }) {
+            id = r.to;
+        }
+        id
+    };
+    for root in w.ids.iter().map(|id| origin(*id)) {
+        assert!(
+            w.ids
+                .iter()
+                .filter(|id| origin(**id) == root && in_effect(id))
+                .count()
+                <= 1,
+            "{path:?}: dois em vigor: {sts:?}"
+        );
+    }
     for id in &w.ids {
         let live = rels
             .iter()
@@ -1127,7 +1244,7 @@ fn explore(path: &mut Vec<Step>, w: &World, depth: usize, visited: &mut usize) {
         return;
     }
     for s in accepted(w) {
-        let mut next = play(path);
+        let mut next = play(w.start, path);
         let before = footprint(&next);
         apply(&mut next, s).unwrap_or_else(|e| panic!("{path:?} + {s:?}: aceito, mas {e}"));
         assert!(
@@ -1143,6 +1260,22 @@ fn explore(path: &mut Vec<Step>, w: &World, depth: usize, visited: &mut usize) {
 #[test]
 fn no_five_steps_leave_a_task_in_effect_twice() {
     let mut visited = 0;
-    explore(&mut Vec::new(), &play(&[]), 5, &mut visited);
+    explore(&mut Vec::new(), &play(Start::OneTask, &[]), 5, &mut visited);
     assert!(visited > 1000, "{visited} estados");
 }
+
+#[test]
+fn no_steps_leave_an_item_of_a_note_in_effect_twice() {
+    let mut visited = 0;
+    explore(
+        &mut Vec::new(),
+        &play(Start::InNote, &[]),
+        DEPTH_IN_NOTE,
+        &mut visited,
+    );
+    assert!(visited > 1000, "{visited} estados");
+}
+
+/// Dois itens já dão mais caminhos que a tarefa só: quatro passos cabem no tempo da suíte e
+/// alcançam o caso de três (desfazer X, mover T, refazer X).
+const DEPTH_IN_NOTE: usize = 4;

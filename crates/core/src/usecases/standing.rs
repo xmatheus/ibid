@@ -35,7 +35,8 @@ pub(crate) async fn standings<S: Store>(
 ///
 /// Invariante: numa linhagem, um item só em vigor. Nenhum item fica substituído ou concluído
 /// por dois de notas diferentes (itens da mesma nota já valeram juntos e não se bloqueiam; a
-/// conclusão à mão conta como de outra nota), e de um item movido e suas cópias só um fica em vigor.
+/// conclusão à mão e a cópia movida contam como de outra nota), e de um item movido e suas
+/// cópias só um fica em vigor.
 /// Só conta o que a volta muda: relações que passam a valer e itens que voltam a vigorar.
 pub(crate) async fn restore_conflict<S: Store>(
     store: &S,
@@ -95,8 +96,13 @@ pub(crate) async fn restore_conflict<S: Store>(
         standing(&claims, &rels, &after),
     );
     let (live0, live1) = (live(&rels, &before, &st0), live(&rels, &after, &st1));
-    let together =
-        |a: &Relation, b: &Relation| a.from != a.to && b.from != b.to && a.message == b.message;
+    let together = |a: &Relation, b: &Relation| {
+        a.from != a.to
+            && b.from != b.to
+            && a.message == b.message
+            && !is_lineage(a, &pool)
+            && !is_lineage(b, &pool)
+    };
     for r in rels
         .iter()
         .filter(|r| live1.contains(&r.id) && !live0.contains(&r.id))
