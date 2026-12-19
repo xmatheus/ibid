@@ -1,8 +1,8 @@
 //! Desfazer e refazer o que uma mensagem produziu.
 
-use super::standings;
+use super::{restore_conflict, standings};
 use crate::ids::{ClaimId, MessageId, QuestionId, RetractionId};
-use crate::model::{Author, Claim, Relation, RelationKind, Retraction, RetractionTarget};
+use crate::model::{Author, Claim, Relation, Retraction, RetractionTarget};
 use crate::ports::{Clock, Store, StoreError};
 use crate::state::{Standing, active_retractions};
 use chrono::{DateTime, Utc};
@@ -154,29 +154,6 @@ pub(crate) async fn redo_plan<S: Store>(
             RetractionTarget::Retraction(_) => false,
         })
         .collect();
-    // Refazer devolveria a relação a um item que outro item (não o de onde ela sai) já
-    // substituiu ou concluiu, como `restore_item`.
-    let mut pairs: Vec<(ClaimId, Claim)> = Vec::new();
-    for r in &restored {
-        if let RetractionTarget::Relation(rid) = r.target
-            && let Some(rel) = g.relations.iter().find(|x| x.id == rid)
-            // "Relaciona" não disputa o lugar de ninguém: só substituir e concluir bloqueiam.
-            && rel.kind != RelationKind::Relates
-            && rel.from != rel.to
-            && let Some(c) = store.claim(rel.to).await?
-        {
-            pairs.push((rel.from, c));
-        }
-    }
-    let targets: Vec<Claim> = pairs.iter().map(|(_, c)| c.clone()).collect();
-    let tst = standings(store, &targets).await?;
-    for (from, t) in &pairs {
-        if let Some(Standing::SupersededBy(by) | Standing::ConcludedBy(by)) = tst.get(&t.id)
-            && by != from
-        {
-            return Err(UndoError::Blocked { by: *by });
-        }
-    }
     let rs: Vec<Retraction> = restored
         .into_iter()
         .map(|r| Retraction {
@@ -188,6 +165,10 @@ pub(crate) async fn redo_plan<S: Store>(
         .collect();
     if rs.is_empty() {
         return Err(UndoError::NothingToUndo);
+    }
+    // Como `restore_item`: julgado pelo estado depois da volta.
+    if let Some(by) = restore_conflict(store, &rs).await? {
+        return Err(UndoError::Blocked { by });
     }
     Ok(rs)
 }

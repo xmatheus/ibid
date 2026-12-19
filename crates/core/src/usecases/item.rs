@@ -2,7 +2,7 @@
 //! refazer. Cada ação tem a verificação (`*_plan`, não grava) e a gravação; o painel oferece uma
 //! ação só se a verificação aceita.
 
-use super::standings;
+use super::{restore_conflict, standings};
 use crate::ids::{ClaimId, RelationId, RetractionId};
 use crate::item_page::is_move;
 use crate::model::{
@@ -181,8 +181,8 @@ pub(crate) async fn retract_plan<S: Store>(
 }
 
 /// Retrata as retratações em vigor sobre o item e, das relações que saem dele, as gravadas junto
-/// (por `retract_item` ou `undo_message`). Bloqueado como `redo_message`: se outro item já
-/// substituiu ou concluiu o que uma dessas relações substituía ou concluía.
+/// (por `retract_item` ou `undo_message`). Bloqueado como `redo_message`, por
+/// `restore_conflict`: se depois da volta a linhagem teria dois itens em vigor.
 pub async fn restore_item<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -216,22 +216,16 @@ pub(crate) async fn restore_plan<S: Store>(
             .copied()
             .filter(|r| r.target == RetractionTarget::Relation(rel.id) && when.contains(&r.at))
             .collect();
-        if together.is_empty() {
-            continue;
-        }
-        if rel.kind != RelationKind::Relates
-            && rel.to != id
-            && let Some(Standing::SupersededBy(by) | Standing::ConcludedBy(by)) = g.st.get(&rel.to)
-            && *by != id
-        {
-            return Err(ItemError::Blocked { by: *by });
-        }
         restored.extend(together);
     }
     let targets = restored
         .into_iter()
         .map(|r| RetractionTarget::Retraction(r.id));
-    Ok(retractions(targets, at))
+    let rs = retractions(targets, at);
+    if let Some(by) = restore_conflict(store, &rs).await? {
+        return Err(ItemError::Blocked { by });
+    }
+    Ok(rs)
 }
 
 fn retractions(
