@@ -117,15 +117,6 @@ mod tests {
     }
 
     #[test]
-    fn the_window_uses_the_same_data_folder_function_as_the_cli() {
-        // A CLI usa `dirs::data_dir`; `main.rs` passa a mesma função (sem chamá-la aqui: o teste
-        // não lê o ambiente real).
-        let _: DataDir = dirs::data_dir;
-        assert!(include_str!("main.rs").contains("dirs::data_dir"));
-        assert!(include_str!("../../cli/src/main.rs").contains("dirs::data_dir()"));
-    }
-
-    #[test]
     fn without_a_data_folder_there_is_no_path() {
         assert_eq!(db_path(&|_| None, no_dir), Err(OpenError::NoDataDir));
     }

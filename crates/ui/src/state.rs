@@ -41,6 +41,8 @@ pub struct Chat {
     pub far_from_bottom: bool,
     /// Chegou ao topo e pediu as mensagens anteriores; quem as busca é o trabalhador (etapa 6).
     pub loading_older: bool,
+    /// O programa que organiza (`claude`…), quando se sabe: nomeia a falta de resposta.
+    pub provider: Option<String>,
 }
 
 impl Default for Chat {
@@ -58,6 +60,7 @@ impl Default for Chat {
             tz: FixedOffset::east_opt(0).expect("UTC"),
             far_from_bottom: false,
             loading_older: false,
+            provider: None,
         }
     }
 }

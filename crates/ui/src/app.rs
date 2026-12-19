@@ -22,19 +22,30 @@ type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = &[
     ("vazio", vazio),
     ("banco-nao-abre", banco_nao_abre),
+    #[cfg(any(test, feature = "scenes"))]
     ("padrao", padrao),
+    #[cfg(any(test, feature = "scenes"))]
     ("estados", estados),
 ];
 
-/// Parte do board 07: substituída, texto longo cortado e 12 itens.
+#[cfg(any(test, feature = "scenes"))]
+/// Parte do board 07: texto longo cortado, os 12 itens abertos com 3 e a substituída.
 fn estados(s: &mut State) {
-    s.screen = Screen::Chat(crate::sample::sheet_07().chat());
+    let mut chat = crate::sample::sheet_07().chat();
+    let ata = chat
+        .cards
+        .iter()
+        .find(|c| c.lines.len() == 12)
+        .map(|c| c.message.id);
+    chat.expanded.extend(ata);
+    s.screen = Screen::Chat(chat);
 }
 
 fn vazio(s: &mut State) {
     s.screen = Screen::Chat(Chat::default());
 }
 
+#[cfg(any(test, feature = "scenes"))]
 /// Board 01, das notas de exemplo em memória.
 fn padrao(s: &mut State) {
     s.screen = Screen::Chat(crate::sample::board_01().chat());

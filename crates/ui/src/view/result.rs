@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use ibid_core::card::{Card, CardLine};
 use ibid_core::model::{Author, Claim, INBOX_NAME};
 use ibid_core::state::Standing;
-use rune::{El, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 
 use super::message::with_chat;
 use super::parts::{Tag, chip, link, strong, tag};
@@ -81,8 +81,11 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
     foot = foot.child(el().grow(1.0));
     if !all {
         foot = foot.child(
-            link(t, &k("more"), tr.show_more(card.lines.len() - FIRST_ITEMS))
-                .on_press(move |s: &mut State| with_chat(s, |c| c.all_items.insert(id))),
+            link(t, &k("more"), tr.show_more(card.lines.len() - FIRST_ITEMS)).on_press(
+                move |s: &mut State| {
+                    with_chat(s, |c| c.all_items.insert(id));
+                },
+            ),
         );
     }
     result.child(foot)
@@ -114,7 +117,15 @@ fn claim(
     if !line.concludes.is_empty() {
         meta.push(tr.concludes(&dated(&line.concludes), days.today));
     }
-    let head = row()
+    // Num cartão antigo aberto, o item que já não vale leva a etiqueta quieta do seu estado.
+    let date_of = |c: &Option<Claim>| c.as_ref().map(|c| days.day(c)).unwrap_or(days.today);
+    let state = match line.standing {
+        Standing::SupersededBy(_) => Some(tr.superseded_on(date_of(&line.replaced_by), days.today)),
+        Standing::ConcludedBy(_) => Some(tr.concluded_on(date_of(&line.concluded_by), days.today)),
+        Standing::Retracted => Some(tr.undone().to_owned()),
+        Standing::Current | Standing::Pending(_) => None,
+    };
+    let mut head = row()
         .items_baseline()
         .gap(space::S8)
         .child(
@@ -132,6 +143,10 @@ fn claim(
                 .min_w(0.0)
                 .wrap(),
         );
+    let quiet = state.is_some();
+    if let Some(label) = state {
+        head = head.child(tag(t, Tag::Neutral, &part("state"), label));
+    }
     let mut item = col()
         .key(part("claim"))
         .py(space::S8)
@@ -145,7 +160,7 @@ fn claim(
             text(line.claim.text.clone())
                 .key(part("what"))
                 .font(type_::SMALL)
-                .color(t.text)
+                .color(if quiet { t.text_muted } else { t.text })
                 .wrap()
                 .mt(space::S4),
         )
@@ -255,18 +270,23 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
         _ => None,
     });
     if let Some(new) = replaced {
-        line = line.child(tag(
-            t,
-            Tag::Neutral,
-            &k("superseded"),
-            tr.superseded_on(days.day(new), days.today),
-        ));
+        let (msg, when) = (new.message, tr.superseded_on(days.day(new), days.today));
+        // Board 07: a substituída leva à nova, aberta e à vista.
+        return line
+            .child(tag(t, Tag::Neutral, &k("superseded"), when))
+            .child(link(t, &k("open"), tr.open_new().into()).on_press(
+                move |s: &mut State, tx: &mut Tx| {
+                    with_chat(s, |c| c.expanded.insert(msg));
+                    tx.keep_on_screen(format!("msg-{}", msg.0));
+                },
+            ));
     }
     if !card.lines.is_empty() {
-        line = line.child(
-            link(t, &k("open"), tr.open_result().into())
-                .on_press(move |s: &mut State| with_chat(s, |c| c.expanded.insert(id))),
-        );
+        line = line.child(link(t, &k("open"), tr.open_result().into()).on_press(
+            move |s: &mut State| {
+                with_chat(s, |c| c.expanded.insert(id));
+            },
+        ));
     }
     line
 }

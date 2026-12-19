@@ -10,6 +10,7 @@ pub mod project_view;
 pub mod prompt;
 pub mod response;
 pub mod state;
+pub mod tags;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod usecases;

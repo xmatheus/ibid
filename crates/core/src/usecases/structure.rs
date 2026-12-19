@@ -11,6 +11,7 @@ use crate::ports::{Clock, Repos, Resolution, Store, StoreError, Structurer, Stru
 use crate::prompt::{DEFAULT_GUIDANCE, PromptInput, build_prompt};
 use crate::response::{Draft, Known, ResponseError, parse_response};
 use crate::state::Standing;
+use crate::tags::{TagKind, tag_spans};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
@@ -376,49 +377,16 @@ pub(super) enum ItemTag {
     Bare(u64),
 }
 
-/// `dono/repo#12` (no início do texto ou depois de algo que não é letra nem dígito) e `#12`
-/// sozinho. Endereços da web (`…/issues/12`) não são lidos, nem `-#12` (o `-` cola no que vem
-/// antes e não forma repositório). Um `#N` em prosa comum ("#1 prioridade") vale como número de
-/// issue quando a nota marca um projeto só com um repositório só ligado.
+/// `dono/repo#12` e `#12` sozinho, como `tag_spans` os acha.
 pub(super) fn item_tags(text: &str) -> Vec<ItemTag> {
-    let repo_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
-    let mut out = Vec::new();
-    for (at, _) in text.match_indices('#') {
-        let after = &text[at + 1..];
-        let end = after
-            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-')))
-            .unwrap_or(after.len());
-        let number = after[..end].trim_end_matches(['.', '-']);
-        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let before = &text[..at];
-        let start = before
-            .char_indices()
-            .rev()
-            .find(|(_, c)| !repo_char(*c))
-            .map_or(0, |(i, c)| i + c.len_utf8());
-        if before[..start]
-            .chars()
-            .next_back()
-            .is_some_and(char::is_alphanumeric)
-        {
-            continue;
-        }
-        let tag = if start == at {
-            Some(number)
-                .filter(|n| !n.starts_with('0'))
-                .and_then(|n| n.parse().ok())
-                .map(ItemTag::Bare)
-        } else {
-            format!("{}#{number}", &before[start..])
-                .parse()
-                .ok()
-                .map(ItemTag::Full)
-        };
-        out.extend(tag);
-    }
-    out
+    tag_spans(text)
+        .into_iter()
+        .filter_map(|(r, kind)| match kind {
+            TagKind::Item => text[r].parse().ok().map(ItemTag::Full),
+            TagKind::BareItem => text[r.start + 1..r.end].parse().ok().map(ItemTag::Bare),
+            TagKind::Project | TagKind::Person => None,
+        })
+        .collect()
 }
 
 /// Os itens que a nota cita, sem repetir. `#12` vale quando a nota marca um projeto só e ele tem
@@ -486,36 +454,17 @@ async fn listed_host_items<S: Store + Repos>(
     Ok(pick_host_items(cached, mentioned, HOST_ITEM_CAP))
 }
 
-/// Marcações `#projeto` e `@pessoa`: letras, dígitos, `_`, `.`, `-`; sem `.`/`-` no fim.
-/// Só começam no início do texto ou depois de algo que não é letra nem dígito (`a@b.com` não vale);
-/// só dígitos (`#123`) ficam de fora: citam issues e PRs (ver `item_tags`).
+/// Marcações `#projeto` e `@pessoa`, como `tag_spans` as acha, com o nome sem o sinal.
 pub(super) fn tags(text: &str) -> Vec<(EntityKind, String)> {
-    let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(off) = text[from..].find(['#', '@']) {
-        let at = from + off;
-        let after = &text[at + 1..];
-        let end = after
-            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-')))
-            .unwrap_or(after.len());
-        from = at + 1 + end;
-        if text[..at]
-            .chars()
-            .next_back()
-            .is_some_and(char::is_alphanumeric)
-        {
-            continue;
-        }
-        let name = after[..end].trim_end_matches(['.', '-']);
-        if name.is_empty() || name.chars().all(char::is_numeric) {
-            continue;
-        }
-        let kind = if text[at..].starts_with('#') {
-            EntityKind::Project
-        } else {
-            EntityKind::Person
-        };
-        out.push((kind, name.to_owned()));
-    }
-    out
+    tag_spans(text)
+        .into_iter()
+        .filter_map(|(r, kind)| {
+            let kind = match kind {
+                TagKind::Project => EntityKind::Project,
+                TagKind::Person => EntityKind::Person,
+                TagKind::Item | TagKind::BareItem => return None,
+            };
+            Some((kind, text[r.start + 1..r.end].to_owned()))
+        })
+        .collect()
 }

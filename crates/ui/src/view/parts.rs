@@ -119,6 +119,8 @@ pub(crate) fn chip(t: &Theme) -> PillStyle {
         .fg(t.text)
         .radius(radius::SM)
         .pad_x(space::S4)
+        // `.chip` não tem margem: o espaço em volta é o do próprio texto.
+        .margin_x(0.0)
 }
 
 /// `.kbd` dentro de um texto corrido: só a borda, na letra do texto.

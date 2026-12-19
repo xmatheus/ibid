@@ -165,6 +165,7 @@ impl Notes {
         let mut chat = load_chat(&self.store, PAGE).expect("carregar exemplo");
         chat.now = self.clock.now();
         chat.tz = FixedOffset::east_opt(TZ_SECS).expect("fuso");
+        chat.provider = Some("claude".into());
         chat
     }
 }
@@ -370,31 +371,14 @@ pub fn board_01() -> Notes {
     n
 }
 
-/// Parte da folha de estados (board 07): uma decisão substituída depois, um log de 412 linhas
-/// cortado e a ata de 12 itens, a mais nova, aberta com 3.
+/// Parte da folha de estados (board 07): um log de 412 linhas cortado, a ata de 12 itens e, no
+/// fim, uma decisão substituída pela mais nova.
 pub fn sheet_07() -> Notes {
     let n = Notes::new();
     for p in ["notas", "infra", SITE] {
         n.project(p);
     }
     let ok = |items: &[Item], rel: &[(&str, usize, &str)]| Some(Ok(reply(items, rel, None)));
-    n.at("2026-12-02T12:30:00Z");
-    n.note(
-        "banco vai ser postgres #notas",
-        ok(&[item("decision", "Banco: Postgres", &["notas"])], &[]),
-    );
-    n.at("2026-12-03T12:30:00Z");
-    n.note(
-        "mudamos pra sqlite, postgres era exagero #notas",
-        ok(
-            &[item(
-                "decision",
-                "Banco: SQLite (Postgres era exagero)",
-                &["notas"],
-            )],
-            &[("supersedes", 0, "k1")],
-        ),
-    );
     n.at("2026-12-17T22:10:00Z");
     n.note(
         &long_log(),
@@ -409,6 +393,24 @@ pub fn sheet_07() -> Notes {
     );
     n.at("2026-12-18T13:40:00Z");
     meeting(&n);
-    n.at("2026-12-18T13:41:00Z");
+    // A substituída e a nova no fim, à vista na cena `estados`.
+    n.at("2026-12-18T14:20:00Z");
+    n.note(
+        "banco vai ser postgres #notas",
+        ok(&[item("decision", "Banco: Postgres", &["notas"])], &[]),
+    );
+    n.at("2026-12-18T15:30:00Z");
+    n.note(
+        "mudamos pra sqlite, postgres era exagero #notas",
+        ok(
+            &[item(
+                "decision",
+                "Banco: SQLite (Postgres era exagero)",
+                &["notas"],
+            )],
+            &[("supersedes", 0, "k1")],
+        ),
+    );
+    n.at("2026-12-18T15:31:00Z");
     n
 }

@@ -6,6 +6,7 @@ pub mod i18n;
 #[path = "../assets/icons.rs"]
 pub mod icons;
 pub mod load;
+#[cfg(any(test, feature = "scenes"))]
 pub mod sample;
 pub mod state;
 #[cfg(test)]

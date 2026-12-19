@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use ibid_core::card::Card;
 use ibid_core::model::MessageState;
+use ibid_core::tags::{TagKind, tag_spans};
 use rune::{El, col, row, text};
 
 use super::parts::{Tag, button_sm_disabled, chip, link, spinner, tag};
@@ -12,52 +13,22 @@ use crate::i18n::T;
 use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
 
-/// Acima disso o texto chega cortado, com "Mostrar tudo (N linhas)".
+/// Acima disso o texto chega cortado, com "Mostrar tudo (N linhas)": 12 linhas, ou o tanto de
+/// letras que 12 linhas de 80 levam (um parágrafo sem quebras também é longo).
 const CLAMP_OVER: usize = 12;
+const CLAMP_CHARS: usize = CLAMP_OVER * 80;
 /// `.msg .text.is-clamped { max-height: 72px }`: três linhas de 24.
 const CLAMP_LINES: usize = 3;
 
-/// Onde estão `#projeto`, `@pessoa` e `dono/repo#12` no texto, em bytes. As mesmas regras de
-/// nome que o core usa para ler as marcações: letras, números, `_`, `.` e `-`, sem o ponto final.
+/// Onde desenhar as marcações (`#projeto`, `@pessoa`, `dono/repo#12`), como o core as lê.
+/// `#14` sozinho fica como texto: depende do projeto. Sobrepostas, vale a primeira.
 pub(crate) fn chips(text: &str) -> Vec<Range<usize>> {
-    let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '-');
-    let repo = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
-    let mut out = Vec::new();
-    for (at, sigil) in text.match_indices(['#', '@']) {
-        let after = &text[at + 1..];
-        let end = after.find(|c: char| !word(c)).unwrap_or(after.len());
-        let name = after[..end].trim_end_matches(['.', '-']);
-        let before = &text[..at];
-        if name.is_empty() {
-            continue;
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for (r, kind) in tag_spans(text) {
+        let after_last = out.last().is_none_or(|l| r.start >= l.end);
+        if kind != TagKind::BareItem && after_last {
+            out.push(r);
         }
-        if name.bytes().all(|b| b.is_ascii_digit()) {
-            // Só `dono/repo#12`; `#14` sozinho depende do projeto e fica como texto.
-            let start = before
-                .char_indices()
-                .rev()
-                .find(|(_, c)| !repo(*c))
-                .map_or(0, |(i, c)| i + c.len_utf8());
-            let owner = &before[start..];
-            let free = !before[..start]
-                .chars()
-                .next_back()
-                .is_some_and(char::is_alphanumeric);
-            let full = owner.split('/').filter(|p| !p.is_empty()).count() == 2
-                && owner.matches('/').count() == 1;
-            if sigil == "#" && free && full {
-                out.push(start..at + 1 + name.len());
-            }
-            continue;
-        }
-        if before
-            .chars()
-            .next_back()
-            .is_some_and(char::is_alphanumeric)
-        {
-            continue;
-        }
-        out.push(at..at + 1 + name.len());
     }
     out
 }
@@ -73,7 +44,8 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
         .w(size::TIME);
     let full = &card.message.text;
     let lines = full.lines().count();
-    let clamped = lines > CLAMP_OVER && !chat.full_text.contains(&id);
+    let long = lines > CLAMP_OVER || full.chars().count() > CLAMP_CHARS;
+    let clamped = long && !chat.full_text.contains(&id);
     let shown = if clamped {
         full.lines()
             .take(CLAMP_LINES)
@@ -95,12 +67,11 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     }
     let mut body = col().grow(1.0).min_w(0.0).child(message);
     if clamped {
-        body = body.child(
-            row().mt(space::S8).child(
-                link(t, &k("show-all"), tr.show_all(lines))
-                    .on_press(move |s: &mut State| with_chat(s, |c| c.full_text.insert(id))),
-            ),
-        );
+        body = body.child(row().mt(space::S8).child(
+            link(t, &k("show-all"), tr.show_all(lines)).on_press(move |s: &mut State| {
+                with_chat(s, |c| c.full_text.insert(id));
+            }),
+        ));
     }
     body = body.child(outcome(chat, card, open, t, tr));
     row()
@@ -130,7 +101,10 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
             .child(small(k("waiting"), tr.organizing().into())),
         (MessageState::Unstructured(why), _) => status()
             .child(tag(t, Tag::Danger, &k("failed"), tr.not_organized().into()))
-            .child(small(k("reason"), tr.failure(*why).into()))
+            .child(small(
+                k("reason"),
+                tr.failure(*why, chat.provider.as_deref()),
+            ))
             // Tentar de novo de verdade chega com o trabalhador (etapa 6).
             .child(button_sm_disabled(t, &k("retry"), tr.try_again())),
         (MessageState::AwaitingAnswer, Some(q)) => {
@@ -173,15 +147,17 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
                         )),
                 )
         }
-        _ if open => result::card(chat, card, t, tr),
+        // Sem itens (nada a guardar, ou desfeita) não há cartão a abrir: só a linha compacta.
+        _ if open && !card.lines.is_empty() => result::card(chat, card, t, tr),
         _ => result::compact(chat, card, t, tr),
     }
 }
 
 /// Muda o chat, se a tela é o chat.
-pub(crate) fn with_chat<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) {
-    if let crate::state::Screen::Chat(c) = &mut s.screen {
-        f(c);
+pub(crate) fn with_chat<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) -> Option<R> {
+    match &mut s.screen {
+        crate::state::Screen::Chat(c) => Some(f(c)),
+        _ => None,
     }
 }
 
@@ -210,12 +186,18 @@ mod tests {
     }
 
     #[test]
-    fn what_is_not_a_tag_stays_text() {
-        assert!(
-            shown("e#1 a@b.com issue #14 # @ #12").is_empty(),
-            "{:?}",
-            shown("e#1 a@b.com issue #14 # @ #12")
-        );
+    fn what_the_core_does_not_read_as_a_tag_stays_text() {
+        for text in [
+            "e#1 a@b.com issue #14 # @ #12",
+            "acme/site#012",
+            "./site#12",
+            "acme/site#99999999999999999999999",
+            "#٣٤",
+        ] {
+            assert!(shown(text).is_empty(), "{text}: {:?}", shown(text));
+        }
         assert_eq!(shown("fim de frase #notas."), ["#notas"]);
+        // Duas marcações que se sobrepõem: fica a primeira.
+        assert_eq!(shown("#a/b#12"), ["#a"]);
     }
 }

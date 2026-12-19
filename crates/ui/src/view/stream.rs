@@ -149,6 +149,25 @@ mod tests {
             .collect()
     }
 
+    /// Um traço fino que começa com o texto de `k` e passa por cima das letras: o risco.
+    fn struck(rt: &rune::Runtime<crate::state::State>, k: &str) -> bool {
+        let [x, y, _, h] = rt.presented(k).unwrap().0;
+        rt.instances().iter().any(|i| {
+            let [ix, iy, iw, ih] = i.rect;
+            ih <= 3.0 && iw > 40.0 && (ix - x).abs() < 2.0 && iy > y && iy + ih < y + h
+        })
+    }
+
+    /// A mensagem com esse texto.
+    fn id_of(chat: &crate::state::Chat, text: &str) -> MessageId {
+        chat.cards
+            .iter()
+            .find(|c| c.message.text == text)
+            .unwrap_or_else(|| panic!("sem a nota «{text}»"))
+            .message
+            .id
+    }
+
     fn top(rt: &rune::Runtime<crate::state::State>, k: &str) -> f32 {
         rt.presented(k)
             .unwrap_or_else(|| panic!("sem «{k}» na tela"))
@@ -180,7 +199,7 @@ mod tests {
         assert_eq!(text_of(&rt, &key("failed", ids[1])), "Não organizada");
         assert_eq!(
             text_of(&rt, &key("reason", ids[1])),
-            "o modelo não está disponível"
+            "sem resposta do Claude Code"
         );
         assert_eq!(text_of(&rt, &key("retry", ids[1])), "Tentar de novo");
         assert!(el(&rt, &key("retry", ids[1])).disabled);
@@ -232,8 +251,18 @@ mod tests {
             "em notas · João · até sex 25/12"
         );
         assert_eq!(text_of(&rt, &r("what", 1)), "Rever a migração para SQLite");
-        assert_eq!(text_of(&rt, &key("via", ids[3])), "sonnet via Claude Code");
+        assert_eq!(text_of(&rt, &key("via", ids[3])), "Sonnet via Claude Code");
         assert!(top(&rt, &r("add", 0)) > top(&rt, &r("rem", 0)));
+        // O antigo riscado sobre o vermelho; o novo, sem risco, sobre o verde.
+        let light = crate::theme::theme(false);
+        let rem = format!("{}-text", r("rem", 0));
+        let add = format!("{}-text", r("add", 0));
+        assert_eq!(el(&rt, &r("rem", 0)).fill.hex(), light.removed_bg.hex());
+        assert_eq!(el(&rt, &r("add", 0)).fill.hex(), light.added_bg.hex());
+        assert!(struck(&rt, &rem), "o antigo riscado");
+        assert!(!struck(&rt, &add), "o novo sem risco");
+        // `.chip` sem margem a mais: a nota das 14h02 cabe numa linha a 1280.
+        assert_eq!(rt.presented(&key("text", ids[3])).unwrap().0[3], 24.0);
 
         // 14h03: esperando, com o anel girando.
         assert_eq!(text_of(&rt, &key("waiting", ids[4])), "Organizando");
@@ -246,6 +275,7 @@ mod tests {
     fn the_stream_speaks_english_with_24_hour_times() {
         let notes = board_01();
         let ids = last_five(&notes);
+        let inbox = id_of(&notes.chat(), "lembrar de renovar o domínio");
         let mut s = crate::testing::state(crate::state::Screen::Chat(notes.chat()));
         s.lang = crate::i18n::Lang::En;
         let rt = crate::testing::rt(s);
@@ -256,6 +286,14 @@ mod tests {
             "Completed a task in api"
         );
         assert_eq!(text_of(&rt, &key("failed", ids[1])), "Not organized");
+        assert_eq!(
+            text_of(&rt, &key("reason", ids[1])),
+            "no answer from Claude Code"
+        );
+        assert_eq!(
+            text_of(&rt, &key("summary", inbox)),
+            "Saved as a task in Notes without a project"
+        );
         assert_eq!(text_of(&rt, &key("answer-text", ids[2])), "Answer in text");
         assert_eq!(
             text_of(&rt, &format!("{}-0", key("meta", ids[3]))),
@@ -284,6 +322,135 @@ mod tests {
             rt.find(&key("result", ids[3])).is_some(),
             "a mais nova continua aberta"
         );
+    }
+
+    #[test]
+    fn a_newest_organized_message_with_no_items_shows_the_compact_line_not_an_empty_card() {
+        let notes = Notes::new();
+        notes.project("notas");
+        let empty = notes.note("bom dia, nada a guardar", Some(Ok(reply(&[], &[], None))));
+        let undone = notes.note(
+            "ideia: tema escuro #notas",
+            Some(Ok(reply(
+                &[item("idea", "Tema escuro", &["notas"])],
+                &[],
+                None,
+            ))),
+        );
+        notes.undo(undone);
+        let rt = chat_rt(notes.chat());
+        for id in [empty, undone] {
+            assert!(rt.find(&key("result", id)).is_none(), "sem cartão vazio");
+            assert!(rt.find(&key("open", id)).is_none(), "nada para abrir");
+        }
+        assert_eq!(text_of(&rt, &key("summary", empty)), "Guardada sem itens");
+        assert_eq!(text_of(&rt, &key("summary", undone)), "Desfeita");
+    }
+
+    #[test]
+    fn a_long_paragraph_without_line_breaks_is_clamped_too() {
+        for word in ["água-viva-", "migração "] {
+            let notes = Notes::new();
+            let long = word.repeat(4000 / word.chars().count());
+            let id = notes.note(&long, None);
+            let mut rt = chat_rt(notes.chat());
+            assert_eq!(text_of(&rt, &key("show-all", id)), "Mostrar tudo", "{word}");
+            let h = rt.presented(&key("text", id)).unwrap().0[3];
+            assert!(h <= 72.0 + 0.5, "{word}: três linhas de 24: {h}");
+            click(&mut rt, &key("show-all", id));
+            assert!(rt.presented(&key("text", id)).unwrap().0[3] > 72.0);
+        }
+    }
+
+    #[test]
+    fn a_superseded_line_says_when_and_leads_to_the_new_one_open_and_on_screen() {
+        let notes = crate::sample::sheet_07();
+        let chat = notes.chat();
+        let old = id_of(&chat, "banco vai ser postgres #notas");
+        let new = id_of(&chat, "mudamos pra sqlite, postgres era exagero #notas");
+        let mut rt = chat_rt(chat);
+        assert_eq!(
+            text_of(&rt, &key("superseded", old)),
+            "Substituída em 18/12"
+        );
+        assert_eq!(text_of(&rt, &key("open", old)), "ver a nova");
+        click(&mut rt, &key("open", old));
+        for _ in 0..30 {
+            rt.frame(0.05);
+        }
+        assert!(rt.find(&key("result", new)).is_some(), "a nova aberta");
+        let (msg, stream) = (
+            rt.presented(&key("msg", new)).unwrap().0,
+            rt.presented("stream").unwrap().0,
+        );
+        assert!(
+            msg[1] >= stream[1] - 1.0 && msg[1] < stream[1] + stream[3],
+            "a nova à vista: {msg:?} {stream:?}"
+        );
+    }
+
+    #[test]
+    fn an_old_card_opened_shows_items_that_no_longer_hold_with_their_quiet_tag() {
+        let notes = Notes::new();
+        notes.project("api");
+        notes.at("2026-12-17T15:00:00Z");
+        let first = notes.note(
+            "#api corrigir o login",
+            Some(Ok(reply(
+                &[item("task", "Corrigir o login", &["api"])],
+                &[],
+                None,
+            ))),
+        );
+        notes.at("2026-12-18T15:00:00Z");
+        notes.note(
+            "o login voltou #api",
+            Some(Ok(reply(
+                &[item("fact", "O login voltou", &["api"])],
+                &[("concludes", 0, "k1")],
+                None,
+            ))),
+        );
+        let mut rt = chat_rt(notes.chat());
+        click(&mut rt, &key("open", first));
+        let part = |p: &str, i: usize| format!("{}-{i}", key(p, first));
+        assert_eq!(text_of(&rt, &part("state", 0)), "Concluída em 18/12");
+        assert!(
+            rt.find(&part("state", 1)).is_none(),
+            "o que vale fica sem etiqueta"
+        );
+        let light = crate::theme::theme(false);
+        assert_eq!(
+            el(&rt, &part("what", 0)).text_color.unwrap().hex(),
+            light.text_muted.hex()
+        );
+    }
+
+    #[test]
+    fn days_and_today_follow_the_local_clock_not_utc() {
+        let notes = Notes::new();
+        // 23h30 em -03:00 é 02h30 do dia seguinte em UTC.
+        notes.at("2026-12-18T02:30:00Z");
+        let late = notes.note("fim do dia: migração revista", None);
+        notes.at("2026-12-18T02:50:00Z");
+        let rt = chat_rt(notes.chat());
+        assert_eq!(text_of(&rt, &key("time", late)), "23h30");
+        assert_eq!(text_of(&rt, "day-2026-12-17"), "Hoje · 17/12");
+        assert!(rt.find("day-2026-12-18").is_none());
+    }
+
+    #[test]
+    fn the_top_asks_for_nothing_when_there_is_nothing_above() {
+        let notes = Notes::new();
+        for i in 0..40 {
+            notes.note(&format!("nota {i}: ação"), None);
+        }
+        let mut rt = chat_rt(notes.chat());
+        assert!(!chat_of(&rt).more_above);
+        rt.update(|_, tx| tx.scroll_to_instant("stream", 0.0, 0.0));
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(!chat_of(&rt).loading_older, "sem anteriores, sem pedido");
     }
 
     #[test]

@@ -25,7 +25,7 @@ crates/
 2. **Estados inválidos não compilam:** identificadores com tipo próprio para cada coisa, enums para tipo de afirmação e de relação, sem strings soltas.
 3. **Um conjunto de testes de contrato por porta:** todo adaptador de `Store`, presente ou futuro, passa pelos mesmos testes.
 4. **Respostas reais de modelos gravadas como arquivos de teste,** incluindo as malformadas, para testar a leitura do JSON sem chamar modelo.
-5. **Interface conferida pelo modo headless do Rune:** testes com `App::headless_runtime` (`crates/ui/src/testing.rs`, janela de 1280×800, cada peça achada pela `.key(..)`), sem abrir janela; imagens só com `--snap`.
+5. **Interface conferida pelo modo headless do Rune:** testes com `App::headless_runtime` (`crates/ui/src/testing.rs`, janela de 1280×800, cada peça achada pela `.key(..)`), sem abrir janela; imagens só com `--snap`. As cenas com notas de exemplo (`padrao`, `estados`) usam os dublês do core e só existem com a feature `scenes`, desligada no app: `cargo run -p ibid-ui --features scenes -- --snap tela.png --scene padrao`.
 6. **Portões automáticos:** `cargo fmt`, `clippy` sem avisos e testes, rodados antes de qualquer mudança ser aceita.
 7. **Este `AGENTS.md` na raiz** com as regras acima e onde cada tipo de mudança deve ser feita.
 

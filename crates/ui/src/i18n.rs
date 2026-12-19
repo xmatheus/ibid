@@ -43,7 +43,7 @@ pub fn kind_name(lang: Lang, k: ClaimKind) -> &'static str {
         (Lang::Pt, ClaimKind::Idea) => "Ideia",
         (Lang::En, ClaimKind::Decision) => "Decision",
         (Lang::En, ClaimKind::Task) => "Task",
-        (Lang::En, ClaimKind::Question) => "Question",
+        (Lang::En, ClaimKind::Question) => "Open question",
         (Lang::En, ClaimKind::Fact) => "Fact",
         (Lang::En, ClaimKind::Idea) => "Idea",
     }
@@ -65,8 +65,18 @@ fn kind_a(lang: Lang, k: ClaimKind) -> String {
     match (lang, k) {
         (Lang::Pt, ClaimKind::Fact) => format!("um {lower}"),
         (Lang::Pt, _) => format!("uma {lower}"),
-        (Lang::En, ClaimKind::Idea) => format!("an {lower}"),
+        (Lang::En, ClaimKind::Idea | ClaimKind::Question) => format!("an {lower}"),
         (Lang::En, _) => format!("a {lower}"),
+    }
+}
+
+/// O nome do programa que organiza, como a pessoa o conhece.
+fn provider_name(provider: &str) -> &str {
+    match provider {
+        "claude" => "Claude Code",
+        "opencode" => "OpenCode",
+        "cursor" => "Cursor",
+        other => other,
     }
 }
 
@@ -122,14 +132,15 @@ impl T {
     }
 
     /// "até sex 25/12" / "due Fri, Dec 25".
+    /// O dia da semana só nos próximos 7 dias, quando ajuda: "até sex 25/12", "até 15/01".
     pub fn due(&self, d: NaiveDate, today: NaiveDate) -> String {
-        match self.0 {
-            Lang::Pt => format!(
-                "até {} {}",
-                self.weekday(d).to_lowercase(),
-                self.date(d, today)
-            ),
-            Lang::En => format!("due {}, {}", self.weekday(d), self.date(d, today)),
+        let date = self.date(d, today);
+        let soon = (0..=7).contains(&(d - today).num_days());
+        match (self.0, soon) {
+            (Lang::Pt, true) => format!("até {} {date}", self.weekday(d).to_lowercase()),
+            (Lang::Pt, false) => format!("até {date}"),
+            (Lang::En, true) => format!("due {}, {date}", self.weekday(d)),
+            (Lang::En, false) => format!("due {date}"),
         }
     }
 
@@ -229,15 +240,27 @@ impl T {
 
     /// "Mostrar tudo (412 linhas)" / "Show all (412 lines)".
     pub fn show_all(&self, lines: usize) -> String {
-        match self.0 {
-            Lang::Pt => format!("Mostrar tudo ({lines} linhas)"),
-            Lang::En => format!("Show all ({lines} lines)"),
+        match (self.0, lines) {
+            (Lang::Pt, 0 | 1) => "Mostrar tudo".into(),
+            (Lang::En, 0 | 1) => "Show all".into(),
+            (Lang::Pt, _) => format!("Mostrar tudo ({lines} linhas)"),
+            (Lang::En, _) => format!("Show all ({lines} lines)"),
         }
     }
 
     /// Por que a mensagem não foi organizada, depois da etiqueta "Não organizada".
-    pub fn failure(&self, why: StructureFailure) -> &'static str {
-        match (self.0, why) {
+    /// Por que não organizou. Com o programa conhecido, como no board 07: "sem resposta do
+    /// Claude Code"; uma resposta ilegível foi uma resposta, então guarda a frase própria.
+    pub fn failure(&self, why: StructureFailure, provider: Option<&str>) -> String {
+        let read = why == StructureFailure::InvalidResponse;
+        if let Some(p) = provider.filter(|_| !read) {
+            let name = provider_name(p);
+            return match self.0 {
+                Lang::Pt => format!("sem resposta do {name}"),
+                Lang::En => format!("no answer from {name}"),
+            };
+        }
+        let plain: &str = match (self.0, why) {
             (Lang::Pt, StructureFailure::ProviderUnavailable) => "o modelo não está disponível",
             (Lang::Pt, StructureFailure::Timeout) => "o modelo demorou demais para responder",
             (Lang::Pt, StructureFailure::InvalidResponse) => {
@@ -246,18 +269,28 @@ impl T {
             (Lang::En, StructureFailure::ProviderUnavailable) => "the model is not available",
             (Lang::En, StructureFailure::Timeout) => "the model took too long to answer",
             (Lang::En, StructureFailure::InvalidResponse) => "the model's answer could not be read",
-        }
+        };
+        plain.into()
     }
 
-    /// O rodapé do cartão: "sonnet via Claude Code". Nomes de produto, iguais nos dois idiomas.
+    /// O rodapé do cartão: "Sonnet via Claude Code". Nomes de produto, iguais nos dois idiomas;
+    /// um modelo que não é da família do Claude aparece como foi gravado.
     pub fn via(&self, provider: &str, model: &str) -> String {
-        let provider = match provider {
-            "claude" => "Claude Code",
-            "opencode" => "OpenCode",
-            "cursor" => "Cursor",
+        let model = match model {
+            "sonnet" => "Sonnet",
+            "opus" => "Opus",
+            "haiku" => "Haiku",
             other => other,
         };
-        format!("{model} via {provider}")
+        format!("{model} via {}", provider_name(provider))
+    }
+
+    /// "Concluída em 18/12" / "Completed on Dec 18": o item que outro concluiu.
+    pub fn concluded_on(&self, d: NaiveDate, today: NaiveDate) -> String {
+        match self.0 {
+            Lang::Pt => format!("Concluída em {}", self.date(d, today)),
+            Lang::En => format!("Completed on {}", self.date(d, today)),
+        }
     }
 
     /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
@@ -337,6 +370,7 @@ strings! {
     question_tag: "Pergunta", "Question";
     answer_in_text: "Responder com texto", "Answer in text";
     open_result: "abrir", "open";
+    open_new: "ver a nova", "see the new one";
     undone: "Desfeita", "Undone";
     saved_no_items: "Guardada sem itens", "Saved with no items";
     jump_latest: "Ir para a última", "Jump to the latest";
@@ -458,6 +492,17 @@ mod tests {
         assert_eq!((pt.time(t), en.time(t)), ("14h02".into(), "14:02".into()));
         assert_eq!(pt.due(d(12, 25), today), "até sex 25/12");
         assert_eq!(en.due(d(12, 25), today), "due Fri, Dec 25");
+        let next_year = NaiveDate::from_ymd_opt(2027, 1, 15).unwrap();
+        assert_eq!(pt.due(next_year, today), "até 15/01/2027");
+        assert_eq!(pt.due(d(12, 26), today), "até 26/12", "8 dias: só a data");
+        assert_eq!(pt.due(d(12, 10), today), "até 10/12", "vencida: só a data");
+        assert_eq!(en.due(d(12, 26), today), "due Dec 26");
+        assert_eq!(kind_name(Lang::En, ClaimKind::Question), "Open question");
+        assert_eq!(
+            en.saved_as(ClaimKind::Question),
+            "Saved as an open question"
+        );
+        assert_eq!(pt.concluded_on(d(12, 3), today), "Concluída em 03/12");
         let old = [(ClaimKind::Decision, d(12, 2))];
         assert_eq!(pt.replaces(&old, today), "substitui a decisão de 02/12");
         assert_eq!(en.replaces(&old, today), "replaces the decision from Dec 2");
@@ -472,24 +517,85 @@ mod tests {
         assert_eq!(pt.show_more(9), "Mostrar mais 9 itens");
         assert_eq!(pt.show_more(1), "Mostrar mais 1 item");
         assert_eq!(pt.show_all(412), "Mostrar tudo (412 linhas)");
-        assert_eq!(pt.via("claude", "sonnet"), "sonnet via Claude Code");
+        assert_eq!(pt.via("claude", "sonnet"), "Sonnet via Claude Code");
+        assert_eq!(en.via("claude", "opus"), "Opus via Claude Code");
+        assert_eq!(pt.via("opencode", "gpt-5"), "gpt-5 via OpenCode");
+        assert_eq!(
+            pt.via("claude", "claude-sonnet-5-5"),
+            "claude-sonnet-5-5 via Claude Code"
+        );
         for f in [
             StructureFailure::ProviderUnavailable,
             StructureFailure::Timeout,
             StructureFailure::InvalidResponse,
         ] {
-            assert_ne!(pt.failure(f), en.failure(f));
+            assert_ne!(pt.failure(f, None), en.failure(f, None));
         }
+        let gone = StructureFailure::ProviderUnavailable;
+        assert_eq!(
+            pt.failure(gone, Some("claude")),
+            "sem resposta do Claude Code"
+        );
+        assert_eq!(
+            en.failure(StructureFailure::Timeout, Some("claude")),
+            "no answer from Claude Code"
+        );
+        assert_eq!(pt.failure(gone, None), "o modelo não está disponível");
+        assert_eq!(
+            pt.failure(StructureFailure::InvalidResponse, Some("claude")),
+            "a resposta do modelo não pôde ser lida"
+        );
     }
 
     #[test]
     fn texts_follow_the_wording_rules() {
-        for (name, pt, en) in ALL {
+        use chrono::NaiveDate;
+        let d = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let mut built: Vec<(String, String, String)> = Vec::new();
+        let both = |f: &dyn Fn(&T) -> String| (f(&T(Lang::Pt)), f(&T(Lang::En)));
+        let mut add = |name: &str, f: &dyn Fn(&T) -> String| {
+            let (pt, en) = both(f);
+            built.push((name.into(), pt, en));
+        };
+        for k in [
+            ClaimKind::Decision,
+            ClaimKind::Task,
+            ClaimKind::Question,
+            ClaimKind::Fact,
+            ClaimKind::Idea,
+        ] {
+            add("saved_as", &|t| t.saved_as(k));
+            add("concluded", &|t| t.concluded(k));
+            add("replaces", &|t| t.replaces(&[(k, d)], today));
+            add("concludes", &|t| t.concludes(&[(k, d)], today));
+        }
+        for f in [
+            StructureFailure::ProviderUnavailable,
+            StructureFailure::Timeout,
+            StructureFailure::InvalidResponse,
+        ] {
+            add("failure", &|t| t.failure(f, None));
+            add("failure", &|t| t.failure(f, Some("claude")));
+        }
+        add("saved_items", &|t| t.saved_items(12));
+        add("via", &|t| t.via("claude", "sonnet"));
+        add("superseded_on", &|t| t.superseded_on(d, today));
+        add("concluded_on", &|t| t.concluded_on(d, today));
+        add("show_more", &|t| t.show_more(9));
+        add("show_all", &|t| t.show_all(412));
+        add("due", &|t| t.due(d, today));
+        add("in_projects", &|t| t.in_projects("notas"));
+        add("folder_not_opened", &|t| t.folder_not_opened("/tmp/ação"));
+        let fixed = ALL
+            .iter()
+            .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
+        for (name, pt, en) in fixed.chain(built) {
             let lower = pt.to_lowercase();
             for word in FORBIDDEN {
                 assert!(!lower.contains(word), "{name}: «{pt}» usa «{word}»");
             }
-            for text in [pt, en] {
+            for text in [&pt, &en] {
                 assert!(!text.contains('!'), "{name}: sem exclamação: «{text}»");
             }
         }
