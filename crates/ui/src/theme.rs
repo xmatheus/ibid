@@ -273,6 +273,41 @@ mod tests {
         }
     }
 
+    /// O padrão de cor que o código escreve, se escreve. `from_rgba(` e `raster_rgba_contain(`
+    /// são bytes de imagem, não cor: saem antes de procurar.
+    fn writes_colour(code: &str) -> Option<&'static str> {
+        let code = code
+            .replace("from_rgba(", "")
+            .replace("raster_rgba_contain(", "");
+        [
+            "hex(", "rgb(", "rgba(", "Color {", "Color::", "oklch", "Color as", "hex as",
+        ]
+        .into_iter()
+        .find(|p| code.contains(p))
+    }
+
+    #[test]
+    fn colour_patterns_and_their_aliases_are_caught_and_image_bytes_are_not() {
+        for code in [
+            "let c = hex(0x112233);",
+            "rgba(1, 2, 3, 0.5)",
+            "x.rgb(1, 2, 3)",
+            "Color::WHITE",
+            "Color { r: 0.0 }",
+            "use rune::Color as Cor;",
+            "use rune::hex as cor;",
+            "Pixels::from_rgba(w, h, px).fill(rgb(1, 2, 3))",
+        ] {
+            assert!(writes_colour(code).is_some(), "{code}");
+        }
+        for code in [
+            "Pixels::from_rgba(w, h, rgba)",
+            "raster_rgba_contain(bytes, 256, 256, limites)",
+        ] {
+            assert_eq!(writes_colour(code), None, "{code}");
+        }
+    }
+
     #[test]
     fn no_colour_is_written_outside_theme_rs() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -288,15 +323,8 @@ mod tests {
                     seen += 1;
                     let text = std::fs::read_to_string(&path).unwrap();
                     let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-                    for pattern in ["hex(", "rgb(", "rgba(", "Color {", "Color::", "oklch"] {
-                        // `rgba(` sozinho é uma cor; `from_rgba(` (bytes de uma imagem) não.
-                        let colour = code.match_indices(pattern).any(|(i, _)| {
-                            !code[..i]
-                                .chars()
-                                .next_back()
-                                .is_some_and(|c| c == '_' || c.is_alphanumeric())
-                        });
-                        assert!(!colour, "{} escreve uma cor ({pattern})", path.display());
+                    if let Some(pattern) = writes_colour(code) {
+                        panic!("{} escreve uma cor ({pattern})", path.display());
                     }
                 }
             }

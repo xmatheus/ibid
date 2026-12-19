@@ -200,7 +200,7 @@ pub fn print_png(w: u32, h: u32) -> Vec<u8> {
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
-            let line = (y % 24) / 6 == 2 && x > 24 && x < w - 24 - (y * 7 % 90);
+            let line = (y % 24) / 6 == 2 && x > 24 && x < w.saturating_sub(24 + y * 7 % 90);
             let px: [u8; 4] = if y < h / 8 {
                 [40, 44, 52, 255]
             } else if line && (y / 24) == 4 {
