@@ -58,6 +58,38 @@ icon16!(
     r#"<path d="M8 3v10M4 9l4 4 4-4""#
 );
 
+// A lista de `#` e `@` (board 07): livro é projeto com repositório do GitHub, pasta é projeto
+// criado à mão.
+icon16!(
+    BOOK,
+    "ibid-book",
+    r#"<path d="M3.5 12V3.5a1 1 0 0 1 1-1h8v9h-8a1 1 0 0 0 0 2h8""#
+);
+icon16!(FOLDER, "ibid-folder", r#"<path d="M2 4h4l1.5 1.5H14v7H2z""#);
+icon16!(
+    PERSON,
+    "ibid-person",
+    r#"<circle cx="8" cy="5.5" r="2.5""#,
+    r#"<path d="M3 13.5a5 5 0 0 1 10 0""#
+);
+icon16!(
+    PULL,
+    "ibid-pull",
+    r#"<circle cx="4.5" cy="4" r="1.5""#,
+    r#"<circle cx="4.5" cy="12" r="1.5""#,
+    r#"<circle cx="11.5" cy="12" r="1.5""#,
+    r#"<path d="M4.5 5.5v5M11.5 10.5V7a2 2 0 0 0-2-2H8""#
+);
+/// A issue aberta: o círculo e o ponto cheio no meio.
+pub static ISSUE: Icon = Icon {
+    name: "ibid-issue",
+    view: 16.0,
+    body: concat!(
+        line!(r#"<circle cx="8" cy="8" r="5.5""#),
+        r#"<circle cx="8" cy="8" r=".8" fill="currentColor"/>"#
+    ),
+};
+
 /// `.spin` de `components.css`: anel de 12 com traço 2 e um quarto aberto, girado pela tela.
 pub static SPIN: Icon = Icon {
     name: "ibid-spin",

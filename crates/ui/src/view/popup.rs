@@ -1,0 +1,321 @@
+//! A lista de `#` e `@` (board 07): flutua acima do cursor, as setas escolhem, Enter ou Tab
+//! marcam, Escape fecha até a consulta mudar.
+
+use ibid_core::fold::fold;
+use ibid_core::host::HostItemKind;
+use ibid_core::mentions::{Offer, Offers};
+use rune::{Align, El, Key, KeyEvent, ScrollSpec, Side, TextCase, Tx, col, icon, row, text};
+
+use super::composer::{Write, note_of, tagged_projects, with_field, write};
+use crate::compose_text::trigger;
+use crate::i18n::T;
+use crate::icons;
+use crate::state::{Chat, PopupState, State};
+use crate::theme::{Theme, radius, shadow, size, space, type_};
+
+/// As opções na ordem em que aparecem: projetos, issues, PRs, pessoas e, no fim, criar.
+pub(crate) fn rows(o: &Offers) -> Vec<&Offer> {
+    o.projects
+        .iter()
+        .chain(&o.issues)
+        .chain(&o.pulls)
+        .chain(&o.people)
+        .chain(&o.create)
+        .collect()
+}
+
+/// A lista à mostra: aberta para o `#` ou `@` onde o cursor está agora, sem Escape nesta
+/// consulta e com algo a oferecer.
+pub(crate) fn shown(chat: &Chat) -> Option<&PopupState> {
+    let p = chat.popup.as_ref()?;
+    let f = &chat.field;
+    let ranges: Vec<_> = f.pills().map(|(r, _)| r).collect();
+    let now = (f.focused && f.anchor == f.focus)
+        .then(|| trigger(&f.text, f.focus, &ranges))
+        .flatten()?;
+    (now == p.at && p.closed_at.as_ref() != Some(&p.at.query) && !rows(&p.offers).is_empty())
+        .then_some(p)
+}
+
+/// As teclas do campo com a lista à mostra; sem ela, seguem para o campo.
+pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    with_field(s, |c| {
+        let Some(p) = shown(c) else {
+            return false;
+        };
+        let n = rows(&p.offers).len();
+        let selected = p.selected.min(n - 1);
+        let next = match &ev.key {
+            Key::Down => (selected + 1) % n,
+            Key::Up => (selected + n - 1) % n,
+            Key::Escape => {
+                if let Some(p) = &mut c.popup {
+                    p.closed_at = Some(p.at.query.clone());
+                }
+                return true;
+            }
+            Key::Enter | Key::Tab if !ev.mods.shift => {
+                pick(c, selected);
+                return true;
+            }
+            _ => return false,
+        };
+        if let Some(p) = &mut c.popup {
+            p.selected = next;
+        }
+        tx.scroll_into_view(format!("opt-{next}"));
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// Marca a opção `i`: troca o `#consulta` pela marcação, seguida de um espaço. "Criar" cria
+/// antes; se não deu, nada muda no campo e o erro aparece no lugar da dica.
+pub(crate) fn pick(c: &mut Chat, i: usize) {
+    let Some(p) = c.popup.clone() else {
+        return;
+    };
+    let Some(offer) = rows(&p.offers).get(i).map(|o| (*o).clone()) else {
+        return;
+    };
+    let label = match offer {
+        Offer::Project { name, .. } => format!("#{name}"),
+        Offer::Person { name } => format!("@{name}"),
+        Offer::Item(item) => item.at.to_string(),
+        Offer::CreateProject(name) => match write(c, Write::Project(name.clone())) {
+            Ok(()) => format!("#{name}"),
+            Err(e) => {
+                c.send_error = Some(e);
+                return;
+            }
+        },
+        Offer::CreatePerson(name) => match write(c, Write::Person(name.clone())) {
+            Ok(()) => format!("@{name}"),
+            Err(e) => {
+                c.send_error = Some(e);
+                return;
+            }
+        },
+    };
+    let caret = c.field.focus;
+    c.field.undo_group(|e| {
+        e.replace_with_pill(p.at.start..caret, label.clone(), &label);
+        e.insert(" ");
+    });
+    c.popup = None;
+}
+
+/// `.popup.is-floating`: 320 de largura, acima do cursor, a lista rolando depois de 272.
+pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, caret: [f32; 4]) -> El {
+    let all = rows(&p.offers);
+    let selected = p.selected.min(all.len().saturating_sub(1));
+    let o = &p.offers;
+    let mut list = col()
+        .key("popup-list")
+        .w_full()
+        .max_h(size::POPUP_LIST)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .scroll_edge_fade(space::S32);
+    let mut i = 0;
+    let mut add = |list: El, el: El| {
+        let el = el.key(format!("opt-{i}"));
+        let el = if i == selected {
+            el.fill(t.tint_selected)
+        } else {
+            el.hover_fill(t.tint_hover)
+        };
+        let at = i;
+        i += 1;
+        list.child(el.on_press(move |s: &mut State| {
+            with_field(s, |c| pick(c, at));
+        }))
+    };
+    if !o.projects.is_empty() {
+        list = list.child(section(t, "popup-projects", tr.projects(), None));
+        for offer in &o.projects {
+            if let Offer::Project {
+                name,
+                open,
+                from_host,
+            } = offer
+            {
+                let ic = if *from_host {
+                    &icons::BOOK
+                } else {
+                    &icons::FOLDER
+                };
+                let meta = (*open > 0).then(|| tr.open_items(*open));
+                list = add(list, option(t, ic, t.text_muted, name, meta, false));
+            }
+        }
+    }
+    let tagged = tagged_here(chat);
+    for (items, kind) in [
+        (&o.issues, HostItemKind::Issue),
+        (&o.pulls, HostItemKind::PullRequest),
+    ] {
+        if items.is_empty() {
+            continue;
+        }
+        let (key, title, ic) = match kind {
+            HostItemKind::Issue => ("popup-issues", tr.issues_in(), &icons::ISSUE),
+            HostItemKind::PullRequest => ("popup-pulls", tr.pulls_in(), &icons::PULL),
+        };
+        list = list.child(section(t, key, title, Some(place(&tagged, items, tr))));
+        let one_repo = items.windows(2).all(|w| repo_of(&w[0]) == repo_of(&w[1]));
+        for offer in items {
+            if let Offer::Item(item) = offer {
+                let num = if one_repo {
+                    format!("#{}", item.at.number)
+                } else {
+                    item.at.to_string()
+                };
+                list = add(list, option(t, ic, t.success, &item.title, Some(num), true));
+            }
+        }
+    }
+    for offer in &o.people {
+        if let Offer::Person { name } = offer {
+            list = add(
+                list,
+                option(t, &icons::PERSON, t.text_muted, name, None, false),
+            );
+        }
+    }
+    let mut body = col();
+    let create = match &o.create {
+        Some(Offer::CreatePerson(q)) => Some((tr.create_person(q), tr.no_match_at(q))),
+        Some(Offer::CreateProject(q)) => Some((tr.create_project(q), tr.no_match_hash(q))),
+        _ => None,
+    };
+    if let Some((label, none)) = create {
+        // Nada mais casa: a frase diz isso acima de "Criar".
+        if all.len() == 1 {
+            body = body.child(
+                text(none)
+                    .key("popup-note")
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .wrap()
+                    .padding(space::S8),
+            );
+        }
+        let meta = Some(tr.enter().to_owned());
+        list = add(
+            list,
+            option(t, &icons::PLUS, t.text_muted, &label, meta, false),
+        );
+    }
+    col()
+        .key("popup")
+        .w(size::POPUP)
+        .padding(space::S4)
+        .radius(radius::LG)
+        .fill(t.surface)
+        .border(size::STROKE, t.divider)
+        .shadow(shadow::STRONG_Y, shadow::STRONG_BLUR, t.shadow_strong)
+        .anchored_rect(caret, Side::Top, Align::Start, space::S8)
+        .child(body.child(list))
+}
+
+fn repo_of(o: &Offer) -> Option<&ibid_core::host::RepoRef> {
+    match o {
+        Offer::Item(i) => Some(&i.at.repo),
+        _ => None,
+    }
+}
+
+/// Os projetos marcados no campo que existem, com o nome como está gravado.
+fn tagged_here(chat: &Chat) -> Vec<String> {
+    tagged_projects(&note_of(chat))
+        .into_iter()
+        .filter_map(|n| {
+            chat.source
+                .projects
+                .iter()
+                .find(|(p, ..)| fold(p) == fold(&n))
+                .map(|(p, ..)| p.clone())
+        })
+        .collect()
+}
+
+/// De onde vêm as issues e os PRs: os projetos marcados que existem; sem nenhum, os
+/// repositórios dos itens listados.
+fn place(tagged: &[String], items: &[Offer], tr: &T) -> String {
+    let mut names: Vec<String> = tagged.to_vec();
+    if names.is_empty() {
+        for r in items.iter().filter_map(repo_of) {
+            let r = r.to_string();
+            if !names.contains(&r) {
+                names.push(r);
+            }
+        }
+    }
+    names.join(tr.list_sep())
+}
+
+/// `.popup .sec`: 11/16, caixa alta, cinza; o nome que vem depois (`place`) fica como está
+/// gravado (`acme/site`, não `ACME/SITE`).
+fn section(t: &Theme, key: &str, label: &'static str, place: Option<String>) -> El {
+    let head = row()
+        .key(key)
+        .px(space::S8)
+        .pt(space::S8)
+        .pb(space::S4)
+        .gap(space::S4)
+        .child(
+            text(label)
+                .key(format!("{key}-label"))
+                .text_case(TextCase::Uppercase)
+                .font(type_::GROUP_UPPER)
+                .color(t.text_muted),
+        );
+    match place {
+        Some(place) => head.child(
+            text(place)
+                .key(format!("{key}-place"))
+                .font(type_::GROUP)
+                .color(t.text_muted)
+                .min_w(0.0)
+                .truncate(),
+        ),
+        None => head,
+    }
+}
+
+/// `.popup .opt`: o ícone, o nome cortado com "…" e, à direita, o número ou a contagem.
+fn option(
+    t: &Theme,
+    ic: &'static rune::Icon,
+    ink: rune::Color,
+    label: &str,
+    meta: Option<String>,
+    mono: bool,
+) -> El {
+    let mut r = row()
+        .h(size::ROW)
+        .px(space::S8)
+        .mb(size::NAV_GAP)
+        .radius(radius::MD)
+        .items_center()
+        .gap(space::S8)
+        .child(icon(ic, size::ICON).color(ink))
+        .child(
+            text(label.to_owned())
+                .font(type_::SMALL)
+                .color(t.text)
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        );
+    if let Some(meta) = meta {
+        r = r.child(
+            text(meta)
+                .font(if mono { type_::NUM } else { type_::TAG })
+                .color(t.text_muted),
+        );
+    }
+    r
+}

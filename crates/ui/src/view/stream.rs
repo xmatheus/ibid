@@ -276,7 +276,7 @@ mod tests {
         let notes = board_01();
         let ids = last_five(&notes);
         let inbox = id_of(&notes.chat(), "lembrar de renovar o domínio");
-        let mut s = crate::testing::state(crate::state::Screen::Chat(notes.chat()));
+        let mut s = crate::testing::state(crate::state::Screen::Chat(Box::new(notes.chat())));
         s.lang = crate::i18n::Lang::En;
         let rt = crate::testing::rt(s);
         assert_eq!(text_of(&rt, &key("time", ids[3])), "14:02");

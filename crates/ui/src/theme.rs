@@ -12,13 +12,15 @@ macro_rules! roles {
             $(pub $field: Color,)*
             /// A cor da primeira camada de `--shadow`; o anel de 1 px fica com a borda.
             pub shadow: Color,
+            /// A de `--shadow-strong`, das camadas que flutuam (a lista de `#` e `@`).
+            pub shadow_strong: Color,
         }
 
         pub fn theme(dark: bool) -> Theme {
             let c = |light: &str, dark_hex: &str| {
                 rune::hex(if dark { dark_hex } else { light }).expect("cor válida em tokens")
             };
-            Theme { $($field: c($light, $dark),)* shadow: c(SHADOW.0, SHADOW.1) }
+            Theme { $($field: c($light, $dark),)* shadow: c(SHADOW.0, SHADOW.1), shadow_strong: c(SHADOW_STRONG.0, SHADOW_STRONG.1) }
         }
 
         /// (campo, claro, escuro), para o teste comparar com `tokens.css`.
@@ -66,10 +68,15 @@ roles! {
 /// `--shadow: 0 4px 8px <cor>, …` de `tokens.css`, claro e escuro.
 const SHADOW: (&str, &str) = ("#1b1c1d1f", "#00000066");
 
-/// `--shadow`: deslocamento e desfoque da primeira camada.
+/// `--shadow-strong: 0 16px 32px <cor>, …`.
+const SHADOW_STRONG: (&str, &str) = ("#1b1c1d33", "#00000099");
+
+/// `--shadow` e `--shadow-strong`: deslocamento e desfoque da primeira camada.
 pub mod shadow {
     pub const Y: f32 = 4.0;
     pub const BLUR: f32 = 8.0;
+    pub const STRONG_Y: f32 = 16.0;
+    pub const STRONG_BLUR: f32 = 32.0;
 }
 
 /// `--space-1` a `--space-7`.
@@ -112,6 +119,12 @@ pub mod size {
     pub const INPUT_MIN: f32 = 48.0;
     /// `.empty { max-width: 56ch }` medido na Atkinson a 15 px.
     pub const EMPTY: f32 = 544.0;
+    /// `.popup { width: 320px }` de `components.css`.
+    pub const POPUP: f32 = 320.0;
+    /// `.popup .list.is-scroll { max-height: 272px }`.
+    pub const POPUP_LIST: f32 = 272.0;
+    /// `.composer` cresce até 8 linhas e depois rola.
+    pub const FIELD_LINES: usize = 8;
     /// `.btn.sm { height: 24px }` de `components.css`.
     pub const CONTROL_SM: f32 = 24.0;
     /// `.msg { grid-template-columns: 48px … }`: a coluna da hora.
@@ -148,6 +161,8 @@ pub mod type_ {
     pub const TAG: TextStyle = TextStyle::new(12.0, REGULAR).lh(20.0);
     /// `.hint`, `.day`: 12/16.
     pub const HINT: TextStyle = TextStyle::new(12.0, REGULAR).lh(16.0);
+    /// `.popup .opt .num`: 12/20 mono.
+    pub const NUM: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(20.0);
     /// `.msg .time`: 12/24 mono.
     pub const TIME: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(24.0);
     /// `.nav-group`: 11/16, caixa alta, espaçamento .04em.
@@ -315,6 +330,22 @@ mod tests {
         assert_eq!(first(0), SHADOW.0);
         assert_eq!(first(dark_at), SHADOW.1);
         assert!(css.contains(&format!("--shadow: 0 {}px {}px", shadow::Y, shadow::BLUR)));
+        let strong = |from: usize| {
+            let at = from + css[from..].find("--shadow-strong:").unwrap();
+            css[at..]
+                .split_whitespace()
+                .nth(4)
+                .unwrap()
+                .trim_end_matches(',')
+                .to_owned()
+        };
+        assert_eq!(strong(0), SHADOW_STRONG.0);
+        assert_eq!(strong(dark_at), SHADOW_STRONG.1);
+        assert!(css.contains(&format!(
+            "--shadow-strong: 0 {}px {}px",
+            shadow::STRONG_Y,
+            shadow::STRONG_BLUR
+        )));
     }
 
     #[test]

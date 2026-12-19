@@ -68,7 +68,7 @@ pub fn key(prefix: &str, id: ibid_core::ids::MessageId) -> String {
 
 /// O chat de `chat` numa janela de 1280×800, tema claro.
 pub fn chat_rt(chat: crate::state::Chat) -> Runtime<State> {
-    rt(state(Screen::Chat(chat)))
+    rt(state(Screen::Chat(Box::new(chat))))
 }
 
 /// O chat dentro do estado.

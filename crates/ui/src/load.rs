@@ -4,8 +4,9 @@
 use chrono::{Local, Utc};
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
+use ibid_core::mentions::MentionSource;
 use ibid_core::ports::{Repos, Store, StoreError};
-use ibid_core::usecases::{sidebar, timeline};
+use ibid_core::usecases::{mention_source, sidebar, timeline};
 use pollster::block_on;
 
 use crate::state::Chat;
@@ -38,6 +39,28 @@ pub fn load_chat<S: Store + Repos>(store: &S, limit: usize) -> Result<Chat, Stor
     })
 }
 
+/// Lê de novo o fluxo e a barra lateral, com ao menos as mensagens que já estavam carregadas;
+/// o que a pessoa abriu e o campo de escrever ficam como estavam.
+pub fn reload<S: Store + Repos>(store: &S, chat: &mut Chat) -> Result<(), StoreError> {
+    let fresh = load_chat(store, chat.cards.len().max(PAGE))?;
+    chat.cards = fresh.cards;
+    chat.more_above = fresh.more_above;
+    chat.inbox_open = fresh.inbox_open;
+    chat.projects = fresh.projects;
+    chat.now = fresh.now;
+    chat.tz = fresh.tz;
+    chat.stream_rev = chat.stream_rev.wrapping_add(1);
+    Ok(())
+}
+
+/// O que a lista de `#` e `@` oferece; `tagged` são os projetos já marcados no campo.
+pub fn load_source<S: Store + Repos>(
+    store: &S,
+    tagged: &[String],
+) -> Result<MentionSource, StoreError> {
+    block_on(mention_source(store, tagged))
+}
+
 /// As `limit` mensagens anteriores a `before`, da mais antiga para a mais nova.
 pub fn load_older<S: Store>(
     store: &S,
@@ -49,6 +72,7 @@ pub fn load_older<S: Store>(
 
 /// Põe as mensagens anteriores no topo do fluxo. Menos que `limit` quer dizer que acabaram.
 pub fn add_older(chat: &mut Chat, older: Vec<Card>, limit: usize) {
+    chat.stream_rev = chat.stream_rev.wrapping_add(1);
     chat.more_above = older.len() == limit && limit > 0;
     chat.loading_older = false;
     chat.cards.splice(0..0, older);

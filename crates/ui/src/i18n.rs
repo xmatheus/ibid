@@ -4,7 +4,7 @@
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
 use ibid_core::model::{ClaimKind, StructureFailure};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lang {
     Pt,
     En,
@@ -293,6 +293,44 @@ impl T {
         }
     }
 
+    /// `.popup .opt .meta` de um projeto: tarefas e perguntas abertas.
+    pub fn open_items(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "1 aberta".into(),
+            (Lang::Pt, n) => format!("{n} abertas"),
+            (Lang::En, n) => format!("{n} open"),
+        }
+    }
+
+    pub fn create_project(&self, name: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Criar o projeto \"{name}\""),
+            Lang::En => format!("Create the project \"{name}\""),
+        }
+    }
+
+    pub fn create_person(&self, name: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Criar a pessoa \"{name}\""),
+            Lang::En => format!("Create the person \"{name}\""),
+        }
+    }
+
+    /// A lista de `#` sem nada que case com o que foi escrito.
+    pub fn no_match_hash(&self, query: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Nenhum projeto, issue ou PR com \"{query}\"."),
+            Lang::En => format!("No project, issue or PR with \"{query}\"."),
+        }
+    }
+
+    pub fn no_match_at(&self, query: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Nenhuma pessoa com \"{query}\"."),
+            Lang::En => format!("No person with \"{query}\"."),
+        }
+    }
+
     /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
     pub fn folder_not_opened(&self, dir: &str) -> String {
         match self.0 {
@@ -333,6 +371,14 @@ strings! {
     hint_newline: "nova linha", "new line";
     send: "Enviar", "Send";
     enter: "↵", "↵";
+    // o que o campo não conseguiu gravar; o texto continua no campo
+    not_saved: "Não guardada", "Not saved";
+    project_not_created: "Projeto não criado", "Project not created";
+    person_not_created: "Pessoa não criada", "Person not created";
+    store_no_answer: "o arquivo de notas não respondeu", "the notes file did not respond";
+    // lista de # e @: "Issues em notas", com o nome como está gravado depois
+    issues_in: "Issues em", "Issues in";
+    pulls_in: "PRs em", "PRs in";
     // chat vazio
     empty_title: "Escreva como você escreveria no Slack", "Write the way you would in Slack";
     empty_body:
@@ -548,6 +594,21 @@ mod tests {
     }
 
     #[test]
+    fn the_list_of_hash_and_at_reads_as_in_board_07() {
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        assert_eq!(pt.open_items(3), "3 abertas");
+        assert_eq!(pt.open_items(1), "1 aberta");
+        assert_eq!(en.open_items(1), "1 open");
+        assert_eq!(pt.create_project("relat"), "Criar o projeto \"relat\"");
+        assert_eq!(pt.create_person("jo"), "Criar a pessoa \"jo\"");
+        assert_eq!(
+            pt.no_match_hash("relat"),
+            "Nenhum projeto, issue ou PR com \"relat\"."
+        );
+        assert_eq!(en.create_project("relat"), "Create the project \"relat\"");
+    }
+
+    #[test]
     fn texts_follow_the_wording_rules() {
         use chrono::NaiveDate;
         let d = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
@@ -587,6 +648,11 @@ mod tests {
         add("due", &|t| t.due(d, today));
         add("in_projects", &|t| t.in_projects("notas"));
         add("folder_not_opened", &|t| t.folder_not_opened("/tmp/ação"));
+        add("open_items", &|t| t.open_items(3));
+        add("create_project", &|t| t.create_project("relat"));
+        add("create_person", &|t| t.create_person("jo"));
+        add("no_match_hash", &|t| t.no_match_hash("relat"));
+        add("no_match_at", &|t| t.no_match_at("jo"));
         let fixed = ALL
             .iter()
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));

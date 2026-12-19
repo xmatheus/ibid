@@ -1,11 +1,10 @@
 //! Board 02: o chat sem mensagens e sem projetos.
 
-use rune::{El, col, el, icon, row, text};
+use rune::{El, col, text};
 
-use super::parts::{chip, kbd, kbd_pill, strong};
+use super::parts::{chip, kbd_pill};
 use crate::i18n::T;
-use crate::icons;
-use crate::theme::{Theme, radius, size, space, type_};
+use crate::theme::{Theme, size, space, type_};
 
 /// O lugar do fluxo quando ainda não há mensagens: a orientação, no fim.
 pub(crate) fn stream(t: &Theme, tr: &T) -> El {
@@ -79,88 +78,17 @@ fn guide(t: &Theme, tr: &T) -> El {
         )
 }
 
-/// O campo de escrever como o board mostra, ainda parado: a escrita de verdade vem depois.
-pub(crate) fn composer(t: &Theme, tr: &T) -> El {
-    let input = row()
-        .px(space::S16)
-        .pt(space::S16)
-        .pb(space::S4)
-        .min_h(size::INPUT_MIN)
-        .child(
-            text(tr.placeholder())
-                .font(type_::BODY)
-                .color(t.text_placeholder),
-        );
-    let attach = row()
-        .h(size::CONTROL)
-        .px(space::S8)
-        .gap(space::S8)
-        .items_center()
-        .child(icon(&icons::CLIP, size::ICON).color(t.text))
-        .child(text(tr.attach()).font(type_::SMALL).color(t.text));
-    let hint_text = |s: &'static str| text(s).font(type_::HINT).color(t.text_muted);
-    // `.hint { overflow: hidden }`: numa janela estreita é ela que encolhe, não o botão de enviar.
-    let hint = row()
-        .key("composer-hint")
-        .shrink()
-        .min_w(0.0)
-        .clip_x()
-        .items_center()
-        .gap(space::S8)
-        .child(kbd(t, tr.hash()))
-        .child(hint_text(tr.hint_project()))
-        .child(kbd(t, tr.at()))
-        .child(hint_text(tr.hint_person()))
-        .child(kbd(t, tr.shift_enter()))
-        .child(hint_text(tr.hint_newline()));
-    // Botão principal desabilitado: o campo está vazio.
-    let send = row()
-        .key("send")
-        .role("button")
-        .label(tr.send())
-        .disabled(true)
-        .h(size::CONTROL)
-        .px(space::S16)
-        .radius(radius::MD)
-        .items_center()
-        .gap(space::S8)
-        .fill(t.fill_2)
-        .child(
-            text(tr.send())
-                .font(strong(type_::SMALL))
-                .color(t.text_disabled),
-        )
-        .child(text(tr.enter()).font(type_::SMALL).color(t.text_disabled));
-    let bar = row()
-        .items_center()
-        .gap(space::S8)
-        .padding(space::S8)
-        .child(attach)
-        .child(hint)
-        .child(el().grow(1.0))
-        .child(send);
-    col()
-        .key("composer")
-        .w_full()
-        .max_w(size::CONTENT)
-        .border(size::STROKE, t.border)
-        .radius(radius::LG)
-        .fill(t.surface)
-        .child(input)
-        .child(bar)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::app::SANS;
     use crate::i18n::Lang;
-    use crate::state::{Chat, Screen};
+    use crate::state::Screen;
     use crate::testing::{el, rt, rt_sized, state, text_of};
     use crate::theme::theme;
 
     #[test]
     fn the_empty_chat_shows_the_heading_the_example_and_the_hint_of_board_02() {
-        let rt = rt(state(Screen::Chat(Chat::default())));
+        let rt = rt(state(Screen::Chat(Box::default())));
         assert_eq!(
             text_of(&rt, "empty-title"),
             "Escreva como você escreveria no Slack"
@@ -217,7 +145,7 @@ mod tests {
 
     #[test]
     fn in_a_narrow_window_the_hint_shrinks_and_the_send_button_stays_inside_the_field() {
-        let rt = rt_sized(state(Screen::Chat(Chat::default())), (720.0, 480.0), false);
+        let rt = rt_sized(state(Screen::Chat(Box::default())), (720.0, 480.0), false);
         let composer = rt.presented("composer").unwrap().0;
         let send = rt.presented("send").unwrap().0;
         let hint = rt.presented("composer-hint").unwrap().0;
@@ -233,7 +161,7 @@ mod tests {
 
     #[test]
     fn the_empty_chat_speaks_english_from_the_locale() {
-        let mut s = state(Screen::Chat(Chat::default()));
+        let mut s = state(Screen::Chat(Box::default()));
         s.lang = Lang::En;
         let rt = rt(s);
         assert_eq!(

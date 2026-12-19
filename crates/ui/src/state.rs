@@ -4,16 +4,19 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, FixedOffset, Utc};
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
+use ibid_core::mentions::{MentionSource, Offers};
 use ibid_core::usecases::SidebarRow;
-use rune::AppHandle;
+use rune::{AppHandle, TextEdit};
 
 use crate::compose::{DataDir, Deps, Env, OpenError, db_path, open};
+use crate::compose_text::Trigger;
 use crate::i18n::{Lang, lang_from_env};
 
 pub enum Screen {
     /// O banco não abriu: tela inteira, sem barra lateral.
     Fatal(OpenError),
-    Chat(Chat),
+    /// Numa caixa: o chat (com o campo de escrever) é grande perto do erro.
+    Chat(Box<Chat>),
 }
 
 /// O chat: as mensagens carregadas, a barra lateral e o que a pessoa abriu.
@@ -43,6 +46,38 @@ pub struct Chat {
     pub loading_older: bool,
     /// O programa que organiza (`claude`…), quando se sabe: nomeia a falta de resposta.
     pub provider: Option<String>,
+    /// O campo de escrever: o texto, o cursor e as marcações escolhidas.
+    pub field: TextEdit,
+    /// A lista de `#` e `@` do `#` ou `@` que o cursor está escrevendo.
+    pub popup: Option<PopupState>,
+    /// O que a lista oferece: projetos, issues e PRs do cache e pessoas.
+    pub source: MentionSource,
+    /// O campo não conseguiu gravar; o texto continua nele.
+    pub send_error: Option<SendError>,
+    /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
+    /// não a cada tecla do campo.
+    pub stream_rev: u64,
+}
+
+/// A lista aberta: para qual `#` ou `@`, o que ela oferece e qual opção está escolhida.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PopupState {
+    pub at: Trigger,
+    pub offers: Offers,
+    pub selected: usize,
+    /// A consulta em que Escape a fechou: fica fechada até a consulta mudar.
+    pub closed_at: Option<String>,
+}
+
+/// O que o campo não conseguiu gravar. O texto para a pessoa fica em `i18n`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendError {
+    /// A nota não foi guardada.
+    Note,
+    /// "Criar o projeto" não criou.
+    Project,
+    /// "Criar a pessoa" não criou.
+    Person,
 }
 
 impl Default for Chat {
@@ -61,6 +96,16 @@ impl Default for Chat {
             far_from_bottom: false,
             loading_older: false,
             provider: None,
+            // Board 02: o campo já está em foco quando o chat abre.
+            field: {
+                let mut f = TextEdit::new("").rich();
+                f.focused = true;
+                f
+            },
+            popup: None,
+            source: MentionSource::default(),
+            send_error: None,
+            stream_rev: 0,
         }
     }
 }
@@ -95,7 +140,7 @@ pub fn start(
     let lang = lang_from_env(|k| env(k).and_then(|v| v.into_string().ok()));
     let mut db = None;
     let screen = if tooling {
-        Screen::Chat(Chat::default())
+        Screen::Chat(Box::default())
     } else {
         open_screen(&mut db, &*env, data_dir)
     };
@@ -134,10 +179,10 @@ pub fn open_screen(db: &mut Option<PathBuf>, env: &Env, data_dir: DataDir) -> Sc
         opened
     });
     match opened {
-        Ok(deps) => Screen::Chat(Chat {
+        Ok(deps) => Screen::Chat(Box::new(Chat {
             deps: Some(deps),
             ..Chat::default()
-        }),
+        })),
         Err(e) => Screen::Fatal(e),
     }
 }

@@ -414,3 +414,49 @@ pub fn sheet_07() -> Notes {
     n.at("2026-12-18T15:31:00Z");
     n
 }
+
+/// Um item aberto do cache do GitHub.
+pub fn host_item(
+    at: &str,
+    kind: ibid_core::host::HostItemKind,
+    title: &str,
+) -> ibid_core::host::HostItem {
+    ibid_core::host::HostItem {
+        at: at.parse().expect("item de exemplo"),
+        kind,
+        title: title.into(),
+        state: ibid_core::host::HostState::Open,
+        url: String::new(),
+        updated_at: DateTime::parse_from_rfc3339("2026-12-18T13:00:00Z")
+            .expect("data de exemplo")
+            .to_utc(),
+        closed_at: None,
+    }
+}
+
+/// O que a lista de `#` e `@` oferece nas cenas e nos testes sem banco: 40 projetos (a lista
+/// rola), issues e PRs de `acme/site` e pessoas com nomes longos.
+pub fn mentions() -> ibid_core::mentions::MentionSource {
+    use ibid_core::host::HostItemKind::{Issue, PullRequest};
+    let mut projects = vec![
+        ("notas".to_owned(), 3, true),
+        ("notas-fiscais-importador-legado".to_owned(), 0, false),
+        ("api".to_owned(), 1, true),
+        (SITE.to_owned(), 7, false),
+        ("água viva".to_owned(), 2, false),
+    ];
+    projects.extend((1..=35).map(|i| (format!("migração-{i:02}"), i % 3, i % 2 == 0)));
+    ibid_core::mentions::MentionSource {
+        projects,
+        items: vec![
+            host_item(
+                "acme/site#14",
+                Issue,
+                "Login quebra quando o token do gh expira no meio da sessão",
+            ),
+            host_item("acme/site#22", Issue, "Busca não acha palavra com acento"),
+            host_item("acme/site#19", PullRequest, "Troca auth para device flow"),
+        ],
+        people: vec!["João".into(), "João Pedro".into(), MARIA.into()],
+    }
+}

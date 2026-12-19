@@ -1,14 +1,16 @@
 //! A janela: escolhe a tela e monta o chat (barra lateral, fluxo e campo de escrever).
 
+pub(crate) mod composer;
 pub mod empty;
 pub mod fatal;
 pub(crate) mod message;
 pub(crate) mod parts;
+pub(crate) mod popup;
 pub(crate) mod result;
 pub(crate) mod sidebar;
 pub mod stream;
 
-use rune::{Cx, El, col, row};
+use rune::{Cx, El, col, memo, row};
 
 use crate::i18n::T;
 use crate::state::{Screen, State};
@@ -20,18 +22,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
         Screen::Chat(chat) => {
-            let stream = if chat.cards.is_empty() {
-                empty::stream(&t, &tr)
-            } else {
-                stream::view(chat, &t, &tr)
-            };
+            // O fluxo só é montado de novo quando o que ele mostra muda, não a cada tecla.
+            let stream = memo(
+                "stream-pane",
+                (chat.stream_rev, s.lang, chat.cards.len()),
+                || {
+                    let inner = if chat.cards.is_empty() {
+                        empty::stream(&t, &tr)
+                    } else {
+                        stream::view(chat, &t, &tr)
+                    };
+                    col().grow(1.0).min_h(0.0).child(inner)
+                },
+            );
             let main = col().grow(1.0).h_full().min_w(0.0).child(stream).child(
                 col()
                     .items_center()
                     .px(space::S24)
                     .pt(space::S8)
                     .pb(space::S16)
-                    .child(empty::composer(&t, &tr)),
+                    .child(composer::view(chat, &t, &tr, cx)),
             );
             row()
                 .w_full()
@@ -48,7 +58,7 @@ mod tests {
     use rune::{Key, KeyEvent, Mods};
 
     use crate::compose::OpenError;
-    use crate::state::{Chat, Screen};
+    use crate::state::Screen;
     use crate::testing::{el, rt, state};
     use crate::theme::{size, theme};
 
@@ -109,7 +119,7 @@ mod tests {
 
     #[test]
     fn the_selected_sidebar_item_differs_only_by_its_fill() {
-        let rt = rt(state(Screen::Chat(Chat::default())));
+        let rt = rt(state(Screen::Chat(Box::default())));
         let all = rt.elements();
         let parts = |key: &str| {
             let item = el(&rt, key);

@@ -168,10 +168,13 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
     }
 }
 
-/// Muda o chat, se a tela é o chat.
+/// Muda o que o fluxo mostra, se a tela é o chat: o fluxo é montado de novo.
 pub(crate) fn with_chat<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) -> Option<R> {
     match &mut s.screen {
-        crate::state::Screen::Chat(c) => Some(f(c)),
+        crate::state::Screen::Chat(c) => {
+            c.stream_rev = c.stream_rev.wrapping_add(1);
+            Some(f(c))
+        }
         _ => None,
     }
 }

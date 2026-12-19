@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod compose;
+pub mod compose_text;
 pub mod i18n;
 #[path = "../assets/icons.rs"]
 pub mod icons;
