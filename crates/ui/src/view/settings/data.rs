@@ -1,8 +1,8 @@
-//! Ajustes › Dados: o arquivo de notas, o tamanho dele e «Abrir a pasta».
+//! Settings › Data: the notes file, its size and «Abrir a pasta».
 
 use std::path::Path;
 
-use rune::{El, row, text};
+use rune::{El, el, text};
 
 use super::super::parts::Button;
 use super::{line, section};
@@ -11,13 +11,7 @@ use crate::state::State;
 use crate::theme::{Theme, space, type_};
 
 pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
-    let mut sec = section(
-        t,
-        "settings-data",
-        tr.section_data(),
-        tr.data_intro(),
-        false,
-    );
+    let mut sec = section(t, "settings-data", tr.data_intro());
     if let Some(db) = &s.db {
         sec = sec.child(
             line(t, "data-file", Some(tr.file_label())).child(
@@ -32,41 +26,41 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
             ),
         );
     }
-    if let Some(bytes) = s.settings.data.as_ref().and_then(|d| d.db_bytes) {
-        sec = sec.child(
-            line(t, "data-size", Some(tr.size_label())).child(
-                text(tr.db_size(bytes))
-                    .key("data-size-value")
-                    .font(type_::SMALL)
-                    .color(t.text),
-            ),
-        );
-    }
     let folder =
         s.db.as_deref()
             .and_then(Path::parent)
             .map(Path::to_path_buf);
-    if let Some(dir) = folder {
-        let opener = s.open_folder;
-        let shown = dir.display().to_string();
-        sec = sec.child(
-            row().mt(space::S8).child(
-                Button::new("data-folder", tr.open_folder())
-                    .on_press(move |s: &mut State| s.folder_failed = !opener(&dir))
-                    .el(t),
-            ),
+    let shown = folder.as_ref().map(|d| d.display().to_string());
+    let opener = s.open_folder;
+    let button = folder.map(|dir| {
+        Button::new("data-folder", tr.open_folder())
+            .on_press(move |s: &mut State| s.folder_failed = !opener(&dir))
+            .el(t)
+    });
+    // The size and, at the end of its line, «Abrir a pasta» (alone on its line without a size).
+    let size = s.settings.data.as_ref().and_then(|d| d.db_bytes);
+    let mut l = line(t, "data-size", size.map(|_| tr.size_label()));
+    if let Some(bytes) = size {
+        l = l.child(
+            text(tr.db_size(bytes))
+                .key("data-size-value")
+                .font(type_::SMALL)
+                .color(t.text),
         );
-        if s.folder_failed {
-            sec = sec.child(
-                text(tr.folder_not_opened(&shown))
-                    .key("data-folder-error")
-                    .font(type_::SMALL)
-                    .color(t.text_muted)
-                    .wrap_anywhere()
-                    .selectable(true)
-                    .mt(space::S8),
-            );
-        }
+    }
+    if size.is_some() || button.is_some() {
+        sec = sec.child(l.child(el().grow(1.0)).children(button));
+    }
+    if let (true, Some(shown)) = (s.folder_failed, shown) {
+        sec = sec.child(
+            text(tr.folder_not_opened(&shown))
+                .key("data-folder-error")
+                .font(type_::SMALL)
+                .color(t.danger_text)
+                .wrap_anywhere()
+                .selectable(true)
+                .mt(space::S4),
+        );
     }
     sec
 }

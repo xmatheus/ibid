@@ -20,8 +20,8 @@ strings! {
     looking_programs: "Procurando os programas instalados", "Looking for the installed programs";
     current: "atual", "current";
     model_applies:
-        "vale a partir da próxima nota; também muda no campo de escrever",
-        "applies from the next note on; also changes in the writing field";
+        "Vale a partir da próxima nota; também muda no campo de escrever.",
+        "Applies from the next note on; also changes in the writing field.";
     none_installed: "Nenhum instalado", "None installed";
     none_installed_body:
         "As notas ficam guardadas, sem organizar, até o Claude Code ser instalado.",
@@ -87,10 +87,39 @@ strings! {
     copy: "Copiar", "Copy";
     copied: "Copiado", "Copied";
     not_copied: "Não copiado", "Not copied";
-    copy_command: "Copiar o comando", "Copy the command";
+    sections_word: "seções", "sections";
+    enters: "entra", "enters";
+    program_head: "Programa", "Program";
 }
 
 impl T {
+    /// The accessible name of a command block's «Copiar»: "Copiar o comando gh auth login".
+    pub fn copy_command(&self, cmd: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Copiar o comando {cmd}"),
+            Lang::En => format!("Copy the command {cmd}"),
+        }
+    }
+
+    /// The label over the model toggle: "Modelo do Claude Code" / "Claude Code model".
+    pub fn model_of(&self, provider: &str) -> String {
+        let p = provider_name(provider);
+        match self.0 {
+            Lang::Pt => format!("Modelo do {p}"),
+            Lang::En => format!("{p} model"),
+        }
+    }
+
+    /// The name of the warning on the GitHub section: "1 repositório não respondeu".
+    pub fn repos_not_answered(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "1 repositório não respondeu".into(),
+            (Lang::Pt, n) => format!("{n} repositórios não responderam"),
+            (Lang::En, 1) => "1 repository did not respond".into(),
+            (Lang::En, n) => format!("{n} repositories did not respond"),
+        }
+    }
+
     /// "instalado · 2.1.4 (Claude Code)": the first line of `--version`; without it, only
     /// "instalado".
     pub fn installed_v(&self, version: Option<&str>) -> String {
@@ -245,6 +274,14 @@ mod tests {
             pt.switch_note("sonnet"),
             "A troca vale para a próxima nota. A que está sendo organizada continua com Sonnet."
         );
+        assert_eq!(pt.copy_command("/login"), "Copiar o comando /login");
+        assert_eq!(en.copy_command("/login"), "Copy the command /login");
+        assert_eq!(pt.model_of("claude"), "Modelo do Claude Code");
+        assert_eq!(en.model_of("claude"), "Claude Code model");
+        assert_eq!(pt.repos_not_answered(1), "1 repositório não respondeu");
+        assert_eq!(pt.repos_not_answered(2), "2 repositórios não responderam");
+        assert_eq!(en.repos_not_answered(1), "1 repository did not respond");
+        assert_eq!(en.repos_not_answered(3), "3 repositories did not respond");
         assert_eq!(
             pt.no_network_read_at("às 14h18"),
             "Sem rede · issues e PRs lidos às 14h18"

@@ -13,6 +13,8 @@
   --color-surface: #fbfbfa;
   --color-fill-1: #f2f2f0;
   --color-fill-2: #e9e9e6;
+  /* chão do bloco de comando: mais escuro que a página, com borda --divider */
+  --color-code-bg: #e5e5e1;
 
   /* linhas */
   --color-border: #1b1c1d24;
@@ -68,6 +70,7 @@
   --color-surface: #16181a;
   --color-fill-1: #1f2224;
   --color-fill-2: #282b2e;
+  --color-code-bg: #0e1011;
 
   --color-border: #ecedee26;
   --color-border-hover: #ecedee4d;

@@ -17,8 +17,12 @@ pub(crate) fn card(decided: &FirstRun, looking: bool, t: &Theme, tr: &T) -> El {
         FirstRun::NoneInstalled => (Tag::Warn, tr.first_none().to_owned()),
     };
     let settings = |label: &str| {
-        link(t, "first-run-settings", label.to_owned(), false)
-            .on_press(|s: &mut State, tx: &mut Tx| go(s, tx, Dest::Settings))
+        link(t, "first-run-settings", label.to_owned(), false).on_press(
+            |s: &mut State, tx: &mut Tx| {
+                s.settings.section = crate::screens::settings::Section::Model;
+                go(s, tx, Dest::Settings)
+            },
+        )
     };
     let mut actions = row()
         .key("first-run-actions")

@@ -40,6 +40,7 @@ roles! {
     surface = "#fbfbfa", "#16181a";
     fill_1 = "#f2f2f0", "#1f2224";
     fill_2 = "#e9e9e6", "#282b2e";
+    code_bg = "#e5e5e1", "#0e1011";
     border = "#1b1c1d24", "#ecedee26";
     border_hover = "#1b1c1d47", "#ecedee4d";
     divider = "#1b1c1d14", "#ecedee14";
@@ -161,6 +162,14 @@ pub mod size {
     pub const SCRIM_TOP: f32 = 96.0;
     /// `.field.is-area { height: 192px }`: the text area.
     pub const AREA: f32 = 192.0;
+    /// `.field.is-area.is-tall { height: 400px }` (160 in `.settings-narrow`): the guidance editor.
+    pub const AREA_TALL: f32 = 400.0;
+    pub const AREA_TALL_NARROW: f32 = 160.0;
+    /// `.settings-split > .sections { width: 192px }` and `> .body { width: 560px }`.
+    pub const SECTIONS: f32 = 192.0;
+    pub const SETTINGS_BODY: f32 = 560.0;
+    /// `.ffield .seg { width: 320px }`: the model toggle in settings.
+    pub const TOGGLE: f32 = 320.0;
     /// `.page-head h1 .ic`: the icon next to the project name.
     pub const PAGE_ICON: f32 = 20.0;
     /// `.item .meta { max-width: 40% }`: the end of an item row.
@@ -207,6 +216,8 @@ pub mod type_ {
     pub const TAG: TextStyle = TextStyle::new(12.0, REGULAR).lh(20.0);
     /// `.hint`, `.day`: 12/16.
     pub const HINT: TextStyle = TextStyle::new(12.0, REGULAR).lh(16.0);
+    /// `.item .meta`: 13/24, on the line of a 15/24 name.
+    pub const META: TextStyle = TextStyle::new(13.0, REGULAR).lh(24.0);
     /// `.sidebar .status`: 12/24.
     pub const STATUS: TextStyle = TextStyle::new(12.0, REGULAR).lh(24.0);
     /// `.popup .opt .num`: 12/20 mono.

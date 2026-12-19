@@ -1,6 +1,6 @@
 //! The model menu (board `chat/09`, second half): at the foot of the compose field, the button
 //! with the model name; open, the program's models with «atual» on the one in effect, and
-//! «Abrir ajustes». The same menu opens from the «Modelo» line in settings.
+//! «Abrir ajustes». Settings choose the model with their own toggle.
 
 use ibid_providers::{kind_named, models};
 use rune::{Align, El, Side, Tx, col, el, icon, row, text};
@@ -15,7 +15,6 @@ use crate::state::State;
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 
 const FIELD_BUTTON: &str = "model-button";
-const SETTINGS_BUTTON: &str = "settings-model-button";
 
 /// The stored program, if ibid knows how to use it and it is not missing: without it, the button
 /// says «Escolher modelo» and the menu only points to settings.
@@ -67,16 +66,11 @@ fn opt(t: &Theme, key: &str) -> El {
         .press_fill(t.tint_pressed)
 }
 
-/// The open menu: above the field's button, right-aligned, or below the settings'
-/// button. Arrows move, Enter chooses, Esc closes and returns focus to the button.
+/// The open menu: above the field's button, right-aligned. Arrows move, Enter chooses, Esc closes
+/// and returns focus to the button.
 pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
-    let anchor = match from {
-        MenuFrom::Field => FIELD_BUTTON,
-        MenuFrom::Settings => SETTINGS_BUTTON,
-    };
-    let (side, align) = match from {
-        MenuFrom::Field => (Side::Top, Align::End),
-        MenuFrom::Settings => (Side::Bottom, Align::Start),
+    let (anchor, side, align) = match from {
+        MenuFrom::Field => (FIELD_BUTTON, Side::Top, Align::End),
     };
     let small = |key: &str, s: String| {
         text(s)
@@ -150,6 +144,7 @@ pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
         .child(icon(&icons::ARROW, size::ICON).color(t.text_muted))
         .on_press(|s: &mut State, tx: &mut Tx| {
             close(s);
+            s.settings.section = crate::screens::settings::Section::Model;
             go(s, tx, Dest::Settings);
         });
     let settings = if program(s).is_none() {

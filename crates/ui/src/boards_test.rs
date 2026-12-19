@@ -226,33 +226,106 @@ fn projeto_01_the_empty_pages() {
 }
 
 /// Settings while the database has not answered (`ajustes-carregando`) and while the programs are
-/// being looked for (`ajustes-procurando`): nothing empty that looks saved, no menu without a
+/// being looked for (`ajustes-procurando`): nothing empty that looks saved, no toggle without a
 /// choice, and no compose field.
 #[test]
 fn ajustes_the_loading_states() {
-    const NEVER: &[&str] = &["settings-model-button", "look-again", "guidance-status"];
+    const NEVER: &[&str] = &["settings-model-seg", "look-again", "guidance-status"];
     for size in [SIZE, MIN_WINDOW] {
         for dark in [false, true] {
-            let rt = scene("ajustes-carregando", Lang::Pt, size, dark);
+            let mut rt = scene("ajustes-carregando", Lang::Pt, size, dark);
             board(
                 &rt,
                 size,
-                &["settings-title", "programs-looking", "guidance-loading"],
-                &[
-                    NEVER,
-                    COMPOSER,
-                    &["guidance-field", "guidance-save", "programs-saved"],
-                ]
-                .concat(),
+                &["settings-title", "programs-looking"],
+                &[NEVER, COMPOSER, &["programs-saved"]].concat(),
+            );
+            rt.update(|s, _| s.settings.section = crate::screens::settings::Section::Guidance);
+            rt.frame(0.016);
+            board(
+                &rt,
+                size,
+                &["guidance-loading", "guidance-box"],
+                &[NEVER, COMPOSER, &["guidance-field", "guidance-save"]].concat(),
             );
             let rt = scene("ajustes-procurando", Lang::Pt, size, dark);
             board(
                 &rt,
                 size,
                 &["settings-title", "programs-saved", "programs-looking"],
-                &[NEVER, COMPOSER, &["guidance-loading"]].concat(),
+                &[NEVER, COMPOSER].concat(),
             );
             assert_eq!(text_of(&rt, "programs-saved"), "Claude Code · Sonnet");
+        }
+    }
+}
+
+/// Board `ajustes/01-02`: each section and state in its scene, with the list (1280) or the tabs
+/// (720), and no compose field.
+#[test]
+fn ajustes_01_the_sections_on_the_side() {
+    let scenes: &[(&str, &[&str])] = &[
+        (
+            "ajustes-modelo",
+            &[
+                "programs-head",
+                "program-claude-mark",
+                "look-again",
+                "settings-model-label",
+                "model-seg-sonnet",
+                "settings-model-applies",
+            ],
+        ),
+        (
+            "ajustes-orientacoes",
+            &[
+                "guidance-box",
+                "guidance-status",
+                "guidance-save",
+                "guidance-restore",
+            ],
+        ),
+        (
+            "ajustes-github",
+            &[
+                "github-through",
+                "github-read",
+                "repo-0-name",
+                "repo-3-meta",
+            ],
+        ),
+        (
+            "ajustes-dados",
+            &["data-file-path", "data-size-value", "data-folder"],
+        ),
+        ("ajustes-nenhum-programa", &["programs-none-tag"]),
+        (
+            "ajustes-deslogado",
+            &["model-health", "login-program", "login-inside-copy"],
+        ),
+        ("ajustes-orientacoes-guardado", &["guidance-status"]),
+        ("ajustes-orientacoes-falhou", &["guidance-not-saved"]),
+        ("ajustes-sem-gh", &["github-state-tag", "github-look-again"]),
+        ("ajustes-sem-conta", &["github-state-tag", "gh-login-copy"]),
+    ];
+    for (name, keys) in scenes {
+        for size in [SIZE, MIN_WINDOW] {
+            for dark in [false, true] {
+                let rt = scene(name, Lang::Pt, size, dark);
+                let layout: &[&str] = if size == SIZE {
+                    &["settings-sections", "settings-keys", "settings-body-title"]
+                } else {
+                    &["settings-tabs"]
+                };
+                board(
+                    &rt,
+                    size,
+                    &[&["settings-title"][..], layout].concat(),
+                    COMPOSER,
+                );
+                // The pieces exist; the first of each one in view (the rest may need a scroll).
+                board(&rt, (size.0, f32::MAX), keys, &[]);
+            }
         }
     }
 }

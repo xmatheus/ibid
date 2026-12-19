@@ -16,8 +16,10 @@ const nav = (sel, focus, attn = 'GitHub', keys = true) => SECS.map(([n, ic]) =>
   + (keys ? `<div class="keys"><span class="kbd">↑ ↓</span>seções<span class="kbd">Tab</span>entra</div>` : '');
 const tabs = (sel, focus, attn = 'GitHub') => `<div class="seg" role="tablist">${SECS.map(([n, ic]) =>
   `<span class="opt${n === sel ? ' is-selected' : ''}${n === focus ? ' is-focus' : ''}"><i data-ic="${ic}"></i>${n}${n === attn ? ATTN : ''}</span>`).join('')}</div>`;
+// cada programa com a sua marca (tabela fixa, sem rede); terminal para um programa sem marca
+const MARKS = { 'Claude Code': 'claude', OpenCode: 'opencode', Cursor: 'cursor' };
 const prog = (name, meta, { on, off, sub } = {}) =>
-  `<div class="item prog${off ? ' is-past' : ''}"><span class="check radio${on ? ' is-on' : ''}${off ? ' is-disabled' : ''}"></span><i data-ic="terminal"></i><div class="tx">${name}${sub ? `<div class="sub">${sub}</div>` : ''}</div><span class="meta">${meta}</span></div>`;
+  `<div class="item prog${off ? ' is-past' : ''}"><span class="check radio${on ? ' is-on' : ''}${off ? ' is-disabled' : ''}"></span><i data-ic="${MARKS[name] || 'terminal'}"></i><div class="tx">${name}${sub ? `<div class="sub">${sub}</div>` : ''}</div><span class="meta">${meta}</span></div>`;
 const PROGRAMS = prog('Claude Code', 'instalado · 2.1.4', { on: 1 }) + prog('OpenCode', 'instalado', { off: 1, sub: NOUSE }) + prog('Cursor', 'não instalado', { off: 1, sub: NOUSE });
 const SEG = (focus) => `<div class="seg"><span class="opt">Haiku</span><span class="opt is-selected${focus ? ' is-focus' : ''}">Sonnet</span><span class="opt">Opus</span></div>`;
 const MODEL_FIELD = (focus) => `<div class="ffield"><span class="flabel">Modelo do Claude Code</span>${SEG(focus)}<p class="help">Vale a partir da próxima nota; também muda no campo de escrever.</p></div>`;

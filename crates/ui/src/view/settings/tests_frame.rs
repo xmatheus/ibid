@@ -33,7 +33,7 @@ fn focused(rt: &Runtime<State>) -> Option<String> {
 fn the_settings_screen_has_no_writing_field_in_both_sizes() {
     for size in SIZES {
         for dark in [false, true] {
-            let rt = scene("ajustes", Lang::Pt, size, dark);
+            let rt = scene("ajustes-orientacoes", Lang::Pt, size, dark);
             for e in rt.elements() {
                 let k = e.key.unwrap_or_default();
                 assert!(
@@ -48,41 +48,41 @@ fn the_settings_screen_has_no_writing_field_in_both_sizes() {
 }
 
 #[test]
-fn the_settings_page_takes_the_full_height_and_the_last_section_scrolls_into_view() {
+fn the_settings_page_takes_the_full_height_and_the_end_of_the_section_scrolls_into_view() {
     for size in SIZES {
-        let mut rt = scene("ajustes", Lang::Pt, size, false);
+        let mut rt = scene("ajustes-orientacoes", Lang::Pt, size, false);
         let page = el(&rt, "page").rect;
         assert!(
             (page[1] + page[3] - size.1).abs() < 0.5,
             "the page goes to the end of the window, at {size:?}: {page:?}"
         );
-        rt.update(|_, tx| tx.scroll_into_view("settings-data"));
+        rt.update(|_, tx| tx.scroll_into_view("guidance-bar"));
         for _ in 0..30 {
             rt.frame(0.016);
         }
         let page = el(&rt, "page").rect;
-        let last = el(&rt, "settings-data").rect;
+        let last = el(&rt, "guidance-bar").rect;
         assert!(
             last[1] + last[3] <= page[1] + page[3] + 0.5,
-            "Dados whole in view, at {size:?}: {last:?} in {page:?}"
+            "the bar whole in view, at {size:?}: {last:?} in {page:?}"
         );
     }
 }
 
 #[test]
-fn opening_settings_focuses_its_first_control_not_the_field() {
-    let mut rt = scene("ajustes", Lang::Pt, crate::app::SIZE, false);
+fn opening_settings_focuses_its_section_row_not_the_field() {
+    let mut rt = scene("ajustes-modelo", Lang::Pt, crate::app::SIZE, false);
     rt.update(|s, tx| go(s, tx, Dest::Chat));
     rt.frame(0.016);
     rt.update(|s, tx| go(s, tx, Dest::Settings));
     rt.frame(0.016);
     rt.frame(0.016);
-    assert_eq!(focused(&rt).as_deref(), Some("program-claude"));
+    assert_eq!(focused(&rt).as_deref(), Some("settings-sec-model"));
     // Esc with focus in the sidebar goes back to the page, not to a field that isn't there.
     tab_to(&mut rt, "nav-chat");
     press(&mut rt, Key::Escape, Mods::default());
     rt.frame(0.016);
-    assert_eq!(focused(&rt).as_deref(), Some("program-claude"));
+    assert_eq!(focused(&rt).as_deref(), Some("settings-sec-model"));
 }
 
 #[test]

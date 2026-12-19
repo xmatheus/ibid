@@ -1809,6 +1809,11 @@ mod tests {
         });
         add("already_named", &|t| t.already_named("api"));
         add("link_to", &|t| t.link_to("api"));
+        add("copy_command", &|t| t.copy_command("gh auth login"));
+        add("model_of", &|t| t.model_of("claude"));
+        for n in [1, 2] {
+            add("repos_not_answered", &|t| t.repos_not_answered(n));
+        }
         {
             use ibid_core::usecases::{ImportError, RepoError};
             let errors = [

@@ -93,7 +93,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
 /// which have no field, the first control of the page.
 pub(crate) fn focus_home(s: &State, tx: &mut Tx) {
     if matches!(s.screen, Screen::Settings(_)) {
-        tx.focus_next_in("page", false);
+        tx.focus(s.settings.section.key(), false);
     } else {
         tx.focus("field", false);
     }
@@ -129,6 +129,7 @@ pub fn seek_more(s: &mut State, tx: &mut Tx) {
 
 /// Goes to the settings with the focus on `key`: the control that resolves what the banner said.
 pub fn settings_at(s: &mut State, tx: &mut Tx, key: &str) {
+    s.settings.section = crate::screens::settings::Section::holding(key);
     go(s, tx, Dest::Settings);
     tx.focus_when_shown(key, true);
 }

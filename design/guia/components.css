@@ -459,7 +459,15 @@
 .health > .ic { margin-top: 2px; color: var(--color-warn-text) }
 .health > .ic.quiet { color: var(--color-text-muted) }
 .health .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2) }
-.health .copy { display: flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-1) 0 var(--space-3); background: var(--color-fill-1); border-radius: var(--radius-md); color: var(--color-text) }
-.health .copy .mono { flex: 1 }
+/* bloco de comando: chão de código com fio, o prompt cinza (não copiado), o comando numa linha só (longo, rola de lado) e «Copiar» pequeno com borda.
+   $ para o terminal, › para o que se digita dentro do programa. Nome para leitor de tela: «Copiar o comando {cmd}». */
+.cmd { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-1) 0 var(--space-3); background: var(--color-code-bg); border: var(--stroke) solid var(--color-divider); border-radius: var(--radius-sm); color: var(--color-text) }
+.cmd .prompt { font: var(--text-mono)/var(--leading-mono) var(--font-mono); color: var(--color-text-muted); user-select: none }
+.cmd .mono { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: var(--text-mono); line-height: var(--leading-mono) }
+.cmd .btn { width: 96px; justify-content: center }
+/* marcas de terceiros (Claude, OpenCode, Cursor): preenchidas, na cor do texto da linha */
+.ibid svg.ic.mark { fill: currentColor; stroke: none }
+.prog > .ic.mark { color: var(--color-text) }
+.prog.is-past > .ic.mark { color: var(--color-text-muted) }
 /* um comando não quebra no meio */
 .saved .mono, .health .mono { white-space: nowrap }

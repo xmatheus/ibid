@@ -1,10 +1,10 @@
-//! Settings › Guidance: the text that goes along with each note. Saved only by the button (or
-//! `Ctrl S`); the text stays when leaving the screen.
+//! Settings › Guidance: the text that goes along with each note, in the tall editor. Saved only by
+//! the button (or `Ctrl S`); the text stays when switching section or leaving the screen.
 
 use ibid_core::prompt::DEFAULT_GUIDANCE;
 use rune::{El, Tx, auto_grow, icon, row, text, text_input};
 
-use super::super::parts::{Button, FieldLook, error_row, field_box, link, spinner};
+use super::super::parts::{Button, FieldLook, Kind, error_row, field_box, link, spinner};
 use super::section;
 use crate::i18n::T;
 use crate::icons;
@@ -12,38 +12,47 @@ use crate::screens::settings::{can_save, edited, restore_default, save_guidance}
 use crate::state::{GuidanceStatus, State};
 use crate::theme::{Theme, size, space, type_};
 
-/// How many 24-high lines fit in the 192 box (with 8 above and below).
-const AREA_LINES: usize = 7;
-
-/// `failed`: reading the settings did not work (the screen says so at the top, with «Tentar de
-/// novo»).
-pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
+/// `failed`: reading the settings did not work (the body says so at the top, with «Tentar de
+/// novo»). `narrow`: the editor is 160 high instead of 400.
+pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T, narrow: bool) -> El {
     let g = &s.settings.guidance;
-    let sec = section(
-        t,
-        "settings-guidance",
-        tr.section_guidance(),
-        tr.guidance_intro(),
-        false,
-    );
-    // Before the database answers, an empty field would say nothing is saved: no field, no
-    // «Guardar» and no «Restaurar o padrão» until the text arrives.
+    let sec = section(t, "settings-guidance", tr.guidance_intro());
+    let tall = if narrow {
+        size::AREA_TALL_NARROW
+    } else {
+        size::AREA_TALL
+    };
+    // How many 24-high lines fit in the box (with 8 above and below).
+    let lines = ((tall - 2.0 * space::S8) / type_::BODY.line_height) as usize;
+    // Before the database answers, an empty field would say nothing is saved: the box the editor
+    // will fill, with what is happening in it; no «Guardar» and no «Restaurar o padrão».
     if !g.loaded {
         return if failed {
             sec
         } else {
             sec.child(
-                row()
-                    .key("guidance-loading")
-                    .min_h(size::ROW)
-                    .gap(space::S8)
-                    .items_center()
-                    .child(spinner(t, "guidance-loading-spin"))
-                    .child(
-                        text(tr.reading_saved())
-                            .font(type_::SMALL)
-                            .color(t.text_muted),
-                    ),
+                field_box(
+                    t,
+                    "guidance-box",
+                    FieldLook {
+                        area: true,
+                        disabled: true,
+                        ..FieldLook::default()
+                    },
+                    row()
+                        .key("guidance-loading")
+                        .w_full()
+                        .h_full()
+                        .gap(space::S8)
+                        .center()
+                        .child(spinner(t, "guidance-loading-spin"))
+                        .child(
+                            text(tr.reading_saved())
+                                .font(type_::SMALL)
+                                .color(t.text_muted),
+                        ),
+                )
+                .h(tall),
             )
         };
     }
@@ -54,27 +63,30 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
         .w_full()
         .on_edit_opt(|s: &mut State| Some(&mut s.settings.guidance.field))
         .on_input_change(|s: &mut State, _: &mut Tx| edited(s));
+    let empty = g.field.text.trim().is_empty();
     let area = field_box(
         t,
         "guidance-box",
         FieldLook {
             focused: g.field.focused,
+            error: empty,
             area: true,
             ..FieldLook::default()
         },
-        auto_grow(field, AREA_LINES, AREA_LINES).key("guidance-scroll"),
-    );
-    let empty = g.field.text.trim().is_empty();
+        auto_grow(field, lines, lines).key("guidance-scroll"),
+    )
+    .h(tall);
+    // Empty: the sentence under the field, in the error tone; the bar keeps only its buttons.
+    let empty_says = empty.then(|| {
+        text(tr.guidance_empty())
+            .key("guidance-status")
+            .font(type_::SMALL)
+            .color(t.danger_text)
+            .mt(space::S4)
+            .wrap()
+    });
     let status: Option<El> = if empty {
-        Some(
-            text(tr.guidance_empty())
-                .key("guidance-status")
-                .font(type_::SMALL)
-                .color(t.text_muted)
-                .min_w(0.0)
-                .shrink()
-                .wrap(),
-        )
+        None
     } else {
         match g.status {
             GuidanceStatus::Same => None,
@@ -131,12 +143,21 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
         }
     };
     let not_saved = g.status == GuidanceStatus::NotSaved;
+    let saving = matches!(g.status, GuidanceStatus::Saving(..));
+    // The primary only while there is an unsaved change (and while it is being saved).
+    let primary = can_save(g) || saving;
     let save = Button::new(
         "guidance-save",
         if not_saved { tr.try_again() } else { tr.save() },
     )
+    .kind(if primary {
+        Kind::Primary
+    } else {
+        Kind::Bordered
+    })
     .cap(tr.ctrl_s())
-    .disabled(!can_save(g))
+    .loading(saving)
+    .disabled(!primary)
     .on_press(save_guidance)
     .el(t);
     // `.saved`: the state on the left; «Restaurar o padrão» and «Guardar» at the end.
@@ -155,5 +176,5 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
                 .on_press(restore_default),
         );
     }
-    sec.child(area).child(bar.child(save))
+    sec.child(area).children(empty_says).child(bar.child(save))
 }

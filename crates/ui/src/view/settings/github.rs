@@ -4,7 +4,9 @@
 use ibid_core::ports::HostError;
 use rune::{El, col, icon, row, text};
 
-use super::super::parts::{Button, Tag, command, command_copy, tag, with_commands};
+use super::super::parts::{
+    Button, Prompt, Tag, command, command_copy, spinner, tag, with_commands,
+};
 use super::{line, section};
 use crate::health::HostHealth;
 use crate::i18n::T;
@@ -27,25 +29,13 @@ fn read(s: &mut State) {
 
 pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
     let shell = &s.chat.shell;
-    let sec = section(
-        t,
-        "settings-github",
-        tr.section_github(),
-        tr.github_intro(),
-        false,
-    );
+    let sec = section(t, "settings-github", tr.github_intro());
     let reading = shell.host_asked || shell.host == HostHealth::Reading;
-    let again = || {
-        row().mt(space::S8).child(
-            Button::new("github-look-again", tr.look_again())
-                .loading(reading)
-                .on_press(read)
-                .el(t),
-        )
-    };
+    // `.saved`: the tag, the sentence and, at the end, «Procurar de novo».
     let problem = |kind: Tag, label: &str, sentence: &str| {
         row()
             .key("github-state")
+            .w_full()
             .gap(space::S8)
             .items_start()
             .child(tag(t, kind, "github-state-tag", label.into()))
@@ -54,15 +44,20 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
                     .key("github-state-text")
                     .font(type_::SMALL)
                     .color(t.text_muted)
+                    .grow(1.0)
                     .min_w(0.0)
                     .shrink()
                     .wrap(),
             )
+            .child(
+                Button::new("github-look-again", tr.look_again())
+                    .loading(reading)
+                    .on_press(read)
+                    .el(t),
+            )
     };
     if shell.host == HostHealth::NoGh {
-        return sec
-            .child(problem(Tag::Neutral, tr.no_gh_tag(), tr.no_gh_settings()))
-            .child(again());
+        return sec.child(problem(Tag::Neutral, tr.no_gh_tag(), tr.no_gh_settings()));
     }
     if no_account(&shell.host) {
         let copied = s.copied.as_ref();
@@ -78,8 +73,8 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
                 copied,
                 "gh-login",
                 "gh auth login",
-            )))
-            .child(again());
+                Prompt::Shell,
+            )));
     }
     let through = line(t, "github-through", Some(tr.read_through())).child(command(
         t,
@@ -134,40 +129,46 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
                 None => (tr.repo_never().to_owned(), t.text_muted),
             }
         };
-        sec = sec.child(
-            row()
-                .key(format!("repo-{i}"))
-                .w_full()
-                .min_h(size::ROW)
-                .py(space::S4)
-                .gap(space::S8)
-                .items_start()
-                .child(
-                    row()
-                        .h(type_::BODY.line_height)
-                        .items_center()
-                        .child(icon(&icons::BOOK, size::ICON).color(t.text_muted)),
-                )
-                .child(
-                    text(repo.to_string())
-                        .key(format!("repo-{i}-name"))
-                        .font(type_::MONO)
-                        .color(t.text)
-                        .mt(space::S4)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .wrap_anywhere(),
-                )
-                .child(
-                    text(meta)
-                        .key(format!("repo-{i}-meta"))
-                        .font(type_::SMALL)
-                        .color(ink)
-                        .mt(space::S4)
-                        .max_w(size::CONTENT * 0.4)
-                        .wrap(),
-                ),
-        );
+        // One that failed: the warning in place of the book and its whole line under the name,
+        // never cut in the right column.
+        let bad = failed.is_some() && shell.host != HostHealth::Reading;
+        let glyph = if bad {
+            icon(&icons::WARN, size::ICON).color(t.danger_text)
+        } else {
+            icon(&icons::BOOK, size::ICON).color(t.text_muted)
+        };
+        let name = text(repo.to_string())
+            .key(format!("repo-{i}-name"))
+            .font(type_::MONO)
+            .color(t.text)
+            .wrap_anywhere();
+        let meta = text(meta)
+            .key(format!("repo-{i}-meta"))
+            .font(type_::SMALL)
+            .color(ink);
+        let mut r = row()
+            .key(format!("repo-{i}"))
+            .w_full()
+            .min_h(size::ROW)
+            .py(space::S4)
+            .gap(space::S8)
+            .items_start()
+            .child(row().h(type_::MONO.line_height).items_center().child(glyph));
+        r = if bad {
+            r.child(col().grow(1.0).min_w(0.0).child(name).child(meta.wrap()))
+        } else {
+            let reading_now = shell.host == HostHealth::Reading;
+            r.child(name.grow(1.0).min_w(0.0)).child(
+                row()
+                    .gap(space::S8)
+                    .items_center()
+                    .min_h(type_::MONO.line_height)
+                    .max_w(size::SETTINGS_BODY * size::ITEM_META)
+                    .children(reading_now.then(|| spinner(t, &format!("repo-{i}-spin"))))
+                    .child(meta.min_w(0.0).shrink().wrap()),
+            )
+        };
+        sec = sec.child(r);
     }
     sec
 }

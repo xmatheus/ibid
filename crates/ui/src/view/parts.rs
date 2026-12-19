@@ -249,8 +249,8 @@ pub(crate) fn command(t: &Theme, key: &str, line: &str) -> El {
         .selectable(true)
 }
 
-/// The width of a command block's «Copiar»: «Copiado» fits in it, and the block does not change
-/// size when swapping.
+/// The width of a command block's «Copiar»: «Não copiado» fits in it, and the block does not
+/// change size when swapping.
 const COPY_W: f32 = space::S64 + space::S32;
 
 /// The commands between backticks of a sentence (the `gh` ones already come without backticks), in
@@ -275,7 +275,8 @@ pub(crate) fn without_commands(sentence: &str) -> String {
         .join(" ")
 }
 
-/// One copy block per command of the sentence, with keys `{prefix}-0`, `{prefix}-1`…
+/// One copy block per command of the sentence, with keys `{prefix}-0`, `{prefix}-1`… A command
+/// that starts with `/` is typed inside a program; the others in a shell.
 pub(crate) fn command_copies(
     t: &Theme,
     tr: &crate::i18n::T,
@@ -286,20 +287,47 @@ pub(crate) fn command_copies(
     commands_in(sentence)
         .iter()
         .enumerate()
-        .map(|(i, c)| command_copy(t, tr, copied, &format!("{prefix}-{i}"), c))
+        .map(|(i, c)| {
+            let p = if c.starts_with('/') {
+                Prompt::Program
+            } else {
+                Prompt::Shell
+            };
+            command_copy(t, tr, copied, &format!("{prefix}-{i}"), c, p)
+        })
         .collect()
 }
 
-/// A command to run outside ibid, in a terminal: mono 13/20, selectable, in a block with a
-/// background, and «Copiar» beside it. Copied, the button says «Copiado» for two seconds (and the
-/// screen reader hears it), without changing size; refused by the clipboard, «Não copiado».
-/// `copied`: the block copied now.
+/// Where a command is typed: the glyph before it in its block.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Prompt {
+    /// In a terminal: `$`.
+    Shell,
+    /// Inside the program that is already open (`/login` in Claude Code): `›`.
+    Program,
+}
+
+impl Prompt {
+    fn glyph(self) -> &'static str {
+        match self {
+            Prompt::Shell => "$",
+            Prompt::Program => "›",
+        }
+    }
+}
+
+/// A command to run outside ibid (`.cmd` of the guide): on the code ground with a hairline, the
+/// prompt in gray (neither selectable nor copied), the command in mono on one line (a long one
+/// scrolls sideways) and the small bordered «Copiar» at the right. Copied, the button says
+/// «Copiado» for two seconds (and the screen reader hears it), without changing size; refused by
+/// the clipboard, «Não copiado». `copied`: the block copied now.
 pub(crate) fn command_copy(
     t: &Theme,
     tr: &crate::i18n::T,
     copied: Option<&crate::clip::Copied>,
     key: &str,
     line: &str,
+    prompt: Prompt,
 ) -> El {
     let done = copied.filter(|c| c.key == key).map(|c| c.ok);
     let shown = match done {
@@ -310,32 +338,36 @@ pub(crate) fn command_copy(
     let button_key = format!("{key}-copy");
     let (k, l) = (key.to_owned(), line.to_owned());
     let button = Button::new(&button_key, shown)
-        .kind(Kind::Plain)
-        .icon(if done == Some(true) {
-            &icons::CHECK
-        } else {
-            &icons::COPY
-        })
         .on_press(move |s: &mut State, tx: &mut Tx| crate::clip::copy(s, tx, &k, &l))
         .el(t)
-        .label(tr.copy_command())
+        .label(tr.copy_command(line))
         .w(COPY_W)
         .justify_center();
     row()
         .key(key)
         .w_full()
-        .min_h(size::CONTROL)
-        .pl(space::S8)
+        .min_h(size::CONTROL + space::S8)
+        .pl(space::S16)
         .pr(space::S4)
         .gap(space::S8)
         .items_center()
-        .fill(t.fill_1)
-        .radius(radius::MD)
+        .fill(t.code_bg)
+        .border(size::STROKE, t.divider)
+        .radius(radius::SM)
         .child(
-            command(t, &format!("{key}-text"), line)
+            text(prompt.glyph())
+                .key(format!("{key}-prompt"))
+                .font(type_::MONO)
+                .color(t.text_muted)
+                .a11y_hidden(),
+        )
+        .child(
+            row()
+                .key(format!("{key}-scroll"))
                 .grow(1.0)
                 .min_w(0.0)
-                .wrap(),
+                .scroll_x()
+                .child(command(t, &format!("{key}-text"), line)),
         )
         .child(button)
 }
@@ -510,6 +542,40 @@ mod tests {
     }
     use crate::testing::probe::{el, inside, probe};
     use crate::theme::{size, theme, type_};
+
+    /// A long command scrolls sideways inside its block: the block keeps one line and its width;
+    /// both prompts render.
+    #[test]
+    fn a_long_command_does_not_grow_its_block() {
+        fn block(t: &crate::theme::Theme, key: &str, cmd: &str, p: super::Prompt) -> rune::El {
+            col().w(320.0).child(super::command_copy(
+                t,
+                &crate::i18n::T(crate::i18n::Lang::Pt),
+                None,
+                key,
+                cmd,
+                p,
+            ))
+        }
+        let rt = probe(
+            |t| {
+                col()
+                    .child(block(t, "short", "claude", super::Prompt::Shell))
+                    .child(block(
+                        t,
+                        "long",
+                        "gh api repos/cooperativa-sul/site-institucional-da-cooperativa-2027/issues?state=open&per_page=100",
+                        super::Prompt::Program,
+                    ))
+            },
+            (480.0, 200.0),
+        );
+        let (short, long) = (el(&rt, "short").rect, el(&rt, "long").rect);
+        assert_eq!((long[2], long[3]), (short[2], short[3]), "same size");
+        assert_eq!(el(&rt, "short-prompt").text.as_deref(), Some("$"));
+        assert_eq!(el(&rt, "long-prompt").text.as_deref(), Some("›"));
+        assert!(!el(&rt, "long-text").wrap, "one line");
+    }
 
     #[test]
     fn an_icon_button_is_24_square_and_names_itself() {

@@ -93,13 +93,21 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("sem-projeto", sem_projeto),
     #[cfg(any(test, feature = "scenes"))]
-    ("ajustes", ajustes),
+    ("ajustes-modelo", ajustes_modelo),
     #[cfg(any(test, feature = "scenes"))]
-    ("ajustes-estreita", ajustes),
+    ("ajustes-orientacoes", ajustes_orientacoes),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-github", ajustes_github),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-dados", ajustes_dados),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-carregando", ajustes_carregando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-procurando", ajustes_procurando),
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes-nenhum-programa", ajustes_nenhum_programa),
     #[cfg(any(test, feature = "scenes"))]
-    ("ajustes-orientacoes-mudou", ajustes_orientacoes_mudou),
+    ("ajustes-deslogado", ajustes_deslogado),
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes-orientacoes-guardado", ajustes_orientacoes_guardado),
     #[cfg(any(test, feature = "scenes"))]
@@ -108,12 +116,6 @@ pub(crate) const SCENES: &[Scene] = &[
     ("ajustes-sem-gh", ajustes_sem_gh),
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes-sem-conta", ajustes_sem_conta),
-    #[cfg(any(test, feature = "scenes"))]
-    ("ajustes-copiado", ajustes_copiado),
-    #[cfg(any(test, feature = "scenes"))]
-    ("ajustes-carregando", ajustes_carregando),
-    #[cfg(any(test, feature = "scenes"))]
-    ("ajustes-procurando", ajustes_procurando),
     #[cfg(any(test, feature = "scenes"))]
     ("modelo-menu", modelo_menu),
     #[cfg(any(test, feature = "scenes"))]
@@ -904,8 +906,8 @@ fn com_ajustes(s: &mut State, chat: Chat, claude: bool) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// Board `ajustes/01`: the four sections, with a repository that did not answer.
-fn ajustes(s: &mut State) {
+/// Board `ajustes/01`: the settings read, with a repository that did not respond, on `section`.
+fn ajustes(s: &mut State, section: crate::screens::settings::Section) {
     let mut chat = crate::sample::board_01().chat();
     let wall = chat.shell.wall;
     chat.shell.host = crate::health::HostHealth::Failed {
@@ -921,13 +923,32 @@ fn ajustes(s: &mut State) {
     chat.shell.host_failed_at = Some(wall - chrono::Duration::minutes(180));
     com_ajustes(s, chat, true);
     s.db = Some(crate::sample::DB_PATH.into());
+    s.settings.section = section;
     s.screen = Screen::Settings(Box::default());
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/01` › Modelo: Claude Code chosen; OpenCode and Cursor cannot be chosen.
+fn ajustes_modelo(s: &mut State) {
+    ajustes(s, crate::screens::settings::Section::Model);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/01` › GitHub: one repository did not respond.
+fn ajustes_github(s: &mut State) {
+    ajustes(s, crate::screens::settings::Section::GitHub);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/01` › Dados: the file and its size.
+fn ajustes_dados(s: &mut State) {
+    ajustes(s, crate::screens::settings::Section::Data);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board `ajustes/02`: no program the ibid uses on this machine, none chosen.
 fn ajustes_nenhum_programa(s: &mut State) {
-    ajustes(s);
+    ajustes_modelo(s);
     s.chat.shell.health = crate::health::ProviderHealth::NotConfigured;
     s.settings.installed = Some(crate::sample::programs(false));
     if let Some(d) = &mut s.settings.data {
@@ -937,9 +958,19 @@ fn ajustes_nenhum_programa(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// The guidelines, with the text changed and not yet saved.
-fn ajustes_orientacoes_mudou(s: &mut State) {
-    ajustes(s);
+/// Board `ajustes/02`: Claude Code without a login, with the two commands to copy.
+fn ajustes_deslogado(s: &mut State) {
+    ajustes_modelo(s);
+    s.chat.shell.provider = Some("claude".into());
+    s.chat.shell.health = crate::health::ProviderHealth::LoggedOut {
+        since: s.chat.shell.wall,
+    };
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/01` › Orientações: the text changed and not yet saved.
+fn ajustes_orientacoes(s: &mut State) {
+    ajustes(s, crate::screens::settings::Section::Guidance);
     let g = &mut s.settings.guidance;
     let text = format!(
         "{}\n5. Reunião com a diretoria é sempre fato, não decisão, até alguém confirmar.",
@@ -951,7 +982,7 @@ fn ajustes_orientacoes_mudou(s: &mut State) {
 
 #[cfg(any(test, feature = "scenes"))]
 fn ajustes_orientacoes_guardado(s: &mut State) {
-    ajustes_orientacoes_mudou(s);
+    ajustes_orientacoes(s);
     let g = &mut s.settings.guidance;
     g.saved = Some(g.field.text.clone());
     g.status = crate::state::GuidanceStatus::SavedNow;
@@ -959,31 +990,20 @@ fn ajustes_orientacoes_guardado(s: &mut State) {
 
 #[cfg(any(test, feature = "scenes"))]
 fn ajustes_orientacoes_falhou(s: &mut State) {
-    ajustes_orientacoes_mudou(s);
+    ajustes_orientacoes(s);
     s.settings.guidance.status = crate::state::GuidanceStatus::NotSaved;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 fn ajustes_sem_gh(s: &mut State) {
-    ajustes(s);
+    ajustes_github(s);
     s.chat.shell.host = crate::health::HostHealth::NoGh;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 fn ajustes_sem_conta(s: &mut State) {
-    ajustes(s);
+    ajustes_github(s);
     s.chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::Unavailable, None);
-}
-
-#[cfg(any(test, feature = "scenes"))]
-/// The login command copied: the button says «Copiado» (for two seconds, in the app).
-fn ajustes_copiado(s: &mut State) {
-    ajustes_sem_conta(s);
-    s.copied = Some(crate::clip::Copied {
-        key: "gh-login".into(),
-        ok: true,
-        until: s.chat.shell.clock + 3600.0,
-    });
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -998,7 +1018,7 @@ fn ajustes_carregando(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// The settings read (Claude Code and Sonnet saved) while the programs are being looked for.
 fn ajustes_procurando(s: &mut State) {
-    ajustes(s);
+    ajustes_modelo(s);
     s.settings.installed = None;
     s.settings.looking = true;
 }

@@ -9,7 +9,7 @@ use rune::{El, ScrollSpec, Tx, col, el, icon, row, text, text_input};
 
 use super::super::button::Button;
 use super::super::parts::{
-    command_copies, command_copy, error_row, key_hints, link, spinner, with_commands,
+    Prompt, command_copies, command_copy, error_row, key_hints, link, spinner, with_commands,
 };
 use crate::health::retry_helps;
 use crate::i18n::T;
@@ -337,7 +337,7 @@ fn not_listed(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
                 .el(t),
         )
     };
-    let login = || command_copy(t, tr, copied, "np-login", "gh auth login");
+    let login = || command_copy(t, tr, copied, "np-login", "gh auth login", Prompt::Shell);
     match &n.repos {
         Some(Repos::NoGh) => state(t)
             .child(state_text(t, tr.no_gh_dialog()))

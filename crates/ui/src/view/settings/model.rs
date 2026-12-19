@@ -1,32 +1,37 @@
-//! Settings › Model: the program that organizes (one per line, found or not), the model and, when
-//! the organizer is not ready, why and what to do.
+//! Settings › Model: the program that organizes (one per line, found or not, each with its mark),
+//! the model as a toggle and, when the organizer is not ready, why and what to do.
 
-use ibid_providers::{Installed, ProviderKind};
-use rune::{El, col, el, icon, row, text};
+use ibid_providers::{Installed, ProviderKind, kind_named, models};
+use rune::{El, FocusGroupAxis, FocusGroupMove, Tx, col, el, icon, row, text};
 
-use super::super::parts::{Button, Tag, command_copy, error_row, spinner, tag, with_commands};
-use super::{line, section};
+use super::super::parts::{
+    Prompt, Tag, command_copy, error_row, link, spinner, tag, with_commands,
+};
+use super::{group_head, section};
 use crate::health::ProviderHealth;
 use crate::i18n::T;
 use crate::icons;
-use crate::screens::settings::{MenuFrom, choose_provider, detect};
+use crate::screens::settings::{choose_model, choose_provider, detect};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 
-/// `failed`: reading the settings did not work (the screen says so at the top, with «Tentar de
+/// Each program's own mark; one with no mark gets the neutral terminal (a new kind must choose).
+pub(super) fn mark(kind: ProviderKind) -> &'static rune::Icon {
+    match kind {
+        ProviderKind::Claude => &icons::CLAUDE,
+        ProviderKind::OpenCode => &icons::OPENCODE,
+        ProviderKind::Cursor => &icons::CURSOR,
+    }
+}
+
+/// `failed`: reading the settings did not work (the body says so at the top, with «Tentar de
 /// novo»).
 pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
     let set = &s.settings;
     let saved = set.data.as_ref().and_then(|d| d.provider.as_deref());
-    let mut sec = section(
-        t,
-        "settings-model",
-        tr.section_model(),
-        tr.model_intro(),
-        true,
-    );
+    let mut sec = section(t, "settings-model", tr.model_intro());
     // Without the settings read, the list would not say which one is saved: it waits for them
-    // (unless the read did not work, and then the screen says so at the top).
+    // (unless the read did not work, and then the body says so at the top).
     let reading = set.data.is_none() && !failed;
     match (&set.installed, reading) {
         (None, _) | (Some(_), true) => {
@@ -45,39 +50,54 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
             } else {
                 tr.reading_saved()
             };
-            sec = sec.child(
-                row()
-                    .key("programs-wait")
-                    .min_h(size::ROW)
-                    .gaps(space::S4, space::S16)
-                    .items_center()
-                    .flex_wrap()
-                    .children(chosen.map(|c| {
-                        text(c)
-                            .key("programs-saved")
-                            .font(type_::BODY)
-                            .color(t.text)
-                    }))
-                    .child(
-                        row()
-                            .key("programs-looking")
-                            .gap(space::S8)
-                            .items_center()
-                            .child(spinner(t, "programs-spin"))
-                            .child(text(says).font(type_::SMALL).color(t.text_muted)),
-                    ),
-            );
+            sec = sec
+                .child(group_head(t, "programs-head", tr.program_head(), vec![]))
+                .child(
+                    row()
+                        .key("programs-wait")
+                        .min_h(size::ROW)
+                        .gaps(space::S4, space::S16)
+                        .items_center()
+                        .flex_wrap()
+                        .children(chosen.map(|c| {
+                            text(c)
+                                .key("programs-saved")
+                                .font(type_::BODY)
+                                .color(t.text)
+                        }))
+                        .child(
+                            row()
+                                .key("programs-looking")
+                                .gap(space::S8)
+                                .items_center()
+                                .child(spinner(t, "programs-spin"))
+                                .child(text(says).font(type_::SMALL).color(t.text_muted)),
+                        ),
+                );
         }
         (Some(list), false) => {
+            // «Procurar de novo» at the end of the head; while searching, the ring beside it.
+            let again = row()
+                .gap(space::S8)
+                .items_center()
+                .children(set.looking.then(|| spinner(t, "look-again-spin")))
+                .child(link(t, "look-again", tr.look_again().into(), set.looking).on_press(detect));
             let rows = list.iter().map(|i| program(t, tr, i, saved));
-            sec = sec.child(
-                col()
-                    .key("programs")
-                    .role("radiogroup")
-                    .label(tr.section_model())
-                    .focus_group()
-                    .children(rows),
-            );
+            sec = sec
+                .child(group_head(
+                    t,
+                    "programs-head",
+                    tr.program_head(),
+                    vec![again],
+                ))
+                .child(
+                    col()
+                        .key("programs")
+                        .role("radiogroup")
+                        .label(tr.section_model())
+                        .focus_group()
+                        .children(rows),
+                );
             if !list.iter().any(|i| i.found && i.usable) {
                 sec = sec.child(
                     row()
@@ -104,33 +124,6 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
             }
         }
     }
-    // The «Modelo» row: the button opens the menu of the stored program's models. Only with the
-    // settings read and the list in view: before that, the waiting row already says what is
-    // stored.
-    if let (Some(data), Some(_)) = (&set.data, &set.installed) {
-        let open = set.model_menu == Some(MenuFrom::Settings);
-        let name = tr.model_name(data.model_now());
-        let button = Button::new("settings-model-button", name)
-            .trailing(&icons::CHEVRON_DOWN)
-            .pressed(open)
-            .disabled(saved.is_none())
-            .on_press(|s: &mut State| crate::screens::settings::toggle_menu(s, MenuFrom::Settings))
-            .el(t);
-        sec = sec.child(
-            line(t, "settings-model-line", Some(tr.section_model()))
-                .mt(space::S8)
-                .child(button)
-                .child(
-                    text(tr.model_applies())
-                        .key("settings-model-applies")
-                        .font(type_::SMALL)
-                        .color(t.text_muted)
-                        .min_w(0.0)
-                        .shrink()
-                        .wrap(),
-                ),
-        );
-    }
     if set.failed.is_some() {
         sec = sec.child(
             error_row(
@@ -143,28 +136,108 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
                     .wrap(),
                 None,
             )
-            .key("settings-model-failed-row"),
+            .key("settings-model-failed-row")
+            .mt(space::S8),
         );
     }
     if let Some(h) = health(s, t, tr) {
         sec = sec.child(h);
     }
-    // The first search already says so in the waiting row; «Procurar de novo» only after it.
-    if set.installed.is_none() {
-        return sec;
+    // The toggle only with the settings read and the list in view: before that, the waiting row
+    // already says what is stored.
+    if set.installed.is_some() {
+        sec = sec.children(toggle(s, t, tr));
     }
-    sec.child(
-        row().mt(space::S8).child(
-            Button::new("look-again", tr.look_again())
-                .loading(set.looking)
-                .on_press(detect)
-                .el(t),
-        ),
+    sec
+}
+
+/// `.ffield` with the `.seg` toggle: «Modelo do {programa}», the stored program's models (one Tab
+/// stop; ← → choose and apply at once) and the help line. Nothing without a program that has
+/// models.
+fn toggle(s: &State, t: &Theme, tr: &T) -> Option<El> {
+    let data = s.settings.data.as_ref()?;
+    let p = data.provider.as_deref()?;
+    let mut names = models(kind_named(p)?).ok()?;
+    // From the smallest to the largest, as on the board.
+    names.sort_by_key(|m| ["haiku", "sonnet", "opus"].iter().position(|o| o == m));
+    let now = data.model_now().to_owned();
+    let opts = names.into_iter().map(|m| {
+        let on = m == now;
+        let label = tr.model_name(&m).to_owned();
+        let o = row()
+            .key(format!("model-seg-{m}"))
+            .role("radio")
+            .label(label.clone())
+            .checked(on)
+            .focusable(true)
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .px(space::S8)
+            .center()
+            .radius(radius::SM)
+            .focus_ring(size::FOCUS_RING, 0.0, t.focus)
+            .child(
+                text(label)
+                    .font(type_::SMALL)
+                    .color(if on { t.text } else { t.text_muted })
+                    .truncate(),
+            );
+        let o = if on {
+            o.fill(t.surface).border(size::STROKE, t.border)
+        } else {
+            o.hover_fill(t.tint_hover)
+        };
+        o.on_press(move |s: &mut State| choose_model(s, &m))
+    });
+    let seg = row()
+        .key("settings-model-seg")
+        .role("radiogroup")
+        .label(tr.model_of(p))
+        .w(size::TOGGLE)
+        .min_w(0.0)
+        .shrink()
+        .h(size::SEG)
+        .padding(space::S4)
+        .gap(space::S4)
+        .fill(t.fill_1)
+        .radius(radius::MD)
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Horizontal)
+        .focus_group_wrap(false)
+        .focus_group_active(format!("model-seg-{now}"))
+        .on_focus_group_move(|s: &mut State, mv: FocusGroupMove, _: &mut Tx| {
+            if let Some(m) = mv.key.as_deref().and_then(|k| k.strip_prefix("model-seg-")) {
+                choose_model(s, m);
+            }
+        })
+        .children(opts);
+    Some(
+        col()
+            .key("settings-model-field")
+            .mt(space::S24)
+            .child(
+                text(tr.model_of(p))
+                    .key("settings-model-label")
+                    .font(type_::SMALL)
+                    .color(t.text)
+                    .mb(space::S4),
+            )
+            .child(seg)
+            .child(
+                text(tr.model_applies())
+                    .key("settings-model-applies")
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .mt(space::S4)
+                    .wrap(),
+            ),
     )
 }
 
-/// One row per program (`.item`): the option button, the name and, in gray, whether it is
-/// installed. Only what was found and can be used may be chosen.
+/// One row per program (`.item.prog`): the option button, the mark in a fixed slot, the name (and,
+/// under it, why it cannot be used) and, in gray, whether it is installed. Only what was found
+/// and can be used may be chosen.
 fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
     let name = i.kind.name();
     let on = saved == Some(name);
@@ -187,6 +260,11 @@ fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
         (false, false) => dot.fill(t.fill_2).border(size::STROKE, t.divider),
     };
     let ink = if usable { t.text } else { t.text_muted };
+    let glyph = icon(mark(i.kind), size::ICON)
+        .key(format!("{key}-mark"))
+        .color(ink)
+        .mt(space::S4)
+        .a11y_hidden();
     let mut tx = col().grow(1.0).min_w(0.0).child(
         text(product.clone())
             .key(format!("{key}-name"))
@@ -222,13 +300,14 @@ fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
         .gap(space::S8)
         .items_start()
         .child(dot)
+        .child(glyph)
         .child(tx)
         .child(
             text(meta)
                 .key(format!("{key}-meta"))
-                .font(type_::SMALL)
+                .font(type_::META)
                 .color(t.text_muted)
-                .max_w(size::CONTENT * 0.4)
+                .max_w(size::CONTENT * size::ITEM_META)
                 .truncate(),
         );
     if !usable {
@@ -285,8 +364,22 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
                             .color(t.text_muted)
                             .wrap(),
                     )
-                    .child(command_copy(t, tr, copied, "login-program", "claude"))
-                    .child(command_copy(t, tr, copied, "login-inside", "/login"));
+                    .child(command_copy(
+                        t,
+                        tr,
+                        copied,
+                        "login-program",
+                        "claude",
+                        Prompt::Shell,
+                    ))
+                    .child(command_copy(
+                        t,
+                        tr,
+                        copied,
+                        "login-inside",
+                        "/login",
+                        Prompt::Program,
+                    ));
             }
             c
         }

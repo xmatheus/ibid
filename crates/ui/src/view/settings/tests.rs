@@ -8,7 +8,7 @@ use rune::{Key, Mods, Runtime};
 use crate::i18n::Lang;
 use crate::nav::{Dest, go};
 use crate::scenes::SCENES;
-use crate::screens::settings::MenuFrom;
+use crate::screens::settings::{MenuFrom, Section};
 use crate::state::{GuidanceStatus, Screen, State};
 use crate::testing::{CTRL, chat_state, click, el, press, rt_sized, text_of, typ};
 use crate::theme::theme;
@@ -29,6 +29,21 @@ fn scene(name: &str) -> (Runtime<State>, Receiver<(Seq, Job)>) {
     let (worker, jobs) = Worker::idle();
     s.worker = Some(worker);
     (rt_sized(s, TALL, false), jobs)
+}
+
+/// Settings on Orientações with ibid's own text, as read.
+fn guidance() -> (Runtime<State>, Receiver<(Seq, Job)>) {
+    let (mut rt, jobs) = scene("ajustes-modelo");
+    rt.update(|s, _| s.settings.section = Section::Guidance);
+    rt.frame(0.016);
+    (rt, jobs)
+}
+
+/// Frames enough for a fill to finish its transition.
+fn settle_fills(rt: &mut Runtime<State>) {
+    for _ in 0..30 {
+        rt.frame(0.016);
+    }
 }
 
 fn jobs(inbox: &Receiver<(Seq, Job)>) -> Vec<(Seq, Job)> {
@@ -53,50 +68,48 @@ fn write_guidance(rt: &mut Runtime<State>, s: &str) {
 
 #[test]
 fn board_ajustes_01() {
-    let (rt, _) = scene("ajustes");
-    for k in [
-        "settings-title",
-        "settings-model",
-        "settings-guidance",
-        "settings-github",
-        "settings-data",
+    for (name, key) in [
+        ("ajustes-modelo", "settings-model"),
+        ("ajustes-orientacoes", "settings-guidance"),
+        ("ajustes-github", "settings-github"),
+        ("ajustes-dados", "settings-data"),
     ] {
-        assert!(rt.find(k).is_some(), "no «{k}»");
+        let (rt, _) = scene(name);
+        assert!(rt.find(key).is_some(), "no «{key}» in {name}");
+        assert_eq!(text_of(&rt, "settings-title"), "Ajustes");
+        // No primary button besides «Enviar» and «Guardar» with an unsaved change.
+        let primary = theme(false).primary;
+        let strong: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.role == "button" && e.fill == primary)
+            .filter_map(|e| e.key)
+            .filter(|k| k != "send" && k != "guidance-save")
+            .collect();
+        assert!(strong.is_empty(), "{strong:?}");
+        // The sidebar marks «Ajustes».
+        assert_eq!(
+            el(&rt, "nav-settings").fill,
+            theme(false).tint_selected,
+            "the open row"
+        );
     }
-    assert_eq!(text_of(&rt, "settings-title"), "Ajustes");
-    assert_eq!(
-        el(&rt, "settings-model-line-k").rect[2],
-        128.0,
-        "the 128 label"
-    );
-    assert_eq!(text_of(&rt, "settings-model-button"), "Sonnet");
+    let (rt, _) = scene("ajustes-modelo");
     assert_eq!(
         text_of(&rt, "program-claude-meta"),
         "instalado · 2.1.4 (Claude Code)"
     );
+    assert!(rt.find("model-seg-sonnet").is_some());
+    let (rt, _) = scene("ajustes-github");
+    assert_eq!(el(&rt, "github-through-k").rect[2], 128.0, "the 128 label");
+    let (rt, _) = scene("ajustes-dados");
     assert_eq!(text_of(&rt, "data-size-value"), "48 MB");
     assert_eq!(text_of(&rt, "data-file-path"), crate::sample::DB_PATH);
-    // No primary button besides «Enviar».
-    let primary = theme(false).primary;
-    let strong: Vec<String> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.role == "button" && e.fill == primary)
-        .filter_map(|e| e.key)
-        .filter(|k| k != "send")
-        .collect();
-    assert!(strong.is_empty(), "{strong:?}");
-    // The sidebar marks «Ajustes».
-    assert_eq!(
-        el(&rt, "nav-settings").fill,
-        theme(false).tint_selected,
-        "the open row"
-    );
 }
 
 #[test]
 fn an_unusable_program_cannot_be_selected_and_says_why() {
-    let (mut rt, inbox) = scene("ajustes");
+    let (mut rt, inbox) = scene("ajustes-modelo");
     let opencode = el(&rt, "program-opencode");
     assert!(opencode.disabled && !opencode.focusable);
     assert_eq!(
@@ -127,7 +140,10 @@ fn choosing_a_program_saves_it_and_the_default_model_when_none_is_saved() {
     let got = saves(&inbox);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].1, Job::SaveProvider("claude".into()));
-    assert_eq!(text_of(&rt, "settings-model-button"), "Sonnet");
+    assert!(
+        rt.find("model-seg-sonnet").is_some(),
+        "the toggle, on Sonnet"
+    );
     // The model, after the program was saved.
     tell(&mut rt, Event::Saved(got[0].0, Setting::Provider));
     let got: Vec<Job> = saves(&inbox).into_iter().map(|(_, j)| j).collect();
@@ -136,21 +152,17 @@ fn choosing_a_program_saves_it_and_the_default_model_when_none_is_saved() {
 
 #[test]
 fn choosing_a_model_in_settings_and_in_the_field_shows_the_same_current() {
-    let (mut rt, inbox) = scene("ajustes");
-    click(&mut rt, "settings-model-button");
-    assert_eq!(rt.state.settings.model_menu, Some(MenuFrom::Settings));
-    assert!(
-        rt.find("model-opt-sonnet-current").is_some(),
-        "current: Sonnet"
-    );
-    click(&mut rt, "model-opt-opus");
-    assert_eq!(rt.state.settings.model_menu, None, "choosing closes");
+    let (mut rt, inbox) = scene("ajustes-modelo");
+    let surface = theme(false).surface;
+    assert_eq!(el(&rt, "model-seg-sonnet").fill, surface, "current: Sonnet");
+    click(&mut rt, "model-seg-opus");
+    settle_fills(&mut rt);
     assert!(
         jobs(&inbox)
             .iter()
             .any(|(_, j)| *j == Job::SaveModel("opus".into()))
     );
-    assert_eq!(text_of(&rt, "settings-model-button"), "Opus");
+    assert_eq!(el(&rt, "model-seg-opus").fill, surface);
     // The compose field (in the chat; settings do not have it) says the same.
     rt.update(|s, tx| go(s, tx, Dest::Chat));
     rt.frame(0.016);
@@ -160,20 +172,20 @@ fn choosing_a_model_in_settings_and_in_the_field_shows_the_same_current() {
         "the field says the same"
     );
     click(&mut rt, "model-button");
+    assert_eq!(rt.state.settings.model_menu, Some(MenuFrom::Field));
     assert!(rt.find("model-opt-opus-current").is_some());
     assert!(rt.find("model-opt-sonnet-current").is_none());
     // Chosen in the field, settings say the same.
     click(&mut rt, "model-opt-haiku");
     rt.update(|s, tx| go(s, tx, Dest::Settings));
-    rt.frame(0.016);
-    assert_eq!(text_of(&rt, "settings-model-button"), "Haiku");
+    settle_fills(&mut rt);
+    assert_eq!(el(&rt, "model-seg-haiku").fill, surface);
 }
 
 #[test]
 fn a_model_the_store_did_not_keep_goes_back_and_is_said_in_settings_not_in_the_field() {
-    let (mut rt, inbox) = scene("ajustes");
-    click(&mut rt, "settings-model-button");
-    click(&mut rt, "model-opt-opus");
+    let (mut rt, inbox) = scene("ajustes-modelo");
+    click(&mut rt, "model-seg-opus");
     let seq = jobs(&inbox)
         .into_iter()
         .find(|(_, j)| *j == Job::SaveModel("opus".into()))
@@ -196,7 +208,7 @@ fn a_model_the_store_did_not_keep_goes_back_and_is_said_in_settings_not_in_the_f
 
 #[test]
 fn guidance_save_states() {
-    let (mut rt, inbox) = scene("ajustes");
+    let (mut rt, inbox) = guidance();
     assert_eq!(field_text(&rt), DEFAULT_GUIDANCE);
     assert!(rt.find("guidance-status").is_none(), "same: nothing");
     assert!(el(&rt, "guidance-save").disabled, "nothing to save");
@@ -212,7 +224,13 @@ fn guidance_save_states() {
         )))
     );
     assert_eq!(text_of(&rt, "guidance-status"), "Guardando");
-    assert!(el(&rt, "guidance-save").disabled, "one request at a time");
+    // One request at a time: the button spins and takes no press.
+    assert!(
+        rt.find("guidance-save-spin").is_some(),
+        "one request at a time"
+    );
+    click(&mut rt, "guidance-save");
+    assert!(jobs(&inbox).is_empty(), "one request at a time");
     tell(&mut rt, Event::Saved(seq, Setting::Guidance));
     assert_eq!(
         text_of(&rt, "guidance-status"),
@@ -269,7 +287,7 @@ fn restore_default_fills_the_field_and_does_not_save() {
 
 #[test]
 fn ctrl_s_saves_only_on_the_settings_screen() {
-    let (mut rt, inbox) = scene("ajustes-orientacoes-mudou");
+    let (mut rt, inbox) = scene("ajustes-orientacoes");
     press(&mut rt, Key::Command('s'), CTRL);
     assert!(
         jobs(&inbox)
@@ -290,7 +308,7 @@ fn ctrl_s_saves_only_on_the_settings_screen() {
 
 #[test]
 fn the_guidance_text_survives_leaving_the_screen() {
-    let (mut rt, _inbox) = scene("ajustes");
+    let (mut rt, _inbox) = guidance();
     write_guidance(&mut rt, "\nmigração");
     rt.update(|s, tx| go(s, tx, Dest::Chat));
     rt.frame(0.016);
@@ -367,7 +385,7 @@ fn opening_settings_looks_for_the_programs_once_and_look_again_looks_again() {
 #[test]
 fn github_section_states() {
     // Read: each repository and when.
-    let (mut rt, inbox) = scene("ajustes");
+    let (mut rt, inbox) = scene("ajustes-github");
     assert_eq!(text_of(&rt, "repo-0-name"), crate::sample::REPO);
     assert_eq!(text_of(&rt, "repo-0-meta"), "lido há 12 min");
     assert!(
@@ -389,7 +407,7 @@ fn github_section_states() {
     assert_eq!(text_of(&rt, "github-state-tag"), "Sem conta");
     assert_eq!(text_of(&rt, "gh-login-text"), "gh auth login");
     // No repository linked.
-    let (mut rt, _) = scene("ajustes");
+    let (mut rt, _) = scene("ajustes-github");
     rt.update(|s, _| s.settings.data.as_mut().unwrap().repos.clear());
     rt.frame(0.016);
     assert_eq!(
@@ -397,7 +415,7 @@ fn github_section_states() {
         "Nenhum repositório ligado. Para ligar, abra um projeto e escolha «Ligar a um repositório do GitHub»."
     );
     // 8d: three repositories in three states — reading, never read and one that failed.
-    let (mut rt, _) = scene("ajustes");
+    let (mut rt, _) = scene("ajustes-github");
     rt.update(|s, _| {
         let d = s.settings.data.as_mut().unwrap();
         d.repos[1].1 = None;
@@ -405,7 +423,7 @@ fn github_section_states() {
     });
     rt.frame(0.016);
     assert_eq!(text_of(&rt, "repo-0-meta"), "lendo");
-    let (mut rt, _) = scene("ajustes");
+    let (mut rt, _) = scene("ajustes-github");
     rt.update(|s, _| s.settings.data.as_mut().unwrap().repos[1].1 = None);
     rt.frame(0.016);
     assert_eq!(text_of(&rt, "repo-0-meta"), "lido há 12 min");
@@ -431,7 +449,7 @@ fn a_failed_repository_says_not_read_unless_github_did_not_respond() {
         (HostError::BadResponse, true),
         (HostError::CannotRun, true),
     ] {
-        let (mut rt, _) = scene("ajustes");
+        let (mut rt, _) = scene("ajustes-github");
         let err = e.clone();
         rt.update(move |s, _| {
             if let crate::health::HostHealth::Failed { failed, .. } = &mut s.chat.shell.host {
@@ -457,7 +475,7 @@ fn the_command_block_copies_says_copied_for_two_seconds_and_keeps_its_size() {
     let button = el(&rt, "gh-login-copy").rect;
     assert_eq!(
         el(&rt, "gh-login-copy").label.as_deref(),
-        Some("Copiar o comando")
+        Some("Copiar o comando gh auth login")
     );
     assert_eq!(text_of(&rt, "gh-login-copy"), "Copiar");
     let _ = rt.take_announcements();
@@ -597,7 +615,7 @@ fn the_first_chat_load_asks_the_settings_and_the_first_run_once() {
 
 #[test]
 fn every_new_state_reads_in_english_too() {
-    let (mut rt, _) = scene("ajustes");
+    let (mut rt, _) = scene("ajustes-modelo");
     rt.update(|s, _| s.lang = Lang::En);
     rt.frame(0.016);
     assert_eq!(text_of(&rt, "settings-title"), "Settings");
@@ -605,7 +623,15 @@ fn every_new_state_reads_in_english_too() {
         text_of(&rt, "program-claude-meta"),
         "installed · 2.1.4 (Claude Code)"
     );
+    assert_eq!(text_of(&rt, "settings-model-label"), "Claude Code model");
+    assert_eq!(text_of(&rt, "settings-keys-0"), "sections");
+    rt.update(|s, _| s.settings.section = Section::GitHub);
+    rt.frame(0.016);
     assert_eq!(text_of(&rt, "repo-0-meta"), "read 12 min ago");
+    assert_eq!(
+        el(&rt, "settings-sec-github-attn").label.as_deref(),
+        Some("1 repository did not respond")
+    );
 }
 
 /// The first run without a program, and the person chooses Claude Code in settings: the card
@@ -647,7 +673,7 @@ fn choosing_a_program_after_a_first_run_with_none_drops_the_none_card() {
 /// saved, and «Guardar» stays.
 #[test]
 fn typing_while_saving_is_not_called_saved() {
-    let (mut rt, inbox) = scene("ajustes");
+    let (mut rt, inbox) = guidance();
     write_guidance(&mut rt, "\nmigração");
     click(&mut rt, "guidance-save");
     let (seq, _) = jobs(&inbox).pop().expect("the request");
@@ -666,7 +692,7 @@ fn typing_while_saving_is_not_called_saved() {
 /// not work, settings are read again, and the text that was not saved stays in the field.
 #[test]
 fn a_settings_reply_dropped_during_a_failed_guidance_save_is_asked_again() {
-    let (mut rt, inbox) = scene("ajustes");
+    let (mut rt, inbox) = guidance();
     let _ = jobs(&inbox);
     write_guidance(&mut rt, "\nmigração");
     click(&mut rt, "guidance-save");
@@ -855,11 +881,10 @@ fn the_first_run_card_is_not_repeated_by_the_banner() {
     assert!(rt.find("banner").is_some());
 }
 
-/// The model menu in the boards' order: Opus, Sonnet, Haiku.
+/// The field's model menu in the boards' order: Opus, Sonnet, Haiku.
 #[test]
 fn the_models_come_in_the_order_of_the_boards() {
-    let (mut rt, _) = scene("ajustes");
-    click(&mut rt, "settings-model-button");
+    let (rt, _) = scene("modelo-menu");
     let order: Vec<String> = rt
         .elements()
         .into_iter()

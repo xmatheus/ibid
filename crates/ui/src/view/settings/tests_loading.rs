@@ -93,7 +93,7 @@ fn leaving_and_coming_back_while_looking_ends_with_the_programs() {
         rt.find("program-claude").is_some()
     });
     assert!(rt.find("programs-looking").is_none());
-    assert_eq!(text_of(&rt, "settings-model-button"), "Opus");
+    assert!(rt.find("model-seg-opus").is_some(), "the toggle, on Opus");
 }
 
 /// The chat with a stalled worker (nothing answers), and settings open: the database has not
@@ -132,9 +132,17 @@ fn saved_data() -> crate::screens::settings::SettingsData {
     }
 }
 
+/// Shows `section`.
+fn on(rt: &mut Runtime<State>, section: crate::screens::settings::Section) {
+    rt.update(move |s, _| s.settings.section = section);
+    rt.frame(0.016);
+}
+
 #[test]
 fn before_the_store_answers_the_guidance_is_loading_not_an_empty_field() {
-    let (rt, _jobs) = opened_unanswered();
+    use crate::screens::settings::Section;
+    let (mut rt, _jobs) = opened_unanswered();
+    on(&mut rt, Section::Guidance);
     assert_eq!(
         text_of(&rt, "guidance-loading"),
         "Lendo o que está guardado"
@@ -147,8 +155,9 @@ fn before_the_store_answers_the_guidance_is_loading_not_an_empty_field() {
     ] {
         assert!(rt.find(k).is_none(), "«{k}» before the text arrives");
     }
-    // Neither an empty model button, nor «Procurar de novo» while searching.
-    assert!(rt.find("settings-model-button").is_none());
+    // Neither an empty model toggle, nor «Procurar de novo» while searching.
+    on(&mut rt, Section::Model);
+    assert!(rt.find("settings-model-seg").is_none());
     assert!(rt.find("look-again").is_none());
     assert_eq!(
         text_of(&rt, "programs-looking"),
@@ -159,6 +168,7 @@ fn before_the_store_answers_the_guidance_is_loading_not_an_empty_field() {
 
 #[test]
 fn while_looking_the_saved_program_and_model_show_as_saved() {
+    use crate::screens::settings::Section;
     let (mut rt, jobs) = opened_unanswered();
     let seq = asked(&jobs);
     tell(
@@ -167,19 +177,21 @@ fn while_looking_the_saved_program_and_model_show_as_saved() {
     );
     assert_eq!(text_of(&rt, "programs-saved"), "Claude Code · Opus");
     assert!(rt.find("programs-looking").is_some());
-    assert!(rt.find("settings-model-button").is_none(), "no menu yet");
+    assert!(rt.find("settings-model-seg").is_none(), "no toggle yet");
     assert!(rt.find("look-again").is_none());
+    on(&mut rt, Section::Guidance);
     assert!(rt.find("guidance-loading").is_none());
     assert_eq!(rt.state.settings.guidance.field.text, GUIDANCE);
     assert!(rt.find("guidance-status").is_none(), "nothing to say");
     assert!(rt.find("guidance-save").is_some());
-    // Programs found: the list, the menu and «Procurar de novo».
+    // Programs found: the list, the toggle and «Procurar de novo».
+    on(&mut rt, Section::Model);
     tell(
         &mut rt,
         crate::worker::Event::Installed(crate::sample::programs(true)),
     );
     assert!(rt.find("programs-saved").is_none());
-    assert_eq!(text_of(&rt, "settings-model-button"), "Opus");
+    assert!(rt.find("model-seg-opus").is_some());
     assert!(rt.find("look-again").is_some());
 }
 
@@ -191,6 +203,7 @@ fn the_empty_guidance_sentence_comes_only_after_the_person_empties_the_field() {
         &mut rt,
         crate::worker::Event::Settings(seq, Box::new(saved_data())),
     );
+    on(&mut rt, crate::screens::settings::Section::Guidance);
     crate::testing::click(&mut rt, "guidance-field");
     crate::testing::press(&mut rt, rune::Key::Text("a".into()), crate::testing::CTRL);
     crate::testing::press(&mut rt, rune::Key::Backspace, rune::Mods::default());
@@ -208,6 +221,7 @@ fn a_failed_read_shows_no_loading_and_no_empty_field() {
         crate::worker::JobError::Store(ibid_core::ports::StoreError::Backend("ocupado".into()));
     tell(&mut rt, crate::worker::Event::Failed(Some(seq), busy));
     assert!(rt.find("settings-error-row").is_some());
+    on(&mut rt, crate::screens::settings::Section::Guidance);
     assert!(rt.find("guidance-loading").is_none(), "not reading");
     assert!(rt.find("guidance-field").is_none());
     assert!(rt.find("guidance-status").is_none());
@@ -217,8 +231,9 @@ fn a_failed_read_shows_no_loading_and_no_empty_field() {
 fn the_loading_states_read_in_english() {
     let (mut rt, jobs) = opened_unanswered();
     rt.update(|s, _| s.lang = crate::i18n::Lang::En);
-    rt.frame(0.016);
+    on(&mut rt, crate::screens::settings::Section::Guidance);
     assert_eq!(text_of(&rt, "guidance-loading"), "Reading what is saved");
+    on(&mut rt, crate::screens::settings::Section::Model);
     let seq = asked(&jobs);
     tell(
         &mut rt,

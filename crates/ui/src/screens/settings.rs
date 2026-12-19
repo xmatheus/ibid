@@ -43,11 +43,53 @@ pub struct SettingsScreen {
     pub failed: bool,
 }
 
-/// Where the model menu was opened from: the composer field or the «Modelo» row of the settings.
+/// Where the model menu was opened from: the composer field (settings have the toggle instead).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuFrom {
     Field,
-    Settings,
+}
+
+/// The section the settings show (board `ajustes/01`): one at a time, remembered while the app is
+/// open, never stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    Model,
+    Guidance,
+    GitHub,
+    Data,
+}
+
+impl Section {
+    pub const ALL: [Section; 4] = [
+        Section::Model,
+        Section::Guidance,
+        Section::GitHub,
+        Section::Data,
+    ];
+
+    /// The key of its row in the list (and of its tab).
+    pub fn key(self) -> &'static str {
+        match self {
+            Section::Model => "settings-sec-model",
+            Section::Guidance => "settings-sec-guidance",
+            Section::GitHub => "settings-sec-github",
+            Section::Data => "settings-sec-data",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Section> {
+        Section::ALL.into_iter().find(|s| s.key() == key)
+    }
+
+    /// The section that holds the control keyed `key` (`nav::settings_at`).
+    pub fn holding(key: &str) -> Section {
+        if key.starts_with("github-") || key.starts_with("gh-") {
+            Section::GitHub
+        } else {
+            Section::Model
+        }
+    }
 }
 
 /// The session's settings (`State::settings`).
@@ -79,6 +121,8 @@ pub struct Settings {
     /// «Abrir ajustes» of the banner before the lookup finished: the focus goes to the first
     /// program when it arrives.
     pub focus_program: bool,
+    /// The section in view.
+    pub section: Section,
 }
 
 /// The stored guidelines text (or ibid's own).
@@ -247,6 +291,12 @@ pub fn close_menu(s: &mut State) {
 /// The focus goes to the first program when the lookup arrives (`installed`).
 pub fn focus_program_later(s: &mut State) {
     s.settings.focus_program = true;
+    s.settings.section = Section::Model;
+}
+
+/// Shows `section`; what was typed in the others stays.
+pub fn choose_section(s: &mut State, section: Section) {
+    s.settings.section = section;
 }
 
 /// The person typed in the guidelines.

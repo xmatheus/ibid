@@ -49,7 +49,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             shell::frame(s, &t, &tr, cx, main)
         }
         Screen::Settings(p) => {
-            let main = settings::view(s, p, &t, &tr);
+            let main = settings::view(s, p, &t, &tr, narrow);
             shell::frame(s, &t, &tr, cx, main)
         }
     };
