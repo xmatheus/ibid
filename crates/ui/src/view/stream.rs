@@ -359,13 +359,17 @@ mod tests {
                 None,
             ))),
         );
-        let mut rt = chat_rt(notes.chat());
+        let chat = notes.chat();
+        // O relógio da releitura parado na hora da primeira leitura: nada na chave do fluxo muda
+        // além da versão dele.
+        let same_time = ibid_core::testing::FixedClock::at(&chat.now.to_rfc3339());
+        let mut rt = chat_rt(chat);
         assert!(rt.find(&key("result", id)).is_some());
         // Mesmo número de cartões: só a versão do fluxo diz que ele mudou.
         notes.undo(id);
         rt.update(|s, _| {
             if let crate::state::Screen::Chat(c) = &mut s.screen {
-                crate::load::reload(notes.store(), c).unwrap();
+                crate::load::reload(notes.store(), &same_time, c).unwrap();
             }
         });
         rt.frame(0.016);

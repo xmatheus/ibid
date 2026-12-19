@@ -127,6 +127,10 @@ impl Notes {
         &self.store
     }
 
+    pub fn clock(&self) -> &FixedClock {
+        &self.clock
+    }
+
     pub fn project(&self, name: &str) {
         block_on(create_project(&self.store, &self.clock, name)).expect("projeto de exemplo");
     }
@@ -162,8 +166,7 @@ impl Notes {
 
     /// O chat como a janela o carrega, com o relógio e o fuso das notas.
     pub fn chat(&self) -> Chat {
-        let mut chat = load_chat(&self.store, PAGE).expect("carregar exemplo");
-        chat.now = self.clock.now();
+        let mut chat = load_chat(&self.store, &self.clock, PAGE).expect("carregar exemplo");
         chat.tz = FixedOffset::east_opt(TZ_SECS).expect("fuso");
         chat.provider = Some("claude".into());
         chat

@@ -123,7 +123,7 @@ pub(crate) fn write(chat: &mut Chat, w: Write) -> Result<(), SendError> {
     }
     // Gravado. Se a releitura falhar, o fluxo fica como estava e a linha de erro diz isso.
     let store = deps.store.clone();
-    let read = reload(&*store, chat);
+    let read = reload(&*store, &crate::compose::SystemClock, chat);
     if let Ok(src) = load_source(&*store, &[]) {
         chat.source = src;
     }

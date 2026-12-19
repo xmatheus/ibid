@@ -1,11 +1,11 @@
 //! O que o chat lê do banco. Roda fora da thread da janela (no trabalhador, etapa 6): cada
 //! função bloqueia até a `Store` responder.
 
-use chrono::{Local, Utc};
+use chrono::Local;
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
 use ibid_core::mentions::MentionSource;
-use ibid_core::ports::{Repos, Store, StoreError};
+use ibid_core::ports::{Clock, Repos, Store, StoreError};
 use ibid_core::usecases::{mention_source, sidebar, timeline};
 use pollster::block_on;
 
@@ -14,8 +14,13 @@ use crate::state::Chat;
 /// Quantas mensagens o chat lê de cada vez.
 pub const PAGE: usize = 50;
 
-/// As `limit` mensagens mais novas, se há mais antigas, e a barra lateral.
-pub fn load_chat<S: Store + Repos>(store: &S, limit: usize) -> Result<Chat, StoreError> {
+/// As `limit` mensagens mais novas, se há mais antigas, e a barra lateral; `clock` diz que dia é
+/// hoje ("Hoje", "Ontem").
+pub fn load_chat<S: Store + Repos>(
+    store: &S,
+    clock: &impl Clock,
+    limit: usize,
+) -> Result<Chat, StoreError> {
     block_on(async {
         let cards = timeline(store, None, limit).await?;
         let more_above = match cards.first() {
@@ -26,7 +31,7 @@ pub fn load_chat<S: Store + Repos>(store: &S, limit: usize) -> Result<Chat, Stor
             None => false,
         };
         let (inbox_open, projects) = sidebar(store).await?;
-        let now = Utc::now();
+        let now = clock.now();
         Ok(Chat {
             cards,
             more_above,
@@ -41,8 +46,12 @@ pub fn load_chat<S: Store + Repos>(store: &S, limit: usize) -> Result<Chat, Stor
 
 /// Lê de novo o fluxo e a barra lateral, com ao menos as mensagens que já estavam carregadas;
 /// o que a pessoa abriu e o campo de escrever ficam como estavam.
-pub fn reload<S: Store + Repos>(store: &S, chat: &mut Chat) -> Result<(), StoreError> {
-    let fresh = load_chat(store, chat.cards.len().max(PAGE))?;
+pub fn reload<S: Store + Repos>(
+    store: &S,
+    clock: &impl Clock,
+    chat: &mut Chat,
+) -> Result<(), StoreError> {
+    let fresh = load_chat(store, clock, chat.cards.len().max(PAGE))?;
     chat.cards = fresh.cards;
     chat.more_above = fresh.more_above;
     chat.inbox_open = fresh.inbox_open;
@@ -89,7 +98,7 @@ mod tests {
         let ids: Vec<_> = (0..2000)
             .map(|i| notes.note(&format!("nota {i}: migração não é só ação"), None))
             .collect();
-        let chat = load_chat(notes.store(), PAGE).unwrap();
+        let chat = load_chat(notes.store(), notes.clock(), PAGE).unwrap();
         assert_eq!(chat.cards.len(), 50);
         assert!(chat.more_above);
         assert_eq!(chat.cards[0].message.id, ids[1950]);
@@ -109,7 +118,7 @@ mod tests {
         let ids: Vec<_> = (0..60)
             .map(|i| notes.note(&format!("água viva {i}"), None))
             .collect();
-        let mut chat = load_chat(notes.store(), PAGE).unwrap();
+        let mut chat = load_chat(notes.store(), notes.clock(), PAGE).unwrap();
         assert!(chat.more_above);
         let older = load_older(notes.store(), chat.cards[0].message.id, PAGE).unwrap();
         add_older(&mut chat, older, PAGE);
@@ -119,6 +128,10 @@ mod tests {
 
         let few = Notes::new();
         few.note("só uma", None);
-        assert!(!load_chat(few.store(), PAGE).unwrap().more_above);
+        assert!(
+            !load_chat(few.store(), few.clock(), PAGE)
+                .unwrap()
+                .more_above
+        );
     }
 }
