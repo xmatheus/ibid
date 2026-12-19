@@ -176,18 +176,15 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         }
         // O pedido de mover respondeu: a lista que esperava por ele fecha; o «Desfazer» de 8 s
         // que esperava sai.
+        // Uma nota escrita na página que não foi guardada (ou não foi mostrada): a linha não
+        // fica dizendo «Organizando».
         Event::Done(seq) | Event::Failed(Some(seq), _) => {
             if let Event::Failed(_, e) = &ev {
                 crate::screens::picker::failed(s, tx, seq, e);
+                crate::screens::project::not_captured(s, seq);
             }
             crate::screens::picker::answered(s, tx, seq);
             crate::screens::picker::undo_answered(s, seq);
-            ev
-        }
-        // Uma nota escrita na página que não foi guardada (ou não foi mostrada): a linha não
-        // fica dizendo «Organizando».
-        Event::Failed(Some(seq), _) => {
-            crate::screens::project::not_captured(s, seq);
             ev
         }
         ev => ev,
