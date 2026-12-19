@@ -28,6 +28,25 @@ pub struct Section {
     pub undone: Vec<CardLine>,
 }
 
+impl Section {
+    /// O que a seção lista: o que vale e o que espera uma resposta, juntos e na ordem da seção.
+    pub fn listed(&self) -> Vec<&CardLine> {
+        let mut v: Vec<&CardLine> = self.current.iter().chain(&self.pending).collect();
+        in_order(self.kind, &mut v);
+        v
+    }
+}
+
+/// A ordem de uma seção: da mais nova para a mais antiga, salvo as tarefas, que vão por prazo
+/// (sem prazo no fim) como em `project_view`. Estável: empate fica na ordem de entrada.
+fn in_order<L: std::borrow::Borrow<CardLine>>(kind: ClaimKind, v: &mut [L]) {
+    v.sort_by_key(|l| Reverse(l.borrow().claim.created_at));
+    if kind == ClaimKind::Task {
+        v.sort_by_key(|l| l.borrow().claim.created_at);
+        v.sort_by_key(|l| (l.borrow().claim.due.is_none(), l.borrow().claim.due));
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectPage {
     pub project: Entity,
@@ -85,8 +104,7 @@ pub fn sections(mut lines: Vec<CardLine>) -> [Section; 5] {
         list.push(l);
     }
     for tasks in [&mut out[1].current, &mut out[1].pending] {
-        tasks.sort_by_key(|l| l.claim.created_at);
-        tasks.sort_by_key(|l| (l.claim.due.is_none(), l.claim.due));
+        in_order(ClaimKind::Task, tasks);
     }
     out
 }
@@ -138,6 +156,7 @@ mod tests {
             concludes: vec![],
             replaced_by: None,
             concluded_by: None,
+            ended_at: None,
         }
     }
 
@@ -249,5 +268,46 @@ mod tests {
             line(ClaimKind::Fact, "novo", 2, Standing::Retracted),
         ]);
         assert_eq!(texts(&s[3].undone), ["novo", "antigo"]);
+    }
+
+    #[test]
+    fn a_section_lists_what_is_in_effect_and_what_waits_together_in_its_order() {
+        let q = QuestionId::new(t0());
+        let s = sections(vec![
+            line(ClaimKind::Decision, "mais antiga", 1, Standing::Current),
+            line(ClaimKind::Decision, "espera", 2, Standing::Pending(q)),
+            line(ClaimKind::Decision, "mais nova", 3, Standing::Current),
+            line(ClaimKind::Task, "sem prazo", 4, Standing::Current),
+            due(
+                line(
+                    ClaimKind::Task,
+                    "espera, com prazo",
+                    5,
+                    Standing::Pending(q),
+                ),
+                "2027-01-12",
+            ),
+            due(
+                line(ClaimKind::Task, "prazo depois", 6, Standing::Current),
+                "2027-01-15",
+            ),
+            due(
+                line(ClaimKind::Task, "prazo antes", 7, Standing::Current),
+                "2027-01-10",
+            ),
+        ]);
+        let listed = |s: &Section| -> Vec<String> {
+            s.listed().iter().map(|l| l.claim.text.clone()).collect()
+        };
+        assert_eq!(listed(&s[0]), ["mais nova", "espera", "mais antiga"]);
+        assert_eq!(
+            listed(&s[1]),
+            [
+                "prazo antes",
+                "espera, com prazo",
+                "prazo depois",
+                "sem prazo"
+            ]
+        );
     }
 }

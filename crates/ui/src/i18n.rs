@@ -1634,10 +1634,9 @@ mod tests {
             }
             // A página de projeto.
             for n in [1, 3] {
-                add("in_effect", &|t| t.in_effect(n));
                 add("completed_n", &|t| t.completed_n(n));
                 add("left_unorganized_n", &|t| t.left_unorganized_n(n));
-                add("cited_by", &|t| t.cited_by(n));
+                add("items_n", &|t| t.items_n(n));
                 add("closed_this_week", &|t| t.closed_this_week(n));
             }
             for (i, p) in [(4, 2), (1, 0), (0, 1)] {
@@ -1654,6 +1653,7 @@ mod tests {
                 add("replaced_n", &|t| t.replaced_n(2, k));
                 add("undone_n", &|t| t.undone_n(1, k));
                 add("show_more_of", &|t| t.show_more_of(6, k));
+                add("show_more_of", &|t| t.show_more_of(1, k));
             }
             add("replaces_from", &|t| {
                 t.replaces_from("Lançamento em fevereiro", "02/12")
@@ -1661,8 +1661,11 @@ mod tests {
             add("replaced_by", &|t| {
                 t.replaced_by("Lançamento passa para março")
             });
-            add("completed_by_note", &|t| {
-                t.completed_by_note("migração revista")
+            add("undone_on", &|t| {
+                t.undone_on(
+                    chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap(),
+                    chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
+                )
             });
             add("left_unorganized", &|t| {
                 t.left_unorganized("orçamento da Locaweb chegou")

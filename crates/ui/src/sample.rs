@@ -1170,13 +1170,13 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
         "O site atual recebe 1.500 visitas por mês",
         "visitas 1.500",
     );
+    n.undo(undone);
     day(15);
     one(
         "question",
         "Quanto tempo o aviso do formulário antigo fica no topo?",
     );
-    n.undo(undone);
-    day(16);
+    day(17);
     let before = page(&n, id);
     let tasks = before
         .sections

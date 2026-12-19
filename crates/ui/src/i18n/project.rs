@@ -18,7 +18,6 @@ strings! {
     pending_why: "espera sua resposta a uma pergunta", "waiting for your answer to a question";
     answer_in_chat: "responder no chat", "answer in chat";
     completed_by_you: "por você", "by you";
-    completed_tag: "Concluída", "Completed";
     see_in_chat_lc: "ver no chat", "see in chat";
     see: "ver", "see";
     not_read_yet: "ainda não lidos", "not read yet";
@@ -49,6 +48,22 @@ fn kinds(lang: Lang, k: ClaimKind) -> &'static str {
         (Lang::En, ClaimKind::Question) => "questions",
         (Lang::En, ClaimKind::Fact) => "facts",
         (Lang::En, ClaimKind::Idea) => "ideas",
+    }
+}
+
+/// O tipo no singular, em minúsculas: "dúvida" / "question".
+fn kind_one(lang: Lang, k: ClaimKind) -> &'static str {
+    match (lang, k) {
+        (Lang::Pt, ClaimKind::Decision) => "decisão",
+        (Lang::Pt, ClaimKind::Task) => "tarefa",
+        (Lang::Pt, ClaimKind::Question) => "dúvida",
+        (Lang::Pt, ClaimKind::Fact) => "fato",
+        (Lang::Pt, ClaimKind::Idea) => "ideia",
+        (Lang::En, ClaimKind::Decision) => "decision",
+        (Lang::En, ClaimKind::Task) => "task",
+        (Lang::En, ClaimKind::Question) => "question",
+        (Lang::En, ClaimKind::Fact) => "fact",
+        (Lang::En, ClaimKind::Idea) => "idea",
     }
 }
 
@@ -107,16 +122,6 @@ impl T {
         }
     }
 
-    /// "37 itens valendo" / "37 items in effect".
-    pub fn in_effect(&self, n: usize) -> String {
-        match (self.0, n) {
-            (Lang::Pt, 1) => "1 item valendo".into(),
-            (Lang::Pt, _) => format!("{n} itens valendo"),
-            (Lang::En, 1) => "1 item in effect".into(),
-            (Lang::En, _) => format!("{n} items in effect"),
-        }
-    }
-
     /// "4 issues e 2 PRs abertos" / "4 open issues and 2 open PRs"; sem um dos dois, só o outro.
     pub fn open_on_host(&self, issues: usize, prs: usize) -> String {
         let pt_issues = match issues {
@@ -171,9 +176,13 @@ impl T {
         }
     }
 
-    /// "Mostrar mais 6 decisões" / "Show 6 more decisions".
+    /// "Mostrar mais 6 decisões", "Mostrar mais 1 dúvida" / "Show 6 more decisions".
     pub fn show_more_of(&self, n: usize, k: ClaimKind) -> String {
-        let what = kinds(self.0, k);
+        let what = if n == 1 {
+            kind_one(self.0, k)
+        } else {
+            kinds(self.0, k)
+        };
         match self.0 {
             Lang::Pt => format!("Mostrar mais {n} {what}"),
             Lang::En => format!("Show {n} more {what}"),
@@ -196,11 +205,11 @@ impl T {
         }
     }
 
-    /// "pela nota "…"" / "by the note "…"": o item de outra nota que concluiu a tarefa.
-    pub fn completed_by_note(&self, text: &str) -> String {
+    /// "Desfeita em 14/12" / "Undone on Dec 14".
+    pub fn undone_on(&self, d: NaiveDate, today: NaiveDate) -> String {
         match self.0 {
-            Lang::Pt => format!("pela nota \"{text}\""),
-            Lang::En => format!("by the note \"{text}\""),
+            Lang::Pt => format!("Desfeita em {}", self.date(d, today)),
+            Lang::En => format!("Undone on {}", self.date(d, today)),
         }
     }
 
@@ -220,8 +229,8 @@ impl T {
         }
     }
 
-    /// "2 itens" / "1 item": os itens que valem e citam a issue ou o PR.
-    pub fn cited_by(&self, n: usize) -> String {
+    /// "37 itens" / "1 item": os que a página lista, ou os que valem e citam a issue ou o PR.
+    pub fn items_n(&self, n: usize) -> String {
         match (self.0, n) {
             (_, 1) => "1 item".into(),
             (Lang::Pt, _) => format!("{n} itens"),
@@ -314,5 +323,221 @@ mod tests {
         );
         assert_eq!(pt.project_gone(), "Este projeto não existe mais.");
         assert_eq!(en.project_gone(), "This project no longer exists.");
+    }
+
+    /// «Mostrar mais 1 …» fala do tipo no singular.
+    #[test]
+    fn show_one_more_names_the_kind_in_the_singular() {
+        use ibid_core::model::ClaimKind::*;
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        let one: Vec<String> = [Decision, Task, Question, Fact, Idea]
+            .into_iter()
+            .flat_map(|k| [pt.show_more_of(1, k), en.show_more_of(1, k)])
+            .collect();
+        assert_eq!(
+            one,
+            [
+                "Mostrar mais 1 decisão",
+                "Show 1 more decision",
+                "Mostrar mais 1 tarefa",
+                "Show 1 more task",
+                "Mostrar mais 1 dúvida",
+                "Show 1 more question",
+                "Mostrar mais 1 fato",
+                "Show 1 more fact",
+                "Mostrar mais 1 ideia",
+                "Show 1 more idea",
+            ]
+        );
+        assert_eq!(pt.show_more_of(2, Question), "Mostrar mais 2 dúvidas");
+        assert_eq!(en.show_more_of(2, Question), "Show 2 more questions");
+    }
+
+    /// As frases da página como o brief da tarefa as escreve (com as decisões da revisão: o
+    /// cabeçalho conta «37 itens», e quem concluiu vem «por "…"»).
+    #[test]
+    fn the_brief_sentences_in_both_languages() {
+        use ibid_core::model::ClaimKind::*;
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        let today = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let on = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let at = on(18).and_hms_opt(13, 8, 0).unwrap();
+        let both = |f: &dyn Fn(&T) -> String| (f(&pt), f(&en));
+        let titles: Vec<&str> = [Decision, Task, Question, Fact, Idea]
+            .into_iter()
+            .flat_map(|k| [pt.section_title(k), en.section_title(k)])
+            .chain([pt.host_title(), en.host_title()])
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Decisões",
+                "Decisions",
+                "Tarefas abertas",
+                "Open tasks",
+                "Dúvidas",
+                "Questions",
+                "Fatos",
+                "Facts",
+                "Ideias",
+                "Ideas",
+                "Issues e PRs abertos",
+                "Open issues and PRs",
+            ]
+        );
+        type Pair<'a> = ((String, String), (&'a str, &'a str));
+        let pairs: Vec<Pair> = vec![
+            (both(&|t| t.items_n(37)), ("37 itens", "37 items")),
+            (both(&|t| t.items_n(1)), ("1 item", "1 item")),
+            (both(&|t| t.items_n(2)), ("2 itens", "2 items")),
+            (
+                both(&|t| t.open_on_host(4, 2)),
+                ("4 issues e 2 PRs abertos", "4 open issues and 2 open PRs"),
+            ),
+            (
+                both(&|t| t.replaced_n(3, Decision)),
+                ("3 substituídas", "3 replaced"),
+            ),
+            (
+                both(&|t| t.replaced_n(2, Fact)),
+                ("2 substituídos", "2 replaced"),
+            ),
+            (both(&|t| t.completed_n(9)), ("9 concluídas", "9 completed")),
+            (both(&|t| t.undone_n(1, Task)), ("1 desfeita", "1 undone")),
+            (both(&|t| t.undone_n(1, Fact)), ("1 desfeito", "1 undone")),
+            (both(&|t| t.hide_past().into()), ("Esconder", "Hide")),
+            (
+                both(&|t| t.past_head().into()),
+                ("Não valem mais", "No longer in effect"),
+            ),
+            (
+                both(&|t| t.show_more_of(6, Decision)),
+                ("Mostrar mais 6 decisões", "Show 6 more decisions"),
+            ),
+            (
+                both(&|t| t.show_less().into()),
+                ("Mostrar menos", "Show less"),
+            ),
+            (
+                both(&|t| t.replaces_from("Lançamento em fevereiro", "02/12")),
+                (
+                    "substitui \"Lançamento em fevereiro\", de 02/12",
+                    "replaces \"Lançamento em fevereiro\", from 02/12",
+                ),
+            ),
+            (both(&|t| t.pending_tag().into()), ("Pendente", "Pending")),
+            (
+                both(&|t| t.pending_why().into()),
+                (
+                    "espera sua resposta a uma pergunta",
+                    "waiting for your answer to a question",
+                ),
+            ),
+            (
+                both(&|t| t.answer_in_chat().into()),
+                ("responder no chat", "answer in chat"),
+            ),
+            (
+                both(&|t| t.superseded_on(on(18), today)),
+                ("Substituída em 18/12", "Replaced on Dec 18"),
+            ),
+            (
+                both(&|t| t.replaced_by("Lançamento passa para março")),
+                (
+                    "por \"Lançamento passa para março\"",
+                    "by \"Lançamento passa para março\"",
+                ),
+            ),
+            (
+                both(&|t| t.concluded_on(on(17), today)),
+                ("Concluída em 17/12", "Completed on Dec 17"),
+            ),
+            (
+                both(&|t| t.completed_by_you().into()),
+                ("por você", "by you"),
+            ),
+            (
+                both(&|t| t.undone_on(on(14), today)),
+                ("Desfeita em 14/12", "Undone on Dec 14"),
+            ),
+            (
+                both(&|t| t.left_unorganized("orçamento da Locaweb chegou")),
+                (
+                    "\"orçamento da Locaweb chegou\" ficou sem organizar",
+                    "\"orçamento da Locaweb chegou\" was not organized",
+                ),
+            ),
+            (
+                both(&|t| t.left_unorganized_n(3)),
+                (
+                    "3 notas ficaram sem organizar",
+                    "3 notes were not organized",
+                ),
+            ),
+            (
+                both(&|t| t.see_in_chat_lc().into()),
+                ("ver no chat", "see in chat"),
+            ),
+            (both(&|t| t.see().into()), ("ver", "see")),
+            (both(&|t| t.read_now().into()), ("Ler agora", "Read now")),
+            (
+                both(&|t| t.not_read_yet().into()),
+                ("ainda não lidos", "not read yet"),
+            ),
+            (
+                both(&|t| t.not_read_yet_of("cooperativa-sul/site")),
+                (
+                    "Issues e PRs de cooperativa-sul/site ainda não foram lidos.",
+                    "Issues and PRs of cooperativa-sul/site have not been read yet.",
+                ),
+            ),
+            (
+                both(&|t| t.reading_host().into()),
+                ("lendo do GitHub", "reading from GitHub"),
+            ),
+            (
+                both(&|t| t.reading_host_body().into()),
+                (
+                    "Aparecem aqui quando a leitura terminar. Dá para escrever enquanto isso.",
+                    "They appear here when the reading ends. Writing works meanwhile.",
+                ),
+            ),
+            (
+                both(&|t| t.list_is_from(&t.read_when(at, today))),
+                (
+                    "A lista abaixo é a leitura de hoje, 13h08.",
+                    "The list below is the reading from today, 13:08.",
+                ),
+            ),
+            (
+                both(&|t| t.items_read(12, "")),
+                ("lidos há 12 min", "read 12 min ago"),
+            ),
+            (
+                both(&|t| t.closed_this_week(2)),
+                ("2 fecharam nesta semana", "2 closed this week"),
+            ),
+            (
+                both(&|t| t.note_is_saved().into()),
+                ("a nota está guardada", "the note is saved"),
+            ),
+            (
+                both(&|t| t.hint_walk().into()),
+                ("andar pelos itens", "move through items"),
+            ),
+            (both(&|t| t.hint_open().into()), ("abrir", "open")),
+            (
+                both(&|t| t.hint_citing().into()),
+                ("itens que citam", "items that cite it"),
+            ),
+            (
+                both(&|t| t.hint_browser().into()),
+                ("abrir no navegador", "open in the browser"),
+            ),
+        ];
+        for ((pt_got, en_got), (pt_want, en_want)) in pairs {
+            assert_eq!(pt_got, pt_want);
+            assert_eq!(en_got, en_want);
+        }
     }
 }

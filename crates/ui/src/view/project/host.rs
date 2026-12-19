@@ -145,7 +145,8 @@ pub(super) fn section(
         t,
         "section-host-head",
         tr.host_title(),
-        page.host_items.len(),
+        // Antes de qualquer leitura, nenhum número: «0» diria que não há nenhuma aberta.
+        read_once.then_some(page.host_items.len()),
         end,
     ));
     let body = |key: &str, says: String| {
@@ -331,7 +332,7 @@ fn host_row(
     if closed {
         line = line.child(meta("state", tr.closed_what(item, many)));
     } else if citing > 0 {
-        line = line.child(meta("cited", tr.cited_by(citing)));
+        line = line.child(meta("cited", tr.items_n(citing)));
     }
     if many {
         line = line.child(meta("repo", item.at.repo.name().to_owned()));

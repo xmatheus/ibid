@@ -2,13 +2,15 @@
 //! de exemplo de `sample::project_01`.
 
 use ibid_core::model::ClaimKind;
+use std::sync::mpsc::Sender;
+
 use rune::{ElementInfo, Key, Mods, Runtime};
 
 use crate::app::SIZE;
 use crate::scenes::SCENES;
 use crate::screens::project::{ProjectScreen, RowKey, listed, rows};
 use crate::state::{Screen, State};
-use crate::testing::{chat_state, click, el, press, rt_sized, text_of};
+use crate::testing::{Reply, chat_state, click, el, press, rt_sized, settle, text_of, typ};
 use crate::theme::size::MIN_WINDOW;
 use crate::worker::{Job, Seq, Worker};
 
@@ -189,14 +191,19 @@ fn past_rows_open_under_the_ones_in_effect_and_say_why() {
     assert!(whys.iter().any(|w| w == "por você"), "{whys:?}");
     assert!(
         whys.iter()
-            .any(|w| w == "pela nota \"O certificado SSL do site foi trocado\""),
+            .any(|w| w == "por \"O certificado SSL do site foi trocado\""),
         "{whys:?}"
     );
+    // Cada etiqueta com o dia em que deixou de valer: à mão em 17/12, pela nota em 14/12, e a
+    // desfeita em 14/12.
     let tags: Vec<String> = find_key(&rt, |k| k.starts_with("row-") && k.ends_with("-tag"))
         .into_iter()
         .map(|e| text_of(&rt, e.key.as_deref().unwrap()))
         .collect();
-    assert!(tags.iter().any(|t| t == "Desfeita"), "{tags:?}");
+    let count = |t: &str| tags.iter().filter(|x| *x == t).count();
+    assert_eq!(count("Concluída em 17/12"), 8, "{tags:?}");
+    assert_eq!(count("Concluída em 14/12"), 1, "{tags:?}");
+    assert_eq!(count("Desfeita em 14/12"), 1, "{tags:?}");
     click_seen(&mut rt, "section-decision-hide");
     assert!(rt.find("section-decision-past").is_none());
 }
@@ -258,91 +265,134 @@ fn enter_on_an_issue_shows_the_items_that_cite_it() {
     assert!(rt.find(&format!("{at}-cites-0")).is_none(), "Enter fecha");
 }
 
+/// A página do `projeto/01` aberta pelo caminho de verdade, com um trabalhador de verdade sobre
+/// as notas e o modelo de mentira.
+fn live() -> (Runtime<State>, Sender<Reply>, crate::sample::Notes) {
+    use ibid_core::ports::Clock;
+    let (notes, id) = crate::sample::project_01();
+    let (model, replies, calls) = crate::testing::Scripted::new();
+    let clock = ibid_core::testing::FixedClock::at(&notes.clock().now().to_rfc3339());
+    let backend = crate::testing::TestBackend::new(notes.shared(), clock, Some(model));
+    let mut rt = crate::testing::worker_rt(notes.chat(), backend);
+    // A nota da Locaweb ficou sem organizar com o modelo fora do ar: achado o modelo, ela volta
+    // para a fila. A resposta não serve, e ela continua sem organizar.
+    settle(&mut rt, "a nota da Locaweb de novo", |_| {
+        calls.load(std::sync::atomic::Ordering::SeqCst) == 1
+    });
+    replies
+        .send(Reply::Ok("não é o JSON pedido".into()))
+        .unwrap();
+    settle(&mut rt, "a Locaweb sem organizar", |rt| {
+        rt.state.chat.stream.started.is_empty()
+    });
+    rt.update(move |s, tx| crate::nav::go(s, tx, crate::nav::Dest::Project(id)));
+    settle(&mut rt, "a página", |rt| page(rt).page.is_some());
+    (rt, replies, notes)
+}
+
+/// Escreve `note` no campo (que tem o foco) e envia.
+fn send(rt: &mut Runtime<State>, note: &str) {
+    typ(rt, note);
+    press(rt, Key::Enter, Mods::default());
+}
+
 #[test]
 fn a_note_sent_here_shows_its_result_above_the_field() {
-    let (mut rt, inbox) = scene("projeto", SIZE);
-    let id_of = |rt: &Runtime<State>, text: &str| {
-        rt.state
-            .chat
-            .stream
-            .cards
-            .iter()
-            .find(|c| c.message.text.starts_with(text))
-            .map(|c| c.message.id)
-            .expect("a nota")
-    };
-    // Organizando.
-    let organized = id_of(&rt, "sai do ar só depois");
-    let card = |s: &mut State| {
-        s.chat
-            .stream
-            .cards
-            .iter_mut()
-            .find(|c| c.message.id == organized)
-            .expect("o cartão")
-            .state
-    };
-    let done = card(&mut rt.state);
-    rt.update(move |s, _| {
-        if let Screen::Project(p) = &mut s.screen {
-            p.sent_here = Some(organized);
-        }
-        for c in s
-            .chat
-            .stream
-            .cards
-            .iter_mut()
-            .filter(|c| c.message.id == organized)
-        {
-            c.state = ibid_core::model::MessageState::Waiting;
-        }
-        s.chat.stream.started.insert(organized, s.chat.shell.clock);
-    });
-    rt.frame(0.016);
-    assert!(text_of(&rt, "sent").contains("Organizando"));
-    // Organizada: o resultado, «ver» escolhe a linha nova.
-    rt.update(move |s, _| {
-        s.chat.stream.started.remove(&organized);
-        for c in s
-            .chat
-            .stream
-            .cards
-            .iter_mut()
-            .filter(|c| c.message.id == organized)
-        {
-            c.state = done;
-        }
-    });
-    rt.frame(0.016);
+    let (mut rt, replies, notes) = live();
+    send(&mut rt, "o rodapé ganha o link da política de privacidade");
+    settle(&mut rt, "guardada", |rt| page(rt).sent_here.is_some());
+    assert!(text_of(&rt, "sent-says").starts_with("Organizando"));
+    let organized = page(&rt).sent_here.unwrap();
+    replies
+        .send(Reply::Ok(crate::sample::reply(
+            &[crate::sample::item(
+                "decision",
+                "O rodapé leva o link da política de privacidade",
+                &[crate::sample::SITE],
+            )],
+            &[],
+            None,
+        )))
+        .unwrap();
+    settle(&mut rt, "organizada", |rt| rt.find("sent-see").is_some());
     assert_eq!(
         text_of(&rt, "sent-says"),
         format!("Guardada como decisão em {}", crate::sample::SITE)
     );
+    // «Desfazer» diz o `Ctrl Z` só enquanto a tecla age: com algo escrito, ela é do campo.
+    assert_eq!(text_of(&rt, "sent-undo-cap"), "Ctrl Z");
+    typ(&mut rt, "a");
+    assert!(
+        rt.find("sent-undo-cap").is_none(),
+        "escrevendo, sem «Ctrl Z»"
+    );
+    press(&mut rt, Key::Backspace, Mods::default());
+    // «ver» escolhe a linha nova, quando a página relida a tem.
+    settle(&mut rt, "a página com o item novo", |rt| {
+        listed_from(page(rt), organized)
+    });
     click(&mut rt, "sent-see");
     let p = page(&rt);
-    let sec = p
+    let new = p
         .page
         .as_ref()
         .unwrap()
         .sections
         .iter()
-        .find(|s| s.kind == ClaimKind::Decision);
-    let new = listed(sec.unwrap())
-        .into_iter()
+        .flat_map(|s| listed(s))
         .find(|l| l.claim.message == organized)
         .map(|l| RowKey::Item(l.claim.id));
+    assert!(new.is_some());
     assert_eq!(p.selected, new);
-    // Não organizada: «Tentar de novo».
-    let failed = id_of(&rt, "orçamento da Locaweb");
-    rt.update(move |s, _| {
-        if let Screen::Project(p) = &mut s.screen {
-            p.sent_here = Some(failed);
-        }
+    // Outra nota enviada, e não guardada: o texto volta ao campo, e a linha não fica dizendo
+    // «Organizando» nem o resultado da nota de antes.
+    notes.store().fail_messages(1);
+    click(&mut rt, "field");
+    send(&mut rt, "a página de adesão ganha um aviso");
+    settle(&mut rt, "o texto de volta", |rt| {
+        rt.state
+            .chat
+            .composer
+            .field
+            .text
+            .starts_with("a página de adesão ganha um aviso")
     });
     rt.frame(0.016);
+    assert_eq!(page(&rt).sending, None);
+    assert!(
+        rt.find("sent").is_none(),
+        "nem organizando, nem a nota de antes"
+    );
+}
+
+/// A página lista um item da mensagem `message`.
+fn listed_from(p: &ProjectScreen, message: ibid_core::ids::MessageId) -> bool {
+    p.page.as_ref().is_some_and(|page| {
+        page.sections
+            .iter()
+            .flat_map(|s| listed(s))
+            .any(|l| l.claim.message == message)
+    })
+}
+
+#[test]
+fn a_note_not_organized_offers_to_try_again() {
+    let (mut rt, replies, _notes) = live();
+    send(&mut rt, "o rodapé ganha o link da política de privacidade");
+    settle(&mut rt, "guardada", |rt| page(rt).sent_here.is_some());
+    let id = page(&rt).sent_here.unwrap();
+    // Uma resposta que não é o JSON pedido: a nota fica sem organizar.
+    replies
+        .send(Reply::Ok("não é o JSON pedido".into()))
+        .unwrap();
+    settle(&mut rt, "não organizada", |rt| {
+        rt.find("sent-retry").is_some()
+    });
     assert!(text_of(&rt, "sent-says").ends_with("; a nota está guardada"));
     click(&mut rt, "sent-retry");
-    assert!(inbox.try_iter().any(|(_, j)| j == Job::Retry(failed)));
+    settle(&mut rt, "organizando de novo", |rt| {
+        rt.state.chat.stream.started.contains_key(&id)
+    });
 }
 
 #[test]
@@ -472,4 +522,231 @@ fn a_note_sent_here_can_be_cancelled_and_organized_again_from_the_result_line() 
     assert!(rt.find(&cancel).is_none());
     click(&mut rt, "sent-organize");
     assert!(inbox.try_iter().any(|(_, j)| j == Job::Retry(id)));
+}
+
+/// O cabeçalho conta o que as seções listam: a soma dos números das seções.
+#[test]
+fn the_header_counts_what_the_sections_list() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    let heads: usize = find_key(&rt, |k| {
+        k.starts_with("section-") && k.ends_with("-head-count") && k != "section-host-head-count"
+    })
+    .iter()
+    .map(|e| {
+        text_of(&rt, e.key.as_deref().unwrap())
+            .parse::<usize>()
+            .unwrap()
+    })
+    .sum();
+    assert_eq!(heads, 37);
+    assert_eq!(text_of(&rt, "page-items"), "37 itens");
+    rt.update(|s, _| s.lang = crate::i18n::Lang::En);
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "page-items"), "37 items");
+}
+
+fn focused(rt: &Runtime<State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key)
+}
+
+/// Com o foco num campo, ↑ ↓ são dele: a linha escolhida não muda.
+#[test]
+fn the_arrows_do_not_walk_the_rows_while_a_text_field_has_the_focus() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    let before = page(&rt).selected.clone();
+    click(&mut rt, "field");
+    press(&mut rt, Key::Down, Mods::default());
+    press(&mut rt, Key::Up, Mods::default());
+    assert_eq!(page(&rt).selected, before);
+    assert_eq!(focused(&rt).as_deref(), Some("field"));
+}
+
+/// Com um menu ou um diálogo por cima, as setas não andam pela página.
+#[test]
+fn the_arrows_do_not_walk_the_rows_under_a_menu_or_a_dialog() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    // O foco em lugar nenhum: as setas andariam a partir da linha escolhida.
+    rt.update(|_, tx| tx.blur());
+    rt.frame(0.016);
+    assert_eq!(focused(&rt), None);
+    let before = page(&rt).selected.clone();
+    assert!(before.is_some());
+    rt.update(|s, _| s.chat.shell.drawer = true);
+    rt.frame(0.016);
+    press(&mut rt, Key::Down, Mods::default());
+    assert_eq!(page(&rt).selected, before);
+    // Sem nada por cima, a mesma tecla anda.
+    rt.update(|s, _| s.chat.shell.drawer = false);
+    rt.frame(0.016);
+    rt.update(|_, tx| tx.blur());
+    press(&mut rt, Key::Down, Mods::default());
+    assert_ne!(page(&rt).selected, before);
+}
+
+/// O pendente diz que espera a resposta só enquanto a pergunta está aberta.
+#[test]
+fn the_pending_row_says_it_waits_for_an_answer_only_while_the_question_is_open() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    let why = find_key(&rt, |k| k.ends_with("-pending-why"));
+    assert_eq!(why.len(), 1);
+    let message = rt
+        .state
+        .chat
+        .stream
+        .cards
+        .iter()
+        .find(|c| c.question.is_some())
+        .map(|c| c.message.id)
+        .expect("a nota com a pergunta");
+    rt.update(move |s, _| {
+        for c in s
+            .chat
+            .stream
+            .cards
+            .iter_mut()
+            .filter(|c| c.message.id == message)
+        {
+            c.question = None;
+        }
+        s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
+    });
+    rt.frame(0.016);
+    assert!(find_key(&rt, |k| k.ends_with("-pending-why")).is_empty());
+    assert_eq!(
+        find_key(&rt, |k| k.ends_with("-sub-pending")).len(),
+        1,
+        "ainda pendente"
+    );
+}
+
+/// A dica de teclas: andar e abrir numa linha de item; numa issue ou PR, os itens que a citam e
+/// o navegador; com o foco num botão da página, nenhuma.
+#[test]
+fn the_hint_row_follows_the_row_with_the_focus() {
+    let (mut rt, _) = scene("projeto-issues", SIZE);
+    let all = rows(page(&rt));
+    let item = all
+        .iter()
+        .find(|r| matches!(r, RowKey::Item(_)))
+        .unwrap()
+        .clone();
+    let issue = all
+        .iter()
+        .find(|r| matches!(r, RowKey::Host(_)))
+        .unwrap()
+        .clone();
+    click_seen(&mut rt, &item.key());
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "page-hint-0"), "andar pelos itens");
+    click_seen(&mut rt, &issue.key());
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "page-hint-0"), "itens que citam");
+    assert_eq!(text_of(&rt, "page-hint-1"), "abrir no navegador");
+    crate::testing::tab_to(&mut rt, "host-read");
+    rt.frame(0.016);
+    assert!(
+        rt.find("page-hint").is_none(),
+        "no «Ler agora», as setas não andam"
+    );
+}
+
+/// As linhas são uma parada só do Tab: da barra lateral até o campo, o Tab passa por uma linha
+/// só (a escolhida), pelos controles dela e pelos links fora das linhas; nunca por outra linha
+/// nem pelos controles dela («responder no chat» do pendente, «ver no chat» da nota sem
+/// organizar).
+#[test]
+fn the_rows_are_one_tab_stop() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    let all = rows(page(&rt));
+    crate::testing::tab_to(&mut rt, "nav-settings");
+    let mut walk = Vec::new();
+    for _ in 0..80 {
+        press(&mut rt, Key::Tab, Mods::default());
+        let k = focused(&rt).unwrap_or_default();
+        if k == "field" {
+            break;
+        }
+        walk.push(k);
+    }
+    let on = |k: &str, row: &RowKey| {
+        let r = row.key();
+        k == r || k.starts_with(&format!("{r}-"))
+    };
+    let stops: Vec<&RowKey> = all
+        .iter()
+        .filter(|row| walk.iter().any(|k| on(k, row)))
+        .collect();
+    assert_eq!(stops, [page(&rt).selected.as_ref().unwrap()], "{walk:?}");
+}
+
+/// Um link do cabeçalho da seção apertado pelo teclado fica com o foco: «3 substituídas» vira
+/// «Esconder», e «Mostrar mais» vira «Mostrar menos», no mesmo lugar do Tab.
+#[test]
+fn a_section_link_pressed_by_keyboard_keeps_the_focus() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    crate::testing::tab_to(&mut rt, "section-decision-replaced");
+    press(&mut rt, Key::Enter, Mods::default());
+    rt.frame(0.016);
+    assert_eq!(focused(&rt).as_deref(), Some("section-decision-hide"));
+    press(&mut rt, Key::Enter, Mods::default());
+    rt.frame(0.016);
+    assert_eq!(focused(&rt).as_deref(), Some("section-decision-replaced"));
+    crate::testing::tab_to(&mut rt, "section-task-more");
+    press(&mut rt, Key::Enter, Mods::default());
+    rt.frame(0.016);
+    assert_eq!(focused(&rt).as_deref(), Some("section-task-less"));
+    press(&mut rt, Key::Enter, Mods::default());
+    rt.frame(0.016);
+    assert_eq!(focused(&rt).as_deref(), Some("section-task-more"));
+}
+
+/// Mostrar uma linha de «Não valem mais» abre o grupo dela antes.
+#[test]
+fn revealing_a_row_no_longer_in_effect_opens_its_group() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    let old = page(&rt)
+        .page
+        .as_ref()
+        .unwrap()
+        .sections
+        .iter()
+        .find(|s| s.kind == ClaimKind::Decision)
+        .unwrap()
+        .replaced[0]
+        .claim
+        .id;
+    rt.update(move |s, tx| {
+        if let Screen::Project(p) = &mut s.screen {
+            crate::screens::project::reveal(p, tx, old);
+        }
+    });
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(page(&rt).past_open.contains(&ClaimKind::Decision));
+    assert!(rt.find(&RowKey::Item(old).key()).is_some());
+    assert_eq!(page(&rt).selected, Some(RowKey::Item(old)));
+}
+
+/// Antes de qualquer leitura, a seção de issues e PRs não diz um número.
+#[test]
+fn issues_never_read_show_no_number() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    rt.update(|s, _| {
+        if let Screen::Project(p) = &mut s.screen {
+            let page = p.page.as_mut().unwrap();
+            page.host_items.clear();
+            page.recently_closed.clear();
+            page.stale.clear();
+            for (_, read) in &mut page.repos {
+                *read = None;
+            }
+        }
+        s.chat.shell.host = crate::health::HostHealth::NotYet;
+    });
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "host-said"), "ainda não lidos");
+    assert!(rt.find("section-host-head-count").is_none());
 }

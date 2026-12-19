@@ -180,10 +180,11 @@ fn unorganized(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T) -> El {
     sections::focusable(line, at, label)
 }
 
-/// A dica de teclas do campo quando a página tem linhas e o foco não está no campo: andar e
-/// abrir, ou, numa issue ou PR, os itens que a citam e abrir no navegador.
+/// A dica de teclas do campo quando a página tem linhas e as teclas dela agem (o foco numa linha,
+/// ou em lugar nenhum): andar e abrir, ou, numa issue ou PR, os itens que a citam e abrir no
+/// navegador.
 pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El> {
-    if s.chat.composer.field.focused || rows(p).is_empty() {
+    if s.chat.composer.field.focused || !p.keys_act || rows(p).is_empty() {
         return None;
     }
     let pairs: &[(&str, &str)] = match p.selected {
@@ -291,10 +292,11 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     head
 }
 
-/// A segunda linha do cabeçalho: quantos itens valem, as issues e PRs abertos (leva à seção) e
+/// A segunda linha do cabeçalho: quantos itens as seções listam, as issues e PRs abertos (leva à seção) e
 /// quando foram lidos.
 fn standing(s: &State, page: &ProjectPage, t: &Theme, tr: &T) -> El {
-    let current: usize = page.sections.iter().map(|s| s.current.len()).sum();
+    // O que as seções listam (o que vale e o que espera): a soma dos números delas.
+    let listed: usize = page.sections.iter().map(|s| s.listed().len()).sum();
     let issues = page
         .host_items
         .iter()
@@ -308,8 +310,8 @@ fn standing(s: &State, page: &ProjectPage, t: &Theme, tr: &T) -> El {
         .items_center()
         .gap(space::S16)
         .child(
-            text(tr.in_effect(current))
-                .key("page-in-effect")
+            text(tr.items_n(listed))
+                .key("page-items")
                 .font(type_::SMALL)
                 .color(t.text_muted),
         );

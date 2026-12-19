@@ -176,6 +176,12 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::picker::answered(s, tx, seq);
             ev
         }
+        // Uma nota escrita na página que não foi guardada (ou não foi mostrada): a linha não
+        // fica dizendo «Organizando».
+        Event::Failed(Some(seq), _) => {
+            crate::screens::project::not_captured(s, seq);
+            ev
+        }
         ev => ev,
     };
     // A frase de um repositório renomeado nomeia o projeto dele: as ligações de agora.
@@ -593,6 +599,12 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
     };
 }
 
+/// Alguma leitura terminou, e o «lidos há» que ela deixou anda com o relógio.
+fn reading_ages(host: &crate::health::HostHealth) -> bool {
+    use crate::health::HostHealth::*;
+    matches!(host, Read { .. } | Failed { .. } | NotRead)
+}
+
 /// A cada quadro (e quando pede para acordar): os segundos de "Organizando", o dia de "Hoje"
 /// pelo relógio de parede (que anda também com o computador dormindo) e, a cada `RETRY_EVERY`,
 /// as que ficaram sem resposta do modelo. `t`: o relógio dos quadros, em segundos.
@@ -610,15 +622,27 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     } = s;
     // O chat vale em toda tela com campo de escrever: os relógios, o pedido de 60 s e a leitura
     // do GitHub andam também com uma página de projeto aberta.
-    if let Screen::Project(p) = screen
-        && let Some(key) = p.reveal.take()
-    {
-        tx.scroll_into_view(key);
+    let mut changed = false;
+    if let Screen::Project(p) = screen {
+        if let Some(key) = p.reveal.take() {
+            tx.scroll_into_view(key);
+        }
+        // As setas e o Enter da página agem: o foco numa linha, ou em lugar nenhum (andam a
+        // partir da escolhida). Num campo ou noutro controle, não: a dica de teclas some.
+        let acts = match tx.focused() {
+            None => true,
+            Some(k) => crate::screens::project::rows(p)
+                .iter()
+                .any(|r| r.key() == k),
+        };
+        if p.keys_act != acts {
+            p.keys_act = acts;
+            changed = true;
+        }
     }
     let (true, c) = (screen.live(), chat) else {
-        return false;
+        return changed;
     };
-    let mut changed = false;
     let ticked = c
         .stream
         .started
@@ -636,7 +660,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
         c.shell.wall = wall;
-        if matches!(c.shell.host, crate::health::HostHealth::Read { .. }) {
+        if reading_ages(&c.shell.host) {
             let left = 60 - wall.timestamp().rem_euclid(60);
             tx.wake_after(Duration::from_secs(left as u64));
         }
@@ -1678,6 +1702,33 @@ mod tests {
             });
             rt.frame(0.016);
             rt.frame(0.016);
+        }
+
+        /// «lidos há 12 min» anda de minuto em minuto enquanto alguma leitura terminou, também
+        /// quando a última não deu e a lista lida antes fica na tela.
+        #[test]
+        fn the_reading_age_ticks_after_a_failed_reading_too() {
+            use crate::health::HostHealth::*;
+            let at = "2026-12-18T13:08:00Z".parse().unwrap();
+            let failed = Failed {
+                failed: vec![(
+                    crate::sample::REPO.parse().unwrap(),
+                    ibid_core::ports::HostError::Timeout,
+                )],
+                of: 1,
+                last: Some(at),
+            };
+            for (h, ticks) in [
+                (Read { at }, true),
+                (failed, true),
+                (NotRead, true),
+                (Reading, false),
+                (NotYet, false),
+                (NoGh, false),
+                (NoRepos, false),
+            ] {
+                assert_eq!(super::super::reading_ages(&h), ticks, "{h:?}");
+            }
         }
 
         fn typ(rt: &mut Runtime<State>, s: &str) {

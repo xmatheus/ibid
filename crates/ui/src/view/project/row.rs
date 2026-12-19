@@ -136,28 +136,28 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
             .wrap()
     };
     if look.past {
-        let day = |c: &Option<Claim>| c.as_ref().map_or(look.today, |c| look.day(c));
+        // O dia em que deixou de valer (a relação ou a retratação gravada).
+        let day = line
+            .ended_at
+            .map_or(look.today, |at| at.with_timezone(&look.tz).date_naive());
         let why = match line.standing {
             Standing::SupersededBy(_) => Some((
                 Tag::Neutral,
-                tr.superseded_on(day(&line.replaced_by), look.today),
+                tr.superseded_on(day, look.today),
                 line.replaced_by.as_ref().map(|by| tr.replaced_by(&by.text)),
-            )),
-            // À mão, o item que conclui é ele mesmo: a data dele não é a da conclusão.
-            Standing::ConcludedBy(_) if line.completed_by_hand() => Some((
-                Tag::Success,
-                tr.completed_tag().to_owned(),
-                Some(tr.completed_by_you().to_owned()),
             )),
             Standing::ConcludedBy(_) => Some((
                 Tag::Success,
-                tr.concluded_on(day(&line.concluded_by), look.today),
-                line.concluded_by
-                    .as_ref()
-                    .map(|by| tr.completed_by_note(&by.text)),
+                tr.concluded_on(day, look.today),
+                if line.completed_by_hand() {
+                    Some(tr.completed_by_you().to_owned())
+                } else {
+                    line.concluded_by
+                        .as_ref()
+                        .map(|by| tr.replaced_by(&by.text))
+                },
             )),
-            // A linha não sabe quando foi desfeito: a etiqueta não diz o dia.
-            Standing::Retracted => Some((Tag::Neutral, tr.undone().to_owned(), None)),
+            Standing::Retracted => Some((Tag::Neutral, tr.undone_on(day, look.today), None)),
             Standing::Current | Standing::Pending(_) => None,
         };
         if let Some((kind, label, by)) = why {

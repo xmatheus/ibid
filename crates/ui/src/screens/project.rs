@@ -1,7 +1,6 @@
 //! A página de um projeto (e a de "Notas sem projeto"): o que o trabalhador leu, o pedido em
 //! andamento, a nota escrita nela, o que a pessoa abriu e a linha escolhida pelo teclado.
 
-use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use ibid_core::card::CardLine;
@@ -69,6 +68,9 @@ pub struct ProjectScreen {
     /// A chave a rolar até a vista no próximo quadro (`events::poll`): a página que abre num
     /// lugar dela.
     pub reveal: Option<String>,
+    /// As setas e o Enter da página agem agora (o foco numa linha, ou em lugar nenhum): a dica
+    /// de teclas só aparece assim. Conferido a cada quadro (`events::poll`).
+    pub keys_act: bool,
 }
 
 impl ProjectScreen {
@@ -89,6 +91,7 @@ impl ProjectScreen {
             host_open: None,
             closed_open: false,
             reveal: None,
+            keys_act: true,
         }
     }
 
@@ -141,17 +144,9 @@ impl ProjectScreen {
     }
 }
 
-/// O que a seção lista: o que vale e o que espera uma resposta, juntos e na ordem da seção (as
-/// tarefas por prazo, as outras da mais nova para a mais antiga).
+/// O que a seção lista, na ordem do core.
 pub fn listed(s: &Section) -> Vec<&CardLine> {
-    let mut v: Vec<&CardLine> = s.current.iter().chain(&s.pending).collect();
-    if s.kind == ClaimKind::Task {
-        v.sort_by_key(|l| l.claim.created_at);
-        v.sort_by_key(|l| (l.claim.due.is_none(), l.claim.due));
-    } else {
-        v.sort_by_key(|l| Reverse(l.claim.created_at));
-    }
-    v
+    s.listed()
 }
 
 /// O que não vale mais na seção: substituídos, concluídos e desfeitos, nessa ordem.
@@ -220,7 +215,8 @@ pub fn choose(p: &mut ProjectScreen, tx: &mut Tx, row: RowKey) {
     tx.scroll_into_view(key);
 }
 
-/// Escolhe o item `id` e mostra a seção dele até ele, se estiver escondido.
+/// Escolhe o item `id` e mostra a seção dele até ele, se estiver escondido; um que não vale
+/// mais abre antes o «Não valem mais» da seção.
 pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
     let Some(page) = &p.page else {
         return;
@@ -230,6 +226,8 @@ pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
             let extra = (i + 1).saturating_sub(SECTION_FIRST);
             let shown = p.shown.entry(s.kind).or_default();
             *shown = (*shown).max(extra);
+        } else if past(s).any(|l| l.claim.id == id) {
+            p.past_open.insert(s.kind);
         }
     }
     choose(p, tx, RowKey::Item(id));
@@ -286,7 +284,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Screen::Project(p) = &mut s.screen else {
         return false;
     };
-    if covered || tx.text_focused() || ev.mods.alt || ev.mods.shift {
+    // Com o foco num campo (que não é uma linha), as teclas seguem para ele: ver `on_row`.
+    if covered || ev.mods.alt || ev.mods.shift {
         return false;
     }
     let all = rows(p);
@@ -381,6 +380,13 @@ pub fn captured(s: &mut State, seq: Seq, id: MessageId) {
     if let Some(p) = open(s).filter(|p| p.sending == Some(seq)) {
         p.sending = None;
         p.sent_here = Some(id);
+    }
+}
+
+/// O pedido `seq` da nota escrita nesta página não deu.
+pub fn not_captured(s: &mut State, seq: Seq) {
+    if let Some(p) = open(s).filter(|p| p.sending == Some(seq)) {
+        p.sending = None;
     }
 }
 

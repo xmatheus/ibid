@@ -418,6 +418,7 @@ mod tests {
             concludes: vec![],
             replaced_by: None,
             concluded_by: None,
+            ended_at: None,
         }
     }
 

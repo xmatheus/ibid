@@ -21,6 +21,8 @@ pub struct MemStore {
     queue_failures: AtomicUsize,
     /// Quantos dos próximos `commit_batch` falham: o banco não guardou o que o modelo respondeu.
     commit_failures: AtomicUsize,
+    /// Quantos dos próximos `add_message` falham: a nota não foi guardada.
+    message_failures: AtomicUsize,
     /// Quantas vezes `repos_of_project` foi chamada.
     repo_reads: AtomicUsize,
     /// Quantos dos próximos `set_setting` falham: o banco não guardou um ajuste.
@@ -55,6 +57,7 @@ impl MemStore {
             db: Mutex::new(Db::default()),
             queue_failures: AtomicUsize::new(0),
             commit_failures: AtomicUsize::new(0),
+            message_failures: AtomicUsize::new(0),
             repo_reads: AtomicUsize::new(0),
             setting_failures: AtomicUsize::new(0),
         }
@@ -68,6 +71,11 @@ impl MemStore {
     /// Os próximos `times` `commit_batch` devolvem `StoreError::Backend`.
     pub fn fail_commits(&self, times: usize) {
         self.commit_failures.store(times, Ordering::SeqCst);
+    }
+
+    /// Os próximos `times` `add_message` devolvem `StoreError::Backend`, sem gravar.
+    pub fn fail_messages(&self, times: usize) {
+        self.message_failures.store(times, Ordering::SeqCst);
     }
 
     /// Os próximos `times` `set_setting` devolvem `StoreError::Backend`, sem gravar.
@@ -231,6 +239,11 @@ impl Store for MemStore {
         m: &Message,
         attachments: &[(AttachmentRef, Vec<u8>)],
     ) -> Result<(), StoreError> {
+        let left = self.message_failures.load(Ordering::SeqCst);
+        if left > 0 {
+            self.message_failures.store(left - 1, Ordering::SeqCst);
+            return Err(StoreError::Backend("banco de teste fora do ar".into()));
+        }
         let mut db = self.db();
         if db.message(m.id).is_ok() {
             return Err(StoreError::Conflict);

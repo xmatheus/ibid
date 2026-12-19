@@ -42,8 +42,8 @@ pub(super) fn focusable(e: El, at: RowKey, label: String) -> El {
         })
 }
 
-/// `.group-head`: o título em 13 forte, o número em mono e, no fim, os links.
-pub(super) fn head(t: &Theme, key: &str, title: &str, count: usize, end: Vec<El>) -> El {
+/// `.group-head`: o título em 13 forte, o número em mono (sem número, nada) e, no fim, os links.
+pub(super) fn head(t: &Theme, key: &str, title: &str, count: Option<usize>, end: Vec<El>) -> El {
     row()
         .key(key)
         .items_center()
@@ -57,14 +57,22 @@ pub(super) fn head(t: &Theme, key: &str, title: &str, count: usize, end: Vec<El>
                 .font(strong(type_::SMALL))
                 .color(t.text),
         )
-        .child(
-            text(count.to_string())
+        .children(count.map(|n| {
+            text(n.to_string())
                 .key(format!("{key}-count"))
                 .font(type_::COUNT)
-                .color(t.text_muted),
-        )
+                .color(t.text_muted)
+        }))
         .child(el().grow(1.0))
         .children(end)
+}
+
+/// Aperta um link que some no lugar de outro (`to`): se o foco estava nele (o teclado), passa
+/// para o que fica no lugar, e o Tab segue de onde estava.
+fn swap_focus(tx: &mut Tx, from: &str, to: String) {
+    if tx.focused() == Some(from) {
+        tx.focus(to, true);
+    }
 }
 
 /// A linha de um item da página, com o fundo de escolhida e o aviso de vencido.
@@ -123,17 +131,34 @@ pub(super) fn section(
     }
     let k = |part: &str| format!("section-{}-{part}", kind_key(kind));
     let open = p.past_open.contains(&kind);
-    let toggle = move |s: &mut State| {
-        with_page(s, |p| {
-            if !p.past_open.remove(&kind) {
-                p.past_open.insert(kind);
-            }
-        });
+    // Abre ou fecha o que não vale mais; o foco do link apertado passa para o que fica no
+    // lugar dele: «Esconder», ou, fechando, o primeiro link da seção.
+    let first_link = [
+        ("replaced", sec.replaced.len()),
+        ("completed", sec.concluded.len()),
+        ("undone", sec.undone.len()),
+    ]
+    .into_iter()
+    .find(|(_, n)| *n > 0)
+    .map_or_else(|| k("hide"), |(part, _)| k(part));
+    let toggle = move |from: String| {
+        let (hide, first) = (k("hide"), first_link.clone());
+        move |s: &mut State, tx: &mut Tx| {
+            let mut opened = false;
+            with_page(s, |p| {
+                if !p.past_open.remove(&kind) {
+                    p.past_open.insert(kind);
+                    opened = true;
+                }
+            });
+            let to = if opened { hide.clone() } else { first.clone() };
+            swap_focus(tx, &from, to);
+        }
     };
     let mut end = Vec::new();
     if open {
         end.push(aside(
-            link(t, &k("hide"), tr.hide_past().into(), false).on_press(toggle),
+            link(t, &k("hide"), tr.hide_past().into(), false).on_press(toggle(k("hide"))),
         ));
     } else {
         for (part, n, label) in [
@@ -154,14 +179,22 @@ pub(super) fn section(
             ),
         ] {
             if n > 0 {
-                end.push(aside(link(t, &k(part), label, false).on_press(toggle)));
+                end.push(aside(
+                    link(t, &k(part), label, false).on_press(toggle(k(part))),
+                ));
             }
         }
     }
     let mut group = col()
         .key(format!("section-{}", kind_key(kind)))
         .mt(space::S24)
-        .child(head(t, &k("head"), tr.section_title(kind), rows.len(), end));
+        .child(head(
+            t,
+            &k("head"),
+            tr.section_title(kind),
+            Some(rows.len()),
+            end,
+        ));
     let shown = p.visible(kind, rows.len());
     let row_of = |line: &ibid_core::card::CardLine, past: bool| {
         let off = active != Some(&RowKey::Item(line.claim.id));
@@ -169,20 +202,33 @@ pub(super) fn section(
     };
     group = group.children(rows[..shown].iter().map(|l| row_of(l, false)));
     let hidden = rows.len() - shown;
+    let (more_key, less_key) = (k("more"), k("less"));
     let more = if hidden > 0 {
         let add = more_step(hidden);
+        // Mostrando o resto, «Mostrar mais» vira «Mostrar menos»: o foco vai junto.
+        let to = if add == hidden {
+            less_key
+        } else {
+            more_key.clone()
+        };
         Some(aside(
-            link(t, &k("more"), tr.show_more_of(add, kind), false).on_press(
-                move |s: &mut State| with_page(s, |p| *p.shown.entry(kind).or_default() += add),
+            link(t, &more_key, tr.show_more_of(add, kind), false).on_press(
+                move |s: &mut State, tx: &mut Tx| {
+                    with_page(s, |p| *p.shown.entry(kind).or_default() += add);
+                    swap_focus(tx, &more_key, to.clone());
+                },
             ),
         ))
     } else if rows.len() > SECTION_FIRST {
         Some(aside(
-            link(t, &k("less"), tr.show_less().into(), false).on_press(move |s: &mut State| {
-                with_page(s, |p| {
-                    p.shown.remove(&kind);
-                });
-            }),
+            link(t, &less_key, tr.show_less().into(), false).on_press(
+                move |s: &mut State, tx: &mut Tx| {
+                    with_page(s, |p| {
+                        p.shown.remove(&kind);
+                    });
+                    swap_focus(tx, &less_key, more_key.clone());
+                },
+            ),
         ))
     } else {
         None

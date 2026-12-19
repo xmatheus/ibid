@@ -61,6 +61,9 @@ pub struct CardLine {
     pub replaced_by: Option<Claim>,
     /// Preenchido quando `standing` é `ConcludedBy`.
     pub concluded_by: Option<Claim>,
+    /// Quando deixou de valer: a relação que o substituiu ou concluiu (à mão também), ou a
+    /// retratação em vigor que o desfez. `None` enquanto vale ou espera.
+    pub ended_at: Option<DateTime<Utc>>,
 }
 
 impl CardLine {
@@ -119,6 +122,27 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
             .collect()
     };
     let by = |id: ClaimId| pool.iter().find(|c| c.id == id).cloned();
+    let active = active_retractions(&parts.retractions);
+    let ended = |c: &Claim| -> Option<DateTime<Utc>> {
+        let (kind, from) = match st[&c.id] {
+            Standing::SupersededBy(from) => (RelationKind::Supersedes, from),
+            Standing::ConcludedBy(from) => (RelationKind::Concludes, from),
+            Standing::Retracted => {
+                return active
+                    .iter()
+                    .filter(|r| r.target == RetractionTarget::Claim(c.id))
+                    .map(|r| r.at)
+                    .max();
+            }
+            Standing::Current | Standing::Pending(_) => return None,
+        };
+        parts
+            .relations
+            .iter()
+            .filter(|r| r.kind == kind && r.from == from && r.to == c.id)
+            .map(|r| r.created_at)
+            .max()
+    };
     parts
         .claims
         .iter()
@@ -141,6 +165,7 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
                 Standing::ConcludedBy(id) => by(id),
                 _ => None,
             },
+            ended_at: ended(c),
         })
         .collect()
 }
@@ -358,6 +383,56 @@ mod tests {
         assert_eq!(c.lines[1].standing, Standing::ConcludedBy(done.id));
         assert_eq!(c.lines[1].concluded_by, Some(done));
         assert!(!c.undone);
+    }
+
+    #[test]
+    fn a_line_says_when_it_was_concluded_and_when_it_was_undone() {
+        let m = message();
+        let at = |min| t() + chrono::Duration::minutes(min);
+        let by_hand = claim(&m, ClaimKind::Task, "Revisar a migração", vec![]);
+        let mut by_note = claim(&m, ClaimKind::Task, "Trocar o certificado", vec![]);
+        by_note.id = ClaimId::new(at(1));
+        let mut done = claim(&m, ClaimKind::Fact, "O certificado foi trocado", vec![]);
+        done.id = ClaimId::new(at(2));
+        let mut undone = claim(&m, ClaimKind::Idea, "Ação em lote", vec![]);
+        undone.id = ClaimId::new(at(3));
+        let mut hand = relation(RelationKind::Concludes, &by_hand, &by_hand);
+        hand.created_at = at(60);
+        let mut note = relation(RelationKind::Concludes, &done, &by_note);
+        note.id = RelationId::new(at(4));
+        note.created_at = at(90);
+        let retract = |target, min| Retraction {
+            id: RetractionId::new(at(min)),
+            target,
+            at: at(min),
+            author: Author::User,
+        };
+        // Desfeita, refeita e desfeita de novo: vale a retratação em vigor.
+        let first = retract(RetractionTarget::Claim(undone.id), 100);
+        let redo = retract(RetractionTarget::Retraction(first.id), 110);
+        let again = retract(RetractionTarget::Claim(undone.id), 120);
+        let lines = card_lines(&CardParts {
+            claims: vec![by_hand.clone(), by_note.clone(), undone.clone()],
+            sources: vec![done],
+            relations: vec![hand, note],
+            retractions: vec![first, redo, again],
+            ..Default::default()
+        });
+        let of = |c: &Claim| lines.iter().find(|l| l.claim.id == c.id).unwrap();
+        assert_eq!(of(&by_hand).ended_at, Some(at(60)));
+        assert_eq!(of(&by_note).ended_at, Some(at(90)));
+        assert_eq!(of(&undone).ended_at, Some(at(120)));
+        assert_eq!(of(&by_hand).standing, Standing::ConcludedBy(by_hand.id));
+        let current = card_lines(&CardParts {
+            claims: vec![claim(
+                &m,
+                ClaimKind::Fact,
+                "Não é só trocar o banco",
+                vec![],
+            )],
+            ..Default::default()
+        });
+        assert_eq!(current[0].ended_at, None);
     }
 
     #[test]
