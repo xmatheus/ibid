@@ -161,8 +161,10 @@ pub trait Store {
         value: &str,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
-    /// Única operação que apaga. A própria Store apaga os bytes dos anexos que ficaram órfãos;
-    /// os sha256 deles voltam só como informação.
+    /// Única operação que apaga. Leva a mensagem, seus itens, relações, retratações e perguntas,
+    /// e as pessoas e tópicos que só os itens dela citavam (com as fusões que os tocam);
+    /// projetos ficam. A própria Store apaga os bytes dos anexos que ficaram órfãos; os sha256
+    /// deles voltam só como informação.
     async fn purge_message(
         &self,
         id: MessageId,

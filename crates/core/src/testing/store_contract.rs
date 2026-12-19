@@ -34,6 +34,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     follow_up_may_retract_a_relation_of_its_own_batch(make());
     add_message_needs_the_bytes_of_a_new_attachment(make());
     commit_batch_rejects_ids_repeated_in_the_batch(make());
+    purge_removes_people_and_topics_only_that_message_produced(make());
 }
 
 fn t(s: &str) -> DateTime<Utc> {
@@ -1410,5 +1411,61 @@ fn commit_batch_rejects_ids_repeated_in_the_batch<S: Store>(s: S) {
         b.relations = vec![r];
         s.commit_batch(&b).await.unwrap();
         assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 2);
+    })
+}
+
+/// Pessoas e tópicos que só a mensagem apagada citava somem com ela; projetos ficam.
+fn purge_removes_people_and_topics_only_that_message_produced<S: Store>(s: S) {
+    block_on(async {
+        let maria = entity(EntityKind::Person, "Maria");
+        let joao = entity(EntityKind::Person, "João");
+        let ana = entity(EntityKind::Person, "Ana");
+        let topic = entity(EntityKind::Topic, "migração");
+        let notas = entity(EntityKind::Project, "notas");
+        for e in [&maria, &joao, &ana, &topic, &notas] {
+            s.add_entity(e).await.unwrap();
+        }
+        // Ana foi fundida em João; só a mensagem apagada cita Ana.
+        s.merge_entities(ana.id, joao.id, t("2026-12-18T14:01:00Z"))
+            .await
+            .unwrap();
+        let m1 = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![]);
+        let m2 = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![]);
+        let c1 = claim(
+            &s,
+            &m1,
+            "ação da Maria",
+            vec![maria.id, joao.id, ana.id, topic.id, notas.id],
+        );
+        let c2 = claim(&s, &m2, "não é só do João", vec![joao.id]);
+        for (m, c) in [(&m1, &c1), (&m2, &c2)] {
+            s.add_message(m, &[]).await.unwrap();
+            s.commit_batch(&batch(m, vec![c.clone()])).await.unwrap();
+        }
+
+        s.purge_message(m1.id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(s.entities(EntityKind::Person).await, Ok(vec![joao.clone()]));
+        assert_eq!(
+            s.entity_by_name(EntityKind::Person, "maria").await,
+            Ok(None)
+        );
+        assert_eq!(s.entity_by_name(EntityKind::Person, "ana").await, Ok(None));
+        assert_eq!(s.entity(maria.id).await, Ok(None));
+        assert_eq!(s.entity(ana.id).await, Ok(None));
+        assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![]));
+        assert_eq!(s.entities(EntityKind::Project).await, Ok(vec![notas]));
+        assert_eq!(
+            s.entity_by_name(EntityKind::Person, "JOÃO").await,
+            Ok(Some(joao.clone()))
+        );
+        assert_eq!(s.claims_of_entity(joao.id).await, Ok(vec![c2]));
+        // O nome liberado pode ser usado de novo.
+        let again = Entity {
+            id: EntityId::new(t("2026-12-18T15:01:00Z")),
+            ..maria
+        };
+        s.add_entity(&again).await.unwrap();
     })
 }

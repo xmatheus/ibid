@@ -545,7 +545,27 @@ impl Store for MemStore {
             .filter(|c| c.message == id)
             .map(|c| c.id)
             .collect();
+        let cited: HashSet<EntityId> = db
+            .claims
+            .iter()
+            .filter(|c| c.message == id)
+            .flat_map(|c| c.entities.iter().copied())
+            .collect();
         db.claims.retain(|c| c.message != id);
+        // Pessoas e tópicos citados só pelos itens apagados vão junto; projetos nunca.
+        let alone: HashSet<EntityId> = db
+            .entities
+            .iter()
+            .filter(|e| {
+                cited.contains(&e.id)
+                    && matches!(e.kind, EntityKind::Person | EntityKind::Topic)
+                    && !db.claims.iter().any(|c| c.entities.contains(&e.id))
+            })
+            .map(|e| e.id)
+            .collect();
+        db.entities.retain(|e| !alone.contains(&e.id));
+        db.merges
+            .retain(|(from, into)| !alone.contains(from) && !alone.contains(into));
         let mut relations = HashSet::new();
         db.relations.retain(|r| {
             let touches = r.message == id || claims.contains(&r.from) || claims.contains(&r.to);
