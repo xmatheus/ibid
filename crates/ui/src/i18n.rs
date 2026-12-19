@@ -789,6 +789,18 @@ impl T {
         }
     }
 
+    /// O argumento que `ibid-ui` não aceita: nada abre.
+    pub fn bad_args(&self, bad: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!(
+                "ibid-ui: argumento não aceito: {bad}. Sem argumentos, abre a janela; para uma foto: --snap <arquivo.png> --scene <nome> [--theme light|dark] [--scale <n>] [--size <L>x<A>] [--lang pt|en]."
+            ),
+            Lang::En => format!(
+                "ibid-ui: argument not accepted: {bad}. With no arguments, the window opens; for a snapshot: --snap <file.png> --scene <name> [--theme light|dark] [--scale <n>] [--size <W>x<H>] [--lang pt|en]."
+            ),
+        }
+    }
+
     /// "Issues e PRs lidos há 2 min"; de um dia para trás, a data (`on`): "lidos em 17/12".
     pub fn host_read(&self, minutes: i64, on: &str) -> String {
         match (self.0, minutes) {

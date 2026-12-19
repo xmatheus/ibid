@@ -1,28 +1,140 @@
 use ibid_ui::app::app;
-use ibid_ui::i18n::lang_from_env;
+use ibid_ui::i18n::{T, lang_from_env};
 use ibid_ui::state::{start, system_open_folder};
 
+/// Como o programa abre.
+#[derive(Debug, PartialEq)]
+enum Mode {
+    /// Sem argumentos: a janela, com o banco e o trabalhador.
+    Window,
+    /// `--snap`: uma foto de uma cena, sem janela, sem banco e sem trabalhador; `lang` troca o
+    /// idioma que viria do ambiente.
+    Snap { lang: Option<String> },
+}
+
+/// Os argumentos aceitos: nenhum (a janela) ou uma foto, `--snap <png>` com `--scene <nome>`,
+/// `--theme light|dark`, `--scale <n>`, `--size <L>x<A>` e `--lang pt|en` (as ferramentas do
+/// Rune que usamos, e a nossa `--lang`). Qualquer outra coisa é erro: um argumento errado nunca
+/// abre a janela. O erro é o argumento que não deu.
+fn check_args(args: &[String]) -> Result<Mode, String> {
+    if args.is_empty() {
+        return Ok(Mode::Window);
+    }
+    let mut snap = false;
+    let mut lang = None;
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        let ok: fn(&str) -> bool = match flag.as_str() {
+            "--snap" => |v| v.ends_with(".png"),
+            "--scene" => |v| !v.is_empty(),
+            "--theme" => |v| matches!(v, "light" | "dark"),
+            "--scale" => |v| v.parse::<f32>().is_ok_and(|n| n.is_finite() && n > 0.0),
+            "--size" => |v| {
+                v.split_once('x').is_some_and(|(w, h)| {
+                    [w, h]
+                        .iter()
+                        .all(|n| n.parse::<f32>().is_ok_and(|n| n.is_finite() && n > 0.0))
+                })
+            },
+            "--lang" => |v| matches!(v, "pt" | "en"),
+            _ => return Err(flag.clone()),
+        };
+        let value = it.next().ok_or_else(|| flag.clone())?;
+        if value.starts_with('-') || !ok(value) {
+            return Err(format!("{flag} {value}"));
+        }
+        match flag.as_str() {
+            "--snap" => snap = true,
+            "--lang" => lang = Some(value.clone()),
+            _ => {}
+        }
+    }
+    if snap {
+        Ok(Mode::Snap { lang })
+    } else {
+        Err(args.join(" "))
+    }
+}
+
 fn main() {
-    // `ibid-ui` não tem opções próprias: qualquer `--…` é ferramenta do Rune (`--snap`, `--scene`,
-    // `--size 720x480`…) e abre sem banco nem trabalhador. Só para as fotos, `--lang en` ou
-    // `--lang pt` troca o idioma que viria do ambiente.
-    let tooling = std::env::args().skip(1).any(|a| a.starts_with("--"));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let env = |k: &str| std::env::var(k).ok();
+    let mode = match check_args(&args) {
+        Ok(m) => m,
+        Err(bad) => {
+            eprintln!("{}", T(lang_from_env(env)).bad_args(&bad));
+            std::process::exit(2);
+        }
+    };
     app(move |handle| {
         let mut s = start(
-            tooling,
+            mode != Mode::Window,
             Box::new(|k| std::env::var_os(k)),
             dirs::data_dir,
             system_open_folder,
             handle,
         );
-        if let Some(v) = rune::extra_args()
-            .windows(2)
-            .find(|w| w[0] == "--lang")
-            .map(|w| w[1].clone())
-        {
+        if let Mode::Snap { lang: Some(v) } = &mode {
             s.lang = lang_from_env(|k| (k == "LANG").then(|| v.clone()));
         }
         s
     })
     .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Mode, check_args};
+
+    fn args(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn no_arguments_open_the_window() {
+        assert_eq!(check_args(&[]), Ok(Mode::Window));
+    }
+
+    #[test]
+    fn a_snap_with_every_known_flag_is_accepted() {
+        assert_eq!(
+            check_args(&args(
+                "--snap /tmp/ação.png --scene padrao --theme dark --scale 1 --size 720x480 --lang en"
+            )),
+            Ok(Mode::Snap {
+                lang: Some("en".into())
+            })
+        );
+        assert_eq!(
+            check_args(&args("--snap a.png --scene vazio")),
+            Ok(Mode::Snap { lang: None })
+        );
+    }
+
+    #[test]
+    fn anything_else_is_refused() {
+        for bad in [
+            "snap",
+            "-snap a.png",
+            "--snapp a.png",
+            "--snap",
+            "--snap a.png --scene",
+            "--snap a.png --lang fr",
+            "--snap a.png --theme azul",
+            "--snap a.png --scale 0",
+            "--snap a.png --size 720",
+            "--snap a.png --size 720x",
+            "--snap a.png --scene --theme dark",
+            "--snap a.png extra",
+            "--snap migração.txt",
+            "--scene padrao",
+            "--lang en",
+            "--theme dark",
+        ] {
+            assert!(
+                check_args(&args(bad)).is_err(),
+                "«{bad}» devia ser recusado"
+            );
+        }
+    }
 }
