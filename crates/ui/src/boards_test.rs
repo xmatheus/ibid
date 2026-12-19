@@ -888,6 +888,7 @@ fn the_first_run_card_and_the_empty_chat_do_not_overlap() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
 
 #[test]
 fn board_08_cancel_organizing() {
