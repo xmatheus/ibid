@@ -110,8 +110,14 @@ fn mention_source_reads_only_the_tagged_projects_repos() {
         v.sort();
         v
     };
+    let before = store.repo_reads();
     let tagged = block_on(mention_source(&store, &["notas".into()])).unwrap();
     assert_eq!(refs(&tagged), ["acme/site#1"]);
+    assert_eq!(
+        store.repo_reads() - before,
+        2,
+        "uma leitura dos repositórios por projeto (blog e notas)"
+    );
     let all = block_on(mention_source(&store, &[])).unwrap();
     assert_eq!(refs(&all), ["acme/blog#7", "acme/site#1"]);
     assert_eq!(all.people, ["João"]);

@@ -83,6 +83,7 @@ pub fn failure(why: StructureFailure) -> &'static str {
         StructureFailure::ProviderUnavailable => "o modelo não está disponível",
         StructureFailure::Timeout => "o modelo demorou demais para responder",
         StructureFailure::InvalidResponse => "a resposta do modelo não pôde ser lida",
+        StructureFailure::Internal => "um erro do ibid interrompeu a organização",
     }
 }
 

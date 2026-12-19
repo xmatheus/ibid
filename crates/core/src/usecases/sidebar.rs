@@ -4,9 +4,10 @@ use crate::fold::fold;
 use crate::host::{HostItem, HostState, RepoRef};
 use crate::ids::EntityId;
 use crate::mentions::MentionSource;
-use crate::model::{EntityKind, INBOX_NAME};
+use crate::model::{ClaimKind, EntityKind, INBOX_NAME};
 use crate::ports::{Repos, Store, StoreError};
-use crate::project_view::load_project;
+use crate::state::Standing;
+use crate::usecases::standings;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidebarRow {
@@ -20,8 +21,8 @@ pub struct SidebarRow {
 
 /// Abertos nas notas sem projeto e os projetos por nome (sem caixa e sem acento). A caixa de
 /// notas é a entidade que a Store devolve para `INBOX_NAME`, não qualquer nome parecido.
-/// Lê todos os projetos (um `load_project` cada): carregue uma vez por atualização da tela, não
-/// a cada tecla.
+/// Lê todos os projetos (os itens de cada um): carregue uma vez por atualização da tela, não a
+/// cada tecla.
 pub async fn sidebar<S: Store + Repos>(store: &S) -> Result<(usize, Vec<SidebarRow>), StoreError> {
     let (inbox, rows, _) = projects_and_repos(store).await?;
     Ok((inbox, rows))
@@ -40,8 +41,14 @@ async fn projects_and_repos<S: Store + Repos>(
     let mut rows = Vec::new();
     let mut linked = Vec::new();
     for e in store.entities(EntityKind::Project).await? {
-        let view = load_project(store, e.id).await?;
-        let open = view.open_tasks.len() + view.open_questions.len();
+        // Como `load_project` conta tarefas e perguntas, sem ler as issues e PRs do projeto.
+        let claims = store.claims_of_entity(e.id).await?;
+        let st = standings(store, &claims).await?;
+        let open = claims
+            .iter()
+            .filter(|c| matches!(c.kind, ClaimKind::Task | ClaimKind::Question))
+            .filter(|c| st.get(&c.id) == Some(&Standing::Current))
+            .count();
         let repos = store.repos_of_project(e.id).await?;
         if Some(e.id) == inbox_id {
             inbox = open;
@@ -80,9 +87,10 @@ pub async fn mention_source<S: Store + Repos>(
     for name in tagged {
         if let Some(p) = store.entity_by_name(EntityKind::Project, name).await? {
             resolved = true;
-            for r in store.repos_of_project(p.id).await? {
-                if !repos.contains(&r) {
-                    repos.push(r);
+            // Os repositórios já lidos por projeto: nenhuma leitura a mais.
+            for (r, _) in linked.iter().filter(|(_, owner)| *owner == p.name) {
+                if !repos.contains(r) {
+                    repos.push(r.clone());
                 }
             }
         }

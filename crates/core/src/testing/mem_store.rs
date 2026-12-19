@@ -9,6 +9,7 @@ use crate::ports::{
 };
 use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 /// `Store` em memória, para testes. Só acrescenta, exceto em `purge_message`.
@@ -16,6 +17,10 @@ use std::sync::{Mutex, MutexGuard};
 pub struct MemStore {
     device: DeviceId,
     db: Mutex<Db>,
+    /// Quantas das próximas `oldest_waiting` falham: um banco que não respondeu.
+    queue_failures: AtomicUsize,
+    /// Quantas vezes `repos_of_project` foi chamada.
+    repo_reads: AtomicUsize,
 }
 
 #[derive(Debug, Default)]
@@ -44,7 +49,19 @@ impl MemStore {
         Self {
             device,
             db: Mutex::new(Db::default()),
+            queue_failures: AtomicUsize::new(0),
+            repo_reads: AtomicUsize::new(0),
         }
+    }
+
+    /// As próximas `times` leituras da fila (`oldest_waiting`) devolvem `StoreError::Backend`.
+    pub fn fail_queue(&self, times: usize) {
+        self.queue_failures.store(times, Ordering::SeqCst);
+    }
+
+    /// Quantas vezes `repos_of_project` foi chamada até agora.
+    pub fn repo_reads(&self) -> usize {
+        self.repo_reads.load(Ordering::SeqCst)
     }
 
     fn db(&self) -> MutexGuard<'_, Db> {
@@ -260,6 +277,11 @@ impl Store for MemStore {
     }
 
     async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError> {
+        let left = self.queue_failures.load(Ordering::SeqCst);
+        if left > 0 {
+            self.queue_failures.store(left - 1, Ordering::SeqCst);
+            return Err(StoreError::Backend("banco de teste fora do ar".into()));
+        }
         let db = self.db();
         // min_by_key devolve o primeiro no empate: ordem de inserção.
         Ok(db
@@ -715,6 +737,7 @@ impl Repos for MemStore {
     }
 
     async fn repos_of_project(&self, project: EntityId) -> Result<Vec<RepoRef>, StoreError> {
+        self.repo_reads.fetch_add(1, Ordering::SeqCst);
         let db = self.db();
         Ok(db.linked(Some(db.resolve(project))))
     }

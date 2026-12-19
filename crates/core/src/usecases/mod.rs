@@ -28,7 +28,8 @@ pub use search::search;
 pub use sidebar::{SidebarRow, mention_source, sidebar};
 pub(crate) use standing::standings;
 pub use structure::{
-    DETAIL_CAP, FailureDetail, StructureOutcome, retry, retryable, structure_next,
+    DETAIL_CAP, FailureDetail, StructureOutcome, retry, retryable, structure_message,
+    structure_next,
 };
 pub use timeline::{PurgePreview, card_of, purge_preview, timeline};
 pub use undo::{UndoError, redo_message, undo_message};

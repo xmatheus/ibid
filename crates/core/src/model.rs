@@ -44,6 +44,8 @@ pub enum StructureFailure {
     ProviderUnavailable,
     Timeout,
     InvalidResponse,
+    /// Um erro do próprio ibid interrompeu a organização. Não é tentada de novo sozinha.
+    Internal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

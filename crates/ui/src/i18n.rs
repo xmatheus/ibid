@@ -268,7 +268,11 @@ impl T {
     /// Por que não organizou. Com o programa conhecido, como no board 07: "sem resposta do
     /// Claude Code"; uma resposta ilegível foi uma resposta, então guarda a frase própria.
     pub fn failure(&self, why: StructureFailure, provider: Option<&str>) -> String {
-        let read = why == StructureFailure::InvalidResponse;
+        // A resposta ilegível foi uma resposta, e o erro interno não é do programa do modelo.
+        let read = matches!(
+            why,
+            StructureFailure::InvalidResponse | StructureFailure::Internal
+        );
         if let Some(p) = provider.filter(|_| !read) {
             let name = provider_name(p);
             return match self.0 {
@@ -285,6 +289,8 @@ impl T {
             (Lang::En, StructureFailure::ProviderUnavailable) => "the model is not available",
             (Lang::En, StructureFailure::Timeout) => "the model took too long to answer",
             (Lang::En, StructureFailure::InvalidResponse) => "the model's answer could not be read",
+            (Lang::Pt, StructureFailure::Internal) => "um erro do ibid interrompeu a organização",
+            (Lang::En, StructureFailure::Internal) => "an ibid error stopped the organizing",
         };
         plain.into()
     }
@@ -601,6 +607,7 @@ mod tests {
             StructureFailure::ProviderUnavailable,
             StructureFailure::Timeout,
             StructureFailure::InvalidResponse,
+            StructureFailure::Internal,
         ] {
             assert_ne!(pt.failure(f, None), en.failure(f, None));
         }
@@ -617,6 +624,10 @@ mod tests {
         assert_eq!(
             pt.failure(StructureFailure::InvalidResponse, Some("claude")),
             "a resposta do modelo não pôde ser lida"
+        );
+        assert_eq!(
+            pt.failure(StructureFailure::Internal, Some("claude")),
+            "um erro do ibid interrompeu a organização"
         );
     }
 
@@ -672,6 +683,7 @@ mod tests {
             StructureFailure::ProviderUnavailable,
             StructureFailure::Timeout,
             StructureFailure::InvalidResponse,
+            StructureFailure::Internal,
         ] {
             add("failure", &|t| t.failure(f, None));
             add("failure", &|t| t.failure(f, Some("claude")));

@@ -54,6 +54,16 @@ pub async fn structure_next<S: Store + Repos, M: Structurer, C: Clock>(
     let Some(message) = store.oldest_waiting().await? else {
         return Ok(StructureOutcome::Nothing);
     };
+    structure_message(store, model, clock, message).await
+}
+
+/// Organiza esta mensagem, escolhida antes por quem chama (a mais antiga na fila).
+pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
+    store: &S,
+    model: &M,
+    clock: &C,
+    message: Message,
+) -> Result<StructureOutcome, StoreError> {
     let id = message.id;
 
     let mut tagged: Vec<Entity> = Vec::new();
