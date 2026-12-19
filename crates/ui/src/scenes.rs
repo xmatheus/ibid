@@ -129,6 +129,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("rodape-sem-rede", rodape_sem_rede),
     #[cfg(any(test, feature = "scenes"))]
+    ("rodape-gh-quebrado", rodape_gh_quebrado),
+    #[cfg(any(test, feature = "scenes"))]
     ("ainda-organizando", ainda_organizando),
     #[cfg(any(test, feature = "scenes"))]
     ("cancelando", cancelando),
@@ -1090,6 +1092,14 @@ fn primeira_abertura_nenhum(s: &mut State) {
 fn rodape_sem_rede(s: &mut State) {
     sem_rede(s);
     s.chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The sidebar's GitHub footer with a sentence that carries a command (`gh --version`): the block
+/// to copy under it, with the shell prompt.
+fn rodape_gh_quebrado(s: &mut State) {
+    padrao(s);
+    s.chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::CannotRun, None);
 }
 
 #[cfg(any(test, feature = "scenes"))]

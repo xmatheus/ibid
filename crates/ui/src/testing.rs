@@ -124,6 +124,16 @@ pub fn rt_sized(state: State, size: (f32, f32), dark: bool) -> Runtime<State> {
     rt
 }
 
+/// The labels the screen reader hears as checked (radios, toggles), in tree order.
+pub fn checked(rt: &Runtime<State>) -> Vec<String> {
+    rt.accessibility_tree()
+        .nodes
+        .iter()
+        .filter(|(_, n)| format!("{:?}", n.toggled()) == "Some(True)")
+        .filter_map(|(_, n)| n.label().map(str::to_owned))
+        .collect()
+}
+
 /// The element with key `key` in the last frame.
 pub fn el(rt: &Runtime<State>, key: &str) -> ElementInfo {
     rt.elements()

@@ -99,7 +99,7 @@ fn board_ajustes_01() {
         text_of(&rt, "program-claude-meta"),
         "instalado · 2.1.4 (Claude Code)"
     );
-    assert!(rt.find("model-seg-sonnet").is_some());
+    assert_eq!(crate::testing::checked(&rt), ["Claude Code", "Sonnet"]);
     let (rt, _) = scene("ajustes-github");
     assert_eq!(el(&rt, "github-through-k").rect[2], 128.0, "the 128 label");
     let (rt, _) = scene("ajustes-dados");
@@ -141,8 +141,9 @@ fn choosing_a_program_saves_it_and_the_default_model_when_none_is_saved() {
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].1, Job::SaveProvider("claude".into()));
     assert!(
-        rt.find("model-seg-sonnet").is_some(),
-        "the toggle, on Sonnet"
+        crate::testing::checked(&rt).contains(&"Sonnet".to_owned()),
+        "the toggle, on Sonnet: {:?}",
+        crate::testing::checked(&rt)
     );
     // The model, after the program was saved.
     tell(&mut rt, Event::Saved(got[0].0, Setting::Provider));
@@ -163,6 +164,7 @@ fn choosing_a_model_in_settings_and_in_the_field_shows_the_same_current() {
             .any(|(_, j)| *j == Job::SaveModel("opus".into()))
     );
     assert_eq!(el(&rt, "model-seg-opus").fill, surface);
+    assert_eq!(crate::testing::checked(&rt), ["Claude Code", "Opus"]);
     // The compose field (in the chat; settings do not have it) says the same.
     rt.update(|s, tx| go(s, tx, Dest::Chat));
     rt.frame(0.016);
@@ -180,6 +182,7 @@ fn choosing_a_model_in_settings_and_in_the_field_shows_the_same_current() {
     rt.update(|s, tx| go(s, tx, Dest::Settings));
     settle_fills(&mut rt);
     assert_eq!(el(&rt, "model-seg-haiku").fill, surface);
+    assert_eq!(crate::testing::checked(&rt), ["Claude Code", "Haiku"]);
 }
 
 #[test]
@@ -630,7 +633,7 @@ fn every_new_state_reads_in_english_too() {
     assert_eq!(text_of(&rt, "repo-0-meta"), "read 12 min ago");
     assert_eq!(
         el(&rt, "settings-sec-github-attn").label.as_deref(),
-        Some("1 repository did not respond")
+        Some("1 repository not read")
     );
 }
 

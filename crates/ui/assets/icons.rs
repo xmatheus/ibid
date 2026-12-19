@@ -186,14 +186,6 @@ icon16!(
     r#"<ellipse cx="8" cy="4" rx="5" ry="2""#,
     r#"<path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2""#
 );
-// A model program with no mark of its own: neutral, nobody's logo.
-icon16!(
-    TERMINAL,
-    "ibid-terminal",
-    r#"<rect x="1.5" y="2.5" width="13" height="11" rx="1.5""#,
-    r#"<path d="m4.5 6 2 2-2 2M8.5 10.5h3""#
-);
-
 // Third-party marks, used only to name the model programs in settings (24×24 paths copied exactly
 // as fetched). Filled, in the row's text colour, never the brand colour.
 pub static CLAUDE: Icon = Icon {

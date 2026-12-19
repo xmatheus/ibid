@@ -40,7 +40,7 @@ roles! {
     surface = "#fbfbfa", "#16181a";
     fill_1 = "#f2f2f0", "#1f2224";
     fill_2 = "#e9e9e6", "#282b2e";
-    code_bg = "#e5e5e1", "#0e1011";
+    code_bg = "#dfdfdb", "#000000";
     border = "#1b1c1d24", "#ecedee26";
     border_hover = "#1b1c1d47", "#ecedee4d";
     divider = "#1b1c1d14", "#ecedee14";
@@ -462,6 +462,45 @@ mod tests {
                 .unwrap_or_else(|| panic!("no field for --color-{role}"));
             assert_eq!(field.2, hex, "dark: {role}");
         }
+    }
+
+    /// WCAG relative luminance of an opaque `#rrggbb`.
+    fn luminance(hex: &str) -> f64 {
+        let c = |i: usize| {
+            let v = f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap()) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * c(1) + 0.7152 * c(3) + 0.0722 * c(5)
+    }
+
+    fn contrast(a: &str, b: &str) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// The command block reads as code: its ground is darker than the page in both themes and
+    /// clearly apart from it (1.25:1 in light; in dark, darker than the page cannot reach 1.25 —
+    /// black is 1.18 — so at least 1.15), with the command at 7:1 or more.
+    #[test]
+    fn the_code_ground_stands_apart_from_the_page() {
+        let role = |name: &str| ROLES.iter().find(|r| r.0 == name).unwrap();
+        let (code, page, ink) = (role("code_bg"), role("surface"), role("text"));
+        assert!(luminance(code.1) < luminance(page.1) && luminance(code.2) < luminance(page.2));
+        assert!(
+            contrast(code.1, page.1) >= 1.25,
+            "light: {}",
+            contrast(code.1, page.1)
+        );
+        assert!(
+            contrast(code.2, page.2) >= 1.15,
+            "dark: {}",
+            contrast(code.2, page.2)
+        );
+        assert!(contrast(code.1, ink.1) >= 7.0 && contrast(code.2, ink.2) >= 7.0);
     }
 
     #[test]

@@ -81,15 +81,6 @@ impl Section {
     pub fn from_key(key: &str) -> Option<Section> {
         Section::ALL.into_iter().find(|s| s.key() == key)
     }
-
-    /// The section that holds the control keyed `key` (`nav::settings_at`).
-    pub fn holding(key: &str) -> Section {
-        if key.starts_with("github-") || key.starts_with("gh-") {
-            Section::GitHub
-        } else {
-            Section::Model
-        }
-    }
 }
 
 /// The session's settings (`State::settings`).
@@ -291,7 +282,7 @@ pub fn close_menu(s: &mut State) {
 /// The focus goes to the first program when the lookup arrives (`installed`).
 pub fn focus_program_later(s: &mut State) {
     s.settings.focus_program = true;
-    s.settings.section = Section::Model;
+    choose_section(s, Section::Model);
 }
 
 /// Shows `section`; what was typed in the others stays.
@@ -335,6 +326,8 @@ pub fn save_guidance(s: &mut State) {
 /// The setting of request `seq` was stored.
 pub fn saved(s: &mut State, seq: Seq, what: Setting) {
     s.settings.saving.remove(&seq);
+    // A later save of the same setting worked: the earlier failure no longer holds.
+    s.settings.failed.take_if(|f| *f == what);
     if what == Setting::Provider {
         // The choice in the settings outweighs that of the first opening: the card goes away.
         s.settings.first_run = None;
@@ -422,9 +415,13 @@ pub fn first_run_again(s: &mut State) {
     }
 }
 
-/// `Ctrl S` stores the guidelines, only on this screen.
+/// `Ctrl S` stores the guidelines, only on this screen with Orientações in view.
 pub fn on_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
-    if !matches!(s.screen, Screen::Settings(_)) || !ev.is_command('s') || ev.mods.alt {
+    if !matches!(s.screen, Screen::Settings(_))
+        || s.settings.section != Section::Guidance
+        || !ev.is_command('s')
+        || ev.mods.alt
+    {
         return false;
     }
     save_guidance(s);

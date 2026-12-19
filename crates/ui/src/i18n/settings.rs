@@ -90,6 +90,7 @@ strings! {
     sections_word: "seções", "sections";
     enters: "entra", "enters";
     program_head: "Programa", "Program";
+    guidance_not_saved: "Orientações não guardadas", "Guidance not saved";
 }
 
 impl T {
@@ -110,13 +111,14 @@ impl T {
         }
     }
 
-    /// The name of the warning on the GitHub section: "1 repositório não respondeu".
-    pub fn repos_not_answered(&self, n: usize) -> String {
+    /// The name of the warning on the GitHub section: "1 repositório não lido", true for every
+    /// reason a read fails.
+    pub fn repos_not_read(&self, n: usize) -> String {
         match (self.0, n) {
-            (Lang::Pt, 1) => "1 repositório não respondeu".into(),
-            (Lang::Pt, n) => format!("{n} repositórios não responderam"),
-            (Lang::En, 1) => "1 repository did not respond".into(),
-            (Lang::En, n) => format!("{n} repositories did not respond"),
+            (Lang::Pt, 1) => "1 repositório não lido".into(),
+            (Lang::Pt, n) => format!("{n} repositórios não lidos"),
+            (Lang::En, 1) => "1 repository not read".into(),
+            (Lang::En, n) => format!("{n} repositories not read"),
         }
     }
 
@@ -278,10 +280,10 @@ mod tests {
         assert_eq!(en.copy_command("/login"), "Copy the command /login");
         assert_eq!(pt.model_of("claude"), "Modelo do Claude Code");
         assert_eq!(en.model_of("claude"), "Claude Code model");
-        assert_eq!(pt.repos_not_answered(1), "1 repositório não respondeu");
-        assert_eq!(pt.repos_not_answered(2), "2 repositórios não responderam");
-        assert_eq!(en.repos_not_answered(1), "1 repository did not respond");
-        assert_eq!(en.repos_not_answered(3), "3 repositories did not respond");
+        assert_eq!(pt.repos_not_read(1), "1 repositório não lido");
+        assert_eq!(pt.repos_not_read(2), "2 repositórios não lidos");
+        assert_eq!(en.repos_not_read(1), "1 repository not read");
+        assert_eq!(en.repos_not_read(3), "3 repositories not read");
         assert_eq!(
             pt.no_network_read_at("às 14h18"),
             "Sem rede · issues e PRs lidos às 14h18"

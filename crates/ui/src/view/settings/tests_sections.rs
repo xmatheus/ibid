@@ -122,7 +122,7 @@ fn left_and_right_move_the_tabs_below_960() {
 fn the_github_row_warns_while_a_repository_did_not_respond_or_gh_cannot_be_used() {
     let (rt, _) = scene_at("ajustes-dados", SIZE);
     let attn = el(&rt, "settings-sec-github-attn");
-    assert_eq!(attn.label.as_deref(), Some("1 repositório não respondeu"));
+    assert_eq!(attn.label.as_deref(), Some("1 repositório não lido"));
     assert_eq!(
         attn.text_color,
         Some(crate::theme::theme(false).danger_text)
@@ -264,7 +264,14 @@ fn going_to_a_control_of_another_section_opens_that_section() {
     let (mut rt, _) = scene_at("ajustes-sem-conta", SIZE);
     rt.update(|s, _| s.settings.section = crate::screens::settings::Section::Data);
     rt.frame(0.016);
-    rt.update(|s, tx| settings_at(s, tx, "gh-login-copy"));
+    rt.update(|s, tx| {
+        settings_at(
+            s,
+            tx,
+            crate::screens::settings::Section::GitHub,
+            "gh-login-copy",
+        )
+    });
     rt.frame(0.016);
     rt.frame(0.016);
     assert!(rt.find("settings-github").is_some());

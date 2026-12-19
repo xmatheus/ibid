@@ -326,7 +326,8 @@ fn unsupported_providers_never_run() {
     }
     assert_eq!(
         models(ProviderKind::Claude).unwrap(),
-        ["sonnet", "haiku", "opus"]
+        ["haiku", "sonnet", "opus"],
+        "from the smallest to the largest: the order the window shows them in"
     );
     assert!(!structurer(Path::new("claude")).accepts_images());
 }

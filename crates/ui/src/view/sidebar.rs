@@ -12,6 +12,7 @@ use crate::i18n::T;
 use crate::icons;
 use crate::nav::{Dest, go};
 use crate::screens::color;
+use crate::screens::settings::Section;
 use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, shadow, size, space, type_};
 
@@ -396,7 +397,9 @@ fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&crate::clip::Copied>, 
                         .key("host-icon"),
                 )
                 .child(link(t, "host-settings", says.to_owned(), false).on_press(
-                    move |s: &mut State, tx: &mut Tx| crate::nav::settings_at(s, tx, to),
+                    move |s: &mut State, tx: &mut Tx| {
+                        crate::nav::settings_at(s, tx, Section::GitHub, to)
+                    },
                 )),
         )
     };

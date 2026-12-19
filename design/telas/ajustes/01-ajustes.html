@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="../../guia/tokens.css">
 <link rel="stylesheet" href="../../guia/components.css">
 <link rel="stylesheet" href="../board.css">
-<div class="note"><b>ajustes · 01 · Ajustes, seções ao lado (direção B, escolhida pelo dono).</b> Dentro da página, a lista das quatro seções à esquerda (192) e só a escolhida à direita, numa coluna de 560; abaixo de 960 px a lista vira abas no alto. Cada seção tem o seu ícone do conjunto do guia, na lista e nas abas: Modelo <span class="mono">cpu</span>, Orientações <span class="mono">lines</span>, GitHub <span class="mono">book</span> (o mesmo dos repositórios), Dados <span class="mono">database</span>. O aviso do GitHub fica à direita da linha dele, com nome para leitor de tela («1 repositório não respondeu»). Cada programa leva o ícone neutro de terminal num lugar fixo, entre a escolha e o nome, para os nomes alinharem; <b>ícone com a marca de cada empresa (Claude, OpenCode, Cursor) é decisão do dono</b> — aqui não há logo de ninguém. Teclado: <span class="kbd">↑ ↓</span> na lista troca a seção (a da direita segue o foco), <span class="kbd">Tab</span> entra na seção, <span class="kbd">Shift Tab</span> volta à lista.
+<div class="note"><b>ajustes · 01 · Ajustes, seções ao lado (direção B, escolhida pelo dono).</b> Dentro da página, a lista das quatro seções à esquerda (192) e só a escolhida à direita, numa coluna de 560; abaixo de 960 px a lista vira abas no alto. Cada seção tem o seu ícone do conjunto do guia, na lista e nas abas: Modelo <span class="mono">cpu</span>, Orientações <span class="mono">lines</span>, GitHub <span class="mono">book</span> (o mesmo dos repositórios), Dados <span class="mono">database</span>. O aviso do GitHub fica à direita da linha dele, com nome para leitor de tela («1 repositório não lido»). Cada programa leva a marca da sua empresa (Claude, OpenCode, Cursor), preenchida na cor do texto da linha, num lugar fixo entre a escolha e o nome, para os nomes alinharem. Teclado: <span class="kbd">↑ ↓</span> na lista troca a seção (a da direita segue o foco), <span class="kbd">Tab</span> entra na seção, <span class="kbd">Shift Tab</span> volta à lista.
 <br><b>Telas deste board</b> (cada uma em 1280×800 escuro e claro, e 720×480 escuro): <b>Modelo</b> — Claude Code escolhido; OpenCode instalado e Cursor não instalado, os dois sem poder ser escolhidos; <b>Orientações</b> — editor alto com uma linha nova ainda não guardada, foco no campo (Tab entrou na seção); <b>GitHub</b> — um repositório que não respondeu, foco do teclado na lista de seções; <b>Dados</b> — o arquivo e o tamanho. Os outros estados estão em 02. Sem o campo de escrever (os ajustes não são o chat).</div>
 
 <div class="optlabel">Modelo</div>
@@ -14,7 +14,7 @@
 <div class="optlabel">Orientações · mudou e ainda não foi guardado</div>
 <template data-screen data-name="b-orientacoes" data-themes="dark light">{{W_ORIENT}}</template>
 <template data-screen data-name="b-orientacoes" data-w="720" data-h="480" data-themes="dark">{{N_ORIENT}}</template>
-<div class="optlabel">GitHub · um repositório não respondeu; foco na lista de seções</div>
+<div class="optlabel">GitHub · um repositório não lido; foco na lista de seções</div>
 <template data-screen data-name="b-github" data-themes="dark light">{{W_GITHUB}}</template>
 <template data-screen data-name="b-github" data-w="720" data-h="480" data-themes="dark">{{N_GITHUB}}</template>
 <div class="optlabel">Dados</div>

@@ -19,7 +19,10 @@ pub(crate) fn card(decided: &FirstRun, looking: bool, t: &Theme, tr: &T) -> El {
     let settings = |label: &str| {
         link(t, "first-run-settings", label.to_owned(), false).on_press(
             |s: &mut State, tx: &mut Tx| {
-                s.settings.section = crate::screens::settings::Section::Model;
+                crate::screens::settings::choose_section(
+                    s,
+                    crate::screens::settings::Section::Model,
+                );
                 go(s, tx, Dest::Settings)
             },
         )

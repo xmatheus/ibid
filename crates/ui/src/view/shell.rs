@@ -51,13 +51,22 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .min_w(0.0)
         .children(narrow.then(|| sidebar::topbar(t, tr, chat)))
         // In settings, or with the first-run card in the chat, the setup strip
-        // would repeat what is already on screen.
-        .children(banner::view(
-            chat,
-            t,
-            tr,
-            settings || (matches!(s.screen, Screen::Chat) && s.settings.first_run.is_some()),
-        ))
+        // would repeat what is already on screen; over Modelo, which says it all with its own
+        // «Tentar agora», no strip at all.
+        .children(
+            (!(settings && s.settings.section == crate::screens::settings::Section::Model))
+                .then(|| {
+                    banner::view(
+                        chat,
+                        t,
+                        tr,
+                        settings
+                            || (matches!(s.screen, Screen::Chat) && s.settings.first_run.is_some()),
+                        settings,
+                    )
+                })
+                .flatten(),
+        )
         .child(main)
         .children((!settings).then(|| {
             col()

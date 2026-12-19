@@ -93,7 +93,7 @@ fn leaving_and_coming_back_while_looking_ends_with_the_programs() {
         rt.find("program-claude").is_some()
     });
     assert!(rt.find("programs-looking").is_none());
-    assert!(rt.find("model-seg-opus").is_some(), "the toggle, on Opus");
+    assert_eq!(crate::testing::checked(&rt), ["Claude Code", "Opus"]);
 }
 
 /// The chat with a stalled worker (nothing answers), and settings open: the database has not
@@ -191,7 +191,7 @@ fn while_looking_the_saved_program_and_model_show_as_saved() {
         crate::worker::Event::Installed(crate::sample::programs(true)),
     );
     assert!(rt.find("programs-saved").is_none());
-    assert!(rt.find("model-seg-opus").is_some());
+    assert_eq!(crate::testing::checked(&rt), ["Claude Code", "Opus"]);
     assert!(rt.find("look-again").is_some());
 }
 

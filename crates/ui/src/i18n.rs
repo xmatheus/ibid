@@ -1873,7 +1873,7 @@ mod tests {
         add("copy_command", &|t| t.copy_command("gh auth login"));
         add("model_of", &|t| t.model_of("claude"));
         for n in [1, 2] {
-            add("repos_not_answered", &|t| t.repos_not_answered(n));
+            add("repos_not_read", &|t| t.repos_not_read(n));
         }
         {
             use ibid_core::usecases::{ImportError, RepoError};

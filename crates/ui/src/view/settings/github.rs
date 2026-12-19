@@ -59,38 +59,45 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
     if shell.host == HostHealth::NoGh {
         return sec.child(problem(Tag::Neutral, tr.no_gh_tag(), tr.no_gh_settings()));
     }
-    if no_account(&shell.host) {
-        let copied = s.copied.as_ref();
-        return sec
+    // Without an account the cache still says when each repository was last read: the list stays,
+    // under a «Ler agora» that cannot read.
+    let account = !no_account(&shell.host);
+    let mut sec = sec;
+    if !account {
+        sec = sec
             .child(problem(
                 Tag::Warn,
                 tr.no_account_tag(),
                 tr.no_account_settings(),
             ))
-            .child(col().mt(space::S8).child(command_copy(
+            .child(col().mt(space::S8).mb(space::S8).child(command_copy(
                 t,
                 tr,
-                copied,
+                s.copied.as_ref(),
                 "gh-login",
                 "gh auth login",
                 Prompt::Shell,
             )));
+    } else {
+        sec = sec.child(
+            line(t, "github-through", Some(tr.read_through())).child(command(
+                t,
+                "github-through-gh",
+                "gh",
+            )),
+        );
     }
-    let through = line(t, "github-through", Some(tr.read_through())).child(command(
-        t,
-        "github-through-gh",
-        "gh",
-    ));
     let head = line(t, "github-repos", Some(tr.repositories()))
         .child(rune::el().grow(1.0))
         .child(
             Button::new("github-read", tr.read_now())
-                .loading(reading)
+                .loading(reading && account)
+                .disabled(!account)
                 .on_press(read)
                 .el(t),
         );
     let repos = s.settings.data.as_ref().map_or(&[][..], |d| &d.repos[..]);
-    let mut sec = sec.child(through).child(head);
+    sec = sec.child(head);
     if repos.is_empty() && s.settings.data.is_some() {
         return sec.child(
             text(tr.no_repos_linked())
@@ -106,7 +113,7 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
         |d: chrono::DateTime<chrono::Utc>| tr.read_at(d.with_timezone(&tz).naive_local(), today);
     for (i, (repo, last)) in repos.iter().enumerate() {
         let failed = match &shell.host {
-            HostHealth::Failed { failed, .. } => {
+            HostHealth::Failed { failed, .. } if account => {
                 failed.iter().find(|(r, _)| r == repo).map(|(_, e)| e)
             }
             _ => None,
@@ -153,7 +160,12 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
             .py(space::S4)
             .gap(space::S8)
             .items_start()
-            .child(row().h(type_::MONO.line_height).items_center().child(glyph));
+            .child(
+                row()
+                    .h(type_::MONO.line_height)
+                    .items_center()
+                    .child(glyph.key(format!("repo-{i}-icon"))),
+            );
         r = if bad {
             r.child(col().grow(1.0).min_w(0.0).child(name).child(meta.wrap()))
         } else {

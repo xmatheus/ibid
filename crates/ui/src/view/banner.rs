@@ -7,6 +7,7 @@ use super::parts::Button;
 use crate::health::{Banner, banner};
 use crate::i18n::T;
 use crate::icons;
+use crate::screens::settings::Section;
 use crate::state::{Chat, State};
 use crate::theme::{Theme, size, space, type_};
 use crate::worker::Job;
@@ -23,11 +24,16 @@ pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
 }
 
 /// The strip the organizer's state calls for, if it does.
-/// `in_settings`: the settings screen open, where choosing the program is already in view; the
-/// «no program» strip is not repeated on it.
 /// `setup_shown`: what fixes it is already on screen (settings, or the first-run card):
 /// the setup strips do not appear.
-pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, setup_shown: bool) -> Option<El> {
+/// `in_settings`: the settings screen is open: «Abrir ajustes» would lead where the person is.
+pub(crate) fn view(
+    chat: &Chat,
+    t: &Theme,
+    tr: &T,
+    setup_shown: bool,
+    in_settings: bool,
+) -> Option<El> {
     let which = banner(&chat.shell.health)?;
     if setup_shown && matches!(which, Banner::NotConfigured | Banner::Missing { .. }) {
         return None;
@@ -49,10 +55,11 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, setup_shown: bool) -> Option<
     // What fixes it is in settings, inside the window: the button leads there, with focus on the
     // control that fixes it (the program list; the login explanation).
     let settings = match &which {
+        _ if in_settings => None,
         Banner::NotConfigured | Banner::Missing { .. } | Banner::LoggedOut => Some(
             Button::new("banner-settings", tr.open_settings())
                 .on_press(|s: &mut State, tx: &mut rune::Tx| match settings_focus(s) {
-                    Some(to) => crate::nav::settings_at(s, tx, &to),
+                    Some(to) => crate::nav::settings_at(s, tx, Section::Model, &to),
                     None => crate::nav::go(s, tx, crate::nav::Dest::Settings),
                 })
                 .el(t),
@@ -110,7 +117,7 @@ fn settings_focus(s: &mut State) -> Option<String> {
 }
 
 /// "Tentar agora": one request at a time; the answer (`Done`) re-enables the button.
-fn try_now(s: &mut State) {
+pub(crate) fn try_now(s: &mut State) {
     let State {
         screen,
         chat,

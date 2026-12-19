@@ -159,10 +159,11 @@ pub(super) fn section(
             .wrap()
     };
     let to_settings = |says: &str, to: &'static str| {
-        aside(
-            link(t, "host-settings", says.to_owned(), false)
-                .on_press(move |s: &mut State, tx: &mut Tx| crate::nav::settings_at(s, tx, to)),
-        )
+        aside(link(t, "host-settings", says.to_owned(), false).on_press(
+            move |s: &mut State, tx: &mut Tx| {
+                crate::nav::settings_at(s, tx, crate::screens::settings::Section::GitHub, to)
+            },
+        ))
     };
     if no_gh {
         group = group.child(warn(

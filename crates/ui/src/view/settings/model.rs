@@ -2,10 +2,10 @@
 //! the model as a toggle and, when the organizer is not ready, why and what to do.
 
 use ibid_providers::{Installed, ProviderKind, kind_named, models};
-use rune::{El, FocusGroupAxis, FocusGroupMove, Tx, col, el, icon, row, text};
+use rune::{El, FocusGroupAxis, col, el, icon, row, text};
 
 use super::super::parts::{
-    Prompt, Tag, command_copy, error_row, link, spinner, tag, with_commands,
+    Button, Prompt, Tag, command_copy, error_row, link, spinner, tag, with_commands,
 };
 use super::{group_head, section};
 use crate::health::ProviderHealth;
@@ -81,7 +81,8 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
                 .gap(space::S8)
                 .items_center()
                 .children(set.looking.then(|| spinner(t, "look-again-spin")))
-                .child(link(t, "look-again", tr.look_again().into(), set.looking).on_press(detect));
+                // Stays focusable while searching: `detect` ignores a second press.
+                .child(link(t, "look-again", tr.look_again().into(), false).on_press(detect));
             let rows = list.iter().map(|i| program(t, tr, i, saved));
             sec = sec
                 .child(group_head(
@@ -157,9 +158,8 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
 fn toggle(s: &State, t: &Theme, tr: &T) -> Option<El> {
     let data = s.settings.data.as_ref()?;
     let p = data.provider.as_deref()?;
-    let mut names = models(kind_named(p)?).ok()?;
-    // From the smallest to the largest, as on the board.
-    names.sort_by_key(|m| ["haiku", "sonnet", "opus"].iter().position(|o| o == m));
+    // In the provider's order (from the smallest to the largest).
+    let names = models(kind_named(p)?).ok()?;
     let now = data.model_now().to_owned();
     let opts = names.into_iter().map(|m| {
         let on = m == now;
@@ -178,10 +178,12 @@ fn toggle(s: &State, t: &Theme, tr: &T) -> Option<El> {
             .radius(radius::SM)
             .focus_ring(size::FOCUS_RING, 0.0, t.focus)
             .child(
-                text(label)
+                text(label.clone())
+                    .key(format!("model-label-{m}"))
                     .font(type_::SMALL)
                     .color(if on { t.text } else { t.text_muted })
-                    .truncate(),
+                    .truncate()
+                    .help_when_truncated(label),
             );
         let o = if on {
             o.fill(t.surface).border(size::STROKE, t.border)
@@ -205,12 +207,8 @@ fn toggle(s: &State, t: &Theme, tr: &T) -> Option<El> {
         .focus_group()
         .focus_group_axis(FocusGroupAxis::Horizontal)
         .focus_group_wrap(false)
+        // Rune presses a radio when the arrows move onto it: no move handler needed.
         .focus_group_active(format!("model-seg-{now}"))
-        .on_focus_group_move(|s: &mut State, mv: FocusGroupMove, _: &mut Tx| {
-            if let Some(m) = mv.key.as_deref().and_then(|k| k.strip_prefix("model-seg-")) {
-                choose_model(s, m);
-            }
-        })
         .children(opts);
     Some(
         col()
@@ -389,6 +387,19 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
         ProviderHealth::NoAnswer { .. } => {
             col().child(small("model-health-text", tr.banner_no_answer().into()))
         }
+    };
+    // The strip is not drawn over this section: its «Tentar agora» comes here.
+    let body = if h.down_since().is_some() {
+        body.child(
+            row().child(
+                Button::new("model-health-retry", tr.try_now())
+                    .disabled(s.chat.shell.retrying.is_some())
+                    .on_press(crate::view::banner::try_now)
+                    .el(t),
+            ),
+        )
+    } else {
+        body
     };
     let (ic, ink) = match h {
         ProviderHealth::Offline { .. } | ProviderHealth::NoAnswer { .. } => {

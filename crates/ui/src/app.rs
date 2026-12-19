@@ -110,6 +110,7 @@ mod tests {
                 "primeira-abertura",
                 "primeira-abertura-nenhum",
                 "rodape-sem-rede",
+                "rodape-gh-quebrado",
                 "ainda-organizando",
                 "cancelando",
                 "cancelada",

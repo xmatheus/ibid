@@ -96,7 +96,7 @@ mod tests {
         assert_eq!(
             model_choice(ProviderKind::Claude, "gpt-água"),
             Err(ChoiceError::UnknownModel {
-                valid: ["sonnet", "haiku", "opus"].map(String::from).to_vec()
+                valid: ["haiku", "sonnet", "opus"].map(String::from).to_vec()
             })
         );
         assert_eq!(

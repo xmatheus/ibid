@@ -128,9 +128,15 @@ pub fn seek_more(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// Goes to the settings with the focus on `key`: the control that resolves what the banner said.
-pub fn settings_at(s: &mut State, tx: &mut Tx, key: &str) {
-    s.settings.section = crate::screens::settings::Section::holding(key);
+/// Goes to the settings on `section`, with the focus on `key`: the control that resolves what the
+/// banner said.
+pub fn settings_at(
+    s: &mut State,
+    tx: &mut Tx,
+    section: crate::screens::settings::Section,
+    key: &str,
+) {
+    crate::screens::settings::choose_section(s, section);
     go(s, tx, Dest::Settings);
     tx.focus_when_shown(key, true);
 }
@@ -169,6 +175,11 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
         || colors
     {
         return false;
+    }
+    // The guidance editor goes back to its section's row.
+    if matches!(s.screen, Screen::Settings(_)) && tx.focused() == Some("guidance-field") {
+        focus_home(s, tx);
+        return true;
     }
     // Another field (the answer to a question) has its own Esc.
     if tx.text_focused() && tx.focused() != Some("field") {

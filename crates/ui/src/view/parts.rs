@@ -249,9 +249,10 @@ pub(crate) fn command(t: &Theme, key: &str, line: &str) -> El {
         .selectable(true)
 }
 
-/// The width of a command block's «Copiar»: «Não copiado» fits in it, and the block does not
-/// change size when swapping.
-const COPY_W: f32 = space::S64 + space::S32;
+/// The least width of a command block's «Copiar»: «Copiado» fits in it, so the usual swap does not
+/// move the command; the rare «Não copiado» widens it. A fixed 96 left `gh --version` cut in the
+/// sidebar's block.
+const COPY_W: f32 = space::S64;
 
 /// The commands between backticks of a sentence (the `gh` ones already come without backticks), in
 /// order.
@@ -338,10 +339,11 @@ pub(crate) fn command_copy(
     let button_key = format!("{key}-copy");
     let (k, l) = (key.to_owned(), line.to_owned());
     let button = Button::new(&button_key, shown)
+        .size(Size::Sm)
         .on_press(move |s: &mut State, tx: &mut Tx| crate::clip::copy(s, tx, &k, &l))
         .el(t)
         .label(tr.copy_command(line))
-        .w(COPY_W)
+        .min_w(COPY_W)
         .justify_center();
     row()
         .key(key)
@@ -575,6 +577,26 @@ mod tests {
         assert_eq!(el(&rt, "short-prompt").text.as_deref(), Some("$"));
         assert_eq!(el(&rt, "long-prompt").text.as_deref(), Some("›"));
         assert!(!el(&rt, "long-text").wrap, "one line");
+    }
+
+    /// In a sentence, a command that starts with `/` is typed inside the program (`›`); the others
+    /// in a terminal (`$`).
+    #[test]
+    fn a_slash_command_in_a_sentence_gets_the_program_prompt() {
+        let rt = probe(
+            |t| {
+                col().w(320.0).children(super::command_copies(
+                    t,
+                    &crate::i18n::T(crate::i18n::Lang::Pt),
+                    None,
+                    "cmd",
+                    "Num terminal, rode `claude` e, dentro dele, `/login`.",
+                ))
+            },
+            (480.0, 200.0),
+        );
+        assert_eq!(el(&rt, "cmd-0-prompt").text.as_deref(), Some("$"));
+        assert_eq!(el(&rt, "cmd-1-prompt").text.as_deref(), Some("›"));
     }
 
     #[test]

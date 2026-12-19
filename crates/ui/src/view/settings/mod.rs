@@ -7,7 +7,7 @@ pub(crate) mod github;
 mod guidance;
 pub(super) mod model;
 
-use rune::{El, FocusGroupAxis, FocusGroupMove, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{El, FocusGroupAxis, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::parts::{Button, error_row, key_hints, strong};
 use crate::health::HostHealth;
@@ -119,15 +119,17 @@ fn attention(s: &State, sec: Section, tr: &T) -> Option<String> {
             HostHealth::NoGh => Some(tr.no_gh_tag().into()),
             h if github::no_account(h) => Some(tr.no_account_tag().into()),
             HostHealth::Failed { failed, .. } if !failed.is_empty() => {
-                Some(tr.repos_not_answered(failed.len()))
+                Some(tr.repos_not_read(failed.len()))
             }
             _ => None,
         },
+        Section::Guidance => (s.settings.guidance.status == crate::state::GuidanceStatus::NotSaved)
+            .then(|| tr.guidance_not_saved().into()),
         Section::Model => {
             let list = s.settings.installed.as_ref()?;
             (!list.iter().any(|i| i.found && i.usable)).then(|| tr.none_installed().into())
         }
-        Section::Guidance | Section::Data => None,
+        Section::Data => None,
     }
 }
 
@@ -214,12 +216,8 @@ fn sections(s: &State, t: &Theme, tr: &T, tabs: bool) -> El {
             FocusGroupAxis::Vertical
         })
         .focus_group_wrap(false)
+        // Rune presses a tab when the arrows move onto it: no move handler needed.
         .focus_group_active(chosen.key())
-        .on_focus_group_move(|s: &mut State, mv: FocusGroupMove, _: &mut Tx| {
-            if let Some(sec) = mv.key.as_deref().and_then(Section::from_key) {
-                choose_section(s, sec);
-            }
-        })
         .children(items)
 }
 
@@ -325,6 +323,8 @@ fn line(t: &Theme, key: &str, label: Option<&str>) -> El {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_fixes;
 #[cfg(test)]
 mod tests_frame;
 #[cfg(test)]

@@ -58,7 +58,8 @@ impl ProviderKind {
 /// Models offered. Claude: fixed list; the others have no enabled adapter (`Unavailable`).
 pub fn models(kind: ProviderKind) -> Result<Vec<String>, StructurerError> {
     match kind {
-        ProviderKind::Claude => Ok(["sonnet", "haiku", "opus"].map(String::from).to_vec()),
+        // From the smallest to the largest: the order the window shows them in.
+        ProviderKind::Claude => Ok(["haiku", "sonnet", "opus"].map(String::from).to_vec()),
         _ => Err(StructurerError::Unavailable),
     }
 }

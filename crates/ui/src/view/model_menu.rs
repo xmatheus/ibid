@@ -144,7 +144,7 @@ pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
         .child(icon(&icons::ARROW, size::ICON).color(t.text_muted))
         .on_press(|s: &mut State, tx: &mut Tx| {
             close(s);
-            s.settings.section = crate::screens::settings::Section::Model;
+            crate::screens::settings::choose_section(s, crate::screens::settings::Section::Model);
             go(s, tx, Dest::Settings);
         });
     let settings = if program(s).is_none() {
