@@ -1,0 +1,252 @@
+//! A página de um projeto: as cinco seções por tipo, com o que vale e o que não vale mais
+//! separados, os repositórios, as issues e PRs e as notas que ficaram sem organizar.
+
+use crate::card::CardLine;
+use crate::host::{HostItem, RepoRef};
+use crate::ids::ClaimId;
+use crate::item_page::moved_away;
+use crate::model::{ClaimKind, Entity, Message};
+use crate::project_view::HostItemView;
+use crate::state::Standing;
+use chrono::{DateTime, Utc};
+use std::cmp::Reverse;
+
+/// Quantas linhas uma seção mostra antes de «Mostrar mais», e quantas cada clique acrescenta.
+pub const SECTION_FIRST: usize = 4;
+pub const SECTION_STEP: usize = 50;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    pub kind: ClaimKind,
+    /// O que a seção lista, junto com `pending`.
+    pub current: Vec<CardLine>,
+    /// Itens que esperam a resposta de uma pergunta (`Standing::Pending`).
+    pub pending: Vec<CardLine>,
+    pub replaced: Vec<CardLine>,
+    pub concluded: Vec<CardLine>,
+    /// Desfeitos pela pessoa (sem os que saíram com a pergunta que esperavam).
+    pub undone: Vec<CardLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectPage {
+    pub project: Entity,
+    pub inbox: bool,
+    /// O instante do id do projeto.
+    pub created_at: DateTime<Utc>,
+    /// Repositórios ligados, cada um com a última leitura (None = nunca lido).
+    pub repos: Vec<(RepoRef, Option<DateTime<Utc>>)>,
+    /// Decisões, tarefas, dúvidas, fatos e ideias, nessa ordem.
+    pub sections: [Section; 5],
+    pub host_items: Vec<HostItemView>,
+    /// Fechados ou com merge nos 7 dias antes da última leitura do repositório, o mais recente primeiro.
+    pub recently_closed: Vec<HostItem>,
+    pub stale: Vec<(ClaimId, HostItem)>,
+    /// Notas recentes sem organizar que marcam o projeto, a mais nova primeiro.
+    pub unorganized: Vec<Message>,
+}
+
+const KINDS: [ClaimKind; 5] = [
+    ClaimKind::Decision,
+    ClaimKind::Task,
+    ClaimKind::Question,
+    ClaimKind::Fact,
+    ClaimKind::Idea,
+];
+
+/// Agrupa as linhas por tipo e por estado. Cada lista do mais novo para o mais antigo, salvo as
+/// tarefas que valem ou esperam, que vão por prazo (sem prazo no fim) como em `project_view`.
+/// Um item movido para outro projeto (ou cuja cópia movida já está na lista) não entra.
+pub fn sections(mut lines: Vec<CardLine>) -> [Section; 5] {
+    // Estável: empate de data fica na ordem de entrada.
+    lines.sort_by_key(|l| Reverse(l.claim.created_at));
+    let mut out = KINDS.map(|kind| Section {
+        kind,
+        current: Vec::new(),
+        pending: Vec::new(),
+        replaced: Vec::new(),
+        concluded: Vec::new(),
+        undone: Vec::new(),
+    });
+    for l in lines {
+        if moved_away(&l) {
+            continue;
+        }
+        let s = &mut out[KINDS.iter().position(|k| *k == l.claim.kind).unwrap_or(0)];
+        let list = match l.standing {
+            Standing::Current => &mut s.current,
+            Standing::Pending(_) => &mut s.pending,
+            Standing::SupersededBy(_) => &mut s.replaced,
+            Standing::ConcludedBy(_) => &mut s.concluded,
+            // Retratado e pendente: saiu com a pergunta (desfazer é recusado com pergunta aberta).
+            Standing::Retracted if l.claim.pending_on.is_some() => continue,
+            Standing::Retracted => &mut s.undone,
+        };
+        list.push(l);
+    }
+    for tasks in [&mut out[1].current, &mut out[1].pending] {
+        tasks.sort_by_key(|l| l.claim.created_at);
+        tasks.sort_by_key(|l| (l.claim.due.is_none(), l.claim.due));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{DeviceId, MessageId, QuestionId};
+    use crate::model::{Author, Claim};
+    use chrono::{Duration, NaiveDate};
+
+    fn t0() -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339("2026-12-18T14:00:00Z")
+            .unwrap()
+            .to_utc()
+    }
+
+    fn claim(kind: ClaimKind, text: &str, mins: i64, author: Author) -> Claim {
+        let at = t0() + Duration::minutes(mins);
+        Claim {
+            id: ClaimId::new(at),
+            device: DeviceId::new(at),
+            message: MessageId::new(at),
+            kind,
+            text: text.into(),
+            entities: vec![],
+            created_at: at,
+            due: None,
+            author,
+            pending_on: None,
+        }
+    }
+
+    fn model() -> Author {
+        Author::Model {
+            provider: "claude".into(),
+            model: "sonnet".into(),
+        }
+    }
+
+    fn line(kind: ClaimKind, text: &str, mins: i64, standing: Standing) -> CardLine {
+        CardLine {
+            claim: claim(kind, text, mins, model()),
+            standing,
+            projects: vec!["site".into()],
+            people: vec![],
+            replaces: vec![],
+            concludes: vec![],
+            replaced_by: None,
+            concluded_by: None,
+        }
+    }
+
+    fn due(mut l: CardLine, d: &str) -> CardLine {
+        l.claim.due = Some(NaiveDate::parse_from_str(d, "%Y-%m-%d").unwrap());
+        l
+    }
+
+    fn texts(v: &[CardLine]) -> Vec<&str> {
+        v.iter().map(|l| l.claim.text.as_str()).collect()
+    }
+
+    #[test]
+    fn sections_group_by_kind_and_by_standing() {
+        use ClaimKind::*;
+        let q = QuestionId::new(t0());
+        let other = claim(Decision, "Lançamento passa para março", 50, model());
+        let mut replaced = line(
+            Decision,
+            "Lançamento em fevereiro",
+            1,
+            Standing::SupersededBy(other.id),
+        );
+        replaced.replaced_by = Some(other.clone());
+        let copy = claim(Decision, "Ação em lote", 40, Author::User);
+        let mut moved = line(Decision, "Ação em lote", 2, Standing::SupersededBy(copy.id));
+        moved.replaced_by = Some(copy);
+        let done = claim(Fact, "As fotos foram feitas", 60, model());
+        let mut concluded = line(
+            Task,
+            "Marcar as fotos da assembleia",
+            3,
+            Standing::ConcludedBy(done.id),
+        );
+        concluded.concluded_by = Some(done);
+        let mut left = line(Idea, "Saiu com a pergunta", 4, Standing::Retracted);
+        left.claim.pending_on = Some(q);
+        let s = sections(vec![
+            line(
+                Decision,
+                "O formulário antigo continua no ar",
+                5,
+                Standing::Current,
+            ),
+            line(
+                Decision,
+                "Prazo do jurídico passa para 22/01",
+                9,
+                Standing::Pending(q),
+            ),
+            line(
+                Decision,
+                "Banco: SQLite, não é só migração",
+                7,
+                Standing::Current,
+            ),
+            line(Task, "sem prazo", 6, Standing::Current),
+            due(line(Task, "depois", 8, Standing::Current), "2027-01-15"),
+            due(line(Task, "antes", 10, Standing::Current), "2027-01-10"),
+            line(Question, "Quem aprova os textos?", 11, Standing::Current),
+            line(
+                Fact,
+                "O boleto vai para o email antigo",
+                12,
+                Standing::Current,
+            ),
+            line(Idea, "Atas em texto", 13, Standing::Current),
+            line(Idea, "Trocar a fonte", 14, Standing::Retracted),
+            replaced,
+            moved,
+            concluded,
+            left,
+        ]);
+        assert_eq!(
+            s.each_ref().map(|x| x.kind),
+            [Decision, Task, Question, Fact, Idea]
+        );
+        assert_eq!(
+            texts(&s[0].current),
+            [
+                "Banco: SQLite, não é só migração",
+                "O formulário antigo continua no ar"
+            ]
+        );
+        assert_eq!(texts(&s[0].pending), ["Prazo do jurídico passa para 22/01"]);
+        assert_eq!(texts(&s[0].replaced), ["Lançamento em fevereiro"]);
+        assert_eq!(texts(&s[1].current), ["antes", "depois", "sem prazo"]);
+        assert_eq!(texts(&s[1].concluded), ["Marcar as fotos da assembleia"]);
+        assert_eq!(texts(&s[2].current), ["Quem aprova os textos?"]);
+        assert_eq!(texts(&s[3].current), ["O boleto vai para o email antigo"]);
+        assert_eq!(texts(&s[4].current), ["Atas em texto"]);
+        assert_eq!(texts(&s[4].undone), ["Trocar a fonte"]);
+        let everywhere: Vec<&str> = s
+            .iter()
+            .flat_map(|x| [&x.current, &x.pending, &x.replaced, &x.concluded, &x.undone])
+            .flat_map(|v| texts(v))
+            .collect();
+        assert!(
+            !everywhere.contains(&"Ação em lote"),
+            "movido para outro projeto"
+        );
+        assert!(!everywhere.contains(&"Saiu com a pergunta"));
+    }
+
+    #[test]
+    fn newest_first_inside_replaced_and_undone() {
+        let s = sections(vec![
+            line(ClaimKind::Fact, "antigo", 1, Standing::Retracted),
+            line(ClaimKind::Fact, "novo", 2, Standing::Retracted),
+        ]);
+        assert_eq!(texts(&s[3].undone), ["novo", "antigo"]);
+    }
+}

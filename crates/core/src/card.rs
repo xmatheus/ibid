@@ -78,7 +78,9 @@ pub struct CardParts {
     pub questions: Vec<AskedQuestion>,
 }
 
-pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
+/// Uma linha para cada item de `parts.claims`, na mesma ordem, retratados também: o estado de
+/// cada um no banco todo, os nomes que cita e o que substitui, conclui ou o substituiu.
+pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
     let mut pool = parts.claims.clone();
     pool.extend(parts.sources.iter().cloned());
     let st = standing(&pool, &parts.relations, &parts.retractions);
@@ -103,28 +105,37 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
             .collect()
     };
     let by = |id: ClaimId| pool.iter().find(|c| c.id == id).cloned();
-    let line = |c: &Claim| CardLine {
-        claim: c.clone(),
-        standing: st[&c.id],
-        projects: names(c, EntityKind::Project),
-        people: names(c, EntityKind::Person),
-        replaces: targets(c, RelationKind::Supersedes),
-        concludes: targets(c, RelationKind::Concludes),
-        replaced_by: match st[&c.id] {
-            Standing::SupersededBy(id) => by(id),
-            _ => None,
-        },
-        concluded_by: match st[&c.id] {
-            Standing::ConcludedBy(id) => by(id),
-            _ => None,
-        },
-    };
-    // Só os itens retratados somem; substituído ou concluído continua no cartão, com quem o substituiu.
-    let lines = parts
+    parts
         .claims
         .iter()
-        .filter(|c| st[&c.id] != Standing::Retracted)
-        .map(line)
+        .map(|c| CardLine {
+            claim: c.clone(),
+            standing: st[&c.id],
+            projects: names(c, EntityKind::Project),
+            people: names(c, EntityKind::Person),
+            replaces: targets(c, RelationKind::Supersedes),
+            concludes: targets(c, RelationKind::Concludes),
+            replaced_by: match st[&c.id] {
+                Standing::SupersededBy(id) => by(id),
+                _ => None,
+            },
+            concluded_by: match st[&c.id] {
+                Standing::ConcludedBy(id) => by(id),
+                _ => None,
+            },
+        })
+        .collect()
+}
+
+pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
+    let all = card_lines(&parts);
+    let st: std::collections::HashMap<ClaimId, Standing> =
+        all.iter().map(|l| (l.claim.id, l.standing)).collect();
+    // Só os itens retratados somem; substituído ou concluído continua no cartão, com quem o substituiu.
+    let lines = all
+        .iter()
+        .filter(|l| l.standing != Standing::Retracted)
+        .cloned()
         .collect();
     let question = parts
         .questions
@@ -162,7 +173,10 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
         })
         .flatten();
     let undone_lines = if undone {
-        own.iter().map(|c| line(c)).collect()
+        all.iter()
+            .filter(|l| own.iter().any(|c| c.id == l.claim.id))
+            .cloned()
+            .collect()
     } else {
         Vec::new()
     };

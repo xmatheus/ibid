@@ -5,6 +5,7 @@ use crate::ids::{ClaimId, MessageId, QuestionId, RetractionId};
 use crate::model::{Author, Claim, Relation, RelationKind, Retraction, RetractionTarget};
 use crate::ports::{Clock, Store, StoreError};
 use crate::state::{Standing, active_retractions};
+use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +31,17 @@ pub async fn undo_message<S: Store, C: Clock>(
     clock: &C,
     id: MessageId,
 ) -> Result<Vec<RetractionId>, UndoError> {
+    let rs = undo_plan(store, id, clock.now()).await?;
+    store.add_retractions(&rs).await?;
+    Ok(rs.iter().map(|r| r.id).collect())
+}
+
+/// As retratações que `undo_message` gravaria em `at`, ou por que recusaria; não grava nada.
+pub(crate) async fn undo_plan<S: Store>(
+    store: &S,
+    id: MessageId,
+    at: DateTime<Utc>,
+) -> Result<Vec<Retraction>, UndoError> {
     let g = Graph::load(store, id).await?;
     let asked = store.questions_of_message(id).await?;
     if asked.iter().any(|a| a.resolution.is_none()) {
@@ -60,7 +72,6 @@ pub async fn undo_message<S: Store, C: Clock>(
         .iter()
         .filter(|r| r.message == id && !relation_retracted(r))
         .map(|r| RetractionTarget::Relation(r.id));
-    let at = clock.now();
     let rs: Vec<Retraction> = claims
         .chain(relations)
         .map(|target| Retraction {
@@ -73,8 +84,7 @@ pub async fn undo_message<S: Store, C: Clock>(
     if rs.is_empty() {
         return Err(UndoError::NothingToUndo);
     }
-    store.add_retractions(&rs).await?;
-    Ok(rs.iter().map(|r| r.id).collect())
+    Ok(rs)
 }
 
 /// Retrata as retratações em vigor sobre itens e relações da mensagem, salvo as de itens
@@ -84,6 +94,17 @@ pub async fn redo_message<S: Store, C: Clock>(
     clock: &C,
     id: MessageId,
 ) -> Result<(), UndoError> {
+    let rs = redo_plan(store, id, clock.now()).await?;
+    store.add_retractions(&rs).await?;
+    Ok(())
+}
+
+/// As retratações que `redo_message` gravaria em `at`, ou por que recusaria; não grava nada.
+pub(crate) async fn redo_plan<S: Store>(
+    store: &S,
+    id: MessageId,
+    at: DateTime<Utc>,
+) -> Result<Vec<Retraction>, UndoError> {
     let g = Graph::load(store, id).await?;
     let asked = store.questions_of_message(id).await?;
     let resolved = |q: QuestionId| {
@@ -125,7 +146,6 @@ pub async fn redo_message<S: Store, C: Clock>(
             return Err(UndoError::Blocked { by: *by });
         }
     }
-    let at = clock.now();
     let rs: Vec<Retraction> = restored
         .into_iter()
         .map(|r| Retraction {
@@ -138,8 +158,7 @@ pub async fn redo_message<S: Store, C: Clock>(
     if rs.is_empty() {
         return Err(UndoError::NothingToUndo);
     }
-    store.add_retractions(&rs).await?;
-    Ok(())
+    Ok(rs)
 }
 
 /// Os itens da mensagem e o que `standing` precisa para julgá-los.

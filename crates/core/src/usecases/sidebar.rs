@@ -4,7 +4,7 @@ use crate::fold::fold;
 use crate::host::{HostItem, HostState, RepoRef};
 use crate::ids::EntityId;
 use crate::mentions::MentionSource;
-use crate::model::{ClaimKind, EntityKind, INBOX_NAME};
+use crate::model::{ClaimKind, Entity, EntityKind, INBOX_NAME};
 use crate::ports::{Repos, Store, StoreError};
 use crate::state::Standing;
 use crate::usecases::standings;
@@ -41,29 +41,47 @@ async fn projects_and_repos<S: Store + Repos>(
     let mut rows = Vec::new();
     let mut linked = Vec::new();
     for e in store.entities(EntityKind::Project).await? {
-        // Como `load_project` conta tarefas e perguntas, sem ler as issues e PRs do projeto.
-        let claims = store.claims_of_entity(e.id).await?;
-        let st = standings(store, &claims).await?;
-        let open = claims
-            .iter()
-            .filter(|c| matches!(c.kind, ClaimKind::Task | ClaimKind::Question))
-            .filter(|c| st.get(&c.id) == Some(&Standing::Current))
-            .count();
-        let repos = store.repos_of_project(e.id).await?;
+        let (row, repos) = row_and_repos(store, &e).await?;
         if Some(e.id) == inbox_id {
-            inbox = open;
+            inbox = row.open;
         } else {
-            rows.push(SidebarRow {
-                id: e.id,
-                from_host: !repos.is_empty(),
-                name: e.name.clone(),
-                open,
-            });
+            rows.push(row);
         }
         linked.extend(repos.into_iter().map(|r| (r, e.name.clone())));
     }
     rows.sort_by_cached_key(|r| fold(&r.name));
     Ok((inbox, rows, linked))
+}
+
+/// A linha de um projeto na barra lateral.
+pub(crate) async fn sidebar_row<S: Store + Repos>(
+    store: &S,
+    e: &Entity,
+) -> Result<SidebarRow, StoreError> {
+    Ok(row_and_repos(store, e).await?.0)
+}
+
+/// A linha de um projeto e os repositórios ligados a ele.
+async fn row_and_repos<S: Store + Repos>(
+    store: &S,
+    e: &Entity,
+) -> Result<(SidebarRow, Vec<RepoRef>), StoreError> {
+    // Como `load_project` conta tarefas e perguntas, sem ler as issues e PRs do projeto.
+    let claims = store.claims_of_entity(e.id).await?;
+    let st = standings(store, &claims).await?;
+    let open = claims
+        .iter()
+        .filter(|c| matches!(c.kind, ClaimKind::Task | ClaimKind::Question))
+        .filter(|c| st.get(&c.id) == Some(&Standing::Current))
+        .count();
+    let repos = store.repos_of_project(e.id).await?;
+    let row = SidebarRow {
+        id: e.id,
+        from_host: !repos.is_empty(),
+        name: e.name.clone(),
+        open,
+    };
+    Ok((row, repos))
 }
 
 /// Fonte das ofertas: projetos (como `sidebar`), pessoas por nome sem caixa e sem acento, de

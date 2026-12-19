@@ -1,7 +1,7 @@
 //! A linha do tempo de cartões e a prévia do que apagar uma mensagem faz.
 
 use super::standings;
-use crate::card::{Card, CardParts, card};
+use crate::card::{Card, card};
 use crate::ids::{ClaimId, MessageId};
 use crate::model::{Claim, Message, Retraction};
 use crate::ports::{Store, StoreError};
@@ -40,37 +40,8 @@ async fn build<S: Store>(
 ) -> Result<Card, StoreError> {
     let state = store.message_state(message.id).await?;
     let claims = store.claims_of_message(message.id).await?;
-    let ids: Vec<ClaimId> = claims.iter().map(|c| c.id).collect();
-    let relations = store.relations_touching(&ids).await?;
-    let mut entities = Vec::new();
-    let mut seen = HashSet::new();
-    for id in claims.iter().flat_map(|c| &c.entities) {
-        if seen.insert(*id) {
-            entities.extend(store.entity(*id).await?);
-        }
-    }
-    let mut targets = Vec::new();
-    for r in relations.iter().filter(|r| ids.contains(&r.from)) {
-        targets.extend(store.claim(r.to).await?);
-    }
-    // Quem substitui ou conclui vem de outras mensagens: `standing` ignora relação de origem desconhecida.
-    let mut sources: Vec<Claim> = Vec::new();
-    let mut loaded = HashSet::new();
-    for r in relations.iter().filter(|r| !ids.contains(&r.from)) {
-        if loaded.insert(r.message) {
-            sources.extend(store.claims_of_message(r.message).await?);
-        }
-    }
-    let questions = store.questions_of_message(message.id).await?;
-    let parts = CardParts {
-        claims,
-        relations,
-        retractions: retractions.to_vec(),
-        entities,
-        targets,
-        sources,
-        questions,
-    };
+    let mut parts = super::lines::parts_of(store, claims, retractions.to_vec()).await?;
+    parts.questions = store.questions_of_message(message.id).await?;
     let mut c = card(message, state, parts);
     if c.undone {
         let back: Vec<Claim> = c

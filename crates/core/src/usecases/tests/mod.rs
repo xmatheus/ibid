@@ -62,6 +62,8 @@ mod delete;
 mod entities;
 mod host_notes;
 mod move_claim;
+mod pages;
+mod palette;
 mod question;
 mod repos;
 mod search;
@@ -100,6 +102,8 @@ fn standing_by_text<S: Store>(store: &S, id: MessageId) -> HashMap<String, Stand
 struct SpyStore {
     inner: MemStore,
     searches: std::sync::Mutex<Vec<String>>,
+    /// O `limit` de cada `search_text`, na ordem.
+    search_limits: std::sync::Mutex<Vec<usize>>,
     sneak_in: std::sync::Mutex<Option<Entity>>,
     lose_blobs: bool,
     /// Liga para simular queda em qualquer `set_message_state`.
@@ -111,6 +115,7 @@ impl SpyStore {
         Self {
             inner,
             searches: Default::default(),
+            search_limits: Default::default(),
             sneak_in: Default::default(),
             lose_blobs: false,
             state_writes_fail: Default::default(),
@@ -266,6 +271,7 @@ impl Store for SpyStore {
         limit: usize,
     ) -> Result<Vec<Claim>, StoreError> {
         self.searches.lock().unwrap().push(query.to_owned());
+        self.search_limits.lock().unwrap().push(limit);
         self.inner.search_text(query, mode, limit).await
     }
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError> {

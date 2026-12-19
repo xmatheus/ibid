@@ -5,6 +5,7 @@ mod model;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
+use ibid_core::card::CardLine;
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::image::{ImageError, MAX_IMAGE, image_mime};
@@ -761,6 +762,12 @@ fn render(c: &Claim, projects: &str) -> String {
     out
 }
 
+/// `decisão · notas · texto (prazo …)` de uma linha já montada pelo núcleo.
+fn render_line(l: &CardLine) -> String {
+    let projects: Vec<String> = l.projects.iter().map(|n| project_label(n)).collect();
+    render(&l.claim, &projects.join(", "))
+}
+
 /// O nome de projeto como a pessoa lê.
 fn project_label(name: &str) -> String {
     if name.eq_ignore_ascii_case(INBOX_NAME) {
@@ -805,11 +812,10 @@ async fn stored_lines(
         } else {
             String::new()
         };
-        let projects: Vec<String> = l.projects.iter().map(|n| project_label(n)).collect();
         out.push(format!(
             "  {}{}{pending}",
             if l.replaces.is_empty() { "" } else { "+ " },
-            render(&l.claim, &projects.join(", "))
+            render_line(l)
         ));
     }
     if let Some(q) = &card.question {
@@ -884,14 +890,26 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
     if groups.iter().all(|g| g.is_empty()) {
         say!("{}", messages::project_empty(shown));
     }
-    let mut names = Names::default();
+    // As linhas como o núcleo as monta: os nomes dos projetos vêm daí.
+    let shown_claims: Vec<Claim> = groups
+        .iter()
+        .flat_map(|g| g.iter())
+        .chain(v.host_items.iter().flat_map(|h| &h.citing))
+        .cloned()
+        .collect();
+    let lines: HashMap<ClaimId, CardLine> = usecases::item_lines(s, &shown_claims)
+        .await
+        .map_err(store_err)?
+        .into_iter()
+        .map(|l| (l.claim.id, l))
+        .collect();
     for (title, claims) in messages::SECTIONS.iter().zip(groups) {
         if claims.is_empty() {
             continue;
         }
         say!("\n{title}");
         for c in claims {
-            say!("  {}", shown_line(s, &mut names, c, &v.stale).await?);
+            say!("  {}", shown_line(&lines[&c.id], &v.stale));
         }
     }
     let repos = s.repos_of_project(entity.id).await.map_err(store_err)?;
@@ -913,20 +931,16 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
         let i = &h.item;
         say!("  {} · {} · {}", i.at, messages::host_kind(i.kind), i.title);
         for c in &h.citing {
-            say!("    {}", shown_line(s, &mut names, c, &v.stale).await?);
+            say!("    {}", shown_line(&lines[&c.id], &v.stale));
         }
     }
     Ok(0)
 }
 
 /// A linha de um item na visão do projeto, com as marcas de "possivelmente vencido" e o código da nota.
-async fn shown_line(
-    s: &SqliteStore,
-    names: &mut Names,
-    c: &Claim,
-    stale: &[(ClaimId, HostItem)],
-) -> Res<String> {
-    let mut out = names.line(s, c).await?;
+fn shown_line(l: &CardLine, stale: &[(ClaimId, HostItem)]) -> String {
+    let c = &l.claim;
+    let mut out = render_line(l);
     let mine: Vec<&HostItem> = stale
         .iter()
         .filter(|(id, _)| *id == c.id)
@@ -935,7 +949,7 @@ async fn shown_line(
     if !mine.is_empty() {
         out += &format!(" [{}]", messages::stale_tags(&mine));
     }
-    Ok(format!("{out}  {}", messages::item_note(&mcode(c.message))))
+    format!("{out}  {}", messages::item_note(&mcode(c.message)))
 }
 
 const SEARCH_LIMIT: usize = 50;
@@ -947,17 +961,21 @@ async fn search(s: &SqliteStore, text: &str, all: bool) -> Res<u8> {
     if hits.is_empty() {
         say!("{}", messages::no_hits(text));
     }
-    let mut names = Names::default();
-    for h in hits.iter().take(SEARCH_LIMIT) {
-        let mark = if h.standing == Standing::Current {
+    let shown: Vec<Claim> = hits
+        .iter()
+        .take(SEARCH_LIMIT)
+        .map(|h| h.claim.clone())
+        .collect();
+    for l in usecases::item_lines(s, &shown).await.map_err(store_err)? {
+        let mark = if l.standing == Standing::Current {
             String::new()
         } else {
-            format!(" [{}]", messages::standing(h.standing))
+            format!(" [{}]", messages::standing(l.standing))
         };
         say!(
             "  {}{mark}  {}",
-            names.line(s, &h.claim).await?,
-            messages::item_note(&mcode(h.claim.message))
+            render_line(&l),
+            messages::item_note(&mcode(l.claim.message))
         );
     }
     if hits.len() > SEARCH_LIMIT {

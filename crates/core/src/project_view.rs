@@ -108,6 +108,26 @@ pub async fn load_project<S: Store + Repos>(
         .into_iter()
         .filter(|c| st.get(&c.id) == Some(&Standing::Current))
         .collect();
+    let mut open = Vec::new();
+    for repo in store.repos_of_project(project).await? {
+        open.extend(
+            store
+                .host_items(&repo)
+                .await?
+                .into_iter()
+                .filter(|i| i.state == HostState::Open),
+        );
+    }
+    view_with_cache(store, current, open).await
+}
+
+/// A visão dos itens vigentes dados, com `open` (os itens abertos dos repositórios ligados) e os
+/// itens do cache que eles citam.
+pub(crate) async fn view_with_cache<S: Store + Repos>(
+    store: &S,
+    current: Vec<Claim>,
+    open: Vec<HostItem>,
+) -> Result<ProjectView, StoreError> {
     let mut refs = HashMap::new();
     let mut cached = Vec::new();
     for e in current.iter().flat_map(|c| &c.entities) {
@@ -126,16 +146,6 @@ pub async fn load_project<S: Store + Repos>(
             cached.push(item);
         }
         refs.insert(*e, at);
-    }
-    let mut open = Vec::new();
-    for repo in store.repos_of_project(project).await? {
-        open.extend(
-            store
-                .host_items(&repo)
-                .await?
-                .into_iter()
-                .filter(|i| i.state == HostState::Open),
-        );
     }
     Ok(with_host(project_view(current), open, &refs, &cached))
 }
