@@ -269,10 +269,10 @@ fn claims_citing_the_same_issue_are_candidates() {
 
 #[test]
 fn without_linked_repos_the_prompt_is_unchanged() {
-    // Gerado em 8c72863, antes desta mudança. As únicas diferenças permitidas são duas frases do
-    // contrato, que está em todo prompt: "Issues e PRs não são entidades: não os emita." e a
-    // linha final "Em `entities`, kind é project, person ou topic."; o esperado é o arquivo com
-    // as duas trocadas.
+    // Gerado em 8c72863, antes desta mudança. As únicas diferenças permitidas são três frases do
+    // contrato, que está em todo prompt: "Issues e PRs não são entidades: não os emita.", a
+    // linha final "Em `entities`, kind é project, person ou topic." e o fim dela, "`needs_answer`
+    // é true no item que depende da resposta."; o esperado é o arquivo com as três trocadas.
     const BEFORE: &str = include_str!("../../../tests/fixtures/prompts/without_repos.txt");
     let expected = BEFORE
         .replace(
@@ -282,6 +282,10 @@ fn without_linked_repos_the_prompt_is_unchanged() {
         .replace(
             "Em `entities`, kind é project, person ou topic.",
             "Em `entities`, kind é project, person ou topic; issue ou pull_request só para itens da lista \"Issues e PRs\".",
+        )
+        .replace(
+            "`needs_answer` é true no item que depende da resposta.",
+            "`needs_answer` é true no item que depende da resposta; sem pergunta, `needs_answer` é sempre false.",
         );
     assert_ne!(expected, BEFORE);
 
