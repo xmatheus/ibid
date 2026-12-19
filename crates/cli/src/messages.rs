@@ -191,7 +191,7 @@ pub fn refused_provider(program: &str) -> String {
     format!("O provedor «{program}» não pode ser usado, porque {UNSAFE}. Use `claude`.")
 }
 pub fn unknown_provider(name: &str) -> String {
-    format!("Não conheço o provedor «{name}». Os nomes são: claude, opencode, cursor.")
+    format!("Não conheço o provedor «{name}». O único que pode ser usado é claude.")
 }
 pub fn unknown_model(model: &str, provider: &str, valid: &[String]) -> String {
     format!(
@@ -265,7 +265,9 @@ pub fn code_ambiguous(what: &str, given: &str) -> String {
     } else {
         "nota"
     };
-    format!("Mais de uma {a} tem um código que termina com «{given}». Escreva o código inteiro.")
+    format!(
+        "Mais de uma {a} tem um código que termina com «{given}». Rode `ibid log --full` e use o código inteiro."
+    )
 }
 pub const ALREADY_ORGANIZED: &str = "Essa nota já foi organizada; não há o que tentar de novo.";
 pub const AWAITS_ANSWER: &str = "Essa nota espera a sua resposta; use `ibid answer`.";
@@ -300,3 +302,8 @@ pub fn db_dir(dir: &str) -> String {
 }
 pub const NO_DATA_DIR: &str =
     "Não sei onde guardar o banco neste computador. Defina IBID_DB com o caminho de um arquivo.";
+pub const WRITE_FAILED: &str = "Não consegui escrever a saída.";
+pub const IMG_MISMATCH: &str = "o conteúdo não corresponde à extensão do arquivo";
+pub const NO_TEXT_IMAGE: &str = "(só imagem)";
+pub const ZERO_ITEMS: &str = "Nota salva. Não encontrei nenhum item nela.";
+pub const ZERO_ITEMS_AFTER: &str = "Organizei a nota, mas não encontrei nenhum item nela.";

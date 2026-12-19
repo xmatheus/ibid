@@ -492,23 +492,13 @@ fn a_closed_pipe_ends_quietly() {
     let e = Env::new();
     e.model_says(POSTGRES);
     e.note("banco vai ser postgres #notas");
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader); // ninguém lê: a primeira escrita já falha, sem corrida
     let mut c = e.command(&["search", "banco", "--all"]);
-    c.stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let mut child = c.spawn().unwrap();
-    drop(child.stdout.take()); // quem lia fechou antes de a saída chegar
-    let o = child.wait_with_output().unwrap();
-    assert_eq!(
-        o.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&o.stderr)
-    );
-    assert!(
-        o.stderr.is_empty(),
-        "{}",
-        String::from_utf8_lossy(&o.stderr)
-    );
+    c.stdout(writer);
+    let (code, stderr) = out_status(c);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
 }
 
 #[test]
@@ -649,7 +639,11 @@ fn bad_images_refuse_the_whole_note() {
     std::fs::write(d.join("a.bmp"), tiny_png()).unwrap();
     assert_image_refused(&e, &d.join("a.bmp"), "não é png, jpg, gif ou webp");
     std::fs::write(d.join("texto.png"), "isto não é uma imagem").unwrap();
-    assert_image_refused(&e, &d.join("texto.png"), "não é png, jpg, gif ou webp");
+    assert_image_refused(
+        &e,
+        &d.join("texto.png"),
+        "o conteúdo não corresponde à extensão do arquivo",
+    );
     let big = std::fs::File::create(d.join("grande.png")).unwrap();
     big.set_len(21 * 1024 * 1024).unwrap();
     assert_image_refused(&e, &d.join("grande.png"), "é maior que 20 MB");
@@ -715,7 +709,7 @@ fn config_refuses_an_empty_prompt_resets_and_shows() {
 #[test]
 fn usage_errors_are_portuguese_with_exit_2_and_help_too() {
     let e = Env::new();
-    let o = e.run(&["note"]);
+    let o = e.run(&["undo"]);
     assert_eq!(o.code, 2);
     assert!(o.stdout.is_empty());
     assert_eq!(
@@ -798,4 +792,270 @@ fn another_waiting_note_is_organized_first_and_said_so() {
         "{}",
         o.stdout
     );
+}
+
+// ---- rodada de correções 2 ----
+
+fn help_of(e: &Env, args: &[&str]) -> String {
+    let mut a = args.to_vec();
+    a.push("--help");
+    let h = e.run(&a);
+    assert_eq!(h.code, 0, "{args:?}: {}", h.stderr);
+    h.stdout
+}
+
+#[test]
+fn every_help_screen_is_free_of_english_placeholders() {
+    let e = Env::new();
+    let screens: &[&[&str]] = &[
+        &[],
+        &["project"],
+        &["project", "add"],
+        &["note"],
+        &["log"],
+        &["retry"],
+        &["undo"],
+        &["redo"],
+        &["answer"],
+        &["dismiss"],
+        &["show"],
+        &["search"],
+        &["purge"],
+        &["providers"],
+        &["config"],
+        &["config", "provider"],
+        &["config", "model"],
+        &["config", "prompt"],
+    ];
+    for args in screens {
+        let h = help_of(&e, args);
+        for english in [
+            "COMMAND", "OPTIONS", "TEXT", "MESSAGE", "QUESTION", "VALUE", "COUNT", "NAME",
+            "PROJECT", "FILE", "default", "ACTION",
+        ] {
+            assert!(
+                !h.split(|c: char| !c.is_alphabetic()).any(|w| w == english),
+                "{args:?} tem «{english}»:\n{h}"
+            );
+        }
+        assert!(h.contains("Uso: ibid"), "{args:?}:\n{h}");
+    }
+    assert!(help_of(&e, &["log"]).contains("(padrão: 20)"));
+    assert!(help_of(&e, &["note"]).contains("--image <ARQUIVO>"));
+    assert!(help_of(&e, &["note"]).contains("`--`"));
+    assert!(help_of(&e, &[]).contains("<COMANDO>"));
+}
+
+#[test]
+fn reset_prompt_stores_blank_and_shows_the_built_in() {
+    let e = Env::new();
+    e.run(&["config", "prompt", "Organize com cuidado."]);
+    assert!(e.run(&["config"]).stdout.contains("Prompt: personalizado"));
+    assert_eq!(e.run(&["config", "prompt", "--reset"]).code, 0);
+    assert!(e.run(&["config"]).stdout.contains("Prompt: padrão do ibid"));
+    // Com o prompt restaurado a nota continua sendo organizada normalmente.
+    e.model_says(POSTGRES);
+    e.note("banco #notas");
+    assert!(e.run(&["show", "notas"]).stdout.contains("Banco: Postgres"));
+}
+
+#[test]
+fn an_item_without_project_is_listed_in_the_inbox_view() {
+    let e = Env::new();
+    e.model_says(r#"{"claims":[{"label":"c1","kind":"task","text":"Comprar pão","entities":[],"due":null,"needs_answer":false}],"relations":[],"question":null}"#);
+    let (o, _) = e.note("comprar pão");
+    assert!(
+        o.stdout
+            .contains("tarefa · Notas sem projeto · Comprar pão"),
+        "{}",
+        o.stdout
+    );
+    let show = e.run(&["show", "Notas sem projeto"]).stdout;
+    assert!(show.contains("Comprar pão"), "{show}");
+    assert!(
+        e.run(&["search", "pão"])
+            .stdout
+            .contains("Notas sem projeto")
+    );
+}
+
+#[test]
+fn an_empty_claims_list_is_a_saved_note_with_no_items() {
+    let e = Env::new();
+    e.model_says(r#"{"claims":[],"relations":[],"question":null}"#);
+    let o = e.run(&["note", "só um oi"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert_eq!(
+        o.stdout.trim(),
+        "Nota salva. Não encontrei nenhum item nela."
+    );
+    assert!(e.run(&["log"]).stdout.contains("organizada"));
+}
+
+#[test]
+fn a_note_with_only_an_image_is_allowed() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let img = e.dir.path().join("foto.png");
+    std::fs::write(&img, tiny_png()).unwrap();
+    let o = e.run(&["note", "--image", img.to_str().unwrap()]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(e.run(&["log"]).stdout.contains("(só imagem)"));
+    // Sem texto e sem imagem a nota é vazia.
+    let empty = e.run(&["note", ""]);
+    assert_eq!(empty.code, 1);
+    assert!(
+        empty
+            .stderr
+            .contains("A nota está vazia. Escreva um texto ou passe uma imagem com --image."),
+        "{}",
+        empty.stderr
+    );
+}
+
+#[test]
+fn a_note_that_is_exactly_help_needs_the_double_dash() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    assert!(e.run(&["note", "--help"]).stdout.contains("Uso:"));
+    let o = e.run(&["note", "--", "--help"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(e.run(&["log"]).stdout.contains("«--help»"));
+}
+
+#[test]
+fn unknown_provider_and_image_messages() {
+    let e = Env::new();
+    let o = e.run(&["config", "provider", "gpt"]);
+    assert_eq!(o.code, 1);
+    assert_eq!(
+        o.stderr.trim(),
+        "Não conheço o provedor «gpt». O único que pode ser usado é claude."
+    );
+}
+
+#[test]
+fn log_full_prints_whole_ids_that_work_as_codes() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let (_, code) = e.note("banco #notas");
+    let full = e.run(&["log", "--full"]).stdout;
+    let id = full.split_whitespace().next().unwrap().to_string();
+    assert_eq!(id.len(), 36, "{full}");
+    assert!(id.ends_with(&code), "{full}");
+    assert_eq!(e.run(&["undo", &id]).code, 0);
+    assert_eq!(e.run(&["redo", &id.replace('-', "")]).code, 0);
+}
+
+#[test]
+fn a_note_is_organized_even_if_stdout_is_already_closed() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader); // ninguém lê: toda escrita falha com cano quebrado
+    let mut c = e.command(&["note", "banco #notas"]);
+    c.stdout(writer);
+    let o = out_status(c);
+    assert_eq!(o.0, 0, "{}", o.1);
+    assert!(o.1.is_empty(), "{}", o.1);
+    let log = e.run(&["log"]).stdout;
+    assert!(log.contains("organizada"), "{log}");
+}
+
+fn out_status(mut c: Command) -> (i32, String) {
+    let o = c.stderr(std::process::Stdio::piped()).output().unwrap();
+    (
+        o.status.code().unwrap(),
+        String::from_utf8(o.stderr).unwrap(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_error_other_than_a_closed_pipe_is_one_sentence() {
+    let e = Env::new();
+    let mut c = e.command(&["log"]);
+    c.stdout(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap(),
+    );
+    let (code, stderr) = out_status(c);
+    assert_eq!(code, 1);
+    assert_eq!(stderr.trim(), "Não consegui escrever a saída.");
+}
+
+#[test]
+fn an_empty_ibid_db_counts_as_unset() {
+    let dir = TempDir::new().unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_ibid"));
+    c.args(["project", "add", "notas"])
+        .env("IBID_DB", "")
+        .env("XDG_DATA_HOME", dir.path());
+    assert_eq!(out(c).code, 0);
+    assert!(dir.path().join("ibid").join("ibid.db").is_file());
+}
+
+#[test]
+fn retry_without_a_provider_leaves_the_note_as_it_was() {
+    let e = Env::new();
+    // Sem arquivo de resposta: a nota fica "não consegui organizar".
+    let (_, id) = e.note("banco vai ser postgres #notas");
+    let before = e.run(&["log"]).stdout;
+    assert!(
+        before.contains("não consegui organizar: o modelo não está disponível"),
+        "{before}"
+    );
+    let r = e.run_without_model(&["retry", &id]);
+    assert_eq!(r.code, 1);
+    assert!(r.stdout.is_empty());
+    assert!(
+        r.stderr.contains("nenhum modelo está configurado"),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.contains("ibid config provider claude"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(e.run(&["log"]).stdout, before);
+}
+
+#[test]
+fn a_pending_item_has_one_tag_in_search_and_one_in_the_note_output() {
+    let e = Env::new();
+    e.model_says(ASKS);
+    let (o, _) = e.note("remarca a apresentação #notas");
+    assert!(
+        o.stdout
+            .contains("tarefa · notas · Remarcar a apresentação (aguarda a sua resposta)"),
+        "{}",
+        o.stdout
+    );
+    let s = e.run(&["search", "Remarcar", "--all"]).stdout;
+    assert!(s.contains("[aguarda resposta]"), "{s}");
+    assert!(!s.contains("(aguarda a sua resposta)"), "{s}");
+}
+
+#[test]
+fn a_database_of_another_application_is_refused_untouched() {
+    let e = Env::new();
+    let db = e.dir.path().join("outro.db");
+    // Um banco SQLite que não é do ibid: a mesma pasta, criado pelo próprio ibid e esvaziado de versão.
+    let mut bytes = std::fs::read(e.dir.path().join("ibid.db")).unwrap();
+    bytes[60..64].copy_from_slice(&0u32.to_be_bytes());
+    std::fs::write(&db, &bytes).unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_ibid"));
+    c.args(["log"]).env("IBID_DB", &db);
+    let o = out(c);
+    assert_eq!(o.code, 1);
+    assert!(
+        o.stderr
+            .contains("existe e não é um banco do ibid. Não mexi nele."),
+        "{}",
+        o.stderr
+    );
+    assert_eq!(std::fs::read(&db).unwrap(), bytes);
 }

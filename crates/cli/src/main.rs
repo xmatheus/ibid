@@ -4,7 +4,6 @@ mod messages;
 mod model;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
-use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ibid_core::ids::{EntityId, MessageId, QuestionId};
 use ibid_core::model::{
@@ -12,7 +11,6 @@ use ibid_core::model::{
 };
 use ibid_core::ports::{Clock, Store, StoreError};
 use ibid_core::project_view::load_project;
-use ibid_core::prompt::DEFAULT_PROMPT;
 use ibid_core::state::{Standing, standing};
 use ibid_core::usecases::{self, StructureOutcome};
 use ibid_providers::{ProviderKind, detect, models};
@@ -39,55 +37,66 @@ enum Command {
     },
     /// Salva uma nota e a organiza
     Note {
-        /// O texto da nota; use #projeto e @pessoa para marcar
-        #[arg(allow_hyphen_values = true)]
-        text: String,
+        /// O texto da nota; use #projeto e @pessoa para marcar. Para um texto que seja
+        /// exatamente --help ou -h, escreva `--` antes: ibid note -- --help
+        #[arg(allow_hyphen_values = true, value_name = "TEXTO")]
+        text: Option<String>,
         /// Imagem para anexar (png, jpg, gif ou webp); pode repetir
         #[arg(long = "image", value_name = "ARQUIVO")]
         images: Vec<PathBuf>,
     },
     /// Lista as notas mais recentes, com o código de cada uma
     Log {
-        /// Quantas notas mostrar
-        #[arg(short = 'n', default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
+        /// Quantas notas mostrar (padrão: 20)
+        #[arg(short = 'n', value_name = "N", default_value_t = 20, hide_default_value = true, value_parser = clap::value_parser!(u32).range(1..))]
         count: u32,
+        /// Mostra o código inteiro de cada nota (use se um código curto for ambíguo)
+        #[arg(long)]
+        full: bool,
     },
     /// Tenta organizar de novo uma nota que ficou esperando
     Retry {
         /// Código da nota (8 caracteres)
+        #[arg(value_name = "CÓDIGO")]
         message: String,
     },
     /// Desfaz o que uma nota produziu
     Undo {
         /// Código da nota (8 caracteres)
+        #[arg(value_name = "CÓDIGO")]
         message: String,
     },
     /// Refaz o que uma nota produziu
     Redo {
         /// Código da nota (8 caracteres)
+        #[arg(value_name = "CÓDIGO")]
         message: String,
     },
     /// Responde a pergunta que o modelo fez
     Answer {
         /// Código da pergunta (8 caracteres)
+        #[arg(value_name = "CÓDIGO")]
         question: String,
         /// A resposta
-        #[arg(allow_hyphen_values = true)]
+        #[arg(allow_hyphen_values = true, value_name = "RESPOSTA")]
         text: String,
     },
     /// Descarta a pergunta que o modelo fez
     Dismiss {
         /// Código da pergunta (8 caracteres)
+        #[arg(value_name = "CÓDIGO")]
         question: String,
     },
     /// Mostra os itens vigentes de um projeto
     Show {
         /// Nome do projeto, ou "Notas sem projeto"
+        #[arg(value_name = "PROJETO")]
         project: String,
     },
     /// Procura itens por texto
     Search {
         /// O que procurar
+        #[arg(value_name = "TEXTO")]
         text: String,
         /// Inclui itens substituídos, concluídos e desfeitos
         #[arg(long)]
@@ -96,6 +105,7 @@ enum Command {
     /// Apaga uma nota e o que veio dela, para sempre
     Purge {
         /// Código da nota (8 caracteres)
+        #[arg(value_name = "CÓDIGO")]
         message: String,
         /// Confirma que a nota deve ser apagada
         #[arg(long)]
@@ -115,6 +125,7 @@ enum ProjectAction {
     /// Cria um projeto
     Add {
         /// Nome do projeto
+        #[arg(value_name = "NOME")]
         name: String,
     },
 }
@@ -124,17 +135,23 @@ enum ConfigKey {
     /// Escolhe o provedor de modelo (claude)
     Provider {
         /// Nome do provedor
+        #[arg(value_name = "PROVEDOR")]
         value: String,
     },
     /// Escolhe o modelo do provedor (sonnet, haiku ou opus)
     Model {
         /// Nome do modelo
+        #[arg(value_name = "MODELO")]
         value: String,
     },
     /// Troca o prompt padrão
     Prompt {
         /// O novo texto do prompt
-        #[arg(allow_hyphen_values = true, conflicts_with = "reset")]
+        #[arg(
+            allow_hyphen_values = true,
+            conflicts_with = "reset",
+            value_name = "TEXTO"
+        )]
         value: Option<String>,
         /// Volta ao prompt do ibid
         #[arg(long)]
@@ -160,7 +177,11 @@ type Res<T> = Result<T, String>;
 /// Toda saída passa por aqui: se quem lia fechou o cano, o programa termina sem barulho.
 fn emit(line: &str) {
     if let Err(e) = writeln!(std::io::stdout().lock(), "{line}") {
-        std::process::exit(i32::from(e.kind() != std::io::ErrorKind::BrokenPipe));
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        eprintln!("{}", messages::WRITE_FAILED);
+        std::process::exit(1);
     }
 }
 
@@ -179,7 +200,31 @@ const HELP_LEAF: &str =
     "{about}\n\nUso: {usage}\n\nArgumentos:\n{positionals}\n\nOpções:\n{options}";
 const HELP_PLAIN: &str = "{about}\n\nUso: {usage}\n\nOpções:\n{options}";
 
-fn localize(cmd: clap::Command) -> clap::Command {
+/// `ibid note [OPÇÕES] [TEXTO]`: o clap só sabe escrever "[OPTIONS]" e "<COMMAND>", então a linha de uso é montada aqui.
+fn usage_of(cmd: &clap::Command, path: &str) -> String {
+    let mut u = format!("{path} [OPÇÕES]");
+    for a in cmd.get_positionals() {
+        let name = a
+            .get_value_names()
+            .and_then(|v| v.first())
+            .map_or_else(|| a.get_id().to_string(), |v| v.to_string());
+        if a.is_required_set() {
+            u += &format!(" <{name}>");
+        } else {
+            u += &format!(" [{name}]");
+        }
+    }
+    if cmd.has_subcommands() {
+        u += if cmd.is_subcommand_required_set() {
+            " <COMANDO>"
+        } else {
+            " [COMANDO]"
+        };
+    }
+    u
+}
+
+fn localize(cmd: clap::Command, path: &str) -> clap::Command {
     let template = if cmd.has_subcommands() {
         HELP_ROOT
     } else if cmd.get_positionals().next().is_some() {
@@ -187,9 +232,20 @@ fn localize(cmd: clap::Command) -> clap::Command {
     } else {
         HELP_PLAIN
     };
-    let subs: Vec<clap::Command> = cmd.get_subcommands().cloned().map(localize).collect();
+    let usage = usage_of(&cmd, path);
+    let subs: Vec<clap::Command> = cmd
+        .get_subcommands()
+        .cloned()
+        .map(|c| {
+            let p = format!("{path} {}", c.get_name());
+            localize(c, &p)
+        })
+        .collect();
     cmd.disable_help_flag(true)
         .disable_help_subcommand(true)
+        .subcommand_value_name("COMANDO")
+        .subcommand_help_heading("Comandos")
+        .override_usage(usage)
         .help_template(template)
         .arg(
             Arg::new("help")
@@ -207,7 +263,7 @@ fn localize(cmd: clap::Command) -> clap::Command {
 }
 
 fn parse() -> Cli {
-    let cmd = localize(Cli::command());
+    let cmd = localize(Cli::command(), "ibid");
     let parsed = cmd
         .try_get_matches()
         .and_then(|m| Cli::from_arg_matches(&m));
@@ -217,10 +273,8 @@ fn parse() -> Cli {
             let _ = write!(std::io::stdout(), "{}", e.render());
             std::process::exit(0)
         }
-        Err(e) => {
-            if e.kind() != ErrorKind::DisplayHelp {
-                eprintln!("{}", messages::USAGE);
-            }
+        Err(_) => {
+            eprintln!("{}", messages::USAGE);
             std::process::exit(2)
         }
     }
@@ -229,7 +283,7 @@ fn parse() -> Cli {
 // ---- banco ----
 
 fn db_path() -> Res<PathBuf> {
-    if let Some(p) = std::env::var_os("IBID_DB") {
+    if let Some(p) = std::env::var_os("IBID_DB").filter(|p| !p.is_empty()) {
         return Ok(p.into());
     }
     let dir = dirs::data_dir()
@@ -278,8 +332,8 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
             say!("{}", messages::project_added(name));
             Ok(0)
         }
-        Command::Note { text, images } => note(s, &text, &images).await,
-        Command::Log { count } => log(s, count).await,
+        Command::Note { text, images } => note(s, text.as_deref(), &images).await,
+        Command::Log { count, full } => log(s, count, full).await,
         Command::Retry { message } => retry(s, &message).await,
         Command::Undo { message } => {
             let id = find_message(s, &message).await?;
@@ -434,32 +488,76 @@ fn read_image(path: &Path) -> Result<(String, Vec<u8>), &'static str> {
         _ => messages::IMG_UNREADABLE,
     })?;
     if !matches_type(mime, &bytes) {
-        return Err(messages::IMG_TYPE);
+        return Err(messages::IMG_MISMATCH);
     }
     Ok((mime.to_owned(), bytes))
 }
 
-async fn note(s: &SqliteStore, text: &str, images: &[PathBuf]) -> Res<u8> {
+/// O que a organização imprime, guardado até a nota estar mesmo organizada: se quem lê a saída
+/// fechou o cano, a nota não pode ter ficado esperando por causa disso.
+#[derive(Default)]
+struct Organized {
+    /// Outras notas que estavam esperando e foram tratadas antes.
+    others: Vec<String>,
+    /// O que aconteceu com a nota pedida.
+    target: Vec<String>,
+    /// A nota pedida foi organizada, mas sem nenhum item.
+    zero_items: bool,
+    /// Motivo, se a própria nota pedida falhou.
+    failed: Option<StructureFailure>,
+}
+
+impl Organized {
+    fn print(&self, with_target: bool) {
+        for l in self
+            .others
+            .iter()
+            .chain(if with_target { &self.target[..] } else { &[] })
+        {
+            emit(l);
+        }
+    }
+}
+
+async fn organize_with(
+    s: &SqliteStore,
+    code: &str,
+    model: Result<Model, String>,
+    id: MessageId,
+) -> Res<Organized> {
+    match model {
+        Ok(m) => organize(s, &m, id).await,
+        Err(reason) => Ok(Organized {
+            target: vec![messages::not_organized(&reason, code)],
+            ..Organized::default()
+        }),
+    }
+}
+
+async fn note(s: &SqliteStore, text: Option<&str>, images: &[PathBuf]) -> Res<u8> {
     let mut files = Vec::new();
     for p in images {
         files
             .push(read_image(p).map_err(|why| messages::bad_image(&p.display().to_string(), why))?);
     }
-    let id = usecases::capture(s, &SystemClock, text, files)
+    let id = usecases::capture(s, &SystemClock, text.unwrap_or(""), files)
         .await
         .map_err(|e| match e {
             StoreError::Conflict => messages::EMPTY_NOTE.to_owned(),
             e => store_err(e),
         })?;
     let code = mcode(id);
-    say!("{}", messages::note_saved(&code));
-    match model::load(s).await {
-        Ok(m) => {
-            if let Some(why) = organize(s, &m, id).await? {
-                say!("{}", messages::organize_failed(why, &code));
-            }
-        }
-        Err(reason) => say!("{}", messages::not_organized(&reason, &code)),
+    // Primeiro organiza, depois escreve: um cano fechado não deixa a nota esperando.
+    let done = organize_with(s, &code, model::load(s).await, id).await?;
+    if done.zero_items {
+        done.print(false);
+        emit(messages::ZERO_ITEMS);
+        return Ok(0);
+    }
+    emit(&messages::note_saved(&code));
+    done.print(true);
+    if let Some(why) = done.failed {
+        emit(&messages::organize_failed(why, &code));
     }
     Ok(0)
 }
@@ -467,20 +565,35 @@ async fn note(s: &SqliteStore, text: &str, images: &[PathBuf]) -> Res<u8> {
 async fn retry(s: &SqliteStore, given: &str) -> Res<u8> {
     let id = find_message(s, given).await?;
     let code = mcode(id);
-    match s.message_state(id).await.map_err(store_err)? {
-        MessageState::Unstructured(_) => usecases::retry(s, &SystemClock, id)
-            .await
-            .map_err(store_err)?,
-        MessageState::Waiting => {}
+    let state = s.message_state(id).await.map_err(store_err)?;
+    match state {
         MessageState::AwaitingAnswer => return Err(messages::AWAITS_ANSWER.into()),
         MessageState::Structured => return Err(messages::ALREADY_ORGANIZED.into()),
+        MessageState::Waiting | MessageState::Unstructured(_) => {}
     }
+    // Sem modelo, nada muda: o estado e o motivo da falha anterior continuam como estavam.
     let m = model::load(s)
         .await
         .map_err(|reason| messages::not_organized(&reason, &code))?;
-    match organize(s, &m, id).await? {
+    if matches!(state, MessageState::Unstructured(_)) {
+        usecases::retry(s, &SystemClock, id)
+            .await
+            .map_err(store_err)?;
+    }
+    let done = organize(s, &m, id).await?;
+    done.print(false);
+    match done.failed {
         Some(why) => Err(messages::organize_failed(why, &code)),
-        None => Ok(0),
+        None => {
+            if done.zero_items {
+                emit(messages::ZERO_ITEMS_AFTER);
+            } else {
+                for l in &done.target {
+                    emit(l);
+                }
+            }
+            Ok(0)
+        }
     }
 }
 
@@ -490,51 +603,51 @@ async fn answer(s: &SqliteStore, given: &str, text: &str) -> Res<u8> {
     usecases::answer(s, &SystemClock, q, text)
         .await
         .map_err(store_err)?;
-    say!("{}", messages::ANSWER_SAVED);
     let code = mcode(message);
-    match model::load(s).await {
-        Ok(m) => {
-            if let Some(why) = organize(s, &m, message).await? {
-                say!("{}", messages::organize_failed(why, &code));
-            }
-        }
-        Err(reason) => say!("{}", messages::not_organized(&reason, &code)),
+    let done = organize_with(s, &code, model::load(s).await, message).await?;
+    emit(messages::ANSWER_SAVED);
+    done.print(true);
+    if let Some(why) = done.failed {
+        emit(&messages::organize_failed(why, &code));
     }
     Ok(0)
 }
 
-/// Organiza as notas que esperam, da mais antiga até a `target`, e conta o que aconteceu com as outras.
-/// Devolve o motivo se a própria `target` falhou (quem chamou decide onde dizer isso).
-async fn organize(
-    s: &SqliteStore,
-    model: &Model,
-    target: MessageId,
-) -> Res<Option<StructureFailure>> {
+/// Organiza as notas que esperam, da mais antiga até a `target`.
+async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<Organized> {
     let mut names = Names::default();
+    let mut done = Organized::default();
     loop {
         match usecases::structure_next(s, model, &SystemClock)
             .await
             .map_err(store_err)?
         {
-            StructureOutcome::Nothing => return Ok(None),
+            StructureOutcome::Nothing => return Ok(done),
             StructureOutcome::Stored { message, .. } => {
                 if message == target {
-                    print_stored(s, &mut names, message, messages::ORGANIZED.to_owned()).await?;
-                    return Ok(None);
+                    let (lines, empty) =
+                        stored_lines(s, &mut names, message, messages::ORGANIZED.to_owned())
+                            .await?;
+                    done.target = lines;
+                    done.zero_items = empty;
+                    return Ok(done);
                 }
                 let m = s.message(message).await.map_err(store_err)?;
                 let head = messages::organized_other(&start(&m.text));
-                print_stored(s, &mut names, message, head).await?;
+                let (lines, _) = stored_lines(s, &mut names, message, head).await?;
+                done.others.extend(lines);
             }
             StructureOutcome::Failed { message, why } => {
                 if message == target {
-                    return Ok(Some(why));
+                    done.failed = Some(why);
+                    return Ok(done);
                 }
                 let m = s.message(message).await.map_err(store_err)?;
-                say!(
-                    "{}",
-                    messages::other_failed(&start(&m.text), why, &mcode(message))
-                );
+                done.others.push(messages::other_failed(
+                    &start(&m.text),
+                    why,
+                    &mcode(message),
+                ));
             }
         }
     }
@@ -563,9 +676,6 @@ impl Names {
                 out.push(n.clone());
             }
         }
-        if out.is_empty() {
-            out.push(messages::INBOX_LABEL.to_owned());
-        }
         Ok(out.join(", "))
     }
 
@@ -580,20 +690,18 @@ impl Names {
         if let Some(d) = c.due {
             out += &format!(" ({} {d})", messages::DUE);
         }
-        if c.pending_on.is_some() {
-            out += &format!(" ({})", messages::PENDING);
-        }
         Ok(out)
     }
 }
 
-async fn print_stored(
+/// As linhas que contam o que saiu de uma nota, e se ela ficou sem nenhum item nem pergunta.
+async fn stored_lines(
     s: &SqliteStore,
     names: &mut Names,
     message: MessageId,
     head: String,
-) -> Res<()> {
-    say!("{head}");
+) -> Res<(Vec<String>, bool)> {
+    let mut out = vec![head];
     let claims = s.claims_of_message(message).await.map_err(store_err)?;
     let ids: Vec<_> = claims.iter().map(|c| c.id).collect();
     let relations = s.relations_touching(&ids).await.map_err(store_err)?;
@@ -604,8 +712,11 @@ async fn print_stored(
         .iter()
         .filter(|c| matches!(st[&c.id], Standing::Current | Standing::Pending(_)))
         .collect();
+    let asked = s.questions_of_message(message).await.map_err(store_err)?;
+    let open = asked.iter().find(|a| a.resolution.is_none());
+    let empty = live.is_empty() && open.is_none();
     if live.is_empty() {
-        say!("  {}", messages::NOTHING_FOUND);
+        out.push(format!("  {}", messages::NOTHING_FOUND));
     }
     for c in live {
         let mut replaced = false;
@@ -614,30 +725,34 @@ async fn print_stored(
             .filter(|r| r.kind == RelationKind::Supersedes && r.from == c.id)
         {
             if let Some(old) = s.claim(r.to).await.map_err(store_err)? {
-                say!("  - {}", names.line(s, &old).await?);
+                out.push(format!("  - {}", names.line(s, &old).await?));
                 replaced = true;
             }
         }
-        say!(
-            "  {}{}",
+        let pending = if matches!(st[&c.id], Standing::Pending(_)) {
+            format!(" ({})", messages::PENDING)
+        } else {
+            String::new()
+        };
+        out.push(format!(
+            "  {}{}{pending}",
             if replaced { "+ " } else { "" },
             names.line(s, c).await?
-        );
+        ));
     }
-    let asked = s.questions_of_message(message).await.map_err(store_err)?;
-    if let Some(a) = asked.iter().find(|a| a.resolution.is_none()) {
-        say!("{}", messages::open_question(&a.question.text));
+    if let Some(a) = open {
+        out.push(messages::open_question(&a.question.text));
         for o in &a.question.options {
-            say!("  · {o}");
+            out.push(format!("  · {o}"));
         }
-        say!("{}", messages::answer_hint(&qcode(a.question.id)));
+        out.push(messages::answer_hint(&qcode(a.question.id)));
     }
-    Ok(())
+    Ok((out, empty))
 }
 
 // ---- consultas ----
 
-async fn log(s: &SqliteStore, count: u32) -> Res<u8> {
+async fn log(s: &SqliteStore, count: u32, full: bool) -> Res<u8> {
     let list = all_messages(s, count as usize).await?;
     if list.is_empty() {
         say!("{}", messages::NO_NOTES);
@@ -656,7 +771,16 @@ async fn log(s: &SqliteStore, count: u32) -> Res<u8> {
             }
         };
         let when = m.sent_at.with_timezone(&Local).format("%d/%m/%Y %H:%M");
-        say!("{}  {when}  «{}»  {state}", mcode(m.id), start(&m.text));
+        let code = if full {
+            m.id.0.hyphenated().to_string()
+        } else {
+            mcode(m.id)
+        };
+        let text = match start(&m.text).as_str() {
+            "" => messages::NO_TEXT_IMAGE.to_owned(),
+            t => format!("«{t}»"),
+        };
+        say!("{code}  {when}  {text}  {state}");
     }
     Ok(0)
 }
@@ -790,10 +914,10 @@ async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
             "{}",
             messages::config_model(&model::configured_model(s).await?)
         );
-        // shortcut: "padrão" = igual ao texto de `DEFAULT_PROMPT` desta versão; mude se o núcleo ganhar como apagar uma configuração.
+        // Texto vazio guardado = o prompt do ibid (é assim que `--reset` o restaura).
         say!(
             "{}",
-            messages::config_prompt(prompt.is_some_and(|p| p != DEFAULT_PROMPT))
+            messages::config_prompt(prompt.is_some_and(|p| !p.trim().is_empty()))
         );
         return Ok(0);
     };
@@ -825,7 +949,7 @@ async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
         }
         ConfigKey::Prompt { reset: true, .. } => (
             "default_prompt",
-            DEFAULT_PROMPT.to_owned(),
+            String::new(),
             messages::PROMPT_RESET.to_owned(),
         ),
         ConfigKey::Prompt { value: None, .. } => return Err(messages::PROMPT_NEEDS_VALUE.into()),
