@@ -620,6 +620,18 @@ pub fn concluded() -> (Notes, MessageId, MessageId) {
 
 /// Board 04: uma decisão organizada antes e duas notas que ficaram sem resposta do modelo depois
 /// que a rede caiu às 14h20 (Brasília). O chat já diz "sem rede desde 14h20".
+/// A leitura do repositório do site que não deu, por `why`; `last`: a leitura anterior.
+pub fn failed_read(
+    why: ibid_core::ports::HostError,
+    last: Option<DateTime<chrono::Utc>>,
+) -> crate::health::HostHealth {
+    crate::health::HostHealth::Failed {
+        failed: vec![(REPO.parse().expect("repositório de exemplo"), why)],
+        of: 1,
+        last,
+    }
+}
+
 pub fn offline() -> Chat {
     let n = Notes::new();
     for p in ["notas", "api"] {

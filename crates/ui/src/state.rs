@@ -215,7 +215,7 @@ impl Default for Chat {
             purge: None,
             stream_rev: 0,
             health: ProviderHealth::Ready,
-            host: HostHealth::NoGh,
+            host: HostHealth::NotYet,
             host_asked: false,
             stale: Vec::new(),
             retrying: None,

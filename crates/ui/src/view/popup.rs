@@ -256,11 +256,22 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
     }
     let mut list_and_note = body.min_h(0.0).shrink().child(list);
     // Board 07, "# com o GitHub fora do ar": as issues e PRs do cache são de antes.
-    if let (true, HostHealth::Failed { why, last }) = (p.at.sigil == '#', &chat.host) {
-        let today = chat.wall.max(chat.now).with_timezone(&chat.tz).date_naive();
-        let when = last.map(|l| tr.read_at(l.with_timezone(&chat.tz).naive_local(), today));
+    // Sem `gh` ou sem repositório ligado, a seção de issues diz por que está vazia.
+    let note = match &chat.host {
+        _ if p.at.sigil != '#' => None,
+        HostHealth::Failed { failed, last, .. } => {
+            let today = chat.wall.max(chat.now).with_timezone(&chat.tz).date_naive();
+            let when = last.map(|l| tr.read_at(l.with_timezone(&chat.tz).naive_local(), today));
+            Some(tr.host_note(failed, when))
+        }
+        HostHealth::NoGh => Some(tr.no_gh_items().to_owned()),
+        HostHealth::NoRepos => Some(tr.no_repos_items().to_owned()),
+        HostHealth::NotRead => Some(tr.host_broke().to_owned()),
+        HostHealth::NotYet | HostHealth::Reading | HostHealth::Read { .. } => None,
+    };
+    if let Some(note) = note {
         list_and_note = list_and_note.child(
-            text(tr.host_note(why, when))
+            text(note)
                 .key("popup-host-note")
                 .font(type_::SMALL)
                 .color(t.text_muted)

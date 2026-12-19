@@ -250,10 +250,7 @@ mod tests {
     #[test]
     fn no_banner_when_ready_and_only_github_fails() {
         let mut chat = with(ProviderHealth::Ready);
-        chat.host = HostHealth::Failed {
-            why: ibid_core::ports::HostError::Offline,
-            last: None,
-        };
+        chat.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
         assert!(chat_rt(chat).find("banner").is_none());
     }
 
@@ -430,15 +427,22 @@ mod tests {
 
     /// O board 01 com `typed` no campo, a lista de exemplo e a última leitura do GitHub falhada.
     fn popup_with(typed: &str) -> rune::Runtime<crate::state::State> {
+        popup_on(
+            typed,
+            crate::sample::failed_read(
+                ibid_core::ports::HostError::Offline,
+                Some(at("2026-12-18T17:18:00Z")),
+            ),
+        )
+    }
+
+    fn popup_on(typed: &str, host: HostHealth) -> rune::Runtime<crate::state::State> {
         let mut chat = board_01().chat();
         chat.source = crate::sample::mentions();
         chat.field = rune::TextEdit::new(typed).rich();
         chat.field.set_caret(typed.len());
         chat.field.focused = true;
-        chat.host = HostHealth::Failed {
-            why: ibid_core::ports::HostError::Offline,
-            last: Some(at("2026-12-18T17:18:00Z")),
-        };
+        chat.host = host;
         chat.wall = at("2026-12-18T17:20:00Z");
         crate::view::composer::sync_popup(&mut chat, None);
         chat_rt(chat)
@@ -449,7 +453,10 @@ mod tests {
         let rt = popup_with("rever o #");
         assert_eq!(
             text_of(&rt, "popup-host-note"),
-            "Issues e PRs indisponíveis: o GitHub não respondeu. Lidos pela última vez às 14h18."
+            format!(
+                "Não foi possível ler {}: o GitHub não respondeu. Confira a internet e tente de novo. Lidos pela última vez às 14h18.",
+                crate::sample::REPO
+            )
         );
         let note = el(&rt, "popup-host-note").rect;
         let popup = el(&rt, "popup").rect;
@@ -460,5 +467,28 @@ mod tests {
         let rt = popup_with("falar com @");
         assert!(rt.find("popup").is_some());
         assert!(rt.find("popup-host-note").is_none(), "@ é de pessoas");
+    }
+
+    #[test]
+    fn without_gh_or_a_linked_repository_the_hash_list_says_why_it_has_no_issues() {
+        let rt = popup_on("rever o #", HostHealth::NoGh);
+        assert_eq!(
+            text_of(&rt, "popup-host-note"),
+            "Sem issues e PRs: o gh não foi encontrado."
+        );
+        let rt = popup_on("rever o #", HostHealth::NoRepos);
+        assert_eq!(
+            text_of(&rt, "popup-host-note"),
+            "Sem issues e PRs: nenhum repositório ligado a um projeto."
+        );
+        for h in [
+            HostHealth::NotYet,
+            HostHealth::Reading,
+            HostHealth::Read {
+                at: at("2026-12-18T17:18:00Z"),
+            },
+        ] {
+            assert!(popup_on("rever o #", h).find("popup-host-note").is_none());
+        }
     }
 }

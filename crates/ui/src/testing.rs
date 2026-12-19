@@ -169,6 +169,8 @@ pub struct TestBackend<S> {
 pub struct TestHost {
     pub fake: Arc<FakeHost>,
     pub gate: Option<Arc<Mutex<Receiver<()>>>>,
+    /// A leitura entra em pânico: um erro do próprio ibid no meio dela.
+    pub broken: bool,
 }
 
 impl TestHost {
@@ -176,6 +178,7 @@ impl TestHost {
         Self {
             fake: Arc::new(fake),
             gate: None,
+            broken: false,
         }
     }
 }
@@ -185,6 +188,7 @@ impl CodeHost for TestHost {
         self.fake.repos().await
     }
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
+        assert!(!self.broken, "leitura de teste em pânico");
         let calls = self.fake.open_items(repo).await;
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();

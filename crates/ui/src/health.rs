@@ -2,6 +2,7 @@
 //! conta as falhas é o trabalhador; quem mostra é a janela.
 
 use chrono::{DateTime, Duration, Utc};
+use ibid_core::host::RepoRef;
 use ibid_core::model::StructureFailure;
 use ibid_core::ports::HostError;
 
@@ -37,21 +38,42 @@ impl ProviderHealth {
 /// A leitura de issues e PRs do GitHub.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum HostHealth {
-    /// Sem o programa `gh`: a linha de estado fica vazia.
+    /// Antes da primeira leitura desta sessão.
     #[default]
+    NotYet,
+    /// Sem o programa `gh`: a linha de estado fica vazia.
     NoGh,
-    /// Nenhum repositório ligado, ou ainda não lido nesta sessão.
-    NeverRead,
+    /// Nenhum repositório ligado a um projeto: a linha de estado fica vazia.
+    NoRepos,
     Reading,
     Read {
         at: DateTime<Utc>,
     },
-    /// A última leitura não deu; `last`: quando os repositórios que falharam foram lidos pela
-    /// última vez (nenhuma vez: `None`).
+    /// Algum repositório não deu: cada um com o motivo, na ordem da leitura. `of`: quantos foram
+    /// lidos, contando os que falharam; `last`: quando os que falharam foram lidos pela última
+    /// vez (o mais antigo; algum nunca: `None`).
     Failed {
-        why: HostError,
+        failed: Vec<(RepoRef, HostError)>,
+        of: usize,
         last: Option<DateTime<Utc>>,
     },
+    /// Um erro do ibid (o banco, ou a própria leitura) a interrompeu.
+    NotRead,
+}
+
+/// Tentar de novo pode dar outro resultado: não para o repositório que não existe ou mudou de
+/// nome (só ligando outro).
+pub fn retry_helps(e: &HostError) -> bool {
+    match e {
+        HostError::NotFound | HostError::Renamed { .. } => false,
+        HostError::Unavailable
+        | HostError::CannotRun
+        | HostError::Timeout
+        | HostError::Offline
+        | HostError::RateLimited
+        | HostError::BadResponse
+        | HostError::Failed(_) => true,
+    }
 }
 
 /// A faixa do topo: um problema do app inteiro.
@@ -279,12 +301,15 @@ mod tests {
     #[test]
     fn github_problems_never_take_the_banner_and_provider_problems_win() {
         let failed = HostHealth::Failed {
-            why: HostError::Offline,
+            failed: vec![("cooperativa-sul/site".parse().unwrap(), HostError::Offline)],
+            of: 1,
             last: Some(t("2026-12-18T17:18:00Z")),
         };
         for h in [
+            HostHealth::NotYet,
             HostHealth::NoGh,
-            HostHealth::NeverRead,
+            HostHealth::NoRepos,
+            HostHealth::NotRead,
             HostHealth::Reading,
             HostHealth::Read {
                 at: t("2026-12-18T17:18:00Z"),

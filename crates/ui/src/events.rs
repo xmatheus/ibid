@@ -673,7 +673,7 @@ mod tests {
             // A leitura de abrir ainda não terminou: a de 15 minutos não sai.
             rt.frame(1.0);
             assert_eq!(reads(&inbox), 0, "uma de cada vez");
-            tell(&mut rt, Event::Host(HostHealth::NeverRead));
+            tell(&mut rt, Event::Host(HostHealth::NoRepos));
             rt.frame(899.0);
             assert_eq!(reads(&inbox), 0);
             rt.frame(1.0);

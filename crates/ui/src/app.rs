@@ -61,6 +61,8 @@ const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("github-falhou", github_falhou),
     #[cfg(any(test, feature = "scenes"))]
+    ("github-renomeado", github_renomeado),
+    #[cfg(any(test, feature = "scenes"))]
     ("sem-modelo", sem_modelo),
     #[cfg(any(test, feature = "scenes"))]
     ("deslogado", deslogado),
@@ -106,14 +108,32 @@ fn github_lido(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
+/// Linha de estado com a frase mais longa: dois de três repositórios lidos, um renomeado.
+fn github_renomeado(s: &mut State) {
+    com_github(
+        s,
+        crate::health::HostHealth::Failed {
+            failed: vec![(
+                crate::sample::REPO.parse().expect("repositório de exemplo"),
+                ibid_core::ports::HostError::Renamed {
+                    now: "cooperativa-sul/site-institucional-novo".into(),
+                },
+            )],
+            of: 3,
+            last: Some(utc("2026-12-18T17:18:00Z")),
+        },
+    );
+}
+
+#[cfg(any(test, feature = "scenes"))]
 /// Board 07, linha de estado: o GitHub não respondeu, com "Tentar".
 fn github_falhou(s: &mut State) {
     com_github(
         s,
-        crate::health::HostHealth::Failed {
-            why: ibid_core::ports::HostError::Offline,
-            last: Some(utc("2026-12-18T17:18:00Z")),
-        },
+        crate::sample::failed_read(
+            ibid_core::ports::HostError::Offline,
+            Some(utc("2026-12-18T17:18:00Z")),
+        ),
     );
 }
 
@@ -162,10 +182,10 @@ fn sem_programa(s: &mut State) {
 /// Board 04: sem rede, duas notas na fila e o GitHub lido às 14h18.
 fn sem_rede(s: &mut State) {
     let mut chat = crate::sample::offline();
-    chat.host = crate::health::HostHealth::Failed {
-        why: ibid_core::ports::HostError::Offline,
-        last: Some(utc("2026-12-18T17:18:00Z")),
-    };
+    chat.host = crate::sample::failed_read(
+        ibid_core::ports::HostError::Offline,
+        Some(utc("2026-12-18T17:18:00Z")),
+    );
     s.screen = Screen::Chat(Box::new(chat));
 }
 
@@ -183,10 +203,10 @@ fn campo_github_fora(s: &mut State) {
     com_campo(s, "rever o #");
     if let Screen::Chat(chat) = &mut s.screen {
         chat.source.projects.truncate(2);
-        chat.host = crate::health::HostHealth::Failed {
-            why: ibid_core::ports::HostError::Offline,
-            last: Some(utc("2026-12-18T17:18:00Z")),
-        };
+        chat.host = crate::sample::failed_read(
+            ibid_core::ports::HostError::Offline,
+            Some(utc("2026-12-18T17:18:00Z")),
+        );
         chat.wall = utc("2026-12-18T17:20:00Z");
         chat.popup = None;
         crate::view::composer::sync_popup(chat, None);
@@ -515,6 +535,7 @@ mod tests {
                 "github-lendo",
                 "github-lido",
                 "github-falhou",
+                "github-renomeado",
                 "sem-modelo",
                 "deslogado",
                 "sem-resposta",

@@ -5,7 +5,7 @@
 use rune::{El, TextCase, col, el, icon, row, text};
 
 use super::parts::{link, spinner, strong};
-use crate::health::HostHealth;
+use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
 use crate::state::{Chat, Screen, State};
@@ -148,11 +148,13 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat) -> El {
 /// repositório ligado.
 fn status(t: &Theme, tr: &T, chat: &Chat) -> El {
     let foot = col().key("sidebar-status");
-    let line = row()
-        .h(size::STATUS)
-        .px(space::S8)
-        .gap(space::S8)
-        .items_center();
+    let line = || {
+        row()
+            .h(size::STATUS)
+            .px(space::S8)
+            .gap(space::S8)
+            .items_center()
+    };
     let words = |s: String| {
         text(s)
             .key("host-status")
@@ -162,37 +164,66 @@ fn status(t: &Theme, tr: &T, chat: &Chat) -> El {
             .min_w(0.0)
             .truncate()
     };
-    let line = match &chat.host {
-        HostHealth::NoGh | HostHealth::NeverRead => return foot,
-        HostHealth::Reading => line
-            .child(spinner(t, "host-spin"))
-            .child(words(tr.host_reading().into())),
-        HostHealth::Read { at } => line.child(words(
-            tr.host_read_ago((chat.wall - *at).num_minutes().max(0)),
-        )),
-        HostHealth::Failed { why, .. } => {
-            let retry = link(t, "host-retry", tr.host_try().into());
-            let retry = if chat.host_asked {
-                retry.disabled(true)
-            } else {
-                retry.on_press(|s: &mut State| {
-                    if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
-                        crate::events::read_host(c, w);
-                    }
-                })
-            };
-            line.child(
+    let retry = |helps: bool| {
+        let retry = link(t, "host-retry", tr.host_try().into());
+        if !helps {
+            None
+        } else if chat.host_asked {
+            Some(retry.disabled(true))
+        } else {
+            Some(retry.on_press(|s: &mut State| {
+                if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
+                    crate::events::read_host(c, w);
+                }
+            }))
+        }
+    };
+    // O rótulo curto cabe sempre; a frase inteira (o que houve, com qual repositório, e o que
+    // fazer) vai embaixo, quebrando a linha, nunca cortada.
+    let problem = |label: String, helps: bool, detail: String| {
+        let mut line = line()
+            .child(
                 icon(&icons::WARN, size::ICON)
                     .color(t.danger_text)
                     .key("host-icon"),
             )
-            .child(words(tr.host_failed(why)))
-            .child(retry)
+            .child(words(label));
+        if let Some(r) = retry(helps) {
+            line = line.child(r);
         }
+        col().child(line).child(
+            text(detail)
+                .key("host-detail")
+                .font(type_::HINT)
+                .color(t.text_muted)
+                .wrap()
+                .px(space::S8),
+        )
+    };
+    let shown = match &chat.host {
+        HostHealth::NotYet | HostHealth::NoGh | HostHealth::NoRepos => return foot,
+        HostHealth::Reading => col().child(
+            line()
+                .child(spinner(t, "host-spin"))
+                .child(words(tr.host_reading().into())),
+        ),
+        HostHealth::Read { at } => {
+            let today = chat.wall.with_timezone(&chat.tz).date_naive();
+            let on = tr.date(at.with_timezone(&chat.tz).date_naive(), today);
+            col().child(line().child(words(
+                tr.host_read((chat.wall - *at).num_minutes().max(0), &on),
+            )))
+        }
+        HostHealth::Failed { failed, of, .. } => problem(
+            tr.host_label(failed, *of),
+            failed.iter().any(|(_, e)| retry_helps(e)),
+            tr.host_sentences(failed),
+        ),
+        HostHealth::NotRead => problem(tr.host_not_read().into(), true, tr.host_broke().into()),
     };
     // `.sidebar .rule`: o traço acima, com 8 de cada lado.
     foot.child(el().h(size::STROKE).fill(t.divider).my(space::S8))
-        .child(line)
+        .child(shown)
 }
 
 #[cfg(test)]
@@ -306,28 +337,156 @@ mod tests {
         assert_eq!(text_of(&rt, "host-status"), "Issues e PRs lidos há 2 min");
         assert!(rt.find("host-spin").is_none());
 
-        let rt = with_host(HostHealth::Failed {
-            why: HostError::Offline,
-            last: Some(at("2026-12-18T17:18:00Z")),
-        });
+        let rt = with_host(crate::sample::failed_read(
+            HostError::Offline,
+            Some(at("2026-12-18T17:18:00Z")),
+        ));
         assert_eq!(text_of(&rt, "host-status"), "O GitHub não respondeu");
         assert!(rt.find("host-icon").is_some());
         let retry = el(&rt, "host-retry");
         assert_eq!(text_of(&rt, "host-retry"), "Tentar");
         assert_eq!(retry.role, "link");
         assert!(!retry.disabled);
-        // A linha fica no pé da barra lateral.
+        // A linha e a frase ficam no pé da barra lateral, a frase embaixo.
         let side = el(&rt, "sidebar").rect;
         let line = el(&rt, "host-status").rect;
+        let detail = el(&rt, "host-detail").rect;
         assert!(
-            line[1] > side[1] + side[3] - 64.0,
-            "{line:?} no pé de {side:?}"
+            detail[1] >= line[1] + line[3] - 0.5,
+            "{detail:?} sob {line:?}"
         );
+        assert!(
+            detail[1] + detail[3] > side[1] + side[3] - 40.0,
+            "{detail:?} no pé de {side:?}"
+        );
+    }
+
+    /// O pé da barra lateral com `host`, em `lang`, numa janela de `size`.
+    fn footer(
+        host: HostHealth,
+        lang: crate::i18n::Lang,
+        size: (f32, f32),
+    ) -> rune::Runtime<crate::state::State> {
+        let mut chat = board_01().chat();
+        chat.host = host;
+        chat.wall = at("2026-12-18T17:20:00Z");
+        crate::testing::rt_sized(
+            crate::state::State {
+                lang,
+                ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+            },
+            size,
+            false,
+        )
+    }
+
+    #[test]
+    fn every_github_failure_is_drawn_whole_with_what_to_do_in_both_languages() {
+        use crate::i18n::{Lang, T};
+        let repo: ibid_core::host::RepoRef = crate::sample::REPO.parse().unwrap();
+        let errors = [
+            HostError::Unavailable,
+            HostError::CannotRun,
+            HostError::NotFound,
+            HostError::Timeout,
+            HostError::Offline,
+            HostError::RateLimited,
+            HostError::Renamed {
+                now: "cooperativa-sul/site-institucional-novo".into(),
+            },
+            HostError::BadResponse,
+            HostError::Failed(String::new()),
+            HostError::Failed("HTTP 502: Server Error ao ler a migração".into()),
+        ];
+        for lang in [Lang::Pt, Lang::En] {
+            let tr = T(lang);
+            for size in [crate::app::SIZE, (900.0, 640.0)] {
+                for e in &errors {
+                    let failed = vec![(repo.clone(), e.clone())];
+                    let rt = footer(
+                        HostHealth::Failed {
+                            failed: failed.clone(),
+                            of: 1,
+                            last: None,
+                        },
+                        lang,
+                        size,
+                    );
+                    let side = el(&rt, "sidebar").rect;
+                    for (k, want) in [
+                        ("host-status", tr.host_label(&failed, 1)),
+                        ("host-detail", tr.host_sentences(&failed)),
+                    ] {
+                        let at = el(&rt, k);
+                        assert_eq!(text_of(&rt, k), want, "{lang:?} {e:?}");
+                        assert!(!at.text_cut, "{k} cortado: {want}");
+                        assert!(
+                            at.rect[0] + at.rect[2] <= side[0] + side[2] + 0.5,
+                            "{k} dentro da barra lateral"
+                        );
+                    }
+                    assert!(
+                        text_of(&rt, "host-detail").contains(&repo.to_string()),
+                        "diz qual repositório"
+                    );
+                    let can_retry = !matches!(e, HostError::NotFound | HostError::Renamed { .. });
+                    assert_eq!(rt.find("host-retry").is_some(), can_retry, "{e:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn with_one_of_two_repositories_failing_the_line_says_how_many_were_read() {
+        let site: ibid_core::host::RepoRef = crate::sample::REPO.parse().unwrap();
+        let rt = with_host(HostHealth::Failed {
+            failed: vec![(site, HostError::Offline)],
+            of: 2,
+            last: Some(at("2026-12-18T17:18:00Z")),
+        });
+        assert_eq!(text_of(&rt, "host-status"), "1 de 2 repositórios lidos");
+        assert_eq!(
+            text_of(&rt, "host-detail"),
+            format!(
+                "Não foi possível ler {}: o GitHub não respondeu. Confira a internet e tente de novo.",
+                crate::sample::REPO
+            )
+        );
+        assert!(rt.find("host-retry").is_some());
+        // Um que só muda ligando outro e um que pode dar na próxima: "Tentar" vale pelo segundo.
+        let api: ibid_core::host::RepoRef = "cooperativa-sul/api".parse().unwrap();
+        let site: ibid_core::host::RepoRef = crate::sample::REPO.parse().unwrap();
+        let rt = with_host(HostHealth::Failed {
+            failed: vec![(api, HostError::NotFound), (site, HostError::Offline)],
+            of: 3,
+            last: None,
+        });
+        assert_eq!(text_of(&rt, "host-status"), "1 de 3 repositórios lidos");
+        assert!(rt.find("host-retry").is_some());
+    }
+
+    #[test]
+    fn a_reading_the_ibid_could_not_finish_says_so_and_offers_try() {
+        let rt = with_host(HostHealth::NotRead);
+        assert_eq!(text_of(&rt, "host-status"), "Issues e PRs não lidos");
+        assert_eq!(
+            text_of(&rt, "host-detail"),
+            "Um erro do ibid interrompeu a leitura. Tente de novo."
+        );
+        assert!(rt.find("host-retry").is_some());
+    }
+
+    #[test]
+    fn a_reading_older_than_a_day_shows_its_date() {
+        let rt = with_host(HostHealth::Read {
+            at: at("2026-12-17T13:00:00Z"),
+        });
+        assert_eq!(text_of(&rt, "host-status"), "Issues e PRs lidos em 17/12");
     }
 
     #[test]
     fn without_gh_or_a_linked_repository_the_status_line_is_empty() {
-        for h in [HostHealth::NoGh, HostHealth::NeverRead] {
+        for h in [HostHealth::NotYet, HostHealth::NoGh, HostHealth::NoRepos] {
             let rt = with_host(h);
             assert!(rt.find("host-status").is_none());
             assert!(rt.find("sidebar-status").is_some());
@@ -338,10 +497,7 @@ mod tests {
     fn try_asks_one_reading_and_is_off_until_it_ends() {
         let (worker, inbox) = crate::worker::Worker::idle();
         let mut chat = board_01().chat();
-        chat.host = HostHealth::Failed {
-            why: HostError::Timeout,
-            last: None,
-        };
+        chat.host = crate::sample::failed_read(HostError::Timeout, None);
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
             // O primeiro quadro já leu; o próximo pedido é daqui a 15 minutos.
@@ -378,10 +534,7 @@ mod tests {
     fn after_a_failed_reading_try_works_again() {
         let (worker, inbox) = crate::worker::Worker::idle();
         let mut chat = board_01().chat();
-        chat.host = HostHealth::Failed {
-            why: HostError::Timeout,
-            last: None,
-        };
+        chat.host = crate::sample::failed_read(HostError::Timeout, None);
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
             host_at: Some(1.0e9),
@@ -400,10 +553,7 @@ mod tests {
             crate::events::apply(
                 s,
                 tx,
-                crate::worker::Event::Host(HostHealth::Failed {
-                    why: HostError::Timeout,
-                    last: None,
-                }),
+                crate::worker::Event::Host(crate::sample::failed_read(HostError::Timeout, None)),
             )
         });
         rt.frame(0.016);

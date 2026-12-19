@@ -79,15 +79,14 @@ impl Health {
 /// A thread de ler o GitHub: um pedido de cada vez; os que chegam durante uma leitura viram um
 /// só. Nunca escreve no GitHub (`read_host` só lê).
 pub(super) fn reader<D: Backend>(deps: &D, report: &Report, inbox: Receiver<(Seq, Job)>) {
-    let mut last = HostHealth::default();
     while inbox.recv().is_ok() {
         while inbox.try_recv().is_ok() {}
         let read = catch_unwind(AssertUnwindSafe(|| read_once(deps, report)));
-        // Sem resposta do banco (ou um erro do ibid): a leitura não aconteceu, fica o estado de antes.
-        if let Ok(Ok(now)) = read {
-            last = now;
-        }
-        report(Event::Host(last.clone()));
+        // Sem resposta do banco, ou um erro do ibid: a linha diz que não leu (nunca fica vazia).
+        report(Event::Host(match read {
+            Ok(Ok(now)) => now,
+            Ok(Err(_)) | Err(_) => HostHealth::NotRead,
+        }));
     }
 }
 
@@ -98,7 +97,7 @@ fn read_once<D: Backend>(deps: &D, report: &Report) -> Result<HostHealth, StoreE
         return Ok(HostHealth::NoGh);
     };
     if block_on(store.linked_repos())?.is_empty() {
-        return Ok(HostHealth::NeverRead);
+        return Ok(HostHealth::NoRepos);
     }
     report(Event::Host(HostHealth::Reading));
     let done = block_on(read_host(store, &host, clock, None))?;
@@ -106,23 +105,23 @@ fn read_once<D: Backend>(deps: &D, report: &Report) -> Result<HostHealth, StoreE
     if !stale_now.is_empty() {
         report(Event::Stale(stale_now));
     }
-    let Some((_, why)) = done.failed.first() else {
+    if done.failed.is_empty() {
         return Ok(HostHealth::Read { at: clock.now() });
-    };
-    // Os repositórios que falharam têm o cache da última leitura deles: a mais antiga vale.
-    let mut last = Vec::new();
-    for (repo, _) in &done.failed {
-        last.push(block_on(store.last_read(repo))?);
     }
-    let last = last
-        .into_iter()
-        .try_fold(None, |acc: Option<chrono::DateTime<chrono::Utc>>, l| {
-            l.map(|l| Some(acc.map_or(l, |a| a.min(l))))
-        })
-        .flatten();
+    // Os repositórios que falharam têm o cache da última leitura deles: a mais antiga vale, e
+    // um nunca lido deixa sem data.
+    let mut last = Some(None);
+    for (repo, _) in &done.failed {
+        let l = block_on(store.last_read(repo))?;
+        last = match (last, l) {
+            (Some(acc), Some(l)) => Some(Some(acc.map_or(l, |a: DateTime<Utc>| a.min(l)))),
+            _ => None,
+        };
+    }
     Ok(HostHealth::Failed {
-        why: why.clone(),
-        last,
+        of: done.read.len() + done.failed.len(),
+        failed: done.failed,
+        last: last.flatten(),
     })
 }
 
@@ -236,7 +235,7 @@ mod tests {
     fn without_a_linked_repository_reading_calls_nothing_and_without_gh_it_says_so() {
         let (worker, events, host) = with_host(store(), FakeHost::new(), AT);
         worker.send(Job::ReadHost).unwrap();
-        assert_eq!(read_result(&events), HostHealth::NeverRead);
+        assert_eq!(read_result(&events), HostHealth::NoRepos);
         assert!(host.fake.calls().is_empty(), "{:?}", host.fake.calls());
 
         let backend = TestBackend::new(store(), FixedClock::at(AT), None);
@@ -278,11 +277,98 @@ mod tests {
         worker.send(Job::ReadHost).unwrap();
         assert_eq!(
             read_result(&events),
+            crate::sample::failed_read(HostError::Offline, Some(AT.parse().unwrap()))
+        );
+    }
+
+    #[test]
+    fn with_one_of_two_repositories_failing_it_says_which_and_keeps_its_last_reading() {
+        let store = store();
+        linked(&store);
+        let clock = FixedClock::at(AT);
+        let api: ibid_core::host::RepoRef = "cooperativa-sul/api-de-notas".parse().unwrap();
+        let project = block_on(
+            store.entity_by_name(ibid_core::model::EntityKind::Project, crate::sample::SITE),
+        )
+        .unwrap()
+        .unwrap()
+        .id;
+        block_on(ibid_core::usecases::link_repo(
+            &*store, &clock, project, &api,
+        ))
+        .unwrap();
+        let (worker, events, _) = with_host(store.clone(), FakeHost::new(), AT);
+        worker.send(Job::ReadHost).unwrap();
+        assert!(matches!(read_result(&events), HostHealth::Read { .. }));
+        worker.close();
+        let failing = FakeHost::new().failing(api.clone(), HostError::RateLimited);
+        let (worker, events, _) = with_host(store.clone(), failing, "2026-12-18T14:20:00Z");
+        worker.send(Job::ReadHost).unwrap();
+        assert_eq!(
+            read_result(&events),
             HostHealth::Failed {
-                why: HostError::Offline,
-                last: Some(AT.parse().unwrap())
+                failed: vec![(api.clone(), HostError::RateLimited)],
+                of: 2,
+                last: Some(AT.parse().unwrap()),
             }
         );
+        worker.close();
+        // Um terceiro, nunca lido, também falha: a última leitura dos que falharam não existe.
+        let app: ibid_core::host::RepoRef = "cooperativa-sul/app".parse().unwrap();
+        block_on(ibid_core::usecases::link_repo(
+            &*store, &clock, project, &app,
+        ))
+        .unwrap();
+        let failing = FakeHost::new()
+            .failing(api.clone(), HostError::RateLimited)
+            .failing(app.clone(), HostError::Offline);
+        let (worker, events, _) = with_host(store.clone(), failing, "2026-12-18T14:40:00Z");
+        worker.send(Job::ReadHost).unwrap();
+        assert_eq!(
+            read_result(&events),
+            HostHealth::Failed {
+                failed: vec![
+                    (api.clone(), HostError::RateLimited),
+                    (app.clone(), HostError::Offline)
+                ],
+                of: 3,
+                last: None,
+            }
+        );
+        worker.close();
+        // O app é lido às 15h; depois os dois falham: vale a leitura mais antiga, a da api.
+        let failing = FakeHost::new().failing(api.clone(), HostError::RateLimited);
+        let (worker, events, _) = with_host(store.clone(), failing, "2026-12-18T15:00:00Z");
+        worker.send(Job::ReadHost).unwrap();
+        read_result(&events);
+        worker.close();
+        let failing = FakeHost::new()
+            .failing(api.clone(), HostError::RateLimited)
+            .failing(app.clone(), HostError::Offline);
+        let (worker, events, _) = with_host(store, failing, "2026-12-18T15:20:00Z");
+        worker.send(Job::ReadHost).unwrap();
+        assert_eq!(
+            read_result(&events),
+            HostHealth::Failed {
+                failed: vec![(api, HostError::RateLimited), (app, HostError::Offline)],
+                of: 3,
+                last: Some(AT.parse().unwrap()),
+            }
+        );
+    }
+
+    #[test]
+    fn a_reading_that_breaks_is_reported_as_not_read() {
+        let store = store();
+        linked(&store);
+        let mut host = TestHost::new(FakeHost::new());
+        host.broken = true;
+        let mut backend = TestBackend::new(store, FixedClock::at(AT), None);
+        backend.host = Some(host);
+        let (tx, events) = channel();
+        let (worker, events) = spawned(backend, tx, events);
+        worker.send(Job::ReadHost).unwrap();
+        assert_eq!(read_result(&events), HostHealth::NotRead);
     }
 
     #[test]

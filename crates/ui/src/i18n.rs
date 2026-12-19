@@ -2,7 +2,7 @@
 //! crate escreve texto para a pessoa.
 
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
-use ibid_core::host::{HostItem, HostItemKind, HostState};
+use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::image::ImageError;
 use ibid_core::model::{ClaimKind, StructureFailure};
 use ibid_core::ports::HostError;
@@ -620,69 +620,141 @@ impl T {
         }
     }
 
-    /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
-    /// O que deu errado ao ler o GitHub, como uma oração que começa em minúscula: toda frase
-    /// sobre um `HostError` vem daqui. Para o GitHub, só "ler": nada sugere que o ibid escreve lá.
-    pub fn host_error(&self, e: &HostError) -> String {
-        let plain = match (self.0, e) {
-            (_, HostError::Renamed { now }) => {
-                return match self.0 {
-                    Lang::Pt => format!("um repositório ligado mudou de nome para {now}"),
-                    Lang::En => format!("a linked repository was renamed to {now}"),
-                };
+    /// O que deu errado ao ler `repos` ("dono/nome", ou vários já juntados) e o que fazer, numa
+    /// frase inteira, como a CLI diz: toda frase sobre um `HostError` vem daqui. Para o GitHub,
+    /// só "ler": nada sugere que o ibid escreve lá.
+    pub fn host_sentence(&self, repos: &str, e: &HostError) -> String {
+        const RETRY_PT: &str = "Tente de novo; se continuar, rode `gh auth status`.";
+        const RETRY_EN: &str = "Try again; if it keeps happening, run `gh auth status`.";
+        let why = match (self.0, e) {
+            (Lang::Pt, HostError::Unavailable) => {
+                "o gh está sem login. Rode `gh auth login` e tente de novo.".to_owned()
             }
-            (Lang::Pt, HostError::Unavailable) => "o gh está sem login",
-            (Lang::Pt, HostError::CannotRun) => "o gh não pôde ser rodado",
-            (Lang::En, HostError::CannotRun) => "gh could not be run",
-            (Lang::Pt, HostError::NotFound) => "um repositório ligado não foi encontrado",
-            (Lang::Pt, HostError::Timeout) => "o GitHub demorou demais para responder",
-            (Lang::Pt, HostError::Offline) => "o GitHub não respondeu",
-            (Lang::Pt, HostError::RateLimited) => "o GitHub limitou as leituras por enquanto",
-            (Lang::Pt, HostError::BadResponse) => "a resposta do gh não pôde ser lida",
-            (Lang::Pt, HostError::Failed(_)) => "o gh terminou com erro",
-            (Lang::En, HostError::Unavailable) => "gh is not logged in",
-            (Lang::En, HostError::NotFound) => "a linked repository was not found",
-            (Lang::En, HostError::Timeout) => "GitHub took too long to answer",
-            (Lang::En, HostError::Offline) => "GitHub did not respond",
-            (Lang::En, HostError::RateLimited) => "GitHub is limiting reads for now",
-            (Lang::En, HostError::BadResponse) => "the answer from gh could not be read",
-            (Lang::En, HostError::Failed(_)) => "gh ended with an error",
+            (Lang::Pt, HostError::CannotRun) => {
+                "o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`.".to_owned()
+            }
+            (Lang::Pt, HostError::NotFound) => "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo.".to_owned(),
+            (Lang::Pt, HostError::Timeout) => {
+                "o gh demorou demais para responder. Tente de novo daqui a pouco.".to_owned()
+            }
+            (Lang::Pt, HostError::Offline) => {
+                "o GitHub não respondeu. Confira a internet e tente de novo.".to_owned()
+            }
+            (Lang::Pt, HostError::RateLimited) => {
+                "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde."
+                    .to_owned()
+            }
+            (Lang::Pt, HostError::Renamed { now }) => format!(
+                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink <projeto> {repos}` e ligue o novo com `ibid github link <projeto> {now}`."
+            ),
+            (Lang::Pt, HostError::BadResponse) => "a resposta do gh não pôde ser lida. Tente de novo; se continuar, confira a versão com `gh --version`.".to_owned(),
+            (Lang::Pt, HostError::Failed(t)) if t.trim().is_empty() => {
+                format!("o gh terminou com erro sem dizer o motivo. {RETRY_PT}")
+            }
+            (Lang::Pt, HostError::Failed(t)) => {
+                format!("o gh terminou com erro (Detalhe do gh: {t}). {RETRY_PT}")
+            }
+            (Lang::En, HostError::Unavailable) => {
+                "gh is not logged in. Run `gh auth login` and try again.".to_owned()
+            }
+            (Lang::En, HostError::CannotRun) => {
+                "gh was found but could not be run. Check the installation with `gh --version`.".to_owned()
+            }
+            (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access. If it was renamed on GitHub, unlink the old name and link the new one.".to_owned(),
+            (Lang::En, HostError::Timeout) => {
+                "gh took too long to answer. Try again in a moment.".to_owned()
+            }
+            (Lang::En, HostError::Offline) => {
+                "GitHub did not respond. Check the internet connection and try again.".to_owned()
+            }
+            (Lang::En, HostError::RateLimited) => {
+                "GitHub is limiting reads for now. Try again later.".to_owned()
+            }
+            (Lang::En, HostError::Renamed { now }) => format!(
+                "GitHub answered with another repository ({now}): it was probably renamed. Unlink the old name with `ibid github unlink <project> {repos}` and link the new one with `ibid github link <project> {now}`."
+            ),
+            (Lang::En, HostError::BadResponse) => "the answer from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
+            (Lang::En, HostError::Failed(t)) if t.trim().is_empty() => {
+                format!("gh ended with an error and gave no reason. {RETRY_EN}")
+            }
+            (Lang::En, HostError::Failed(t)) => {
+                format!("gh ended with an error (gh's detail: {t}). {RETRY_EN}")
+            }
         };
-        plain.into()
-    }
-
-    /// A linha de estado depois de uma leitura que não deu: "O GitHub não respondeu".
-    pub fn host_failed(&self, e: &HostError) -> String {
-        let clause = self.host_error(e);
-        let mut c = clause.chars();
-        c.next()
-            .map(|f| f.to_uppercase().chain(c).collect())
-            .unwrap_or_default()
-    }
-
-    /// "Issues e PRs lidos há 2 min".
-    pub fn host_read_ago(&self, minutes: i64) -> String {
-        match (self.0, minutes) {
-            (Lang::Pt, ..1) => "Issues e PRs lidos agora".into(),
-            (Lang::Pt, ..60) => format!("Issues e PRs lidos há {minutes} min"),
-            (Lang::Pt, _) => format!("Issues e PRs lidos há {} h", minutes / 60),
-            (Lang::En, ..1) => "Issues and PRs read just now".into(),
-            (Lang::En, ..60) => format!("Issues and PRs read {minutes} min ago"),
-            (Lang::En, _) => format!("Issues and PRs read {} h ago", minutes / 60),
+        match self.0 {
+            Lang::Pt => format!("Não foi possível ler {repos}: {why}"),
+            Lang::En => format!("Could not read {repos}: {why}"),
         }
     }
 
-    /// A nota da lista de `#` quando a última leitura não deu. `when`: "às 14h18" ou "em 17/12"
-    /// (de `read_at`), ou nenhuma leitura ainda.
-    pub fn host_note(&self, e: &HostError, when: Option<String>) -> String {
-        let why = self.host_error(e);
-        match (self.0, when) {
-            (Lang::Pt, Some(w)) => {
-                format!("Issues e PRs indisponíveis: {why}. Lidos pela última vez {w}.")
+    /// As frases dos repositórios que não deram: uma por motivo, na ordem da leitura, com os
+    /// repositórios daquele motivo juntos.
+    pub fn host_sentences(&self, failed: &[(RepoRef, HostError)]) -> String {
+        let mut groups: Vec<(&HostError, Vec<String>)> = Vec::new();
+        for (repo, e) in failed {
+            match groups.iter_mut().find(|(g, _)| *g == e) {
+                Some((_, repos)) => repos.push(repo.to_string()),
+                None => groups.push((e, vec![repo.to_string()])),
             }
-            (Lang::Pt, None) => format!("Issues e PRs indisponíveis: {why}."),
-            (Lang::En, Some(w)) => format!("Issues and PRs unavailable: {why}. Last read {w}."),
-            (Lang::En, None) => format!("Issues and PRs unavailable: {why}."),
+        }
+        let and = match self.0 {
+            Lang::Pt => " e ",
+            Lang::En => " and ",
+        };
+        groups
+            .into_iter()
+            .map(|(e, mut repos)| {
+                let last = repos.pop().unwrap_or_default();
+                let joined = if repos.is_empty() {
+                    last
+                } else {
+                    format!("{}{and}{last}", repos.join(", "))
+                };
+                self.host_sentence(&joined, e)
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// O rótulo curto da linha de estado, que sempre cabe na barra lateral: quantos foram lidos,
+    /// se algum foi; "O GitHub não respondeu" para rede e demora; senão "Issues e PRs não lidos".
+    pub fn host_label(&self, failed: &[(RepoRef, HostError)], of: usize) -> String {
+        let read = of.saturating_sub(failed.len());
+        let quiet = failed
+            .iter()
+            .all(|(_, e)| matches!(e, HostError::Offline | HostError::Timeout));
+        match (self.0, read) {
+            (Lang::Pt, 1..) => format!("{read} de {of} repositórios lidos"),
+            (Lang::En, 1..) => format!("{read} of {of} repositories read"),
+            (Lang::Pt, 0) if quiet => "O GitHub não respondeu".into(),
+            (Lang::En, 0) if quiet => "GitHub did not respond".into(),
+            (Lang::Pt, 0) => "Issues e PRs não lidos".into(),
+            (Lang::En, 0) => "Issues and PRs not read".into(),
+        }
+    }
+
+    /// "Issues e PRs lidos há 2 min"; de um dia para trás, a data (`on`): "lidos em 17/12".
+    pub fn host_read(&self, minutes: i64, on: &str) -> String {
+        match (self.0, minutes) {
+            (Lang::Pt, ..1) => "Issues e PRs lidos agora".into(),
+            (Lang::Pt, ..60) => format!("Issues e PRs lidos há {minutes} min"),
+            (Lang::Pt, ..1440) => format!("Issues e PRs lidos há {} h", minutes / 60),
+            (Lang::Pt, _) => format!("Issues e PRs lidos em {on}"),
+            (Lang::En, ..1) => "Issues and PRs read just now".into(),
+            (Lang::En, ..60) => format!("Issues and PRs read {minutes} min ago"),
+            (Lang::En, ..1440) => format!("Issues and PRs read {} h ago", minutes / 60),
+            (Lang::En, _) => format!("Issues and PRs read on {on}"),
+        }
+    }
+
+    /// A nota da lista de `#` quando a última leitura não deu: as frases inteiras e, se houve,
+    /// a última leitura (`when`, de `read_at`).
+    pub fn host_note(&self, failed: &[(RepoRef, HostError)], when: Option<String>) -> String {
+        let why = self.host_sentences(failed);
+        match (self.0, when) {
+            (Lang::Pt, Some(w)) => format!("{why} Lidos pela última vez {w}."),
+            (Lang::En, Some(w)) => format!("{why} Last read {w}."),
+            (_, None) => why,
         }
     }
 
@@ -784,6 +856,7 @@ impl T {
         }
     }
 
+    /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
     pub fn folder_not_opened(&self, dir: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Não foi possível abrir a pasta. Ela fica em {dir}"),
@@ -920,6 +993,10 @@ strings! {
     // GitHub (o ibid só lê) e as faixas do app inteiro
     host_reading: "Lendo issues e PRs do GitHub", "Reading GitHub issues and PRs";
     host_try: "Tentar", "Try";
+    host_not_read: "Issues e PRs não lidos", "Issues and PRs not read";
+    host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error stopped the reading. Try again.";
+    no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
+    no_repos_items: "Sem issues e PRs: nenhum repositório ligado a um projeto.", "No issues or PRs: no repository is linked to a project.";
     banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are kept, not organized.";
     configure_hint: "Para configurar, rode no terminal:", "To set one up, run in a terminal:";
     configure_command: "ibid config provider claude", "ibid config provider claude";
@@ -1375,22 +1452,28 @@ mod tests {
             HostItemKind::Issue,
             "Formulário de adesão",
         );
+        let repo: RepoRef = "cooperativa-sul/site".parse().unwrap();
         for lang in [Lang::Pt, Lang::En] {
             let tr = T(lang);
             let mut all: Vec<String> = errors
                 .iter()
                 .flat_map(|e| {
+                    let failed = [(repo.clone(), e.clone())];
                     [
-                        tr.host_error(e),
-                        tr.host_failed(e),
-                        tr.host_note(e, Some("às 14h18".into())),
+                        tr.host_sentences(&failed),
+                        tr.host_label(&failed, 1),
+                        tr.host_note(&failed, Some("às 14h18".into())),
                     ]
                 })
                 .collect();
-            all.extend([0, 2, 90].map(|m| tr.host_read_ago(m)));
+            all.extend([0, 2, 90, 2000].map(|m| tr.host_read(m, "17/12")));
             all.extend([
                 tr.host_reading().into(),
                 tr.host_try().into(),
+                tr.host_not_read().into(),
+                tr.host_broke().into(),
+                tr.no_gh_items().into(),
+                tr.no_repos_items().into(),
                 tr.stale_tag(&item, 2),
             ]);
             for text in &all {
@@ -1400,14 +1483,36 @@ mod tests {
             }
         }
         let tr = T(Lang::Pt);
+        let offline = [(repo.clone(), HostError::Offline)];
+        assert_eq!(tr.host_label(&offline, 1), "O GitHub não respondeu");
+        assert_eq!(tr.host_read(2, "17/12"), "Issues e PRs lidos há 2 min");
         assert_eq!(
-            tr.host_failed(&HostError::Offline),
-            "O GitHub não respondeu"
+            tr.host_read(25 * 60, "17/12"),
+            "Issues e PRs lidos em 17/12"
         );
-        assert_eq!(tr.host_read_ago(2), "Issues e PRs lidos há 2 min");
         assert_eq!(
-            tr.host_note(&HostError::Offline, Some("às 14h18".into())),
-            "Issues e PRs indisponíveis: o GitHub não respondeu. Lidos pela última vez às 14h18."
+            tr.host_note(&offline, Some("às 14h18".into())),
+            "Não foi possível ler cooperativa-sul/site: o GitHub não respondeu. Confira a internet e tente de novo. Lidos pela última vez às 14h18."
+        );
+        assert_eq!(
+            tr.host_sentences(&[(repo.clone(), HostError::CannotRun)]),
+            "Não foi possível ler cooperativa-sul/site: o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
+        );
+        let other: RepoRef = "cooperativa-sul/api".parse().unwrap();
+        let third: RepoRef = "cooperativa-sul/app".parse().unwrap();
+        let mixed = [
+            (repo.clone(), HostError::Offline),
+            (other.clone(), HostError::Unavailable),
+            (third, HostError::Offline),
+        ];
+        assert_eq!(
+            tr.host_sentences(&mixed),
+            "Não foi possível ler cooperativa-sul/site e cooperativa-sul/app: o GitHub não respondeu. Confira a internet e tente de novo. Não foi possível ler cooperativa-sul/api: o gh está sem login. Rode `gh auth login` e tente de novo."
+        );
+        assert_eq!(tr.host_label(&mixed, 3), "Issues e PRs não lidos");
+        assert_eq!(
+            tr.host_label(&[(other, HostError::RateLimited)], 3),
+            "2 de 3 repositórios lidos"
         );
         assert_eq!(
             tr.stale_tag(&item, 2),
