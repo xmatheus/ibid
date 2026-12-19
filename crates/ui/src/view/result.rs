@@ -277,7 +277,7 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
             .child(link(t, &k("open"), tr.open_new().into()).on_press(
                 move |s: &mut State, tx: &mut Tx| {
                     with_chat(s, |c| c.expanded.insert(msg));
-                    tx.keep_on_screen(format!("msg-{}", msg.0));
+                    tx.scroll_into_view(format!("msg-{}", msg.0));
                 },
             ));
     }

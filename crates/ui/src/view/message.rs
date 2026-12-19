@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use ibid_core::card::Card;
 use ibid_core::model::MessageState;
-use ibid_core::tags::{TagKind, tag_spans};
+use ibid_core::tags::{TagKind, tag_name, tag_spans};
 use rune::{El, col, row, text};
 
 use super::parts::{Tag, button_sm_disabled, chip, link, spinner, tag};
@@ -20,17 +20,31 @@ const CLAMP_CHARS: usize = CLAMP_OVER * 80;
 /// `.msg .text.is-clamped { max-height: 72px }`: três linhas de 24.
 const CLAMP_LINES: usize = 3;
 
-/// Onde desenhar as marcações (`#projeto`, `@pessoa`, `dono/repo#12`), como o core as lê.
-/// `#14` sozinho fica como texto: depende do projeto. Sobrepostas, vale a primeira.
-pub(crate) fn chips(text: &str) -> Vec<Range<usize>> {
+/// O texto como aparece, com as marcações (`#projeto`, `@pessoa`, `dono/repo#12`) que o core lê
+/// e onde desenhar cada uma. Um nome entre aspas (`#"água viva"`) aparece sem elas. `#14`
+/// sozinho fica como texto: depende do projeto. Sobrepostas, vale a primeira.
+pub(crate) fn chips(text: &str) -> (String, Vec<Range<usize>>) {
+    let mut shown = String::with_capacity(text.len());
     let mut out: Vec<Range<usize>> = Vec::new();
+    let mut from = 0;
     for (r, kind) in tag_spans(text) {
-        let after_last = out.last().is_none_or(|l| r.start >= l.end);
-        if kind != TagKind::BareItem && after_last {
-            out.push(r);
+        if kind == TagKind::BareItem || r.start < from {
+            continue;
         }
+        shown.push_str(&text[from..r.start]);
+        let start = shown.len();
+        let tag = &text[r.clone()];
+        if matches!(kind, TagKind::Project | TagKind::Person) {
+            shown.push_str(&tag[..1]);
+            shown.push_str(tag_name(tag));
+        } else {
+            shown.push_str(tag);
+        }
+        out.push(start..shown.len());
+        from = r.end;
     }
-    out
+    shown.push_str(&text[from..]);
+    (shown, out)
 }
 
 pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
@@ -54,7 +68,8 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     } else {
         full.clone()
     };
-    let pills: Vec<_> = chips(&shown).into_iter().map(|r| (r, chip(t))).collect();
+    let (shown, ranges) = chips(&shown);
+    let pills: Vec<_> = ranges.into_iter().map(|r| (r, chip(t))).collect();
     let mut message = text(shown)
         .key(k("text"))
         .font(type_::BODY)
@@ -165,8 +180,9 @@ pub(crate) fn with_chat<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) -> Opt
 mod tests {
     use super::chips;
 
-    fn shown(text: &str) -> Vec<&str> {
-        chips(text).into_iter().map(|r| &text[r]).collect()
+    fn shown(text: &str) -> Vec<String> {
+        let (shown, ranges) = chips(text);
+        ranges.into_iter().map(|r| shown[r].to_owned()).collect()
     }
 
     #[test]
@@ -199,5 +215,26 @@ mod tests {
         assert_eq!(shown("fim de frase #notas."), ["#notas"]);
         // Duas marcações que se sobrepõem: fica a primeira.
         assert_eq!(shown("#a/b#12"), ["#a"]);
+    }
+
+    #[test]
+    fn a_quoted_name_is_one_chip_shown_without_the_quotes() {
+        let text =
+            r#"reunião do #"água viva" com @"Maria Fernanda de Albuquerque Santos" e #notas"#;
+        assert_eq!(
+            shown(text),
+            [
+                "#água viva",
+                "@Maria Fernanda de Albuquerque Santos",
+                "#notas"
+            ]
+        );
+        assert_eq!(
+            chips(text).0,
+            "reunião do #água viva com @Maria Fernanda de Albuquerque Santos e #notas"
+        );
+        // Sem a aspa que fecha, nada vira marcação e o texto fica como foi escrito.
+        assert_eq!(chips(r#"#"água viva"#).0, r#"#"água viva"#);
+        assert!(shown(r#"#"água viva"#).is_empty());
     }
 }

@@ -390,6 +390,81 @@ mod tests {
     }
 
     #[test]
+    fn see_the_new_one_scrolls_to_it_when_it_is_off_screen() {
+        let notes = Notes::new();
+        notes.project("notas");
+        let ok = |items: &[crate::sample::Item], rel: &[(&str, usize, &str)]| {
+            Some(Ok(reply(items, rel, None)))
+        };
+        let old = notes.note(
+            "banco vai ser postgres #notas",
+            ok(&[item("decision", "Banco: Postgres", &["notas"])], &[]),
+        );
+        for i in 0..20 {
+            // Organizadas sem itens: uma nota esperando tomaria a resposta da seguinte.
+            notes.note(&format!("nota {i}: a migração não é só ação"), ok(&[], &[]));
+        }
+        let new = notes.note(
+            "mudamos pra sqlite #notas",
+            ok(
+                &[item("decision", "Banco: SQLite", &["notas"])],
+                &[("supersedes", 0, "k1")],
+            ),
+        );
+        for i in 20..40 {
+            notes.note(&format!("nota {i}: água viva"), ok(&[], &[]));
+        }
+        let mut rt = chat_rt(notes.chat());
+        rt.update(|_, tx| tx.scroll_to_instant("stream", 0.0, 0.0));
+        rt.frame(0.016);
+        rt.frame(0.016);
+        let stream = rt.presented("stream").unwrap().0;
+        let on_screen = |rt: &rune::Runtime<crate::state::State>, k: &str| {
+            rt.presented(k)
+                .is_some_and(|(r, ..)| r[1] + r[3] > stream[1] && r[1] < stream[1] + stream[3])
+        };
+        assert!(on_screen(&rt, &key("open", old)), "a antiga à vista");
+        assert!(!on_screen(&rt, &key("msg", new)), "a nova fora da tela");
+        // `rt.click` mira onde a peça estava antes de rolar: aperta onde ela está desenhada.
+        let [x, y, w, h] = rt.presented(&key("open", old)).unwrap().0;
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        for _ in 0..60 {
+            rt.frame(0.05);
+        }
+        assert!(
+            chat_of(&rt).expanded.contains(&new),
+            "o clique abriu a nova"
+        );
+        assert!(
+            on_screen(&rt, &key("msg", new)),
+            "a nova à vista depois do clique"
+        );
+    }
+
+    #[test]
+    fn an_old_card_opened_shows_superseded_and_undone_tags() {
+        let notes = crate::sample::sheet_07();
+        let opened = || {
+            let mut chat = notes.chat();
+            let old = id_of(&chat, "banco vai ser postgres #notas");
+            chat.expanded.insert(old);
+            (chat, old)
+        };
+        let (chat, old) = opened();
+        let rt = chat_rt(chat);
+        let part = |p: &str| format!("{}-0", key(p, old));
+        assert_eq!(text_of(&rt, &part("state")), "Substituída em 18/12");
+
+        // O core tira do cartão os itens desfeitos; se um chegar, leva a etiqueta quieta.
+        let (mut chat, _) = opened();
+        let card = chat.cards.iter_mut().find(|c| c.message.id == old).unwrap();
+        card.lines[0].standing = ibid_core::state::Standing::Retracted;
+        let rt = chat_rt(chat);
+        assert_eq!(text_of(&rt, &part("state")), "Desfeita");
+    }
+
+    #[test]
     fn an_old_card_opened_shows_items_that_no_longer_hold_with_their_quiet_tag() {
         let notes = Notes::new();
         notes.project("api");
