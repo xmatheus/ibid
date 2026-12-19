@@ -761,7 +761,7 @@ mod tests {
         pub(super) events: Receiver<Event>,
         model: Sender<Reply>,
         pub(super) calls: Arc<std::sync::atomic::AtomicUsize>,
-        store: Arc<MemStore>,
+        pub(super) store: Arc<MemStore>,
         /// O relógio do trabalhador: o teste anda com ele.
         pub(super) clock: Arc<FixedClock>,
     }

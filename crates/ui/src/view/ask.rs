@@ -281,6 +281,22 @@ mod tests {
     }
 
     #[test]
+    fn under_a_banner_the_open_question_stays_answerable_and_never_queued() {
+        let (notes, id) = asking();
+        let mut chat = notes.chat();
+        chat.health = crate::health::ProviderHealth::Offline {
+            since: chrono::DateTime::parse_from_rfc3339("2026-12-18T17:20:00Z")
+                .unwrap()
+                .to_utc(),
+        };
+        let rt = crate::testing::chat_rt(chat);
+        assert!(rt.find("banner").is_some());
+        assert!(text_of(&rt, &key("question", id)).ends_with("Em notas ela continua?"));
+        assert!(!el(&rt, &format!("{}-0", key("option", id))).disabled);
+        assert!(rt.find(&key("queued", id)).is_none());
+    }
+
+    #[test]
     fn the_question_card_shows_the_question_each_option_the_text_link_and_dismiss() {
         let (notes, id) = asking();
         let rt = crate::testing::chat_rt(notes.chat());

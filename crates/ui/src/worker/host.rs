@@ -606,6 +606,47 @@ mod tests {
     }
 
     #[test]
+    fn try_now_with_nothing_left_to_try_ends_the_banner_before_it_answers() {
+        let r = rig();
+        r.send("cliente pediu export em csv #api");
+        let id = r.captured().message.id;
+        r.started();
+        r.answer(Reply::Err(StructurerError::Offline));
+        r.finished();
+        let mut seen = provider(&r);
+        if seen == ProviderHealth::Ready {
+            seen = provider(&r);
+        }
+        assert!(matches!(seen, ProviderHealth::Offline { .. }));
+        // Organizada por outro caminho (a CLI): não sobra nota parada.
+        block_on(
+            r.store
+                .set_message_state(id, MessageState::Structured, FixedClock::at(AT).now()),
+        )
+        .unwrap();
+        let asked = r.worker.send(Job::RetryNow).unwrap();
+        let order = std::cell::RefCell::new(Vec::new());
+        wait(&r.events, "Done", |e| match e {
+            Event::Provider(p) => {
+                order.borrow_mut().push(format!("{p:?}"));
+                None
+            }
+            Event::Done(s) if s == asked => Some(()),
+            _ => None,
+        });
+        assert_eq!(
+            order.into_inner(),
+            ["Ready"],
+            "pronto antes do fim do pedido"
+        );
+        assert_eq!(
+            r.calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "não chamou de novo"
+        );
+    }
+
+    #[test]
     fn try_now_retries_at_once_without_waiting_for_the_next_probe() {
         let store = store();
         let clock = FixedClock::at(AT);
