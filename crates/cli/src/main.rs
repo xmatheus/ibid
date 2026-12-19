@@ -640,7 +640,20 @@ async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<Orga
             .await
             .map_err(store_err)?
         {
-            StructureOutcome::Nothing => return Ok(done),
+            StructureOutcome::Nothing => {
+                // Outra execução pode ter organizado a nota pedida: mostra o que ficou gravado.
+                let state = s.message_state(target).await.map_err(store_err)?;
+                if matches!(
+                    state,
+                    MessageState::Structured | MessageState::AwaitingAnswer
+                ) {
+                    let head = messages::ORGANIZED.to_owned();
+                    let (lines, empty) = stored_lines(s, &mut names, target, head).await?;
+                    done.target = lines;
+                    done.zero_items = empty;
+                }
+                return Ok(done);
+            }
             StructureOutcome::Stored { message, .. } => {
                 if message == target {
                     let (lines, empty) =

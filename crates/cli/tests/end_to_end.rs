@@ -1229,3 +1229,42 @@ fn a_malformed_response_says_what_was_wrong() {
         r.stderr
     );
 }
+
+#[test]
+fn two_retries_of_the_same_note_at_once_store_one_set_of_items() {
+    let e = Env::new();
+    for round in 0..10 {
+        // Sem arquivo de resposta: a nota fica sem organizar.
+        let _ = std::fs::remove_file(e.fake_path());
+        let o = e.run(&[
+            "note",
+            &format!("banco vai ser postgres, rodada {round} #notas"),
+        ]);
+        assert_eq!(o.code, 0, "{}", o.stderr);
+        let id = id_of(&o.stdout);
+        e.model_says(&POSTGRES.replace("Banco: Postgres", &format!("Banco: Postgres {round}")));
+        // As duas partem juntas, antes de qualquer uma terminar.
+        let spawn = || {
+            e.command(&["retry", &id])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let (a, b) = (spawn(), spawn());
+        let both = [a.wait_with_output().unwrap(), b.wait_with_output().unwrap()];
+        let wanted = format!("Banco: Postgres {round}");
+        for o in &both {
+            let err = String::from_utf8_lossy(&o.stderr);
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            match o.status.code() {
+                // Quem sai com 0 diz o que ficou gravado, mesmo se a outra gravou primeiro.
+                Some(0) => assert!(err.is_empty() && stdout.contains(&wanted), "{stdout}{err}"),
+                Some(1) => assert_eq!(err.trim().lines().count(), 1, "{err}"),
+                c => panic!("código {c:?}: {err}"),
+            }
+        }
+        let all = e.run(&["search", "postgres", "--all"]).stdout;
+        assert_eq!(all.matches(&format!("{wanted} ")).count(), 1, "{all}");
+    }
+}
