@@ -1,6 +1,9 @@
 //! O que a página do projeto, o painel do item e a busca da paleta leem.
 
-use super::{item_lines, redo_plan, sidebar_row, standings, undo_plan};
+use super::{
+    ItemError, conclude_plan, item_lines, reopen_plan, restore_plan, retract_plan, sidebar_row,
+    standings, unreplace_plan,
+};
 use crate::fold::fold;
 use crate::host::{HostState, item_ref_of, stale};
 use crate::ids::{ClaimId, EntityId};
@@ -176,6 +179,9 @@ pub async fn item_page<S: Store + Repos>(
         Standing::Pending(q) => Some(store.question(q).await?),
         _ => None,
     };
+    let in_a_project = entities
+        .iter()
+        .any(|e| e.kind == EntityKind::Project && claim.entities.contains(&e.id));
     let parts = HistoryParts {
         origin: origin.clone(),
         questions: store.questions_of_message(claim.message).await?,
@@ -186,18 +192,24 @@ pub async fn item_page<S: Store + Repos>(
         cited: cites.clone(),
     };
     let mut allowed = Vec::new();
-    // Desfazer e refazer agem na nota inteira: só aparecem se o core aceitaria agora.
+    // Cada ação só aparece se o caso de uso que ela chama aceitaria agora (o instante não muda a
+    // resposta das verificações).
+    let at = claim.created_at;
     for a in actions(&line) {
-        let ok = match a {
-            ItemAction::Undo => undo_plan(store, claim.message, claim.created_at)
-                .await
-                .is_ok(),
-            ItemAction::Redo => redo_plan(store, claim.message, claim.created_at)
-                .await
-                .is_ok(),
-            _ => true,
+        let check = match a {
+            ItemAction::Complete => conclude_plan(store, id, at).await.map(drop),
+            ItemAction::Reopen => reopen_plan(store, id, at).await.map(drop),
+            ItemAction::Unreplace => unreplace_plan(store, id, at).await.map(drop),
+            ItemAction::Undo => retract_plan(store, id, at).await.map(drop),
+            ItemAction::Redo => restore_plan(store, id, at).await.map(drop),
+            // `move_claim` pede um projeto de origem no item (`NotInProject` sem nenhum).
+            ItemAction::Move if in_a_project => Ok(()),
+            ItemAction::Move => Err(ItemError::NotCurrent),
         };
-        if ok {
+        if let Err(ItemError::Store(e)) = check {
+            return Err(e);
+        }
+        if check.is_ok() {
             allowed.push(a);
         }
     }

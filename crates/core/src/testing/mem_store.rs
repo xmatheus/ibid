@@ -464,6 +464,21 @@ impl Store for MemStore {
         Ok(())
     }
 
+    async fn conclude_claim(&self, relation: &Relation) -> Result<(), StoreError> {
+        let mut db = self.db();
+        if !db.claims.iter().any(|c| c.id == relation.to) || db.message(relation.message).is_err() {
+            return Err(StoreError::NotFound);
+        }
+        if relation.kind != RelationKind::Concludes
+            || relation.from != relation.to
+            || db.relations.iter().any(|r| r.id == relation.id)
+        {
+            return Err(StoreError::Conflict);
+        }
+        db.relations.push(relation.clone());
+        Ok(())
+    }
+
     async fn merge_entities(
         &self,
         from: EntityId,

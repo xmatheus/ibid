@@ -61,6 +61,7 @@ mod capture;
 mod delete;
 mod entities;
 mod host_notes;
+mod item;
 mod move_claim;
 mod pages;
 mod palette;
@@ -240,6 +241,9 @@ impl Store for SpyStore {
     }
     async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError> {
         self.inner.supersede_claim(new, relation).await
+    }
+    async fn conclude_claim(&self, relation: &Relation) -> Result<(), StoreError> {
+        self.inner.conclude_claim(relation).await
     }
     async fn merge_entities(
         &self,

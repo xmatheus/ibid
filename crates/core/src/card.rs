@@ -61,6 +61,15 @@ pub struct CardLine {
     pub concluded_by: Option<Claim>,
 }
 
+impl CardLine {
+    /// Concluído à mão: quem o concluiu é ele mesmo.
+    pub fn completed_by_hand(&self) -> bool {
+        self.concluded_by
+            .as_ref()
+            .is_some_and(|c| c.id == self.claim.id)
+    }
+}
+
 /// As linhas que a `Store` devolve para montar um cartão.
 #[derive(Debug, Clone, Default)]
 pub struct CardParts {
@@ -100,7 +109,8 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
         parts
             .relations
             .iter()
-            .filter(|r| r.kind == kind && r.from == c.id)
+            // A conclusão à mão é uma relação do item com ele mesmo: ele não «conclui» a si.
+            .filter(|r| r.kind == kind && r.from == c.id && r.to != c.id)
             .filter_map(|r| parts.targets.iter().find(|t| t.id == r.to).cloned())
             .collect()
     };

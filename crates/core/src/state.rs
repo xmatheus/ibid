@@ -304,6 +304,24 @@ mod tests {
     }
 
     #[test]
+    fn a_task_completed_by_itself_is_concluded_by_itself_once() {
+        let (a, b) = (claim(1), claim(2));
+        let by_hand = rel(RelationKind::Concludes, &a, &a);
+        let cs = [a.clone(), b.clone()];
+        let st = standing(&cs, std::slice::from_ref(&by_hand), &[]);
+        assert_eq!(st[&a.id], Standing::ConcludedBy(a.id));
+        // Substituída também: substituir vence, como com qualquer conclusão.
+        let r = [by_hand.clone(), rel(RelationKind::Supersedes, &b, &a)];
+        assert_eq!(standing(&cs, &r, &[])[&a.id], Standing::SupersededBy(b.id));
+        // Retratada: a relação consigo não conta e o item fica retratado.
+        let x = [retract(RetractionTarget::Claim(a.id), 0)];
+        assert_eq!(
+            standing(&cs, std::slice::from_ref(&by_hand), &x)[&a.id],
+            Standing::Retracted
+        );
+    }
+
+    #[test]
     fn relation_from_unknown_claim_is_inert() {
         let (a, ghost) = (claim(1), claim(2));
         let r = [rel(RelationKind::Supersedes, &ghost, &a)];

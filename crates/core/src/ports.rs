@@ -204,6 +204,10 @@ pub trait Store {
     /// `relation.from != new.id` ou `relation.kind` não é Supersedes. Se uma causa de NotFound
     /// coincide com uma de Conflict, vale NotFound. Erro: nada muda.
     async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError>;
+    /// Conclusão à mão: uma relação `Concludes` do item para ele mesmo. NotFound se o item não
+    /// existe; Conflict se `kind != Concludes`, `from != to` ou o id da relação já existe. Se uma
+    /// causa de NotFound coincide com uma de Conflict, vale NotFound. Só inserção.
+    async fn conclude_claim(&self, relation: &Relation) -> Result<(), StoreError>;
     /// Itens cujo texto tem as palavras da consulta (trechos de letras e dígitos) como prefixo
     /// de alguma palavra, sem caixa e sem acento: `Any` = basta uma, `All` = todas. Do gravado
     /// por último para o primeiro; no máximo `limit`. Consulta sem palavra: vazio.

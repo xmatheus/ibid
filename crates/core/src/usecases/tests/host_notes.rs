@@ -472,6 +472,16 @@ fn stale_notes_come_from_the_cache_and_follow_reopen_undo_and_purge() {
     block_on(redo_message(&store, &clock, second)).unwrap();
     assert_eq!(
         block_on(stale_notes(&store)),
+        Ok(vec![(closed.clone(), vec![second])])
+    );
+    // Concluída à mão: não vale mais, o aviso sai; reaberta, volta.
+    let task = block_on(store.claims_of_message(second)).unwrap().remove(0);
+    block_on(crate::usecases::conclude_item(&store, &clock, task.id)).unwrap();
+    assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "concluída: sai");
+    clock.advance(60);
+    block_on(crate::usecases::reopen_item(&store, &clock, task.id)).unwrap();
+    assert_eq!(
+        block_on(stale_notes(&store)),
         Ok(vec![(closed, vec![second])])
     );
     block_on(store.put_host_items(&[open])).unwrap();

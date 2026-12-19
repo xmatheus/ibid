@@ -31,6 +31,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     entity_and_claim_are_found_by_id(make());
     add_entity_rejects_a_reused_id(make());
     supersede_claim_is_atomic(make());
+    conclude_claim_relates_an_item_to_itself(make());
     resolve_question_uses_the_given_next_state(make());
     resolve_question_validates_before_writing(make());
     follow_up_may_retract_a_relation_of_its_own_batch(make());
@@ -1477,6 +1478,102 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
             s.relations_touching(&[old.id, new.id, again.id]).await,
             Ok(vec![])
         );
+    })
+}
+
+fn conclude_claim_relates_an_item_to_itself<S: Store>(s: S) {
+    block_on(async {
+        let m = msg(&s, "migração da ação", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let task = claim(&s, &m, "fazer a migração", vec![]);
+        let other = Claim {
+            id: ClaimId::new(t("2026-12-18T14:02:01Z")),
+            text: "não é só migração".into(),
+            ..task.clone()
+        };
+        s.commit_batch(&batch(&m, vec![task.clone(), other.clone()]))
+            .await
+            .unwrap();
+        let at = t("2026-12-18T14:10:00Z");
+        let rel = Relation {
+            id: RelationId::new(at),
+            kind: RelationKind::Concludes,
+            from: task.id,
+            to: task.id,
+            message: m.id,
+            created_at: at,
+        };
+        let ghost = ClaimId::new(t("2026-12-18T13:00:00Z"));
+        let nothing = || async {
+            assert_eq!(s.relations_touching(&[task.id, other.id]).await, Ok(vec![]));
+        };
+
+        // Item desconhecido: NotFound, mesmo com causas de Conflict juntas.
+        let unknown = Relation {
+            from: ghost,
+            to: ghost,
+            ..rel.clone()
+        };
+        assert_eq!(s.conclude_claim(&unknown).await, Err(StoreError::NotFound));
+        let unknown_and_wrong = Relation {
+            kind: RelationKind::Supersedes,
+            from: task.id,
+            to: ghost,
+            ..rel.clone()
+        };
+        assert_eq!(
+            s.conclude_claim(&unknown_and_wrong).await,
+            Err(StoreError::NotFound)
+        );
+        nothing().await;
+
+        // Conflict, cada causa sozinha.
+        for kind in [RelationKind::Supersedes, RelationKind::Relates] {
+            let wrong_kind = Relation {
+                kind,
+                ..rel.clone()
+            };
+            assert_eq!(
+                s.conclude_claim(&wrong_kind).await,
+                Err(StoreError::Conflict)
+            );
+        }
+        let two_items = Relation {
+            from: other.id,
+            ..rel.clone()
+        };
+        assert_eq!(
+            s.conclude_claim(&two_items).await,
+            Err(StoreError::Conflict)
+        );
+        nothing().await;
+
+        // Gravada e lida de volta.
+        s.conclude_claim(&rel).await.unwrap();
+        assert_eq!(
+            s.relations_touching(&[task.id]).await,
+            Ok(vec![rel.clone()])
+        );
+        assert_eq!(s.relations_touching(&[other.id]).await, Ok(vec![]));
+
+        // O mesmo id duas vezes: Conflict, nada muda.
+        assert_eq!(s.conclude_claim(&rel).await, Err(StoreError::Conflict));
+        let reused = Relation {
+            from: other.id,
+            to: other.id,
+            ..rel.clone()
+        };
+        assert_eq!(s.conclude_claim(&reused).await, Err(StoreError::Conflict));
+        assert_eq!(
+            s.relations_touching(&[task.id, other.id]).await,
+            Ok(vec![rel.clone()])
+        );
+
+        // Apagar a nota leva a relação junto.
+        s.purge_message(m.id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(s.relations_touching(&[task.id]).await, Ok(vec![]));
     })
 }
 

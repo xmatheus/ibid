@@ -473,6 +473,21 @@ impl Store for SqliteStore {
         })
     }
 
+    async fn conclude_claim(&self, relation: &Relation) -> Result<(), StoreError> {
+        self.write(|c| {
+            let known = exists(c, "SELECT 1 FROM claims WHERE id = ?1", [relation.to.0])?
+                && message_exists(c, relation.message)?;
+            if !known {
+                return Err(StoreError::NotFound.into());
+            }
+            if relation.kind != RelationKind::Concludes || relation.from != relation.to {
+                return Err(StoreError::Conflict.into());
+            }
+            // Id repetido: a chave primária dá Conflict.
+            insert_relation(c, self.device, relation)
+        })
+    }
+
     async fn search_text(
         &self,
         query: &str,

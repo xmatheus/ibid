@@ -23,7 +23,7 @@ fn project(store: &MemStore, clock: &FixedClock, name: &str) -> EntityId {
 }
 
 /// Tipo, texto, entidades e a relação que o item aponta.
-type Spec<'a> = (
+pub(super) type Spec<'a> = (
     ClaimKind,
     &'a str,
     &'a [EntityId],
@@ -31,7 +31,7 @@ type Spec<'a> = (
 );
 
 /// Uma nota organizada pelo modelo com os itens dados; devolve os itens gravados.
-fn note(
+pub(super) fn note(
     store: &MemStore,
     clock: &FixedClock,
     items: &[Spec],
@@ -103,7 +103,7 @@ fn note(
     claims
 }
 
-fn one(
+pub(super) fn one(
     store: &MemStore,
     clock: &FixedClock,
     kind: ClaimKind,
@@ -510,7 +510,7 @@ fn item_page_offers_only_what_core_accepts() {
         page.actions,
         [ItemAction::Complete, ItemAction::Move, ItemAction::Undo]
     );
-    // Desfazer age na nota inteira: outro item dela já foi substituído por outra nota.
+    // Desfazer age no item só: outro item da nota substituído por outra nota não bloqueia.
     let pair = note(
         &store,
         &clock,
@@ -529,7 +529,11 @@ fn item_page_offers_only_what_core_accepts() {
         Some((RelationKind::Supersedes, pair[1].id)),
     );
     let page = block_on(item_page(&store, pair[0].id)).unwrap().unwrap();
-    assert_eq!(page.actions, [ItemAction::Move]);
+    assert_eq!(page.actions, [ItemAction::Move, ItemAction::Undo]);
+    // Sem projeto, mover é recusado: não aparece.
+    let loose = one(&store, &clock, ClaimKind::Idea, "Atas em texto", &[], None);
+    let page = block_on(item_page(&store, loose.id)).unwrap().unwrap();
+    assert_eq!(page.actions, [ItemAction::Undo]);
     // Desfeito: refazer.
     block_on(undo_message(&store, &clock, task.message)).unwrap();
     let page = block_on(item_page(&store, task.id)).unwrap().unwrap();

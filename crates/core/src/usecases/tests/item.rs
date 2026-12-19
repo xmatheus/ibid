@@ -1,0 +1,599 @@
+//! Concluir, reabrir, desfazer a troca, desfazer e refazer um item só.
+
+use super::pages::{Spec, note, one};
+use super::*;
+use crate::item_page::ItemAction;
+use crate::model::{ClaimKind, RelationKind};
+use crate::project_view::load_project;
+use crate::usecases::item::{
+    conclude_plan, reopen_plan, restore_plan, retract_plan, unreplace_plan,
+};
+use crate::usecases::{
+    ItemError, card_of, conclude_item, create_project, item_lines, item_page, merge, move_claim,
+    purge_preview, purge_touches, redo_message, reopen_item, restore_item, retract_item, sidebar,
+    standings, undo_message, unreplace_item,
+};
+
+fn notas(store: &MemStore) -> EntityId {
+    block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id
+}
+
+fn st(store: &MemStore, c: &Claim) -> Standing {
+    block_on(standings(store, std::slice::from_ref(c))).unwrap()[&c.id]
+}
+
+fn task(store: &MemStore, clock: &FixedClock, text: &str, projects: &[EntityId]) -> Claim {
+    one(store, clock, ClaimKind::Task, text, projects, None)
+}
+
+/// Textos dos itens em vigor do projeto, de qualquer tipo.
+fn current_in(store: &MemStore, project: EntityId) -> Vec<String> {
+    let v = block_on(load_project(store, project)).unwrap();
+    let mut out: Vec<String> = [
+        &v.decisions,
+        &v.open_tasks,
+        &v.open_questions,
+        &v.facts,
+        &v.ideas,
+    ]
+    .into_iter()
+    .flatten()
+    .map(|c| c.text.clone())
+    .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn conclude_item_completes_an_in_effect_task_by_itself() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let t = task(&store, &clock, "Revisar a migração", &[n]);
+    let open = || {
+        block_on(sidebar(&store))
+            .unwrap()
+            .1
+            .iter()
+            .find(|r| r.name == "notas")
+            .unwrap()
+            .open
+    };
+    assert_eq!(open(), 1);
+    clock.advance(60);
+    let rel = block_on(conclude_item(&store, &clock, t.id)).unwrap();
+    assert_eq!(st(&store, &t), Standing::ConcludedBy(t.id));
+    assert_eq!(open(), 0);
+    let rels = block_on(store.relations_touching(&[t.id])).unwrap();
+    assert_eq!(rels.len(), 1, "uma relação só, não contada duas vezes");
+    assert_eq!(
+        (rels[0].id, rels[0].kind, rels[0].from, rels[0].to),
+        (rel, RelationKind::Concludes, t.id, t.id)
+    );
+    assert_eq!(rels[0].message, t.message, "a nota do próprio item");
+    assert_eq!(rels[0].created_at, clock.now());
+    // Já concluída: NotCurrent, nada gravado.
+    assert_eq!(
+        block_on(conclude_item(&store, &clock, t.id)),
+        Err(ItemError::NotCurrent)
+    );
+    assert_eq!(
+        block_on(store.relations_touching(&[t.id])).unwrap().len(),
+        1
+    );
+    // O cartão: concluída à mão, sem «conclui a si mesma».
+    let line = block_on(item_lines(&store, std::slice::from_ref(&t)))
+        .unwrap()
+        .remove(0);
+    assert!(line.completed_by_hand());
+    assert!(line.concludes.is_empty());
+    let card = block_on(card_of(&store, t.message)).unwrap().unwrap();
+    assert!(card.lines[0].completed_by_hand() && card.lines[0].concludes.is_empty());
+}
+
+#[test]
+fn conclude_item_refuses_a_decision_and_a_replaced_task() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let d = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: Postgres",
+        &[n],
+        None,
+    );
+    assert_eq!(
+        block_on(conclude_item(&store, &clock, d.id)),
+        Err(ItemError::NotATask)
+    );
+    let t = task(&store, &clock, "Revisar a migração", &[n]);
+    one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Revisar a migração e a ação",
+        &[n],
+        Some((RelationKind::Supersedes, t.id)),
+    );
+    assert_eq!(
+        block_on(conclude_item(&store, &clock, t.id)),
+        Err(ItemError::NotCurrent)
+    );
+    let ghost = ClaimId::new(clock.now());
+    assert_eq!(
+        block_on(conclude_item(&store, &clock, ghost)),
+        Err(ItemError::Store(StoreError::NotFound))
+    );
+    assert!(
+        block_on(store.relations_touching(&[d.id]))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn reopen_item_brings_it_back_once() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let t = task(&store, &clock, "Revisar a migração", &[n]);
+    assert_eq!(
+        block_on(reopen_item(&store, &clock, t.id)),
+        Err(ItemError::NothingToUndo)
+    );
+    clock.advance(60);
+    block_on(conclude_item(&store, &clock, t.id)).unwrap();
+    clock.advance(60);
+    block_on(reopen_item(&store, &clock, t.id)).unwrap();
+    assert_eq!(st(&store, &t), Standing::Current);
+    assert_eq!(
+        block_on(reopen_item(&store, &clock, t.id)),
+        Err(ItemError::NothingToUndo)
+    );
+    // Concluída por outra nota: reabrir retrata a relação dela.
+    let done = one(
+        &store,
+        &clock,
+        ClaimKind::Fact,
+        "A migração foi revisada",
+        &[n],
+        Some((RelationKind::Concludes, t.id)),
+    );
+    assert_eq!(st(&store, &t), Standing::ConcludedBy(done.id));
+    clock.advance(60);
+    block_on(reopen_item(&store, &clock, t.id)).unwrap();
+    assert_eq!(st(&store, &t), Standing::Current);
+    assert_eq!(st(&store, &done), Standing::Current);
+    // Concluir de novo depois de reabrir: outra relação, e reabrir de novo.
+    clock.advance(60);
+    block_on(conclude_item(&store, &clock, t.id)).unwrap();
+    assert_eq!(st(&store, &t), Standing::ConcludedBy(t.id));
+}
+
+#[test]
+fn unreplace_item_leaves_both_in_effect() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let pg = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: Postgres",
+        &[n],
+        None,
+    );
+    let sqlite = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: SQLite",
+        &[n],
+        Some((RelationKind::Supersedes, pg.id)),
+    );
+    assert_eq!(
+        block_on(unreplace_item(&store, &clock, sqlite.id)),
+        Err(ItemError::NotCurrent)
+    );
+    clock.advance(60);
+    block_on(unreplace_item(&store, &clock, pg.id)).unwrap();
+    assert_eq!(current_in(&store, n), ["Banco: Postgres", "Banco: SQLite"]);
+    assert_eq!(st(&store, &sqlite), Standing::Current);
+    assert_eq!(
+        block_on(unreplace_item(&store, &clock, pg.id)),
+        Err(ItemError::NotCurrent)
+    );
+}
+
+/// Uma tarefa em "inbox" movida para "notas": (store, relógio, original, cópia, inbox, notas).
+fn moved() -> (MemStore, FixedClock, Claim, Claim, EntityId, EntityId) {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let inbox = block_on(create_project(&store, &clock, "caixa de entrada")).unwrap();
+    let old = task(&store, &clock, "Enviar a proposta de ação", &[inbox]);
+    clock.advance(60);
+    let copy = block_on(move_claim(&store, &clock, old.id, inbox, n)).unwrap();
+    let copy = block_on(store.claim(copy)).unwrap().unwrap();
+    assert_eq!(current_in(&store, inbox), Vec::<String>::new());
+    (store, clock, old, copy, inbox, n)
+}
+
+#[test]
+fn unreplace_item_of_a_move_takes_the_copy_out() {
+    let (store, clock, old, copy, inbox, n) = moved();
+    clock.advance(60);
+    block_on(unreplace_item(&store, &clock, old.id)).unwrap();
+    assert_eq!(st(&store, &copy), Standing::Retracted);
+    assert_eq!(st(&store, &old), Standing::Current);
+    assert_eq!(current_in(&store, inbox), ["Enviar a proposta de ação"]);
+    assert_eq!(current_in(&store, n), Vec::<String>::new());
+}
+
+#[test]
+fn unreplace_item_of_a_move_is_blocked_when_another_note_replaced_the_copy() {
+    let (store, clock, old, copy, _, n) = moved();
+    let other = one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Enviar a proposta revisada",
+        &[n],
+        Some((RelationKind::Supersedes, copy.id)),
+    );
+    assert_eq!(
+        block_on(unreplace_item(&store, &clock, old.id)),
+        Err(ItemError::Blocked { by: other.id })
+    );
+    assert_eq!(st(&store, &old), Standing::SupersededBy(copy.id));
+}
+
+#[test]
+fn retract_item_on_the_moved_copy_undoes_the_move_and_restore_item_redoes_it() {
+    let (store, clock, old, copy, inbox, n) = moved();
+    assert_eq!(
+        block_on(restore_item(&store, &clock, copy.id)),
+        Err(ItemError::NothingToUndo)
+    );
+    clock.advance(60);
+    block_on(retract_item(&store, &clock, copy.id)).unwrap();
+    assert_eq!(st(&store, &copy), Standing::Retracted);
+    assert_eq!(st(&store, &old), Standing::Current);
+    assert_eq!(current_in(&store, inbox), ["Enviar a proposta de ação"]);
+    assert_eq!(current_in(&store, n), Vec::<String>::new());
+    assert_eq!(
+        block_on(retract_item(&store, &clock, copy.id)),
+        Err(ItemError::NothingToUndo)
+    );
+    clock.advance(60);
+    block_on(restore_item(&store, &clock, copy.id)).unwrap();
+    assert_eq!(st(&store, &copy), Standing::Current);
+    assert_eq!(st(&store, &old), Standing::SupersededBy(copy.id));
+    assert_eq!(current_in(&store, n), ["Enviar a proposta de ação"]);
+    assert_eq!(current_in(&store, inbox), Vec::<String>::new());
+}
+
+#[test]
+fn restore_item_is_blocked_when_the_original_moved_again() {
+    let (store, clock, old, copy, inbox, n) = moved();
+    clock.advance(60);
+    block_on(retract_item(&store, &clock, copy.id)).unwrap();
+    let outro = block_on(create_project(&store, &clock, "migração")).unwrap();
+    clock.advance(60);
+    let again = block_on(move_claim(&store, &clock, old.id, inbox, outro)).unwrap();
+    // Refazer a primeira mudança poria o item em dois projetos.
+    assert_eq!(
+        block_on(restore_item(&store, &clock, copy.id)),
+        Err(ItemError::Blocked { by: again })
+    );
+    assert_eq!(current_in(&store, n), Vec::<String>::new());
+}
+
+#[test]
+fn retract_item_is_blocked_when_another_note_replaced_the_item() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let pg = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: Postgres",
+        &[n],
+        None,
+    );
+    let sqlite = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: SQLite",
+        &[n],
+        Some((RelationKind::Supersedes, pg.id)),
+    );
+    assert_eq!(
+        block_on(retract_item(&store, &clock, pg.id)),
+        Err(ItemError::Blocked { by: sqlite.id })
+    );
+    assert_eq!(block_on(store.retractions()).unwrap(), vec![]);
+    // Concluída à mão: não está em vigor, mas a própria conclusão não bloqueia como outra nota.
+    let t = task(&store, &clock, "Revisar a migração", &[n]);
+    block_on(conclude_item(&store, &clock, t.id)).unwrap();
+    assert_eq!(
+        block_on(retract_item(&store, &clock, t.id)),
+        Err(ItemError::NotCurrent)
+    );
+}
+
+#[test]
+fn retract_item_takes_the_item_and_what_it_replaced_comes_back() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let pg = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: Postgres",
+        &[n],
+        None,
+    );
+    let sqlite = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: SQLite",
+        &[n],
+        Some((RelationKind::Supersedes, pg.id)),
+    );
+    clock.advance(60);
+    block_on(retract_item(&store, &clock, sqlite.id)).unwrap();
+    assert_eq!(current_in(&store, n), ["Banco: Postgres"]);
+    // O item e a relação que sai dele, numa gravação.
+    assert_eq!(block_on(store.retractions()).unwrap().len(), 2);
+    clock.advance(60);
+    block_on(restore_item(&store, &clock, sqlite.id)).unwrap();
+    assert_eq!(current_in(&store, n), ["Banco: SQLite"]);
+}
+
+#[test]
+fn restore_item_leaves_a_replacement_undone_by_hand_undone() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let pg = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: Postgres",
+        &[n],
+        None,
+    );
+    let sqlite = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: SQLite",
+        &[n],
+        Some((RelationKind::Supersedes, pg.id)),
+    );
+    clock.advance(60);
+    block_on(unreplace_item(&store, &clock, pg.id)).unwrap();
+    clock.advance(60);
+    block_on(retract_item(&store, &clock, sqlite.id)).unwrap();
+    clock.advance(60);
+    block_on(restore_item(&store, &clock, sqlite.id)).unwrap();
+    assert_eq!(current_in(&store, n), ["Banco: Postgres", "Banco: SQLite"]);
+}
+
+#[test]
+fn moving_into_a_merged_project_lands_in_the_survivor() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let site = block_on(create_project(&store, &clock, "site")).unwrap();
+    let portal = block_on(create_project(&store, &clock, "portal")).unwrap();
+    let t = task(&store, &clock, "Trocar a fonte do portal", &[n]);
+    // A lista foi lida com "site"; depois "site" foi fundido em "portal".
+    block_on(merge(&store, &clock, site, portal)).unwrap();
+    clock.advance(60);
+    let copy = block_on(move_claim(&store, &clock, t.id, n, site)).unwrap();
+    let copy = block_on(store.claim(copy)).unwrap().unwrap();
+    assert_eq!(copy.entities, vec![portal]);
+    assert_eq!(current_in(&store, portal), ["Trocar a fonte do portal"]);
+}
+
+#[test]
+fn undoing_the_note_of_a_task_completed_by_hand_and_redoing_it_leaves_it_completed() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let t = task(&store, &clock, "Revisar a migração", &[n]);
+    clock.advance(60);
+    block_on(conclude_item(&store, &clock, t.id)).unwrap();
+    // A conclusão à mão não faz o item bloquear o desfazer da própria nota.
+    clock.advance(60);
+    let undone = block_on(undo_message(&store, &clock, t.message)).unwrap();
+    assert_eq!(undone.len(), 2, "o item e a relação da conclusão");
+    assert_eq!(st(&store, &t), Standing::Retracted);
+    clock.advance(60);
+    block_on(redo_message(&store, &clock, t.message)).unwrap();
+    assert_eq!(st(&store, &t), Standing::ConcludedBy(t.id));
+    // Apagar a nota: a relação dela consigo não traz nada de volta nem toca outra nota.
+    let preview = block_on(purge_preview(&store, t.message)).unwrap();
+    assert_eq!((preview.items, preview.comes_back.len()), (1, 0));
+    assert_eq!(block_on(purge_touches(&store, t.message)), Ok(vec![]));
+}
+
+/// Cada item com o estado que dá nome a ele, num banco só.
+struct Scene {
+    store: MemStore,
+    clock: FixedClock,
+    items: Vec<(&'static str, ClaimId)>,
+}
+
+fn scene() -> Scene {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let inbox = block_on(create_project(&store, &clock, "caixa de entrada")).unwrap();
+    let mut items = Vec::new();
+    let current = task(&store, &clock, "Revisar a migração", &[n]);
+    items.push(("tarefa em vigor", current.id));
+    let decision = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: Postgres",
+        &[n],
+        None,
+    );
+    items.push(("decisão substituída", decision.id));
+    let sqlite = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: SQLite",
+        &[n],
+        Some((RelationKind::Supersedes, decision.id)),
+    );
+    items.push(("decisão em vigor", sqlite.id));
+    let by_hand = task(&store, &clock, "Marcar as fotos", &[n]);
+    clock.advance(60);
+    block_on(conclude_item(&store, &clock, by_hand.id)).unwrap();
+    items.push(("concluída à mão", by_hand.id));
+    let by_note = task(&store, &clock, "Ligar para o João", &[n]);
+    one(
+        &store,
+        &clock,
+        ClaimKind::Fact,
+        "O João atendeu",
+        &[n],
+        Some((RelationKind::Concludes, by_note.id)),
+    );
+    items.push(("concluída por outra nota", by_note.id));
+    let old = task(&store, &clock, "Enviar a proposta", &[inbox]);
+    clock.advance(60);
+    let copy = block_on(move_claim(&store, &clock, old.id, inbox, n)).unwrap();
+    items.push(("movida", old.id));
+    items.push(("cópia movida", copy));
+    let gone = task(&store, &clock, "Trocar a fonte", &[n]);
+    clock.advance(60);
+    block_on(retract_item(&store, &clock, gone.id)).unwrap();
+    items.push(("desfeita", gone.id));
+    // Desfeita, mas o que ela substituía foi substituído por outra nota: refazer bloqueia.
+    let a = one(&store, &clock, ClaimKind::Idea, "Atas em texto", &[n], None);
+    let b = one(
+        &store,
+        &clock,
+        ClaimKind::Idea,
+        "Atas em áudio",
+        &[n],
+        Some((RelationKind::Supersedes, a.id)),
+    );
+    clock.advance(60);
+    block_on(retract_item(&store, &clock, b.id)).unwrap();
+    one(
+        &store,
+        &clock,
+        ClaimKind::Idea,
+        "Atas em vídeo",
+        &[n],
+        Some((RelationKind::Supersedes, a.id)),
+    );
+    items.push(("desfeita e bloqueada", b.id));
+    // Movida, e a cópia foi substituída por outra nota: desfazer a troca bloqueia.
+    let old2 = task(&store, &clock, "Pagar o boleto", &[inbox]);
+    clock.advance(60);
+    let copy2 = block_on(move_claim(&store, &clock, old2.id, inbox, n)).unwrap();
+    one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Pagar o boleto pelo email novo",
+        &[n],
+        Some((RelationKind::Supersedes, copy2)),
+    );
+    items.push(("movida e bloqueada", old2.id));
+    let specs: [Spec; 1] = [(ClaimKind::Task, "Remarcar a apresentação", &[], None)];
+    let pending = note(&store, &clock, &specs, Some("Qual apresentação?")).remove(0);
+    items.push(("pendente", pending.id));
+    clock.advance(60);
+    Scene {
+        store,
+        clock,
+        items,
+    }
+}
+
+async fn accepts(s: &Scene, id: ClaimId, a: ItemAction) -> bool {
+    let (store, at) = (&s.store, s.clock.now());
+    match a {
+        ItemAction::Complete => conclude_plan(store, id, at).await.is_ok(),
+        ItemAction::Reopen => reopen_plan(store, id, at).await.is_ok(),
+        ItemAction::Unreplace => unreplace_plan(store, id, at).await.is_ok(),
+        ItemAction::Undo => retract_plan(store, id, at).await.is_ok(),
+        ItemAction::Redo => restore_plan(store, id, at).await.is_ok(),
+        ItemAction::Move => unreachable!(),
+    }
+}
+
+async fn act(s: &Scene, id: ClaimId, a: ItemAction) -> Result<(), ItemError> {
+    let (store, clock) = (&s.store, &s.clock);
+    match a {
+        ItemAction::Complete => conclude_item(store, clock, id).await.map(|_| ()),
+        ItemAction::Reopen => reopen_item(store, clock, id).await,
+        ItemAction::Unreplace => unreplace_item(store, clock, id).await,
+        ItemAction::Undo => retract_item(store, clock, id).await,
+        ItemAction::Redo => restore_item(store, clock, id).await,
+        ItemAction::Move => unreachable!(),
+    }
+}
+
+#[test]
+fn retract_item_refuses_an_item_waiting_on_an_open_question() {
+    let s = scene();
+    let id = s.items.iter().find(|i| i.0 == "pendente").unwrap().1;
+    assert_eq!(
+        block_on(retract_item(&s.store, &s.clock, id)),
+        Err(ItemError::AwaitingAnswer)
+    );
+}
+
+#[test]
+fn the_panel_offers_exactly_the_actions_core_accepts() {
+    use ItemAction::*;
+    let want: [(&str, &[ItemAction]); 11] = [
+        ("tarefa em vigor", &[Complete, Move, Undo]),
+        ("decisão substituída", &[Unreplace]),
+        ("decisão em vigor", &[Move, Undo]),
+        ("concluída à mão", &[Reopen]),
+        ("concluída por outra nota", &[Reopen]),
+        ("movida", &[Unreplace]),
+        ("cópia movida", &[Complete, Move, Undo]),
+        ("desfeita", &[Redo]),
+        ("desfeita e bloqueada", &[]),
+        ("movida e bloqueada", &[]),
+        ("pendente", &[]),
+    ];
+    let s = scene();
+    assert_eq!(s.items.len(), want.len());
+    for (name, id) in &s.items {
+        let page = block_on(item_page(&s.store, *id)).unwrap().unwrap();
+        let expected = want.iter().find(|w| w.0 == *name).unwrap().1;
+        assert_eq!(page.actions, expected, "{name}");
+        for a in [Complete, Reopen, Unreplace, Undo, Redo] {
+            assert_eq!(
+                block_on(accepts(&s, *id, a)),
+                page.actions.contains(&a),
+                "{name}: {a:?}"
+            );
+        }
+    }
+    // Cada ação oferecida grava de fato, numa cena nova a cada vez.
+    for (name, actions) in &want {
+        for a in actions.iter().filter(|a| **a != Move) {
+            let s = scene();
+            let id = s.items.iter().find(|i| i.0 == *name).unwrap().1;
+            let before = block_on(s.store.retractions()).unwrap().len()
+                + block_on(s.store.relations_touching(&[id])).unwrap().len();
+            assert_eq!(block_on(act(&s, id, *a)), Ok(()), "{name}: {a:?}");
+            let after = block_on(s.store.retractions()).unwrap().len()
+                + block_on(s.store.relations_touching(&[id])).unwrap().len();
+            assert!(after > before, "{name}: {a:?} gravou");
+        }
+    }
+}
