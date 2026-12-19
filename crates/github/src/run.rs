@@ -29,8 +29,9 @@ pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Ou
         .env("PAGER", "cat")
         .env("NO_COLOR", "1")
         .env("GH_PROMPT_DISABLED", "1")
-        // GH_DEBUG faria o gh escrever a conversa HTTP no stderr, que vira texto de erro.
-        .env_remove("GH_DEBUG")
+        // GH_DEBUG (ou o antigo DEBUG) faria o gh escrever a conversa HTTP no stderr, que vira texto de erro.
+        .env("GH_DEBUG", "0")
+        .env_remove("DEBUG")
         // O gh não deve tirar contexto (repositório git, config local) do cwd de quem nos chamou.
         .current_dir("/")
         .stdin(Stdio::null())

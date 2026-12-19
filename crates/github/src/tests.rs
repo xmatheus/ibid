@@ -641,27 +641,34 @@ fn gh_runs_from_the_root_directory() {
     assert_eq!(fs::read_to_string(dir.path().join("cwd")).unwrap(), "/\n");
 }
 
-/// `set_var` exige `unsafe` (proibido): o teste roda a si mesmo de novo com `GH_DEBUG` no ambiente.
+/// `set_var` exige `unsafe` (proibido): o teste roda a si mesmo de novo com `GH_DEBUG` e `DEBUG`
+/// no ambiente.
 #[test]
-fn gh_debug_is_not_passed_on() {
+fn gh_debug_is_turned_off() {
     let _g = lock();
     if std::env::var_os("IBID_GH_TEST_CHILD").is_some() {
         assert_eq!(std::env::var("GH_DEBUG").as_deref(), Ok("api"));
+        assert_eq!(std::env::var("DEBUG").as_deref(), Ok("1"));
         let dir = tempfile::tempdir().unwrap();
         let gh = fake_gh(dir.path(), "env > '{D}/env'\necho '[]'");
         assert_eq!(block_on(gh.repos()), Ok(vec![]));
         let env = fs::read_to_string(dir.path().join("env")).unwrap();
-        assert!(!env.lines().any(|l| l.starts_with("GH_DEBUG=")), "{env}");
+        let debug: Vec<&str> = env
+            .lines()
+            .filter(|l| l.starts_with("GH_DEBUG=") || l.starts_with("DEBUG="))
+            .collect();
+        assert_eq!(debug, ["GH_DEBUG=0"], "{env}");
         assert!(env.lines().any(|l| l == "IBID_GH_TEST_CHILD=1"));
         return;
     }
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "tests::gh_debug_is_not_passed_on",
+            "tests::gh_debug_is_turned_off",
             "--test-threads=1",
         ])
         .env("GH_DEBUG", "api")
+        .env("DEBUG", "1")
         .env("IBID_GH_TEST_CHILD", "1")
         .output()
         .unwrap();

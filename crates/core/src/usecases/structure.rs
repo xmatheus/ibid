@@ -275,7 +275,6 @@ async fn fail_with<S: Store>(
     })
 }
 
-/// O prompt e a lista de projetos que o modelo pode usar (sempre com o inbox).
 /// O que a nota traz para o prompt: ela, o que marca, os itens do GitHub e as candidatas.
 struct Note<'a> {
     message: &'a Message,
@@ -284,6 +283,7 @@ struct Note<'a> {
     candidates: &'a [Claim],
 }
 
+/// O prompt e a lista de projetos que o modelo pode usar (sempre com o inbox).
 async fn assemble_prompt<S: Store>(
     store: &S,
     &Note {
