@@ -132,6 +132,7 @@ mod tests {
             claim: claim(kind, text, mins, model()),
             standing,
             projects: vec!["site".into()],
+            project_ids: vec![],
             people: vec![],
             replaces: vec![],
             concludes: vec![],

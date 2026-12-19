@@ -1,6 +1,6 @@
 //! O cartão da mensagem: o que uma nota virou depois de organizada, como dado puro.
 
-use crate::ids::ClaimId;
+use crate::ids::{ClaimId, EntityId};
 use crate::model::{Claim, Entity, EntityKind, Message, MessageState, Question, Relation};
 use crate::model::{RelationKind, Retraction, RetractionTarget};
 use crate::ports::{AskedQuestion, Resolution};
@@ -50,6 +50,8 @@ pub struct CardLine {
     pub standing: Standing,
     /// Nomes como gravados (o projeto reservado vem como `INBOX_NAME`).
     pub projects: Vec<String>,
+    /// Os ids dos projetos, na ordem de `projects`: de onde um item sai ao ser movido.
+    pub project_ids: Vec<EntityId>,
     pub people: Vec<String>,
     /// Os itens que este substitui.
     pub replaces: Vec<Claim>,
@@ -93,7 +95,7 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
     let mut pool = parts.claims.clone();
     pool.extend(parts.sources.iter().cloned());
     let st = standing(&pool, &parts.relations, &parts.retractions);
-    let names = |c: &Claim, kind: EntityKind| -> Vec<String> {
+    let of_kind = |c: &Claim, kind: EntityKind| -> Vec<&Entity> {
         c.entities
             .iter()
             .filter_map(|id| {
@@ -102,8 +104,10 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
                     .iter()
                     .find(|e| e.id == *id && e.kind == kind)
             })
-            .map(|e| e.name.clone())
             .collect()
+    };
+    let names = |c: &Claim, kind: EntityKind| -> Vec<String> {
+        of_kind(c, kind).iter().map(|e| e.name.clone()).collect()
     };
     let targets = |c: &Claim, kind: RelationKind| -> Vec<Claim> {
         parts
@@ -122,6 +126,10 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
             claim: c.clone(),
             standing: st[&c.id],
             projects: names(c, EntityKind::Project),
+            project_ids: of_kind(c, EntityKind::Project)
+                .iter()
+                .map(|e| e.id)
+                .collect(),
             people: names(c, EntityKind::Person),
             replaces: targets(c, RelationKind::Supersedes),
             concludes: targets(c, RelationKind::Concludes),
@@ -276,6 +284,7 @@ mod tests {
             name: "notas".into(),
         };
         let new = claim(&m, ClaimKind::Decision, "Banco: SQLite", vec![proj.id]);
+        let proj_id = proj.id;
         let c = build(CardParts {
             relations: vec![relation(RelationKind::Supersedes, &new, &old)],
             claims: vec![new.clone()],
@@ -286,6 +295,7 @@ mod tests {
         assert_eq!(c.lines.len(), 1);
         assert_eq!(c.lines[0].replaces, vec![old]);
         assert_eq!(c.lines[0].projects, ["notas"]);
+        assert_eq!(c.lines[0].project_ids, [proj_id]);
         assert_eq!(c.lines[0].standing, Standing::Current);
         assert!(!c.undone);
     }

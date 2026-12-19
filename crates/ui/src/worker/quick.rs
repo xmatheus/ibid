@@ -12,14 +12,15 @@ use ibid_core::mentions::Offer;
 use ibid_core::ports::{Repos, Store, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
-    answer, capture, card_of, create_person, create_project, dismiss, guidance, mention_source,
-    model, oldest_read, provider, purge, purge_preview, purge_touches, redo_message,
-    reset_guidance, retry, save_guidance, save_model, save_provider, sidebar, undo_message,
+    ItemError, MoveError, answer, capture, card_of, create_person, create_project, dismiss,
+    guidance, inbox_id, mention_source, model, move_claim, oldest_read, provider, purge,
+    purge_preview, purge_touches, redo_message, reset_guidance, retract_item, retry, save_guidance,
+    save_model, save_provider, sidebar, undo_message,
 };
 use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
 use pollster::block_on;
 
-use super::{Backend, Event, Job, JobError, Poke, Report, Seq, Setting, take};
+use super::{Backend, Event, Job, JobError, MoveTo, Poke, Report, Seq, Setting, take};
 use crate::load::{PAGE, load_chat, load_older};
 use crate::screens::settings::SettingsData;
 
@@ -249,6 +250,53 @@ impl<D: Backend> Quick<'_, D> {
                 saved.map_err(|()| JobError::Setting(Setting::Guidance))?;
                 report(Event::Saved(seq, Setting::Guidance));
                 Ok(())
+            }
+            Job::Move { claim, from, to } => {
+                let refused = |e| JobError::Move(MoveError::Store(e));
+                let old = block_on(store.claim(claim))
+                    .map_err(refused)?
+                    .ok_or(refused(StoreError::NotFound))?;
+                let to = match to {
+                    MoveTo::Project(id) => id,
+                    MoveTo::Inbox => block_on(inbox_id(store))
+                        .map_err(refused)?
+                        .ok_or(refused(StoreError::NotFound))?,
+                    // A pessoa cria o projeto; se o movimento falhar depois, ele continua
+                    // existindo (a barra lateral já o mostra) e a linha diz isso.
+                    MoveTo::New(name) => {
+                        let id = block_on(create_project(store, clock, &name))
+                            .map_err(JobError::Project)?;
+                        let _ = sidebar_now();
+                        id
+                    }
+                };
+                let now =
+                    block_on(move_claim(store, clock, claim, from, to)).map_err(JobError::Move)?;
+                report(Event::Moved {
+                    seq,
+                    was: claim,
+                    now,
+                });
+                report(Event::Changed(card(old.message)?));
+                sidebar_now()
+            }
+            Job::UndoItem(id) => {
+                let copy = block_on(store.claim(id))
+                    .map_err(|e| JobError::Item(ItemError::Store(e)))?
+                    .ok_or(JobError::Item(ItemError::Store(StoreError::NotFound)))?;
+                block_on(retract_item(store, clock, id)).map_err(JobError::Item)?;
+                let changed = card(copy.message)?;
+                // As que ela substituía ou concluía mudam junto, como em desfazer a nota.
+                let touched: Vec<MessageId> = changed
+                    .lines
+                    .iter()
+                    .flat_map(|l| l.replaces.iter().chain(&l.concludes))
+                    .map(|c| c.message)
+                    .collect();
+                report(Event::Changed(changed));
+                self.redraw(touched, copy.message)?;
+                self.stale_again()?;
+                sidebar_now()
             }
             Job::Reload => {
                 let mut chat = load_chat(store, clock, PAGE).map_err(JobError::Store)?;

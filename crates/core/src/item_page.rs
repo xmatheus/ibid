@@ -122,7 +122,7 @@ pub(crate) fn is_move(new: &Claim, old: &Claim) -> bool {
 }
 
 /// O item foi movido: o que o substituiu é a cópia movida.
-pub(crate) fn moved_away(line: &CardLine) -> bool {
+pub fn moved_away(line: &CardLine) -> bool {
     line.replaced_by
         .as_ref()
         .is_some_and(|new| is_move(new, &line.claim))
@@ -412,6 +412,7 @@ mod tests {
             claim: claim(&m, kind, "Ação em lote", "2026-12-18T14:00:00Z", sonnet()),
             standing,
             projects: vec![],
+            project_ids: vec![],
             people: vec![],
             replaces: vec![],
             concludes: vec![],

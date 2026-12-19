@@ -433,7 +433,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         | Event::Installed(_)
         | Event::Saved(..)
         | Event::FirstRun(_)
-        | Event::Found(..) => {}
+        | Event::Found(..)
+        | Event::Moved { .. } => {}
     }
 }
 
@@ -543,6 +544,8 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         JobError::Panicked => Some(SendError::Internal),
         // Dito nos ajustes ou no menu de modelo (`apply`), nunca no campo.
         JobError::Setting(_) => return,
+        // Dito na linha do item, nunca no campo; um pedido que já não vale some.
+        JobError::Move(_) | JobError::Item(_) => return,
     };
 }
 

@@ -991,6 +991,7 @@ macro_rules! strings {
 }
 
 mod palette;
+mod picker;
 mod project;
 mod settings;
 
@@ -1237,6 +1238,7 @@ mod tests {
             .iter()
             .chain(project::ALL)
             .chain(palette::ALL)
+            .chain(picker::ALL)
             .chain(settings::ALL)
         {
             assert!(
@@ -1255,6 +1257,7 @@ mod tests {
                 ALL.iter()
                     .chain(project::ALL)
                     .chain(palette::ALL)
+                    .chain(picker::ALL)
                     .chain(settings::ALL)
                     .any(|(n, _, _)| n == name),
                 "SAME cita {name}, que não existe"
@@ -1443,6 +1446,32 @@ mod tests {
             "Nenhum projeto, issue ou PR com \"relat\"."
         );
         assert_eq!(en.create_project("relat"), "Create the project \"relat\"");
+    }
+
+    #[test]
+    fn the_project_list_reads_as_in_board_09() {
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        assert_eq!(pt.no_project_with("relat"), "Nenhum projeto com \"relat\".");
+        assert_eq!(en.no_project_with("relat"), "No project with \"relat\".");
+        assert_eq!(
+            pt.leaves_which(&["notas", "api"]),
+            "Este item está em notas e em api. Sai de qual?"
+        );
+        assert_eq!(
+            en.leaves_which(&["notas", "api"]),
+            "This item is in notas and api. Which one does it leave?"
+        );
+        assert_eq!(
+            pt.leaves_which(&["notas", "api", "infra"]),
+            "Este item está em notas, em api e em infra. Sai de qual?"
+        );
+        assert_eq!(pt.leaves_and_goes("api"), "Sai de api e vai para");
+        assert_eq!(en.leaves_and_goes("api"), "Leaves api and goes to");
+        assert_eq!(
+            pt.still_in("Notas sem projeto"),
+            "o item continua em Notas sem projeto"
+        );
+        assert_eq!(en.still_in("notas"), "the item is still in notas");
     }
 
     #[test]
@@ -1647,6 +1676,15 @@ mod tests {
             add("switch_note", &|t| t.switch_note("sonnet"));
             add("first_chosen", &|t| t.first_chosen("claude", "sonnet"));
             add("no_network_read_at", &|t| t.no_network_read_at("às 14h18"));
+            // A lista de projetos que move um item.
+            add("no_project_with", &|t| t.no_project_with("relat"));
+            add("leaves_which", &|t| t.leaves_which(&["notas", "api"]));
+            add("leaves_which", &|t| {
+                t.leaves_which(&["notas", "api", "água viva"])
+            });
+            add("leaves_and_goes", &|t| t.leaves_and_goes("api"));
+            add("still_in", &|t| t.still_in("Notas sem projeto"));
+            add("project_created", &|t| t.project_created("relat"));
         }
         for n in [1, 12] {
             add("items_of", &|t| {
@@ -1663,6 +1701,7 @@ mod tests {
             .iter()
             .chain(project::ALL)
             .chain(palette::ALL)
+            .chain(picker::ALL)
             .chain(settings::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {

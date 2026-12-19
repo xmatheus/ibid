@@ -57,7 +57,7 @@ pub fn hits(text: &str, query: &str) -> Vec<Range<usize>> {
 
 /// Todas as palavras da consulta casam com o texto (a regra de `SearchMode::All`, pela dobra de
 /// `fold.rs`); consulta sem palavra não casa.
-pub(crate) fn matches(text: &str, query: &str) -> bool {
+pub fn matches(text: &str, query: &str) -> bool {
     let terms = terms(query);
     !terms.is_empty()
         && terms

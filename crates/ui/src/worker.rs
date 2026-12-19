@@ -16,12 +16,12 @@ use std::time::{Duration, Instant};
 
 use ibid_core::card::Card;
 use ibid_core::host::HostItem;
-use ibid_core::ids::{EntityId, MessageId, QuestionId};
+use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::ProjectPage;
-use ibid_core::usecases::{NameError, PurgePreview, SidebarRow, UndoError};
+use ibid_core::usecases::{ItemError, MoveError, NameError, PurgePreview, SidebarRow, UndoError};
 use ibid_providers::Installed;
 
 use crate::attach::Pending;
@@ -101,6 +101,25 @@ pub enum Job {
     /// A busca da paleta (`Event::Found`), na thread de buscar: das que chegam durante uma
     /// busca, só a mais nova roda.
     Find(PaletteQuery),
+    /// Move o item `claim` de `from` para `to` (`Event::Moved`); com `MoveTo::New`, cria o
+    /// projeto antes. Um item que mudou desde que a lista abriu não é movido.
+    Move {
+        claim: ClaimId,
+        from: EntityId,
+        to: MoveTo,
+    },
+    /// «Desfazer» depois de mover: retrata a cópia movida, e o item volta a valer onde estava.
+    UndoItem(ClaimId),
+}
+
+/// Para onde «Mover» leva o item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveTo {
+    Project(EntityId),
+    /// "Notas sem projeto": o trabalhador acha o projeto reservado (a janela não sabe o id dele).
+    Inbox,
+    /// «Criar o projeto»: a pessoa cria o projeto com este nome, e o item vai para ele.
+    New(String),
 }
 
 impl Job {
@@ -213,6 +232,12 @@ pub enum Event {
     FirstRun(FirstRun),
     /// O que a busca do pedido achou.
     Found(Seq, Box<Found>),
+    /// O item `was` foi movido; `now` é a cópia no projeto novo (o que «Desfazer» retrata).
+    Moved {
+        seq: Seq,
+        was: ClaimId,
+        now: ClaimId,
+    },
 }
 
 /// Por que um trabalho não deu. O texto para a pessoa fica em `i18n`.
@@ -232,6 +257,10 @@ pub enum JobError {
     Panicked,
     /// O ajuste não foi guardado: o banco não respondeu, ou o programa (ou o modelo) não serve.
     Setting(Setting),
+    /// O item não foi movido.
+    Move(MoveError),
+    /// «Desfazer» de um item não foi feito.
+    Item(ItemError),
 }
 
 /// Quantas mensagens recentes `RetryStalled` olha.
@@ -487,5 +516,7 @@ impl Worker {
 mod tests;
 #[cfg(test)]
 mod tests_cancel;
+#[cfg(test)]
+mod tests_move;
 #[cfg(test)]
 mod tests_settings;
