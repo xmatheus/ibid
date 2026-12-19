@@ -1,7 +1,9 @@
 //! Repositórios ligados a projetos e leitura de issues e PRs do GitHub (só leitura).
 
+use crate::fold::fold;
 use crate::host::{HostItem, HostState, RepoRef};
 use crate::ids::EntityId;
+use crate::model::{EntityKind, INBOX_NAME};
 use crate::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use crate::usecases::{NameError, create_project};
 
@@ -128,4 +130,91 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
         report.closed.extend(closed);
     }
     Ok(report)
+}
+
+/// Um repositório que a conta lê, e se já está tomado: ligado a um projeto, ou um projeto já tem o
+/// nome dele.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoRow {
+    pub repo: RepoRef,
+    pub taken: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListError {
+    Host(HostError),
+    Store(StoreError),
+}
+
+/// Os repositórios da conta, na ordem do GitHub, para criar projetos a partir deles.
+pub async fn importable<S: Store + Repos, H: CodeHost>(
+    store: &S,
+    host: &H,
+) -> Result<Vec<RepoRow>, ListError> {
+    let repos = host.repos().await.map_err(ListError::Host)?;
+    let linked = store.linked_repos().await.map_err(ListError::Store)?;
+    let mut out = Vec::new();
+    for repo in repos {
+        let taken =
+            linked.contains(&repo) || name_taken(store, &repo).await.map_err(ListError::Store)?;
+        out.push(RepoRow { repo, taken });
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportError {
+    /// Já há projeto com o nome do repositório (ou o nome é reservado).
+    NameTaken,
+    /// A primeira leitura falhou: nada foi criado.
+    Read(HostError),
+    Repo(RepoError),
+}
+
+/// Cria um projeto a partir do repositório e o lê, na ordem da CLI: o nome está livre → uma
+/// leitura (um nome errado não deixa projeto para trás) → cria e liga → lê para o cache.
+pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
+    store: &S,
+    host: &H,
+    clock: &C,
+    repo: &RepoRef,
+) -> Result<(EntityId, ReadReport), ImportError> {
+    let store_err = |e| ImportError::Repo(RepoError::Store(e));
+    if name_taken(store, repo).await.map_err(store_err)? {
+        return Err(ImportError::NameTaken);
+    }
+    host.open_items(repo).await.map_err(ImportError::Read)?;
+    let id = import_repo(store, clock, repo).await.map_err(|e| match e {
+        RepoError::NameTaken => ImportError::NameTaken,
+        e => ImportError::Repo(e),
+    })?;
+    let report = read_host(store, host, clock, Some(id))
+        .await
+        .map_err(store_err)?;
+    Ok((id, report))
+}
+
+/// Liga o repositório ao projeto (ligar o já ligado não grava) e lê os repositórios do projeto.
+pub async fn link_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
+    store: &S,
+    host: &H,
+    clock: &C,
+    project: EntityId,
+    repo: &RepoRef,
+) -> Result<ReadReport, ImportError> {
+    link_repo(store, clock, project, repo)
+        .await
+        .map_err(ImportError::Repo)?;
+    read_host(store, host, clock, Some(project))
+        .await
+        .map_err(|e| ImportError::Repo(RepoError::Store(e)))
+}
+
+/// Um projeto já tem o nome do repositório, ou o nome é o reservado.
+async fn name_taken<S: Store>(store: &S, repo: &RepoRef) -> Result<bool, StoreError> {
+    Ok(fold(repo.name()) == INBOX_NAME
+        || store
+            .entity_by_name(EntityKind::Project, repo.name())
+            .await?
+            .is_some())
 }

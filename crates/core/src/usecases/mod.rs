@@ -32,7 +32,10 @@ pub use lines::item_lines;
 pub use move_claim::{MoveError, move_claim};
 pub use pages::{find, inbox_id, item_page, project_page};
 pub use question::{answer, dismiss};
-pub use repos::{ReadReport, RepoError, import_repo, link_repo, read_host, unlink_repo};
+pub use repos::{
+    ImportError, ListError, ReadReport, RepoError, RepoRow, import_and_read, import_repo,
+    importable, link_and_read, link_repo, read_host, unlink_repo,
+};
 pub use search::search;
 pub use settings::{
     GuidanceError, guidance, model, provider, reset_guidance, save_guidance, save_model,

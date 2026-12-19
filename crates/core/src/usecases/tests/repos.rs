@@ -496,3 +496,122 @@ fn a_reopened_item_loses_the_warning() {
     assert_eq!(view.host_items[0].item, open("acme/site#12"));
     assert_eq!(view.host_items[0].citing, [claim]);
 }
+
+#[test]
+fn importable_marks_a_linked_repo_and_one_named_like_a_project() {
+    use crate::usecases::{RepoRow, importable};
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    let host = FakeHost::new().with_repos(vec![
+        repo("acme/site"),
+        repo("cooperativa/notas"),
+        repo("acme/agua-viva"),
+    ]);
+    let rows = block_on(importable(&store, &host)).unwrap();
+    let row = |r: &str, taken| RepoRow {
+        repo: repo(r),
+        taken,
+    };
+    assert_eq!(
+        rows,
+        [
+            row("acme/site", true),
+            row("cooperativa/notas", true),
+            row("acme/agua-viva", false),
+        ]
+    );
+    let down = FakeHost::new().unavailable();
+    assert_eq!(
+        block_on(importable(&store, &down)),
+        Err(crate::usecases::ListError::Host(HostError::Unavailable))
+    );
+}
+
+#[test]
+fn import_and_read_creates_nothing_when_the_first_read_fails() {
+    use crate::usecases::{ImportError, import_and_read};
+    let (store, clock) = setup();
+    let host = FakeHost::new().failing(repo("acme/sitee"), HostError::NotFound);
+    assert_eq!(
+        block_on(import_and_read(&store, &host, &clock, &repo("acme/sitee"))),
+        Err(ImportError::Read(HostError::NotFound))
+    );
+    assert_eq!(
+        block_on(store.entity_by_name(EntityKind::Project, "sitee")),
+        Ok(None)
+    );
+    assert_eq!(block_on(store.linked_repos()), Ok(vec![]));
+}
+
+#[test]
+fn import_and_read_with_a_taken_name_calls_nothing() {
+    use crate::usecases::{ImportError, import_and_read};
+    let (store, clock) = setup();
+    let host = FakeHost::new();
+    assert_eq!(
+        block_on(import_and_read(&store, &host, &clock, &repo("acme/Notas"))),
+        Err(ImportError::NameTaken)
+    );
+    assert_eq!(
+        block_on(import_and_read(&store, &host, &clock, &repo("acme/inbox"))),
+        Err(ImportError::NameTaken)
+    );
+    assert_eq!(host.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn import_and_read_returns_the_report_of_the_second_read() {
+    use crate::usecases::import_and_read;
+    let (store, clock) = setup();
+    let host = FakeHost::new().with_items(vec![open("acme/site#12"), open("acme/site#15")]);
+    let (id, report) =
+        block_on(import_and_read(&store, &host, &clock, &repo("acme/site"))).unwrap();
+    assert_eq!(report.read, [(repo("acme/site"), 2)]);
+    assert_eq!(
+        host.calls(),
+        ["open_items acme/site", "open_items acme/site"],
+        "uma leitura antes de criar, outra depois"
+    );
+    assert_eq!(
+        block_on(store.repos_of_project(id)),
+        Ok(vec![repo("acme/site")])
+    );
+    assert_eq!(
+        block_on(store.host_items(&repo("acme/site")))
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        block_on(store.last_read(&repo("acme/site"))),
+        Ok(Some(clock.now()))
+    );
+}
+
+#[test]
+fn link_and_read_needs_a_project() {
+    use crate::usecases::{ImportError, link_and_read};
+    let (store, clock) = setup();
+    let host = FakeHost::new().with_items(vec![open("acme/site#12")]);
+    let ghost = EntityId::new(clock.now());
+    assert_eq!(
+        block_on(link_and_read(
+            &store,
+            &host,
+            &clock,
+            ghost,
+            &repo("acme/site")
+        )),
+        Err(ImportError::Repo(RepoError::NotAProject))
+    );
+    assert_eq!(host.calls(), Vec::<String>::new());
+    let report = block_on(link_and_read(
+        &store,
+        &host,
+        &clock,
+        notas(&store),
+        &repo("acme/site"),
+    ))
+    .unwrap();
+    assert_eq!(report.read, [(repo("acme/site"), 1)]);
+}

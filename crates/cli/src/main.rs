@@ -13,7 +13,9 @@ use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState};
 use ibid_core::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::state::Standing;
-use ibid_core::usecases::{self, GuidanceError, RepoError, StructureOutcome, card_of, timeline};
+use ibid_core::usecases::{
+    self, GuidanceError, ImportError, RepoError, StructureOutcome, card_of, timeline,
+};
 use ibid_github::GhHost;
 use ibid_providers::{ChoiceError, ProviderKind, detect, model_choice, provider_choice};
 use ibid_store_sqlite::SqliteStore;
@@ -1164,56 +1166,68 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
             let Some(repo) = repo_arg(&repo) else {
                 return Ok(2);
             };
-            let taken = || messages::import_taken(repo.name(), &repo);
-            if s.entity_by_name(EntityKind::Project, repo.name())
-                .await
-                .map_err(store_err)?
-                .is_some()
-            {
-                return Err(taken());
-            }
             let gh = need_gh(gh)?;
-            // Lê antes de criar: um nome errado não deixa projeto para trás.
-            if let Err(e) = gh.open_items(&repo).await {
-                eprintln!(
-                    "{}",
-                    messages::read_failed(&repo, &e, messages::Asked::Import)
-                );
-                return Ok(1);
-            }
-            let id = usecases::import_repo(s, &SystemClock, &repo)
-                .await
-                .map_err(|e| match e {
-                    RepoError::NameTaken => taken(),
-                    e => repo_err(e),
-                })?;
+            // O nome livre, uma leitura (um nome errado não deixa projeto para trás), criar e
+            // ligar, e a segunda leitura, que grava o cache e a data.
+            let report = match usecases::import_and_read(s, &gh, &SystemClock, &repo).await {
+                Ok((_, report)) => report,
+                Err(ImportError::NameTaken) => {
+                    return Err(messages::import_taken(repo.name(), &repo));
+                }
+                Err(ImportError::Read(e)) => {
+                    eprintln!(
+                        "{}",
+                        messages::read_failed(&repo, &e, messages::Asked::Import)
+                    );
+                    return Ok(1);
+                }
+                Err(ImportError::Repo(e)) => return Err(repo_err(e)),
+            };
             say!("{}", messages::imported(repo.name(), &repo));
-            // Segunda leitura: read_host grava o cache e a data, e acha o que fechou.
             let asked = messages::Asked::Link {
                 project: repo.name(),
                 typed: &repo,
             };
-            read_and_report(s, &gh, Some(id), asked).await
+            report_read(s, &report, asked).await
         }
         GithubAction::Link { project, repo } => {
             let Some(repo) = repo_arg(&repo) else {
                 return Ok(2);
             };
             let (id, name) = repo_project(s, &project).await?;
-            let had = s.repos_of_project(id).await.map_err(store_err)?;
-            if had.contains(&repo) {
-                say!("{}", messages::already_linked(&repo, &name));
+            let had = s
+                .repos_of_project(id)
+                .await
+                .map_err(store_err)?
+                .contains(&repo);
+            let said = if had {
+                messages::already_linked(&repo, &name)
             } else {
+                messages::linked(&repo, &name)
+            };
+            // Ligar não precisa do gh; só a leitura que vem depois.
+            let Some(gh) = gh else {
                 usecases::link_repo(s, &SystemClock, id, &repo)
                     .await
                     .map_err(repo_err)?;
-                say!("{}", messages::linked(&repo, &name));
-            }
+                say!("{said}");
+                return Err(messages::NO_GH.to_owned());
+            };
+            let report = usecases::link_and_read(s, &gh, &SystemClock, id, &repo)
+                .await
+                .map_err(|e| match e {
+                    ImportError::Repo(e) => repo_err(e),
+                    // Ligar a um projeto que existe não lê antes nem confere o nome.
+                    ImportError::NameTaken | ImportError::Read(_) => {
+                        store_err(StoreError::NotFound)
+                    }
+                })?;
+            say!("{said}");
             let asked = messages::Asked::Link {
                 project: &name,
                 typed: &repo,
             };
-            read_and_report(s, &need_gh(gh)?, Some(id), asked).await
+            report_read(s, &report, asked).await
         }
         GithubAction::Unlink { project, repo } => {
             let Some(repo) = repo_arg(&repo) else {
@@ -1307,6 +1321,15 @@ async fn read_and_report(
     let report = usecases::read_host(s, gh, &SystemClock, project)
         .await
         .map_err(store_err)?;
+    report_read(s, &report, asked).await
+}
+
+/// Conta o que uma leitura leu; um repositório que falhou vai para o stderr e o código sai 1.
+async fn report_read(
+    s: &SqliteStore,
+    report: &usecases::ReadReport,
+    asked: messages::Asked<'_>,
+) -> Res<u8> {
     for (repo, _) in &report.read {
         // O relatório só tem o total; issues e PRs separados vêm do cache que acabou de ser gravado.
         let open: Vec<HostItem> = s
