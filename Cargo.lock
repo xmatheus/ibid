@@ -370,7 +370,6 @@ dependencies = [
  "ibid-store-sqlite",
  "pollster",
  "tempfile",
- "uuid",
 ]
 
 [[package]]

@@ -1,4 +1,5 @@
 //! Todo o texto que a pessoa lê, em pt-BR, num lugar só (ponto de partida do i18n).
+//! Regra: uma frase clara, dizendo o que aconteceu e o que a pessoa pode fazer.
 
 use ibid_core::model::{ClaimKind, StructureFailure};
 use ibid_core::ports::StoreError;
@@ -26,8 +27,10 @@ pub fn standing(s: Standing) -> &'static str {
 }
 
 pub const INBOX_LABEL: &str = "Notas sem projeto";
-pub const DUE_PREFIX: &str = "prazo";
-pub const PENDING_NOTE: &str = "aguarda a sua resposta";
+pub const DUE: &str = "prazo";
+pub const PENDING: &str = "aguarda a sua resposta";
+pub const NOTE_WORD: &str = "nota";
+pub const QUESTION_WORD: &str = "pergunta aberta";
 
 pub fn failure(why: StructureFailure) -> &'static str {
     match why {
@@ -38,22 +41,31 @@ pub fn failure(why: StructureFailure) -> &'static str {
     }
 }
 
-pub fn note_saved(id: &str) -> String {
-    format!("Nota salva (código {id}).")
+// ---- notas ----
+pub fn note_saved(code: &str) -> String {
+    format!("Nota salva (código {code}).")
 }
-pub fn not_organized(reason: &str, id: &str) -> String {
+pub fn not_organized(reason: &str, code: &str) -> String {
     format!(
-        "A nota ainda não foi organizada: {reason}. Depois de resolver, rode `ibid retry {id}`."
+        "A nota ainda não foi organizada: {reason}. Depois de resolver, rode `ibid retry {code}`."
     )
 }
-pub fn organize_failed(why: StructureFailure, id: &str) -> String {
+pub fn organize_failed(why: StructureFailure, code: &str) -> String {
     format!(
-        "A nota continua salva, mas não consegui organizar: {}. Para tentar de novo, rode `ibid retry {id}`.",
+        "A nota continua salva, mas não consegui organizar: {}. Para tentar de novo, rode `ibid retry {code}`.",
+        failure(why)
+    )
+}
+pub fn other_failed(start: &str, why: StructureFailure, code: &str) -> String {
+    format!(
+        "A nota «{start}», que estava esperando, continua salva, mas não consegui organizar: {}. Para tentar de novo, rode `ibid retry {code}`.",
         failure(why)
     )
 }
 pub const ORGANIZED: &str = "Organizei a nota:";
-pub const ORGANIZED_OTHER: &str = "Também organizei uma nota que estava esperando:";
+pub fn organized_other(start: &str) -> String {
+    format!("Antes, organizei uma nota que estava esperando («{start}»):")
+}
 pub const NOTHING_FOUND: &str = "Não encontrei nenhum item nessa nota.";
 pub fn open_question(text: &str) -> String {
     format!("Pergunta do modelo: {text}")
@@ -61,18 +73,11 @@ pub fn open_question(text: &str) -> String {
 pub fn answer_hint(q: &str) -> String {
     format!("Para responder: ibid answer {q} \"sua resposta\"\nPara descartar: ibid dismiss {q}")
 }
-pub fn answer_saved(id: &str) -> String {
-    format!("Resposta guardada (nota {id}).")
-}
-pub fn dismissed() -> &'static str {
-    "Pergunta descartada. Os itens que dependiam dela foram desfeitos."
-}
-pub fn undone() -> &'static str {
-    "Desfeito: os itens dessa nota saíram da visão dos projetos."
-}
-pub fn redone() -> &'static str {
-    "Refeito: os itens dessa nota voltaram."
-}
+pub const ANSWER_SAVED: &str = "Resposta salva.";
+pub const DISMISSED: &str =
+    "Pergunta descartada. Os itens que dependiam da resposta não aparecem nos projetos.";
+pub const UNDONE: &str = "Desfeito: os itens dessa nota não aparecem mais nos projetos.";
+pub const REDONE: &str = "Refeito: os itens dessa nota voltaram a aparecer nos projetos.";
 pub fn project_added(name: &str) -> String {
     format!("Projeto «{name}» criado.")
 }
@@ -82,6 +87,9 @@ pub fn project_empty(name: &str) -> String {
 pub fn no_hits(q: &str) -> String {
     format!("Nenhum item encontrado para «{q}».")
 }
+pub fn cut_at(n: usize) -> String {
+    format!("Mostrando os {n} primeiros. Refine a busca para ver menos.")
+}
 pub const SECTIONS: [&str; 5] = [
     "Decisões",
     "Tarefas",
@@ -89,95 +97,101 @@ pub const SECTIONS: [&str; 5] = [
     "Fatos",
     "Ideias",
 ];
-pub fn purge_preview(text: &str, items: usize, id: &str) -> String {
+pub fn item_note(code: &str) -> String {
+    format!("(nota {code})")
+}
+
+// ---- log ----
+pub const NO_NOTES: &str = "Ainda não há notas.";
+pub const STATE_DONE: &str = "organizada";
+pub const STATE_WAITING: &str = "esperando para organizar";
+pub fn state_failed(why: StructureFailure) -> String {
+    format!("não consegui organizar: {}", failure(why))
+}
+pub fn state_awaiting(question: &str, code: &str) -> String {
+    format!("aguarda a sua resposta: «{question}» (código {code})")
+}
+pub const STATE_AWAITING_PLAIN: &str = "aguarda a sua resposta";
+
+// ---- purge ----
+fn items_phrase(n: usize) -> String {
+    match n {
+        1 => "1 item que veio dela".into(),
+        n => format!("{n} itens que vieram dela"),
+    }
+}
+pub fn purge_preview(start: &str, items: usize) -> String {
+    let tail = match items {
+        0 => ", que não tem itens.".to_owned(),
+        1 => " e o 1 item que veio dela.".to_owned(),
+        n => format!(" e os {n} itens que vieram dela."),
+    };
     format!(
-        "Isto apagaria para sempre a nota «{text}» e {items} item(ns) que saíram dela. Nada foi apagado.\nPara apagar de verdade, rode: ibid purge {id} --yes"
+        "Isto apagaria para sempre a nota «{start}»{tail} Nada foi apagado. Para apagar, rode de novo com --yes."
     )
 }
-pub fn purged(items: usize) -> String {
-    format!("Apaguei a nota e {items} item(ns) que saíram dela, sem deixar rastro.")
+pub fn purged(start: &str, items: usize) -> String {
+    if items == 0 {
+        format!("Apaguei para sempre a nota «{start}». Ela não tinha itens.")
+    } else {
+        format!(
+            "Apaguei para sempre a nota «{start}» e {}.",
+            items_phrase(items)
+        )
+    }
 }
-pub fn config_saved(key: &str, value: &str) -> String {
-    format!("Guardado: {key} = {value}.")
+
+// ---- configuração e provedores ----
+pub fn provider_saved(v: &str) -> String {
+    format!("Provedor salvo: {v}.")
 }
-pub fn in_use(provider: &str, model: &str) -> String {
-    format!("Em uso: {provider} ({model}).")
+pub fn model_saved(v: &str) -> String {
+    format!("Modelo salvo: {v}.")
 }
-pub const NOT_IN_USE: &str = "Nenhum provedor configurado. Use `ibid config provider claude`.";
+pub const PROMPT_SAVED: &str = "Prompt padrão salvo.";
+pub const PROMPT_RESET: &str = "Prompt padrão do ibid restaurado.";
+pub const PROMPT_EMPTY: &str = "O prompt está vazio. Escreva o texto do prompt, ou use `ibid config prompt --reset` para voltar ao do ibid.";
+pub const PROMPT_NEEDS_VALUE: &str =
+    "Falta o texto do prompt. Escreva o texto, ou use `--reset` para voltar ao do ibid.";
+pub fn config_provider(v: Option<&str>) -> String {
+    match v {
+        Some(v) => format!("Provedor: {v}"),
+        None => "Provedor: nenhum (use `ibid config provider claude`)".into(),
+    }
+}
+pub fn config_model(v: &str) -> String {
+    format!("Modelo: {v}")
+}
+pub fn config_prompt(custom: bool) -> String {
+    format!(
+        "Prompt: {}",
+        if custom {
+            "personalizado"
+        } else {
+            "padrão do ibid"
+        }
+    )
+}
+pub fn configured(provider: &str, model: &str) -> String {
+    format!("Configurado: {provider} ({model}).")
+}
+pub const NOT_CONFIGURED: &str = "Nenhum provedor configurado. Use `ibid config provider claude`.";
 pub fn provider_found(name: &str, version: &str, path: &str) -> String {
     format!("{name}: pronto para usar ({version}, em {path}).")
 }
-pub fn provider_missing(name: &str) -> String {
-    format!("{name}: não encontrado no PATH.")
+pub fn provider_missing(program: &str) -> String {
+    format!("{program}: não encontrei o programa `{program}` neste computador.")
 }
-pub fn provider_unsupported(name: &str, reason: &str) -> String {
-    format!("{name}: não é usado, porque {reason}.")
+const UNSAFE: &str =
+    "não há como impedir que ele altere arquivos ou rode comandos no seu computador";
+pub fn provider_unsupported(program: &str) -> String {
+    format!("{program}: não pode ser usado, porque {UNSAFE}.")
 }
-
-// Motivos de não haver modelo.
-pub const NO_PROVIDER: &str = "nenhum modelo está configurado (rode `ibid config provider claude`)";
-pub fn program_missing(program: &str) -> String {
-    format!("o programa `{program}` não foi encontrado no PATH")
-}
-
-// Erros: uma frase, o que falhou e o que a pessoa pode fazer.
-pub fn store(e: &StoreError) -> String {
-    match e {
-        StoreError::NotFound => "Não encontrei o que você pediu.".into(),
-        StoreError::Conflict => {
-            "Isso não pode ser feito agora: já foi feito ou o estado atual não permite.".into()
-        }
-        StoreError::Backend(m) => {
-            format!(
-                "O banco de dados falhou ({m}). Confira o arquivo e as permissões, e tente de novo."
-            )
-        }
-    }
-}
-pub fn undo(e: &UndoError, redo: bool) -> String {
-    match e {
-        UndoError::NothingToUndo if redo => {
-            "Essa nota não tem nada para refazer: ela não foi desfeita.".into()
-        }
-        UndoError::NothingToUndo => "Essa nota não tem nada para desfazer.".into(),
-        UndoError::Blocked { .. } => "Não dá para desfazer: um item dessa nota já foi substituído ou concluído por outra nota. Desfaça primeiro a nota mais nova.".into(),
-        UndoError::Store(e) => store(e),
-    }
-}
-pub fn name(e: &NameError, name_given: &str) -> String {
-    match e {
-        NameError::Empty => {
-            "O nome do projeto está vazio. Escreva um nome, por exemplo `ibid project add notas`."
-                .into()
-        }
-        NameError::Reserved => format!(
-            "«{name_given}» é um nome reservado para as notas sem projeto. Escolha outro nome."
-        ),
-        NameError::Taken => format!("O projeto «{name_given}» já existe. Escolha outro nome."),
-        NameError::Store(e) => store(e),
-    }
-}
-pub fn unknown_project(name: &str) -> String {
-    format!("Não existe o projeto «{name}». Crie com `ibid project add {name}`.")
-}
-pub fn prefix_not_found(what: &str, prefix: &str) -> String {
-    format!("Não encontrei {what} que comece com «{prefix}». Confira o código e tente de novo.")
-}
-pub fn prefix_ambiguous(what: &str, prefix: &str) -> String {
-    format!("Mais de uma {what} começa com «{prefix}». Escreva mais caracteres do código.")
-}
-pub const ALREADY_ORGANIZED: &str = "Essa nota já foi organizada; não há o que tentar de novo.";
-pub const EMPTY_NOTE: &str = "A nota está vazia. Escreva um texto ou passe uma imagem com --image.";
-pub fn bad_image(path: &str, why: &str) -> String {
-    format!(
-        "Não consegui usar a imagem «{path}»: {why}. Use um arquivo png, jpg, gif ou webp que exista."
-    )
+pub fn refused_provider(program: &str) -> String {
+    format!("O provedor «{program}» não pode ser usado, porque {UNSAFE}. Use `claude`.")
 }
 pub fn unknown_provider(name: &str) -> String {
     format!("Não conheço o provedor «{name}». Os nomes são: claude, opencode, cursor.")
-}
-pub fn refused_provider(name: &str, reason: &str) -> String {
-    format!("Não dá para usar {name}: {reason}. Use `claude`.")
 }
 pub fn unknown_model(model: &str, provider: &str, valid: &[String]) -> String {
     format!(
@@ -185,9 +199,104 @@ pub fn unknown_model(model: &str, provider: &str, valid: &[String]) -> String {
         valid.join(", ")
     )
 }
-pub fn db_path() -> String {
-    "Não consegui decidir onde guardar o banco. Defina IBID_DB com o caminho do arquivo.".into()
+pub const NO_PROVIDER: &str = "nenhum modelo está configurado (rode `ibid config provider claude`)";
+pub fn program_missing(program: &str) -> String {
+    format!("o programa `{program}` não foi encontrado neste computador")
 }
-pub fn db_open(path: &str, e: &StoreError) -> String {
-    format!("Não consegui abrir o banco em «{path}»: {}", store(e))
+
+// ---- uso da linha de comando ----
+pub const USAGE: &str = "Não entendi o comando. Rode `ibid --help` para ver os comandos.";
+pub const HELP_FLAG: &str = "Mostra esta ajuda";
+
+// ---- erros ----
+pub fn store(e: &StoreError) -> String {
+    match e {
+        StoreError::NotFound => "Isso não existe mais no banco; talvez tenha sido apagado. Confira o código e tente de novo.".into(),
+        StoreError::Conflict => "Não dá para fazer isso agora, porque já foi feito antes.".into(),
+        StoreError::NewerVersion { .. } => NEWER_DB.into(),
+        StoreError::NotADatabase => "O arquivo do banco não é um banco do ibid. Não mexi nele.".into(),
+        StoreError::Backend(m) => format!("Não consegui ler ou gravar o banco de dados. Confira se o arquivo existe e se você pode escrever nele. (Detalhe técnico: {m})"),
+    }
 }
+pub fn undo(e: &UndoError, redo: bool) -> String {
+    match e {
+        UndoError::NothingToUndo if redo => "Essa nota não tem nada para refazer: ela não foi desfeita.".into(),
+        UndoError::NothingToUndo => "Essa nota não tem nada para desfazer.".into(),
+        UndoError::Blocked { .. } => "Não dá para desfazer: um item dessa nota já foi substituído ou concluído por outra nota. Desfaça primeiro a nota mais nova.".into(),
+        UndoError::Store(e) => store(e),
+    }
+}
+pub fn name(e: &NameError, given: &str) -> String {
+    match e {
+        NameError::Empty => {
+            "O nome do projeto está vazio. Escreva um nome, por exemplo `ibid project add notas`."
+                .into()
+        }
+        NameError::Reserved => reserved_name(given),
+        NameError::Taken => format!("O projeto «{given}» já existe. Escolha outro nome."),
+        NameError::Store(e) => store(e),
+    }
+}
+pub fn reserved_name(given: &str) -> String {
+    format!("O nome «{given}» é reservado para as notas sem projeto. Escolha outro nome.")
+}
+pub fn unknown_project(name: &str) -> String {
+    format!("Não existe o projeto «{name}». Crie com `ibid project add {name}`.")
+}
+pub fn code_too_short(given: &str) -> String {
+    format!(
+        "O código «{given}» é curto demais: ele precisa ter 8 caracteres. Rode `ibid log` para ver os códigos."
+    )
+}
+pub fn code_not_found(what: &str, given: &str) -> String {
+    if what == QUESTION_WORD {
+        format!(
+            "Não encontrei nenhuma pergunta aberta com o código «{given}». Rode `ibid log` para ver as notas que esperam resposta."
+        )
+    } else {
+        format!(
+            "Não encontrei nenhuma nota com o código «{given}». Rode `ibid log` para ver os códigos."
+        )
+    }
+}
+pub fn code_ambiguous(what: &str, given: &str) -> String {
+    let a = if what == QUESTION_WORD {
+        "pergunta"
+    } else {
+        "nota"
+    };
+    format!("Mais de uma {a} tem um código que termina com «{given}». Escreva o código inteiro.")
+}
+pub const ALREADY_ORGANIZED: &str = "Essa nota já foi organizada; não há o que tentar de novo.";
+pub const AWAITS_ANSWER: &str = "Essa nota espera a sua resposta; use `ibid answer`.";
+pub const EMPTY_NOTE: &str = "A nota está vazia. Escreva um texto ou passe uma imagem com --image.";
+pub fn bad_image(path: &str, why: &str) -> String {
+    format!(
+        "A nota não foi salva: não consegui usar a imagem «{path}» ({why}). Corrija e rode de novo."
+    )
+}
+pub const IMG_MISSING: &str = "o arquivo não existe";
+pub const IMG_DIR: &str = "é uma pasta";
+pub const IMG_DENIED: &str = "você não tem permissão para ler";
+pub const IMG_TYPE: &str = "não é png, jpg, gif ou webp";
+pub const IMG_BIG: &str = "é maior que 20 MB";
+pub const IMG_UNREADABLE: &str = "não consegui ler o arquivo";
+pub const NEWER_DB: &str =
+    "Este banco foi criado por uma versão mais nova do ibid. Atualize o ibid para abrir.";
+pub fn not_a_db(path: &str) -> String {
+    format!(
+        "«{path}» existe e não é um banco do ibid. Não mexi nele. Aponte IBID_DB para outro arquivo."
+    )
+}
+pub fn db_open(path: &str) -> String {
+    format!(
+        "Não consegui abrir o banco em «{path}». Confira se a pasta existe e se você pode escrever nela."
+    )
+}
+pub fn db_dir(dir: &str) -> String {
+    format!(
+        "Não consegui criar a pasta do banco em «{dir}». Defina IBID_DB com o caminho de um arquivo."
+    )
+}
+pub const NO_DATA_DIR: &str =
+    "Não sei onde guardar o banco neste computador. Defina IBID_DB com o caminho de um arquivo.";

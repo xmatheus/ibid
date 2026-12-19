@@ -5,10 +5,12 @@ use ibid_core::ports::{Store, Structurer, StructurerError};
 use ibid_providers::{CliStructurer, ProviderKind, detect};
 use std::path::PathBuf;
 
+pub const DEFAULT_MODEL: &str = "sonnet";
+
 pub enum Model {
     Cli(CliStructurer),
-    /// `IBID_FAKE_RESPONSE`: o conteúdo do arquivo é a resposta, lido a cada chamada.
-    /// Sem o arquivo, o modelo está "indisponível".
+    /// `IBID_FAKE_RESPONSE` (só em build de depuração): o conteúdo do arquivo é a resposta, lido a
+    /// cada chamada. Sem o arquivo, o modelo está "indisponível".
     File(PathBuf),
 }
 
@@ -39,11 +41,12 @@ pub fn kind_named(name: &str) -> Option<ProviderKind> {
         ProviderKind::Cursor,
     ]
     .into_iter()
-    .find(|k| k.name() == name)
+    .find(|k| k.name() == name || k.program() == name)
 }
 
 /// O modelo a usar, ou o motivo (em pt-BR) de não haver um.
 pub async fn load<S: Store>(store: &S) -> Result<Model, String> {
+    #[cfg(debug_assertions)]
     if let Some(p) = std::env::var_os("IBID_FAKE_RESPONSE") {
         return Ok(Model::File(p.into()));
     }
@@ -58,10 +61,14 @@ pub async fn load<S: Store>(store: &S) -> Result<Model, String> {
     let Some(found) = found else {
         return Err(messages::program_missing(kind.program()));
     };
-    let model = store
+    let model = configured_model(store).await?;
+    Ok(Model::Cli(CliStructurer::from_detected(&found, &model)))
+}
+
+pub async fn configured_model<S: Store>(store: &S) -> Result<String, String> {
+    let m = store
         .setting("model")
         .await
-        .map_err(|e| messages::store(&e))?
-        .unwrap_or_else(|| "sonnet".into());
-    Ok(Model::Cli(CliStructurer::from_detected(&found, &model)))
+        .map_err(|e| messages::store(&e))?;
+    Ok(m.unwrap_or_else(|| DEFAULT_MODEL.into()))
 }

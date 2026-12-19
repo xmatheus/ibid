@@ -75,12 +75,12 @@ fn out(mut c: Command) -> Out {
     }
 }
 
-/// O que vem depois de "código " na saída.
+/// O que vem depois de "código " na saída: 8 caracteres hexadecimais.
 fn id_of(stdout: &str) -> String {
     let rest = stdout.split("código ").nth(1).expect("sem código na saída");
-    rest.chars()
-        .take_while(|c| c.is_ascii_hexdigit() || *c == '-')
-        .collect()
+    let id: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
+    assert_eq!(id.len(), 8, "{stdout}");
+    id
 }
 
 #[test]
@@ -91,12 +91,14 @@ fn a_decision_replaces_the_old_one_and_can_be_undone() {
     e.model_says(SQLITE);
     let (second, second_id) = e.note("mudamos pra sqlite, postgres era exagero #notas");
     assert!(
-        second.stdout.contains("- decisão · Banco: Postgres"),
+        second
+            .stdout
+            .contains("- decisão · notas · Banco: Postgres"),
         "{}",
         second.stdout
     );
     assert!(
-        second.stdout.contains("+ decisão · Banco: SQLite"),
+        second.stdout.contains("+ decisão · notas · Banco: SQLite"),
         "{}",
         second.stdout
     );
@@ -192,8 +194,14 @@ fn purge_requires_yes() {
     e.model_says(POSTGRES);
     let (_, id) = e.note("banco vai ser postgres #notas");
     let o = e.run(&["purge", &id]);
-    assert_eq!(o.code, 2);
-    assert!(o.stdout.contains("--yes"), "{}", o.stdout);
+    assert_eq!(o.code, 3);
+    assert!(o.stdout.contains("rode de novo com --yes"), "{}", o.stdout);
+    assert!(
+        o.stdout.contains("«banco vai ser postgres #notas»"),
+        "{}",
+        o.stdout
+    );
+    assert!(o.stdout.contains("o 1 item que veio dela"), "{}", o.stdout);
     assert!(e.run(&["show", "notas"]).stdout.contains("Banco: Postgres"));
 }
 
@@ -204,6 +212,14 @@ fn purge_with_yes_removes_the_text_everywhere() {
     let (_, id) = e.note("banco vai ser postgres #notas");
     let o = e.run(&["purge", &id, "--yes"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout.contains(
+            "Apaguei para sempre a nota «banco vai ser postgres #notas» e 1 item que veio dela."
+        ),
+        "{}",
+        o.stdout
+    );
+    assert!(!o.stdout.contains("rastro"));
     assert!(!e.run(&["show", "notas"]).stdout.contains("Postgres"));
     assert!(
         !e.run(&["search", "postgres", "--all"])
@@ -219,7 +235,8 @@ fn accents_round_trip_to_show_and_search_ignores_them() {
     e.model_says(r#"{"claims":[{"label":"c1","kind":"task","text":"Revisar a migração e a ação","entities":[{"kind":"project","name":"notas"}],"due":"2026-12-25","needs_answer":false}],"relations":[],"question":null}"#);
     let (o, _) = e.note("revisar a migração #notas");
     assert!(
-        o.stdout.contains("tarefa · Revisar a migração e a ação"),
+        o.stdout
+            .contains("tarefa · notas · Revisar a migração e a ação"),
         "{}",
         o.stdout
     );
@@ -266,6 +283,19 @@ fn a_question_is_answered_and_completes_the_item() {
     e.model_says(COMPLETED);
     let a = e.run(&["answer", &q, "Migração do banco"]);
     assert_eq!(a.code, 0, "{}", a.stderr);
+    assert!(a.stdout.contains("Resposta salva."), "{}", a.stdout);
+    assert!(
+        a.stdout
+            .contains("tarefa · notas · Remarcar a apresentação da migração do banco"),
+        "{}",
+        a.stdout
+    );
+    assert!(!a.stdout.contains("aguarda a sua resposta"), "{}", a.stdout);
+    assert!(
+        !a.stdout.contains("Remarcar a apresentação ("),
+        "{}",
+        a.stdout
+    );
     let show = e.run(&["show", "notas"]).stdout;
     assert!(
         show.contains("Remarcar a apresentação da migração do banco"),
@@ -303,23 +333,33 @@ fn notes_without_project_show_under_their_own_name() {
     e.model_says(r#"{"claims":[{"label":"c1","kind":"idea","text":"Ação em lote","entities":[{"kind":"project","name":"inbox"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#);
     let (o, _) = e.note("uma ideia solta");
     assert!(!o.stdout.contains("inbox"), "{}", o.stdout);
+    assert!(
+        o.stdout
+            .contains("ideia · Notas sem projeto · Ação em lote"),
+        "{}",
+        o.stdout
+    );
     let show = e.run(&["show", "Notas sem projeto"]).stdout;
     assert!(show.contains("Ação em lote"), "{show}");
 }
 
 #[test]
-fn ambiguous_and_unknown_prefixes_are_errors() {
+fn codes_need_eight_characters_and_must_exist() {
     let e = Env::new();
     e.model_says(POSTGRES);
     e.note("um #notas");
-    e.model_says(SQLITE);
-    e.note("dois #notas");
-    let amb = e.run(&["undo", "0"]);
-    assert_ne!(amb.code, 0);
-    assert!(amb.stderr.contains("Mais de uma"), "{}", amb.stderr);
-    let none = e.run(&["undo", "zzzz"]);
-    assert_ne!(none.code, 0);
-    assert!(none.stderr.contains("Não encontrei"), "{}", none.stderr);
+    let short = e.run(&["undo", "abc"]);
+    assert_eq!(short.code, 1);
+    assert!(short.stderr.contains("8 caracteres"), "{}", short.stderr);
+    let none = e.run(&["undo", "deadbeef"]);
+    assert_eq!(none.code, 1);
+    assert!(
+        none.stderr
+            .contains("Não encontrei nenhuma nota com o código «deadbeef»"),
+        "{}",
+        none.stderr
+    );
+    assert!(none.stderr.contains("ibid log"), "{}", none.stderr);
     assert!(none.stdout.is_empty());
 }
 
@@ -336,8 +376,19 @@ fn errors_are_one_sentence_on_stderr() {
         "{}",
         unknown.stderr
     );
-    for s in [&dup.stderr, &unknown.stderr] {
-        assert!(!s.contains("Err(") && !s.contains("Store("), "{s}");
+    for o in [&dup, &unknown] {
+        assert!(o.stdout.is_empty(), "{}", o.stdout);
+        assert_eq!(o.stderr.trim_end().lines().count(), 1, "{}", o.stderr);
+        assert!(
+            !o.stderr.contains("Err(") && !o.stderr.contains("Store("),
+            "{}",
+            o.stderr
+        );
+    }
+    for name in ["inbox", "Notas sem projeto"] {
+        let r = e.run(&["project", "add", name]);
+        assert_eq!(r.code, 1, "{name}");
+        assert!(r.stderr.contains("reservado"), "{}", r.stderr);
     }
 }
 
@@ -346,18 +397,405 @@ fn providers_lists_all_three_and_refuses_unsupported_ones() {
     let e = Env::new();
     let p = e.run_without_model(&["providers"]);
     assert_eq!(p.code, 0, "{}", p.stderr);
-    for name in ["claude", "opencode", "cursor"] {
-        assert!(p.stdout.contains(name), "{}", p.stdout);
+    assert!(
+        p.stdout
+            .contains("claude: não encontrei o programa `claude` neste computador."),
+        "{}",
+        p.stdout
+    );
+    for name in ["opencode", "cursor-agent"] {
+        let want = format!(
+            "{name}: não pode ser usado, porque não há como impedir que ele altere arquivos ou rode comandos no seu computador."
+        );
+        assert!(p.stdout.contains(&want), "{}", p.stdout);
     }
-    assert!(p.stdout.contains("desligar ferramentas"), "{}", p.stdout);
+    assert!(
+        !p.stdout.contains("--mode") && !p.stdout.contains("--help"),
+        "{}",
+        p.stdout
+    );
     let c = e.run(&["config", "provider", "opencode"]);
-    assert_ne!(c.code, 0);
-    assert!(c.stderr.contains("desligar ferramentas"), "{}", c.stderr);
-    assert_eq!(e.run(&["config", "provider", "claude"]).code, 0);
+    assert_eq!(c.code, 1);
+    assert!(c.stderr.contains("não há como impedir"), "{}", c.stderr);
+    let ok = e.run(&["config", "provider", "claude"]);
+    assert_eq!(ok.stdout.trim(), "Provedor salvo: claude.");
     assert_ne!(e.run(&["config", "model", "gpt"]).code, 0);
-    assert_eq!(e.run(&["config", "model", "sonnet"]).code, 0);
     assert_eq!(
-        e.run(&["config", "prompt", "Organize com cuidado."]).code,
-        0
+        e.run(&["config", "model", "sonnet"]).stdout.trim(),
+        "Modelo salvo: sonnet."
+    );
+    assert!(
+        e.run_without_model(&["providers"])
+            .stdout
+            .contains("Configurado: claude (sonnet).")
+    );
+}
+
+// ---- rodada de correções 1 ----
+
+#[test]
+fn failures_to_organize_by_answer_and_retry_follow_one_rule() {
+    let e = Env::new();
+    e.model_says(ASKS);
+    let (o, id) = e.note("remarca a apresentação #notas");
+    let q = o
+        .stdout
+        .split("ibid answer ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    std::fs::remove_file(e.fake_path()).unwrap();
+    // `answer`: a resposta ficou salva, então sai 0 e diz como seguir.
+    let a = e.run(&["answer", &q, "Migração do banco"]);
+    assert_eq!(a.code, 0, "{}", a.stderr);
+    assert!(a.stdout.contains("Resposta salva."), "{}", a.stdout);
+    assert!(a.stdout.contains("não consegui organizar"), "{}", a.stdout);
+    assert!(
+        a.stdout.contains(&format!("ibid retry {id}")),
+        "{}",
+        a.stdout
+    );
+    // `retry`: o trabalho todo é organizar, então a falha vai para stderr com código 1.
+    let r = e.run(&["retry", &id]);
+    assert_eq!(r.code, 1);
+    assert!(r.stdout.is_empty(), "{}", r.stdout);
+    assert!(r.stderr.contains("não consegui organizar"), "{}", r.stderr);
+    e.model_says(COMPLETED);
+    assert_eq!(e.run(&["retry", &id]).code, 0);
+    assert!(
+        e.run(&["show", "notas"])
+            .stdout
+            .contains("Remarcar a apresentação da migração do banco")
+    );
+}
+
+#[test]
+fn retry_of_a_note_that_awaits_an_answer_points_to_answer() {
+    let e = Env::new();
+    e.model_says(ASKS);
+    let (_, id) = e.note("remarca a apresentação #notas");
+    let r = e.run(&["retry", &id]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.stderr
+            .contains("Essa nota espera a sua resposta; use `ibid answer`."),
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
+fn a_closed_pipe_ends_quietly() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    e.note("banco vai ser postgres #notas");
+    let mut c = e.command(&["search", "banco", "--all"]);
+    c.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    drop(child.stdout.take()); // quem lia fechou antes de a saída chegar
+    let o = child.wait_with_output().unwrap();
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(
+        o.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
+#[test]
+fn items_show_projects_and_the_note_code() {
+    let e = Env::new();
+    assert_eq!(e.run(&["project", "add", "api"]).code, 0);
+    e.model_says(r#"{"claims":[{"label":"c1","kind":"decision","text":"Banco: Postgres","entities":[{"kind":"project","name":"notas"},{"kind":"project","name":"api"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#);
+    let (o, id) = e.note("banco #notas #api");
+    assert!(
+        o.stdout.contains("decisão · notas, api · Banco: Postgres"),
+        "{}",
+        o.stdout
+    );
+    let want = format!("decisão · notas, api · Banco: Postgres  (nota {id})");
+    assert!(e.run(&["show", "api"]).stdout.contains(&want));
+    assert!(e.run(&["search", "postgres"]).stdout.contains(&want));
+}
+
+#[test]
+fn log_lists_notes_with_code_date_and_state() {
+    let e = Env::new();
+    assert!(e.run(&["log"]).stdout.contains("Ainda não há notas."));
+    e.model_says(POSTGRES);
+    let (_, first) = e.note("banco vai ser postgres #notas");
+    std::fs::remove_file(e.fake_path()).unwrap();
+    let (_, second) =
+        e.note("outra nota com ação e migração, bem longa, passando de quarenta caracteres #notas");
+    let log = e.run(&["log"]);
+    assert_eq!(log.code, 0, "{}", log.stderr);
+    let lines: Vec<&str> = log.stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", log.stdout);
+    assert!(
+        lines[0].contains(&first)
+            && lines[0].contains("«banco vai ser postgres #notas»")
+            && lines[0].contains("organizada"),
+        "{}",
+        lines[0]
+    );
+    assert!(
+        lines[1].contains(&second)
+            && lines[1].contains("outra nota com ação e migração")
+            && lines[1].contains('…'),
+        "{}",
+        lines[1]
+    );
+    assert!(
+        lines[1].contains("não consegui organizar: o modelo não está disponível"),
+        "{}",
+        lines[1]
+    );
+    let today = chrono::Local::now().format("%d/%m/%Y").to_string();
+    assert!(lines[0].contains(&today), "{}", lines[0]);
+    // -n limita às mais recentes.
+    let one = e.run(&["log", "-n", "1"]).stdout;
+    assert_eq!(one.lines().count(), 1);
+    assert!(one.contains(&second));
+}
+
+#[test]
+fn log_shows_awaiting_answer_with_the_question_code() {
+    let e = Env::new();
+    e.model_says(ASKS);
+    let (o, id) = e.note("remarca a apresentação #notas");
+    let q = o
+        .stdout
+        .split("ibid answer ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    let log = e.run(&["log"]).stdout;
+    assert!(log.contains(&id), "{log}");
+    assert!(
+        log.contains(&format!(
+            "aguarda a sua resposta: «Qual apresentação você quer remarcar?» (código {q})"
+        )),
+        "{log}"
+    );
+}
+
+#[test]
+fn log_shows_a_note_still_waiting() {
+    let e = Env::new();
+    let w = e.run_without_model(&["note", "sem modelo"]);
+    let log = e.run_without_model(&["log"]).stdout;
+    assert!(
+        log.contains(&id_of(&w.stdout)) && log.contains("esperando para organizar"),
+        "{log}"
+    );
+}
+
+#[test]
+fn hyphen_text_is_a_note_not_an_option() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let o = e.run(&["note", "-1 ponto pro time #notas"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        e.run(&["log"])
+            .stdout
+            .contains("«-1 ponto pro time #notas»")
+    );
+}
+
+fn tiny_png() -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    b.extend_from_slice(&[0, 0, 0, 13, b'I', b'H', b'D', b'R']);
+    b
+}
+
+fn assert_image_refused(e: &Env, path: &std::path::Path, why: &str) {
+    let o = e.run(&["note", "com imagem", "--image", path.to_str().unwrap()]);
+    assert_eq!(o.code, 1, "{why}");
+    assert!(o.stdout.is_empty(), "{}", o.stdout);
+    assert!(
+        o.stderr
+            .contains("A nota não foi salva: não consegui usar a imagem"),
+        "{}",
+        o.stderr
+    );
+    assert!(o.stderr.contains(why), "{}: {}", why, o.stderr);
+    assert!(!o.stderr.contains("os error"), "{}", o.stderr);
+    assert!(
+        e.run(&["log"]).stdout.contains("Ainda não há notas."),
+        "a nota foi salva"
+    );
+}
+
+#[test]
+fn bad_images_refuse_the_whole_note() {
+    let e = Env::new();
+    let d = e.dir.path();
+    assert_image_refused(&e, &d.join("nao-existe.png"), "o arquivo não existe");
+    std::fs::create_dir(d.join("pasta.png")).unwrap();
+    assert_image_refused(&e, &d.join("pasta.png"), "é uma pasta");
+    std::fs::write(d.join("a.bmp"), tiny_png()).unwrap();
+    assert_image_refused(&e, &d.join("a.bmp"), "não é png, jpg, gif ou webp");
+    std::fs::write(d.join("texto.png"), "isto não é uma imagem").unwrap();
+    assert_image_refused(&e, &d.join("texto.png"), "não é png, jpg, gif ou webp");
+    let big = std::fs::File::create(d.join("grande.png")).unwrap();
+    big.set_len(21 * 1024 * 1024).unwrap();
+    assert_image_refused(&e, &d.join("grande.png"), "é maior que 20 MB");
+}
+
+#[test]
+fn a_good_image_is_attached_and_purge_removes_it() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let img = e.dir.path().join("foto.png");
+    std::fs::write(&img, tiny_png()).unwrap();
+    let o = e.run(&["note", "banco #notas", "--image", img.to_str().unwrap()]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let files = e.dir.path().join("ibid.db.files");
+    let stored: Vec<_> = std::fs::read_dir(&files).unwrap().collect();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(
+        std::fs::read(stored[0].as_ref().unwrap().path()).unwrap(),
+        tiny_png()
+    );
+    assert_eq!(e.run(&["purge", &id_of(&o.stdout), "--yes"]).code, 0);
+    assert_eq!(std::fs::read_dir(&files).unwrap().count(), 0);
+}
+
+#[test]
+fn config_refuses_an_empty_prompt_resets_and_shows() {
+    let e = Env::new();
+    let shown = e.run(&["config"]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(
+        shown.stdout.contains("Provedor: nenhum"),
+        "{}",
+        shown.stdout
+    );
+    assert!(
+        shown.stdout.contains("Prompt: padrão do ibid"),
+        "{}",
+        shown.stdout
+    );
+    for empty in ["", "   "] {
+        let r = e.run(&["config", "prompt", empty]);
+        assert_eq!(r.code, 1);
+        assert!(r.stderr.contains("vazio"), "{}", r.stderr);
+    }
+    assert_eq!(
+        e.run(&["config", "prompt", "Organize com cuidado."])
+            .stdout
+            .trim(),
+        "Prompt padrão salvo."
+    );
+    assert!(e.run(&["config"]).stdout.contains("Prompt: personalizado"));
+    assert_eq!(e.run(&["config", "prompt", "--reset"]).code, 0);
+    assert!(e.run(&["config"]).stdout.contains("Prompt: padrão do ibid"));
+    e.run(&["config", "provider", "claude"]);
+    e.run(&["config", "model", "haiku"]);
+    let shown = e.run(&["config"]).stdout;
+    assert!(
+        shown.contains("Provedor: claude") && shown.contains("Modelo: haiku"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn usage_errors_are_portuguese_with_exit_2_and_help_too() {
+    let e = Env::new();
+    let o = e.run(&["note"]);
+    assert_eq!(o.code, 2);
+    assert!(o.stdout.is_empty());
+    assert_eq!(
+        o.stderr.trim(),
+        "Não entendi o comando. Rode `ibid --help` para ver os comandos."
+    );
+    let o = e.run(&["bobagem"]);
+    assert_eq!(o.code, 2);
+    for args in [&["--help"][..], &["note", "--help"], &["config", "--help"]] {
+        let h = e.run(args);
+        assert_eq!(h.code, 0, "{args:?}");
+        assert!(h.stdout.contains("Uso:"), "{}", h.stdout);
+        for english in ["Usage", "Options:", "Print help", "Commands:", "Arguments:"] {
+            assert!(!h.stdout.contains(english), "{english}: {}", h.stdout);
+        }
+    }
+    let h = e.run(&["--help"]).stdout;
+    for word in ["log", "purge", "undo", "providers"] {
+        assert!(h.contains(word), "{h}");
+    }
+}
+
+#[test]
+fn a_newer_database_is_reported_with_the_right_advice() {
+    let e = Env::new();
+    let db = e.dir.path().join("ibid.db");
+    let mut bytes = std::fs::read(&db).unwrap();
+    bytes[60..64].copy_from_slice(&99u32.to_be_bytes()); // `user_version` no cabeçalho
+    std::fs::write(&db, &bytes).unwrap();
+    let _ = std::fs::remove_file(e.dir.path().join("ibid.db-wal"));
+    let _ = std::fs::remove_file(e.dir.path().join("ibid.db-shm"));
+    let o = e.run(&["log"]);
+    assert_eq!(o.code, 1);
+    assert_eq!(
+        o.stderr.trim(),
+        "Este banco foi criado por uma versão mais nova do ibid. Atualize o ibid para abrir."
+    );
+}
+
+#[test]
+fn a_file_that_is_not_a_database_is_never_touched() {
+    let dir = TempDir::new().unwrap();
+    let f = dir.path().join("a.txt");
+    std::fs::write(&f, "x").unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_ibid"));
+    c.args(["log"]).env("IBID_DB", &f);
+    let o = out(c);
+    assert_eq!(o.code, 1);
+    assert!(
+        o.stderr
+            .contains("existe e não é um banco do ibid. Não mexi nele."),
+        "{}",
+        o.stderr
+    );
+    assert!(o.stderr.contains("a.txt"), "{}", o.stderr);
+    assert_eq!(std::fs::read(&f).unwrap(), b"x");
+}
+
+#[test]
+fn the_default_database_lives_in_the_user_data_dir() {
+    let dir = TempDir::new().unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_ibid"));
+    c.args(["project", "add", "notas"])
+        .env_remove("IBID_DB")
+        .env("XDG_DATA_HOME", dir.path());
+    assert_eq!(out(c).code, 0);
+    assert!(dir.path().join("ibid").join("ibid.db").is_file());
+}
+
+#[test]
+fn another_waiting_note_is_organized_first_and_said_so() {
+    let e = Env::new();
+    e.run_without_model(&["note", "primeira nota"]);
+    e.model_says(POSTGRES);
+    let o = e.run(&["note", "segunda nota #notas"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout
+            .contains("Antes, organizei uma nota que estava esperando («primeira nota»):"),
+        "{}",
+        o.stdout
     );
 }

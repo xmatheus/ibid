@@ -15,7 +15,6 @@ ibid-core = { version = "0.1.0", path = "../core" }
 ibid-providers = { version = "0.1.0", path = "../providers" }
 ibid-store-sqlite = { version = "0.1.0", path = "../store-sqlite" }
 pollster = "1.0.3"
-uuid = "1.29.3"
 
 [dev-dependencies]
 tempfile = "3.27.0"

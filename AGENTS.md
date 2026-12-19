@@ -11,11 +11,12 @@ crates/
   providers/      adaptadores da porta Structurer: claude, opencode, cursor-agent
   github/         adaptador da porta CodeHost, via gh
   ui/             app em Rune; fala só com os casos de uso do core
+  cli/            programa `ibid` de linha de comando; fala só com os casos de uso do core
 ```
 
 - `core` não depende de nenhum outro crate do workspace, nem de `rusqlite`, `std::process`, `std::fs` ou `std::net`.
 - Os adaptadores dependem só de `core`.
-- Só `ui` conhece todos, e é nele que as peças são ligadas.
+- Só `ui` e `cli` conhecem todos: são as raízes de composição, e é neles que as peças são ligadas.
 - As portas são assíncronas (`async fn` nativo, com `#[allow(async_fn_in_trait)]`) e falíveis. Sem runtime assíncrono no `core` e sem `async-trait`.
 
 ## As sete regras
@@ -56,3 +57,4 @@ cargo test --workspace
 | Nova CLI de modelo, prompt, leitura da resposta | `providers` (validação da resposta em `core`) |
 | Issues e PRs via `gh` | `github` |
 | Telas, componentes, ligação das peças | `ui` |
+| Comandos, argumentos e textos da linha de comando | `cli` |

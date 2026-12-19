@@ -4,19 +4,24 @@ mod messages;
 mod model;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
-use clap::{Parser, Subcommand};
-use ibid_core::ids::{MessageId, QuestionId};
-use ibid_core::model::{Claim, INBOX_NAME, Message, MessageState, RelationKind};
+use clap::error::ErrorKind;
+use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
+use ibid_core::ids::{EntityId, MessageId, QuestionId};
+use ibid_core::model::{
+    Claim, EntityKind, INBOX_NAME, Message, MessageState, RelationKind, StructureFailure,
+};
 use ibid_core::ports::{Clock, Store, StoreError};
 use ibid_core::project_view::load_project;
-use ibid_core::state::Standing;
+use ibid_core::prompt::DEFAULT_PROMPT;
+use ibid_core::state::{Standing, standing};
 use ibid_core::usecases::{self, StructureOutcome};
 use ibid_providers::{ProviderKind, detect, models};
 use ibid_store_sqlite::SqliteStore;
 use model::Model;
+use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use uuid::Uuid;
 
 #[derive(Parser)]
 #[command(name = "ibid", about = "Notas que se organizam sozinhas")]
@@ -27,62 +32,114 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Cria e lista projetos
+    /// Cria projetos
     Project {
         #[command(subcommand)]
         action: ProjectAction,
     },
-    /// Guarda uma nota e a organiza
+    /// Salva uma nota e a organiza
     Note {
+        /// O texto da nota; use #projeto e @pessoa para marcar
+        #[arg(allow_hyphen_values = true)]
         text: String,
-        #[arg(long = "image")]
+        /// Imagem para anexar (png, jpg, gif ou webp); pode repetir
+        #[arg(long = "image", value_name = "ARQUIVO")]
         images: Vec<PathBuf>,
     },
+    /// Lista as notas mais recentes, com o código de cada uma
+    Log {
+        /// Quantas notas mostrar
+        #[arg(short = 'n', default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..))]
+        count: u32,
+    },
     /// Tenta organizar de novo uma nota que ficou esperando
-    Retry { message: String },
+    Retry {
+        /// Código da nota (8 caracteres)
+        message: String,
+    },
     /// Desfaz o que uma nota produziu
-    Undo { message: String },
+    Undo {
+        /// Código da nota (8 caracteres)
+        message: String,
+    },
     /// Refaz o que uma nota produziu
-    Redo { message: String },
-    /// Responde a pergunta do modelo
-    Answer { question: String, text: String },
-    /// Descarta a pergunta do modelo
-    Dismiss { question: String },
+    Redo {
+        /// Código da nota (8 caracteres)
+        message: String,
+    },
+    /// Responde a pergunta que o modelo fez
+    Answer {
+        /// Código da pergunta (8 caracteres)
+        question: String,
+        /// A resposta
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+    },
+    /// Descarta a pergunta que o modelo fez
+    Dismiss {
+        /// Código da pergunta (8 caracteres)
+        question: String,
+    },
     /// Mostra os itens vigentes de um projeto
-    Show { project: String },
+    Show {
+        /// Nome do projeto, ou "Notas sem projeto"
+        project: String,
+    },
     /// Procura itens por texto
     Search {
+        /// O que procurar
         text: String,
         /// Inclui itens substituídos, concluídos e desfeitos
         #[arg(long)]
         all: bool,
     },
-    /// Apaga uma nota para sempre
+    /// Apaga uma nota e o que veio dela, para sempre
     Purge {
+        /// Código da nota (8 caracteres)
         message: String,
+        /// Confirma que a nota deve ser apagada
         #[arg(long)]
         yes: bool,
     },
-    /// Mostra os provedores de modelo
+    /// Mostra os provedores de modelo e se dá para usá-los
     Providers,
-    /// Configura provedor, modelo ou prompt
+    /// Mostra ou muda a configuração
     Config {
         #[command(subcommand)]
-        what: ConfigKey,
+        what: Option<ConfigKey>,
     },
 }
 
 #[derive(Subcommand)]
 enum ProjectAction {
     /// Cria um projeto
-    Add { name: String },
+    Add {
+        /// Nome do projeto
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
 enum ConfigKey {
-    Provider { value: String },
-    Model { value: String },
-    Prompt { value: String },
+    /// Escolhe o provedor de modelo (claude)
+    Provider {
+        /// Nome do provedor
+        value: String,
+    },
+    /// Escolhe o modelo do provedor (sonnet, haiku ou opus)
+    Model {
+        /// Nome do modelo
+        value: String,
+    },
+    /// Troca o prompt padrão
+    Prompt {
+        /// O novo texto do prompt
+        #[arg(allow_hyphen_values = true, conflicts_with = "reset")]
+        value: Option<String>,
+        /// Volta ao prompt do ibid
+        #[arg(long)]
+        reset: bool,
+    },
 }
 
 struct SystemClock;
@@ -98,24 +155,103 @@ impl Clock for SystemClock {
 
 type Res<T> = Result<T, String>;
 
+// ---- saída ----
+
+/// Toda saída passa por aqui: se quem lia fechou o cano, o programa termina sem barulho.
+fn emit(line: &str) {
+    if let Err(e) = writeln!(std::io::stdout().lock(), "{line}") {
+        std::process::exit(i32::from(e.kind() != std::io::ErrorKind::BrokenPipe));
+    }
+}
+
+macro_rules! say {
+    ($($a:tt)*) => { emit(&format!($($a)*)) };
+}
+
 fn store_err(e: StoreError) -> String {
     messages::store(&e)
 }
+
+// ---- linha de comando em português ----
+
+const HELP_ROOT: &str = "{about}\n\nUso: {usage}\n\nComandos:\n{subcommands}\n\nOpções:\n{options}";
+const HELP_LEAF: &str =
+    "{about}\n\nUso: {usage}\n\nArgumentos:\n{positionals}\n\nOpções:\n{options}";
+const HELP_PLAIN: &str = "{about}\n\nUso: {usage}\n\nOpções:\n{options}";
+
+fn localize(cmd: clap::Command) -> clap::Command {
+    let template = if cmd.has_subcommands() {
+        HELP_ROOT
+    } else if cmd.get_positionals().next().is_some() {
+        HELP_LEAF
+    } else {
+        HELP_PLAIN
+    };
+    let subs: Vec<clap::Command> = cmd.get_subcommands().cloned().map(localize).collect();
+    cmd.disable_help_flag(true)
+        .disable_help_subcommand(true)
+        .help_template(template)
+        .arg(
+            Arg::new("help")
+                .short('h')
+                .long("help")
+                .action(ArgAction::Help)
+                .help(messages::HELP_FLAG),
+        )
+        .mut_subcommands(|c| {
+            subs.iter()
+                .find(|s| s.get_name() == c.get_name())
+                .cloned()
+                .unwrap_or(c)
+        })
+}
+
+fn parse() -> Cli {
+    let cmd = localize(Cli::command());
+    let parsed = cmd
+        .try_get_matches()
+        .and_then(|m| Cli::from_arg_matches(&m));
+    match parsed {
+        Ok(c) => c,
+        Err(e) if !e.use_stderr() => {
+            let _ = write!(std::io::stdout(), "{}", e.render());
+            std::process::exit(0)
+        }
+        Err(e) => {
+            if e.kind() != ErrorKind::DisplayHelp {
+                eprintln!("{}", messages::USAGE);
+            }
+            std::process::exit(2)
+        }
+    }
+}
+
+// ---- banco ----
 
 fn db_path() -> Res<PathBuf> {
     if let Some(p) = std::env::var_os("IBID_DB") {
         return Ok(p.into());
     }
-    let dir = dirs::data_dir().ok_or_else(messages::db_path)?.join("ibid");
-    std::fs::create_dir_all(&dir).map_err(|_| messages::db_path())?;
+    let dir = dirs::data_dir()
+        .ok_or_else(|| messages::NO_DATA_DIR.to_owned())?
+        .join("ibid");
+    std::fs::create_dir_all(&dir).map_err(|_| messages::db_dir(&dir.display().to_string()))?;
     Ok(dir.join("ibid.db"))
 }
 
+fn open(path: &Path) -> Res<SqliteStore> {
+    let shown = path.display().to_string();
+    SqliteStore::open(path).map_err(|e| match e {
+        StoreError::NewerVersion { .. } => messages::NEWER_DB.to_owned(),
+        StoreError::NotADatabase => messages::not_a_db(&shown),
+        _ => messages::db_open(&shown),
+    })
+}
+
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = parse();
     let result = db_path().and_then(|p| {
-        let store =
-            SqliteStore::open(&p).map_err(|e| messages::db_open(&p.display().to_string(), &e))?;
+        let store = open(&p)?;
         pollster::block_on(run(&store, cli.command))
     });
     match result {
@@ -132,20 +268,25 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
         Command::Project {
             action: ProjectAction::Add { name },
         } => {
-            usecases::create_project(s, &SystemClock, &name)
+            let name = name.trim();
+            if name.eq_ignore_ascii_case(messages::INBOX_LABEL) {
+                return Err(messages::reserved_name(name));
+            }
+            usecases::create_project(s, &SystemClock, name)
                 .await
-                .map_err(|e| messages::name(&e, &name))?;
-            println!("{}", messages::project_added(name.trim()));
+                .map_err(|e| messages::name(&e, name))?;
+            say!("{}", messages::project_added(name));
             Ok(0)
         }
         Command::Note { text, images } => note(s, &text, &images).await,
+        Command::Log { count } => log(s, count).await,
         Command::Retry { message } => retry(s, &message).await,
         Command::Undo { message } => {
             let id = find_message(s, &message).await?;
             usecases::undo_message(s, &SystemClock, id)
                 .await
                 .map_err(|e| messages::undo(&e, false))?;
-            println!("{}", messages::undone());
+            say!("{}", messages::UNDONE);
             Ok(0)
         }
         Command::Redo { message } => {
@@ -153,7 +294,7 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
             usecases::redo_message(s, &SystemClock, id)
                 .await
                 .map_err(|e| messages::undo(&e, true))?;
-            println!("{}", messages::redone());
+            say!("{}", messages::REDONE);
             Ok(0)
         }
         Command::Answer { question, text } => answer(s, &question, &text).await,
@@ -162,7 +303,7 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
             usecases::dismiss(s, &SystemClock, q)
                 .await
                 .map_err(store_err)?;
-            println!("{}", messages::dismissed());
+            say!("{}", messages::DISMISSED);
             Ok(0)
         }
         Command::Show { project } => show(s, &project).await,
@@ -173,89 +314,136 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
     }
 }
 
-// ---- códigos curtos ----
+// ---- códigos: os 8 últimos caracteres hexadecimais do UUID (os iniciais são o horário) ----
 
-/// O menor prefixo que não serve a nenhum outro id. Começa em 18 caracteres (instante + versão do UUIDv7):
-/// um código impresso hoje não vira ambíguo amanhã por causa de uma nota gravada no mesmo milissegundo.
-fn short(id: Uuid, all: &[Uuid]) -> String {
-    let full = id.hyphenated().to_string();
-    for len in 18..full.len() {
-        let p = &full[..len];
-        if !p.ends_with('-')
-            && !all
-                .iter()
-                .any(|o| *o != id && o.hyphenated().to_string().starts_with(p))
-        {
-            return p.to_owned();
-        }
-    }
-    full
+fn code_of(simple: &str) -> String {
+    simple[simple.len().saturating_sub(8)..].to_owned()
 }
 
-fn pick(all: &[Uuid], prefix: &str, what: &str) -> Res<Uuid> {
-    let prefix = prefix.trim().to_lowercase();
-    let hits: Vec<Uuid> = all
+fn mcode(id: MessageId) -> String {
+    code_of(&id.0.simple().to_string())
+}
+
+fn qcode(id: QuestionId) -> String {
+    code_of(&id.0.simple().to_string())
+}
+
+/// Aceita o id inteiro (com ou sem hífens) ou um final de pelo menos 8 caracteres hexadecimais.
+fn pick<T: Copy>(items: &[(String, T)], given: &str, what: &str) -> Res<T> {
+    let clean: String = given
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| *c != '-')
+        .collect();
+    if clean.len() < 8 {
+        return Err(messages::code_too_short(given));
+    }
+    let hits: Vec<T> = items
         .iter()
-        .copied()
-        .filter(|i| !prefix.is_empty() && i.hyphenated().to_string().starts_with(&prefix))
+        .filter(|(simple, _)| {
+            clean.chars().all(|c| c.is_ascii_hexdigit()) && simple.ends_with(&clean)
+        })
+        .map(|(_, t)| *t)
         .collect();
     match hits.as_slice() {
         [one] => Ok(*one),
-        [] => Err(messages::prefix_not_found(what, &prefix)),
-        _ => Err(messages::prefix_ambiguous(what, &prefix)),
+        [] => Err(messages::code_not_found(what, given)),
+        _ => Err(messages::code_ambiguous(what, given)),
     }
 }
 
-async fn all_messages(s: &SqliteStore) -> Res<Vec<Message>> {
-    s.messages(usize::MAX).await.map_err(store_err)
+async fn all_messages(s: &SqliteStore, limit: usize) -> Res<Vec<Message>> {
+    s.messages(limit).await.map_err(store_err)
 }
 
-async fn find_message(s: &SqliteStore, prefix: &str) -> Res<MessageId> {
-    let ids: Vec<Uuid> = all_messages(s).await?.iter().map(|m| m.id.0).collect();
-    pick(&ids, prefix, "nota").map(MessageId)
+async fn find_message(s: &SqliteStore, given: &str) -> Res<MessageId> {
+    let items: Vec<(String, MessageId)> = all_messages(s, usize::MAX)
+        .await?
+        .iter()
+        .map(|m| (m.id.0.simple().to_string(), m.id))
+        .collect();
+    pick(&items, given, messages::NOTE_WORD)
 }
 
-async fn find_question(s: &SqliteStore, prefix: &str) -> Res<QuestionId> {
-    let ids: Vec<Uuid> = s
+async fn find_question(s: &SqliteStore, given: &str) -> Res<QuestionId> {
+    let items: Vec<(String, QuestionId)> = s
         .open_questions()
         .await
         .map_err(store_err)?
         .iter()
-        .map(|q| q.id.0)
+        .map(|q| (q.id.0.simple().to_string(), q.id))
         .collect();
-    pick(&ids, prefix, "pergunta aberta").map(QuestionId)
+    pick(&items, given, messages::QUESTION_WORD)
 }
 
-async fn short_message(s: &SqliteStore, id: MessageId) -> Res<String> {
-    let ids: Vec<Uuid> = all_messages(s).await?.iter().map(|m| m.id.0).collect();
-    Ok(short(id.0, &ids))
+/// O começo do texto, numa linha só.
+fn start(text: &str) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .collect();
+    let flat = flat.trim();
+    match flat.char_indices().nth(40) {
+        Some((i, _)) => format!("{}…", flat[..i].trim_end()),
+        None => flat.to_owned(),
+    }
 }
 
 // ---- notas ----
 
-fn mime_of(path: &Path) -> Res<&'static str> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_lowercase);
-    match ext.as_deref() {
-        Some("png") => Ok("image/png"),
-        Some("jpg" | "jpeg") => Ok("image/jpeg"),
-        Some("gif") => Ok("image/gif"),
-        Some("webp") => Ok("image/webp"),
-        _ => Err(messages::bad_image(
-            &path.display().to_string(),
-            "tipo de arquivo desconhecido",
-        )),
+fn mime_of(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
     }
+}
+
+fn matches_type(mime: &str, b: &[u8]) -> bool {
+    match mime {
+        "image/png" => b.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => b.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "image/gif" => b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a"),
+        _ => b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP",
+    }
+}
+
+const MAX_IMAGE: u64 = 20 * 1024 * 1024;
+
+/// Confere extensão, tamanho e conteúdo antes de ler tudo; o motivo sai em português.
+fn read_image(path: &Path) -> Result<(String, Vec<u8>), &'static str> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    let mime = mime_of(path).ok_or(messages::IMG_TYPE)?;
+    let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
+        NotFound => messages::IMG_MISSING,
+        PermissionDenied => messages::IMG_DENIED,
+        _ => messages::IMG_UNREADABLE,
+    })?;
+    if meta.is_dir() {
+        return Err(messages::IMG_DIR);
+    }
+    if meta.len() > MAX_IMAGE {
+        return Err(messages::IMG_BIG);
+    }
+    let bytes = std::fs::read(path).map_err(|e| match e.kind() {
+        PermissionDenied => messages::IMG_DENIED,
+        _ => messages::IMG_UNREADABLE,
+    })?;
+    if !matches_type(mime, &bytes) {
+        return Err(messages::IMG_TYPE);
+    }
+    Ok((mime.to_owned(), bytes))
 }
 
 async fn note(s: &SqliteStore, text: &str, images: &[PathBuf]) -> Res<u8> {
     let mut files = Vec::new();
     for p in images {
-        let bytes = std::fs::read(p)
-            .map_err(|e| messages::bad_image(&p.display().to_string(), &e.to_string()))?;
-        files.push((mime_of(p)?.to_owned(), bytes));
+        files
+            .push(read_image(p).map_err(|why| messages::bad_image(&p.display().to_string(), why))?);
     }
     let id = usecases::capture(s, &SystemClock, text, files)
         .await
@@ -263,153 +451,235 @@ async fn note(s: &SqliteStore, text: &str, images: &[PathBuf]) -> Res<u8> {
             StoreError::Conflict => messages::EMPTY_NOTE.to_owned(),
             e => store_err(e),
         })?;
-    let code = short_message(s, id).await?;
-    println!("{}", messages::note_saved(&code));
+    let code = mcode(id);
+    say!("{}", messages::note_saved(&code));
     match model::load(s).await {
         Ok(m) => {
-            organize(s, &m, id).await?;
+            if let Some(why) = organize(s, &m, id).await? {
+                say!("{}", messages::organize_failed(why, &code));
+            }
         }
-        Err(reason) => println!("{}", messages::not_organized(&reason, &code)),
+        Err(reason) => say!("{}", messages::not_organized(&reason, &code)),
     }
     Ok(0)
 }
 
-async fn retry(s: &SqliteStore, prefix: &str) -> Res<u8> {
-    let id = find_message(s, prefix).await?;
+async fn retry(s: &SqliteStore, given: &str) -> Res<u8> {
+    let id = find_message(s, given).await?;
+    let code = mcode(id);
     match s.message_state(id).await.map_err(store_err)? {
         MessageState::Unstructured(_) => usecases::retry(s, &SystemClock, id)
             .await
             .map_err(store_err)?,
         MessageState::Waiting => {}
-        _ => return Err(messages::ALREADY_ORGANIZED.into()),
+        MessageState::AwaitingAnswer => return Err(messages::AWAITS_ANSWER.into()),
+        MessageState::Structured => return Err(messages::ALREADY_ORGANIZED.into()),
     }
     let m = model::load(s)
         .await
-        .map_err(|reason| messages::not_organized(&reason, &prefix.to_lowercase()))?;
-    Ok(u8::from(organize(s, &m, id).await?))
+        .map_err(|reason| messages::not_organized(&reason, &code))?;
+    match organize(s, &m, id).await? {
+        Some(why) => Err(messages::organize_failed(why, &code)),
+        None => Ok(0),
+    }
 }
 
-async fn answer(s: &SqliteStore, prefix: &str, text: &str) -> Res<u8> {
-    let q = find_question(s, prefix).await?;
+async fn answer(s: &SqliteStore, given: &str, text: &str) -> Res<u8> {
+    let q = find_question(s, given).await?;
     let message = s.question(q).await.map_err(store_err)?.message;
     usecases::answer(s, &SystemClock, q, text)
         .await
         .map_err(store_err)?;
-    let code = short_message(s, message).await?;
-    println!("{}", messages::answer_saved(&code));
+    say!("{}", messages::ANSWER_SAVED);
+    let code = mcode(message);
     match model::load(s).await {
-        Ok(m) => Ok(u8::from(organize(s, &m, message).await?)),
-        Err(reason) => {
-            println!("{}", messages::not_organized(&reason, &code));
-            Ok(0)
+        Ok(m) => {
+            if let Some(why) = organize(s, &m, message).await? {
+                say!("{}", messages::organize_failed(why, &code));
+            }
         }
+        Err(reason) => say!("{}", messages::not_organized(&reason, &code)),
     }
+    Ok(0)
 }
 
-/// Organiza as notas que esperam, da mais antiga até a `target`. `true` = a `target` falhou.
-async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<bool> {
+/// Organiza as notas que esperam, da mais antiga até a `target`, e conta o que aconteceu com as outras.
+/// Devolve o motivo se a própria `target` falhou (quem chamou decide onde dizer isso).
+async fn organize(
+    s: &SqliteStore,
+    model: &Model,
+    target: MessageId,
+) -> Res<Option<StructureFailure>> {
+    let mut names = Names::default();
     loop {
         match usecases::structure_next(s, model, &SystemClock)
             .await
             .map_err(store_err)?
         {
-            StructureOutcome::Nothing => return Ok(false),
+            StructureOutcome::Nothing => return Ok(None),
             StructureOutcome::Stored { message, .. } => {
-                let head = if message == target {
-                    messages::ORGANIZED
-                } else {
-                    messages::ORGANIZED_OTHER
-                };
-                print_stored(s, message, head).await?;
                 if message == target {
-                    return Ok(false);
+                    print_stored(s, &mut names, message, messages::ORGANIZED.to_owned()).await?;
+                    return Ok(None);
                 }
+                let m = s.message(message).await.map_err(store_err)?;
+                let head = messages::organized_other(&start(&m.text));
+                print_stored(s, &mut names, message, head).await?;
             }
             StructureOutcome::Failed { message, why } => {
-                let code = short_message(s, message).await?;
-                println!("{}", messages::organize_failed(why, &code));
                 if message == target {
-                    return Ok(true);
+                    return Ok(Some(why));
                 }
+                let m = s.message(message).await.map_err(store_err)?;
+                say!(
+                    "{}",
+                    messages::other_failed(&start(&m.text), why, &mcode(message))
+                );
             }
         }
     }
 }
 
-fn line(c: &Claim) -> String {
-    let mut out = format!("{} · {}", messages::kind(c.kind), c.text);
-    if let Some(d) = c.due {
-        out += &format!(" ({} {d})", messages::DUE_PREFIX);
+/// Nomes dos projetos, buscados uma vez cada.
+#[derive(Default)]
+struct Names(HashMap<EntityId, Option<String>>);
+
+impl Names {
+    async fn projects(&mut self, s: &SqliteStore, c: &Claim) -> Res<String> {
+        let mut out: Vec<String> = Vec::new();
+        for id in &c.entities {
+            if !self.0.contains_key(id) {
+                let e = s.entity(*id).await.map_err(store_err)?;
+                let name = e.filter(|e| e.kind == EntityKind::Project).map(|e| {
+                    if e.name.eq_ignore_ascii_case(INBOX_NAME) {
+                        messages::INBOX_LABEL.to_owned()
+                    } else {
+                        e.name
+                    }
+                });
+                self.0.insert(*id, name);
+            }
+            if let Some(Some(n)) = self.0.get(id) {
+                out.push(n.clone());
+            }
+        }
+        if out.is_empty() {
+            out.push(messages::INBOX_LABEL.to_owned());
+        }
+        Ok(out.join(", "))
     }
-    if c.pending_on.is_some() {
-        out += &format!(" ({})", messages::PENDING_NOTE);
+
+    /// `decisão · notas · texto (prazo …)`.
+    async fn line(&mut self, s: &SqliteStore, c: &Claim) -> Res<String> {
+        let mut out = format!(
+            "{} · {} · {}",
+            messages::kind(c.kind),
+            self.projects(s, c).await?,
+            c.text
+        );
+        if let Some(d) = c.due {
+            out += &format!(" ({} {d})", messages::DUE);
+        }
+        if c.pending_on.is_some() {
+            out += &format!(" ({})", messages::PENDING);
+        }
+        Ok(out)
     }
-    out
 }
 
-async fn print_stored(s: &SqliteStore, message: MessageId, head: &str) -> Res<()> {
-    println!("{head}");
+async fn print_stored(
+    s: &SqliteStore,
+    names: &mut Names,
+    message: MessageId,
+    head: String,
+) -> Res<()> {
+    say!("{head}");
     let claims = s.claims_of_message(message).await.map_err(store_err)?;
-    if claims.is_empty() {
-        println!("  {}", messages::NOTHING_FOUND);
-    }
     let ids: Vec<_> = claims.iter().map(|c| c.id).collect();
     let relations = s.relations_touching(&ids).await.map_err(store_err)?;
-    for c in &claims {
+    let retractions = s.retractions().await.map_err(store_err)?;
+    let st = standing(&claims, &relations, &retractions);
+    // Itens desfeitos (por exemplo os pendentes que a resposta completou) não aparecem.
+    let live: Vec<&Claim> = claims
+        .iter()
+        .filter(|c| matches!(st[&c.id], Standing::Current | Standing::Pending(_)))
+        .collect();
+    if live.is_empty() {
+        say!("  {}", messages::NOTHING_FOUND);
+    }
+    for c in live {
         let mut replaced = false;
         for r in relations
             .iter()
             .filter(|r| r.kind == RelationKind::Supersedes && r.from == c.id)
         {
             if let Some(old) = s.claim(r.to).await.map_err(store_err)? {
-                println!("  - {}", line(&old));
+                say!("  - {}", names.line(s, &old).await?);
                 replaced = true;
             }
         }
-        println!("  {}{}", if replaced { "+ " } else { "" }, line(c));
+        say!(
+            "  {}{}",
+            if replaced { "+ " } else { "" },
+            names.line(s, c).await?
+        );
     }
     let asked = s.questions_of_message(message).await.map_err(store_err)?;
-    let open = asked.iter().find(|a| a.resolution.is_none());
-    if let Some(a) = open {
-        let all: Vec<Uuid> = s
-            .open_questions()
-            .await
-            .map_err(store_err)?
-            .iter()
-            .map(|q| q.id.0)
-            .collect();
-        println!("{}", messages::open_question(&a.question.text));
+    if let Some(a) = asked.iter().find(|a| a.resolution.is_none()) {
+        say!("{}", messages::open_question(&a.question.text));
         for o in &a.question.options {
-            println!("  · {o}");
+            say!("  · {o}");
         }
-        println!("{}", messages::answer_hint(&short(a.question.id.0, &all)));
+        say!("{}", messages::answer_hint(&qcode(a.question.id)));
     }
     Ok(())
 }
 
 // ---- consultas ----
 
+async fn log(s: &SqliteStore, count: u32) -> Res<u8> {
+    let list = all_messages(s, count as usize).await?;
+    if list.is_empty() {
+        say!("{}", messages::NO_NOTES);
+    }
+    for m in list {
+        let state = match s.message_state(m.id).await.map_err(store_err)? {
+            MessageState::Structured => messages::STATE_DONE.to_owned(),
+            MessageState::Waiting => messages::STATE_WAITING.to_owned(),
+            MessageState::Unstructured(why) => messages::state_failed(why),
+            MessageState::AwaitingAnswer => {
+                let asked = s.questions_of_message(m.id).await.map_err(store_err)?;
+                match asked.iter().find(|a| a.resolution.is_none()) {
+                    Some(a) => messages::state_awaiting(&a.question.text, &qcode(a.question.id)),
+                    None => messages::STATE_AWAITING_PLAIN.to_owned(),
+                }
+            }
+        };
+        let when = m.sent_at.with_timezone(&Local).format("%d/%m/%Y %H:%M");
+        say!("{}  {when}  «{}»  {state}", mcode(m.id), start(&m.text));
+    }
+    Ok(0)
+}
+
 async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
     let name = project.trim();
     let inbox =
         name.eq_ignore_ascii_case(INBOX_NAME) || name.eq_ignore_ascii_case(messages::INBOX_LABEL);
     let shown = if inbox { messages::INBOX_LABEL } else { name };
+    let lookup = if inbox { INBOX_NAME } else { name };
     let entity = s
-        .entity_by_name(
-            ibid_core::model::EntityKind::Project,
-            if inbox { INBOX_NAME } else { name },
-        )
+        .entity_by_name(EntityKind::Project, lookup)
         .await
         .map_err(store_err)?;
     let Some(entity) = entity else {
         if inbox {
-            println!("{}", messages::project_empty(shown));
+            say!("{}", messages::project_empty(shown));
             return Ok(0);
         }
         return Err(messages::unknown_project(name));
     };
     let v = load_project(s, entity.id).await.map_err(store_err)?;
-    println!("{shown}");
+    say!("{shown}");
     let groups = [
         &v.decisions,
         &v.open_tasks,
@@ -418,57 +688,66 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
         &v.ideas,
     ];
     if groups.iter().all(|g| g.is_empty()) {
-        println!("{}", messages::project_empty(shown));
+        say!("{}", messages::project_empty(shown));
     }
+    let mut names = Names::default();
     for (title, claims) in messages::SECTIONS.iter().zip(groups) {
         if claims.is_empty() {
             continue;
         }
-        println!("\n{title}");
+        say!("\n{title}");
         for c in claims {
-            let due = c
-                .due
-                .map(|d| format!(" ({} {d})", messages::DUE_PREFIX))
-                .unwrap_or_default();
-            println!("  · {}{due}", c.text);
+            say!(
+                "  {}  {}",
+                names.line(s, c).await?,
+                messages::item_note(&mcode(c.message))
+            );
         }
     }
     Ok(0)
 }
 
+const SEARCH_LIMIT: usize = 50;
+
 async fn search(s: &SqliteStore, text: &str, all: bool) -> Res<u8> {
-    let hits = usecases::search(s, text, all, 50)
+    let hits = usecases::search(s, text, all, SEARCH_LIMIT + 1)
         .await
         .map_err(store_err)?;
     if hits.is_empty() {
-        println!("{}", messages::no_hits(text));
+        say!("{}", messages::no_hits(text));
     }
-    for h in hits {
+    let mut names = Names::default();
+    for h in hits.iter().take(SEARCH_LIMIT) {
         let mark = if h.standing == Standing::Current {
             String::new()
         } else {
             format!(" [{}]", messages::standing(h.standing))
         };
-        println!("  {}{mark}", line(&h.claim));
+        say!(
+            "  {}{mark}  {}",
+            names.line(s, &h.claim).await?,
+            messages::item_note(&mcode(h.claim.message))
+        );
+    }
+    if hits.len() > SEARCH_LIMIT {
+        say!("{}", messages::cut_at(SEARCH_LIMIT));
     }
     Ok(0)
 }
 
-async fn purge(s: &SqliteStore, prefix: &str, yes: bool) -> Res<u8> {
-    let id = find_message(s, prefix).await?;
+async fn purge(s: &SqliteStore, given: &str, yes: bool) -> Res<u8> {
+    let id = find_message(s, given).await?;
     let items = s.claims_of_message(id).await.map_err(store_err)?.len();
+    let begin = start(&s.message(id).await.map_err(store_err)?.text);
     if !yes {
-        let m = s.message(id).await.map_err(store_err)?;
-        let text: String = m.text.chars().take(60).collect();
-        let code = short_message(s, id).await?;
-        println!("{}", messages::purge_preview(&text, items, &code));
-        return Ok(2);
+        say!("{}", messages::purge_preview(&begin, items));
+        return Ok(3);
     }
     // Os arquivos órfãos que a Store devolve já foram apagados por ela: aqui é só informação.
     usecases::purge(s, &SystemClock, id)
         .await
         .map_err(store_err)?;
-    println!("{}", messages::purged(items));
+    say!("{}", messages::purged(&begin, items));
     Ok(0)
 }
 
@@ -481,38 +760,55 @@ async fn providers(s: &SqliteStore) -> Res<u8> {
         ProviderKind::OpenCode,
         ProviderKind::Cursor,
     ] {
-        let name = kind.name();
-        if let Some(reason) = kind.unsupported_reason() {
-            println!("{}", messages::provider_unsupported(name, reason));
+        if kind.unsupported_reason().is_some() {
+            say!("{}", messages::provider_unsupported(kind.program()));
         } else if let Some(d) = found.iter().find(|d| d.kind == kind) {
-            println!(
+            say!(
                 "{}",
-                messages::provider_found(name, &d.version, &d.path.display().to_string())
+                messages::provider_found(kind.name(), &d.version, &d.path.display().to_string())
             );
         } else {
-            println!("{}", messages::provider_missing(name));
+            say!("{}", messages::provider_missing(kind.program()));
         }
     }
-    let provider = s.setting("provider").await.map_err(store_err)?;
-    match provider {
-        Some(p) => {
-            let m = s.setting("model").await.map_err(store_err)?;
-            println!("{}", messages::in_use(&p, m.as_deref().unwrap_or("sonnet")));
-        }
-        None => println!("{}", messages::NOT_IN_USE),
+    match s.setting("provider").await.map_err(store_err)? {
+        Some(p) => say!(
+            "{}",
+            messages::configured(&p, &model::configured_model(s).await?)
+        ),
+        None => say!("{}", messages::NOT_CONFIGURED),
     }
     Ok(0)
 }
 
-async fn config(s: &SqliteStore, what: ConfigKey) -> Res<u8> {
-    let (key, value) = match what {
+async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
+    let Some(what) = what else {
+        let provider = s.setting("provider").await.map_err(store_err)?;
+        let prompt = s.setting("default_prompt").await.map_err(store_err)?;
+        say!("{}", messages::config_provider(provider.as_deref()));
+        say!(
+            "{}",
+            messages::config_model(&model::configured_model(s).await?)
+        );
+        // shortcut: "padrão" = igual ao texto de `DEFAULT_PROMPT` desta versão; mude se o núcleo ganhar como apagar uma configuração.
+        say!(
+            "{}",
+            messages::config_prompt(prompt.is_some_and(|p| p != DEFAULT_PROMPT))
+        );
+        return Ok(0);
+    };
+    let (key, value, said) = match what {
         ConfigKey::Provider { value } => {
             let kind =
                 model::kind_named(&value).ok_or_else(|| messages::unknown_provider(&value))?;
-            if let Some(reason) = kind.unsupported_reason() {
-                return Err(messages::refused_provider(kind.name(), reason));
+            if kind.unsupported_reason().is_some() {
+                return Err(messages::refused_provider(kind.program()));
             }
-            ("provider", value)
+            (
+                "provider",
+                kind.name().to_owned(),
+                messages::provider_saved(kind.name()),
+            )
         }
         ConfigKey::Model { value } => {
             let name = s.setting("provider").await.map_err(store_err)?;
@@ -524,13 +820,66 @@ async fn config(s: &SqliteStore, what: ConfigKey) -> Res<u8> {
             if !valid.contains(&value) {
                 return Err(messages::unknown_model(&value, kind.name(), &valid));
             }
-            ("model", value)
+            let said = messages::model_saved(&value);
+            ("model", value, said)
         }
-        ConfigKey::Prompt { value } => ("default_prompt", value),
+        ConfigKey::Prompt { reset: true, .. } => (
+            "default_prompt",
+            DEFAULT_PROMPT.to_owned(),
+            messages::PROMPT_RESET.to_owned(),
+        ),
+        ConfigKey::Prompt { value: None, .. } => return Err(messages::PROMPT_NEEDS_VALUE.into()),
+        ConfigKey::Prompt { value: Some(v), .. } if v.trim().is_empty() => {
+            return Err(messages::PROMPT_EMPTY.into());
+        }
+        ConfigKey::Prompt { value: Some(v), .. } => {
+            ("default_prompt", v, messages::PROMPT_SAVED.to_owned())
+        }
     };
     s.set_setting(key, &value, SystemClock.now())
         .await
         .map_err(store_err)?;
-    println!("{}", messages::config_saved(key, &value));
+    say!("{said}");
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pick_takes_full_ids_and_suffixes_and_refuses_ambiguity() {
+        let a = "01a28ba19765744a8c1d2e3f4a5b6c7d".to_owned();
+        let b = "01a28ba19769744a8c1d2e3f9a9a9a9a".to_owned();
+        let items = [(a.clone(), 1), (b.clone(), 2)];
+        assert_eq!(pick(&items, "4a5b6c7d", "nota"), Ok(1));
+        assert_eq!(pick(&items, "4A5B6C7D", "nota"), Ok(1));
+        assert_eq!(
+            pick(&items, "01a28ba1-9769-744a-8c1d-2e3f9a9a9a9a", "nota"),
+            Ok(2)
+        );
+        assert_eq!(pick(&items, &b, "nota"), Ok(2));
+        assert!(
+            pick(&items, "4a5b6c", "nota")
+                .unwrap_err()
+                .contains("8 caracteres")
+        );
+        assert!(
+            pick(&items, "deadbeef", "nota")
+                .unwrap_err()
+                .contains("Não encontrei")
+        );
+        assert!(
+            pick(&items, "zzzzzzzz", "nota")
+                .unwrap_err()
+                .contains("Não encontrei")
+        );
+        let same = [(a.clone(), 1), (format!("ff{}", &a[2..]), 2)];
+        assert!(
+            pick(&same, "4a5b6c7d", "nota")
+                .unwrap_err()
+                .contains("Mais de uma nota")
+        );
+        assert_eq!(code_of(&a), "4a5b6c7d");
+    }
 }
