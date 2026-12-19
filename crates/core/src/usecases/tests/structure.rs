@@ -407,8 +407,12 @@ fn default_prompt_setting_overrides_the_builtin() {
     send(&store, &clock, "migração adiada");
     block_on(structure_next(&store, &model, &clock)).unwrap();
     let prompt = &model.calls()[0];
+    // As orientações trocam; o contrato da resposta fica.
     assert!(
-        prompt.starts_with("Organize a nota; não é só listar.\n\nHoje:"),
+        prompt.starts_with(&format!(
+            "Organize a nota; não é só listar.\n\n{}\n\nHoje:",
+            crate::prompt::CONTRACT
+        )),
         "{prompt}"
     );
 }
@@ -498,7 +502,8 @@ fn a_blank_stored_prompt_means_the_built_in_one() {
     let model = replying(&[Ok(&reply)]);
     send(&store, &clock, "comprar pão #notas");
     block_on(structure_next(&store, &model, &clock)).unwrap();
-    assert!(model.calls()[0].contains(crate::prompt::DEFAULT_PROMPT));
+    assert!(model.calls()[0].contains(crate::prompt::DEFAULT_GUIDANCE));
+    assert!(model.calls()[0].contains(crate::prompt::CONTRACT));
 }
 
 #[test]

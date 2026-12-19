@@ -147,11 +147,12 @@ pub fn provider_saved(v: &str) -> String {
 pub fn model_saved(v: &str) -> String {
     format!("Modelo salvo: {v}.")
 }
-pub const PROMPT_SAVED: &str = "Prompt padrão salvo.";
-pub const PROMPT_RESET: &str = "Prompt padrão do ibid restaurado.";
-pub const PROMPT_EMPTY: &str = "O prompt está vazio. Escreva o texto do prompt, ou use `ibid config prompt --reset` para voltar ao do ibid.";
+pub const PROMPT_SAVED: &str =
+    "Orientações do prompt salvas; o formato da resposta continua o do ibid.";
+pub const PROMPT_RESET: &str = "Orientações do prompt do ibid restauradas.";
+pub const PROMPT_EMPTY: &str = "O texto das orientações está vazio. Escreva o texto, ou use `ibid config prompt --reset` para voltar às do ibid.";
 pub const PROMPT_NEEDS_VALUE: &str =
-    "Falta o texto do prompt. Escreva o texto, ou use `--reset` para voltar ao do ibid.";
+    "Falta o texto das orientações. Escreva o texto, ou use `--reset` para voltar às do ibid.";
 pub fn config_provider(v: Option<&str>) -> String {
     match v {
         Some(v) => format!("Provedor: {v}"),
@@ -163,11 +164,11 @@ pub fn config_model(v: &str) -> String {
 }
 pub fn config_prompt(custom: bool) -> String {
     format!(
-        "Prompt: {}",
+        "Orientações do prompt: {}",
         if custom {
-            "personalizado"
+            "personalizadas"
         } else {
-            "padrão do ibid"
+            "as do ibid"
         }
     )
 }

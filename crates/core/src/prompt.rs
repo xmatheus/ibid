@@ -4,18 +4,24 @@ use crate::model::Claim;
 use chrono::{Datelike, NaiveDate, Weekday};
 use std::fmt::Write;
 
-pub const DEFAULT_PROMPT: &str = r#"Você estrutura notas pessoais. Leia a mensagem do usuário e devolva afirmações organizadas.
+/// Orientações que a pessoa pode trocar (`default_prompt` nos ajustes): como quebrar a nota,
+/// idioma, quando perguntar.
+pub const DEFAULT_GUIDANCE: &str = r#"Você estrutura notas pessoais. Leia a mensagem do usuário e devolva afirmações organizadas.
 
 1. Quebre a mensagem em itens que se sustentam sozinhos: cada item deve fazer sentido lido fora da mensagem.
-2. Tipos permitidos: decision, task, question, fact, idea.
-3. Escreva cada item no idioma da mensagem.
-4. Use apenas projetos da lista fornecida; se nenhum servir, use o projeto `inbox`. Nunca invente um projeto. Pessoas e tópicos podem ser novos. Issues e PRs não são entidades: não os emita.
-5. Os itens novos têm rótulos c1, c2, … As candidatas existentes aparecem como k1…kN, exatamente como listadas.
-6. Relações: marque `supersedes` só quando o item novo torna o antigo falso; `concludes` só para tarefa ou dúvida resolvida; na dúvida use `relates`. O campo `from` é sempre um rótulo novo (c1, c2, …); `to` é uma candidata (k1…kN) ou outro rótulo novo.
-7. Se o item novo cobre menos projetos que o antigo que ele substituiria, pergunte.
-8. Pergunte apenas quando errar custaria uma decisão válida escondida; caso contrário, `question` é null.
-9. Converta datas relativas ("sexta", "amanhã") em datas absolutas usando a data de hoje e coloque-as em `due` no formato AAAA-MM-DD, ou null quando não houver data.
-10. Responda somente com o JSON abaixo, sem texto extra.
+2. Escreva cada item no idioma da mensagem.
+3. Se o item novo cobre menos projetos que o antigo que ele substituiria, pergunte.
+4. Pergunte apenas quando errar custaria uma decisão válida escondida; caso contrário, `question` é null."#;
+
+/// O contrato da resposta: vai sempre depois das orientações, mesmo quando elas são trocadas,
+/// porque sem ele a resposta não pode ser lida.
+pub const CONTRACT: &str = r#"Regras fixas da resposta (valem sempre):
+- Tipos permitidos: decision, task, question, fact, idea.
+- Use apenas projetos da lista fornecida; se nenhum servir, use o projeto `inbox`. Nunca invente um projeto. Pessoas e tópicos podem ser novos. Issues e PRs não são entidades: não os emita.
+- Os itens novos têm rótulos c1, c2, … As candidatas existentes aparecem como k1…kN, exatamente como listadas.
+- Relações: marque `supersedes` só quando o item novo torna o antigo falso; `concludes` só para tarefa ou dúvida resolvida; na dúvida use `relates`. O campo `from` é sempre um rótulo novo (c1, c2, …); `to` é uma candidata (k1…kN) ou outro rótulo novo.
+- Converta datas relativas ("sexta", "amanhã") em datas absolutas usando a data de hoje e coloque-as em `due` no formato AAAA-MM-DD, ou null quando não houver data.
+- Responda somente com o JSON abaixo, sem texto extra.
 
 Seções que acompanham este prompt:
 - "Candidatas": itens já existentes, referenciados como k1…kN.
@@ -29,7 +35,8 @@ Formato:
 Em `entities`, kind é project, person ou topic. Quando perguntar, `question` é {"text":"…","options":["…","…"]} e `needs_answer` é true no item que depende da resposta."#;
 
 pub struct PromptInput<'a> {
-    pub default_prompt: &'a str,
+    /// As orientações: as embutidas ou as da pessoa. O `CONTRACT` vem sempre depois.
+    pub guidance: &'a str,
     pub project_prompts: &'a [(&'a str, &'a str)],
     pub projects: &'a [&'a str],
     pub people: &'a [&'a str],
@@ -40,7 +47,7 @@ pub struct PromptInput<'a> {
 }
 
 pub fn build_prompt(input: &PromptInput) -> String {
-    let mut out = String::from(input.default_prompt);
+    let mut out = format!("{}\n\n{CONTRACT}", input.guidance);
     for (project, complement) in input.project_prompts {
         let _ = write!(out, "\n\nProjeto {project}: {complement}");
     }
@@ -113,7 +120,7 @@ mod tests {
         answer: Option<(&'a str, &'a str)>,
     ) -> PromptInput<'a> {
         PromptInput {
-            default_prompt: DEFAULT_PROMPT,
+            guidance: DEFAULT_GUIDANCE,
             project_prompts: &[("notas", "Notas é o app de captura; prefira português.")],
             projects: &["notas", "api"],
             people: &["João"],
@@ -150,11 +157,28 @@ mod tests {
     }
 
     #[test]
-    fn default_prompt_example_parses() {
-        let start = DEFAULT_PROMPT.find("Formato:\n").unwrap() + "Formato:\n".len();
-        let end = DEFAULT_PROMPT.find("\nEm `entities`").unwrap();
-        let example = &DEFAULT_PROMPT[start..end];
+    fn contract_example_parses() {
+        let start = CONTRACT.find("Formato:\n").unwrap() + "Formato:\n".len();
+        let end = CONTRACT.find("\nEm `entities`").unwrap();
+        let example = &CONTRACT[start..end];
         assert!(crate::response::parse_response(example, 1, &["notas"]).is_ok());
+    }
+
+    #[test]
+    fn custom_guidance_keeps_the_contract() {
+        let custom = "Organize do meu jeito; não é só listar.";
+        let base = input(&[], "migração adiada", None);
+        let p = build_prompt(&PromptInput {
+            guidance: custom,
+            ..base
+        });
+        assert!(p.starts_with(&format!("{custom}\n\n{CONTRACT}\n\n")), "{p}");
+        assert!(!p.contains(DEFAULT_GUIDANCE));
+        let p = build_prompt(&input(&[], "migração adiada", None));
+        assert!(
+            p.starts_with(&format!("{DEFAULT_GUIDANCE}\n\n{CONTRACT}\n\n")),
+            "{p}"
+        );
     }
 
     #[test]

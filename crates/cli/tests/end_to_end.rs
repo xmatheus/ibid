@@ -692,7 +692,7 @@ fn config_refuses_an_empty_prompt_resets_and_shows() {
         shown.stdout
     );
     assert!(
-        shown.stdout.contains("Prompt: padrão do ibid"),
+        shown.stdout.contains("Orientações do prompt: as do ibid"),
         "{}",
         shown.stdout
     );
@@ -705,11 +705,19 @@ fn config_refuses_an_empty_prompt_resets_and_shows() {
         e.run(&["config", "prompt", "Organize com cuidado."])
             .stdout
             .trim(),
-        "Prompt padrão salvo."
+        "Orientações do prompt salvas; o formato da resposta continua o do ibid."
     );
-    assert!(e.run(&["config"]).stdout.contains("Prompt: personalizado"));
+    assert!(
+        e.run(&["config"])
+            .stdout
+            .contains("Orientações do prompt: personalizadas")
+    );
     assert_eq!(e.run(&["config", "prompt", "--reset"]).code, 0);
-    assert!(e.run(&["config"]).stdout.contains("Prompt: padrão do ibid"));
+    assert!(
+        e.run(&["config"])
+            .stdout
+            .contains("Orientações do prompt: as do ibid")
+    );
     e.run(&["config", "provider", "claude"]);
     e.run(&["config", "model", "haiku"]);
     let shown = e.run(&["config"]).stdout;
@@ -863,9 +871,17 @@ fn every_help_screen_is_free_of_english_placeholders() {
 fn reset_prompt_stores_blank_and_shows_the_built_in() {
     let e = Env::new();
     e.run(&["config", "prompt", "Organize com cuidado."]);
-    assert!(e.run(&["config"]).stdout.contains("Prompt: personalizado"));
+    assert!(
+        e.run(&["config"])
+            .stdout
+            .contains("Orientações do prompt: personalizadas")
+    );
     assert_eq!(e.run(&["config", "prompt", "--reset"]).code, 0);
-    assert!(e.run(&["config"]).stdout.contains("Prompt: padrão do ibid"));
+    assert!(
+        e.run(&["config"])
+            .stdout
+            .contains("Orientações do prompt: as do ibid")
+    );
     // Com o prompt restaurado a nota continua sendo organizada normalmente.
     e.model_says(POSTGRES);
     e.note("banco #notas");

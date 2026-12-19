@@ -144,16 +144,16 @@ enum ConfigKey {
         #[arg(value_name = "MODELO")]
         value: String,
     },
-    /// Troca o prompt padrão
+    /// Troca as orientações do prompt (o formato da resposta não muda)
     Prompt {
-        /// O novo texto do prompt
+        /// O novo texto das orientações
         #[arg(
             allow_hyphen_values = true,
             conflicts_with = "reset",
             value_name = "TEXTO"
         )]
         value: Option<String>,
-        /// Volta ao prompt do ibid
+        /// Volta às orientações do ibid
         #[arg(long)]
         reset: bool,
     },
@@ -927,7 +927,7 @@ async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
             "{}",
             messages::config_model(&model::configured_model(s).await?)
         );
-        // Texto vazio guardado = o prompt do ibid (é assim que `--reset` o restaura).
+        // Texto vazio guardado = as orientações do ibid (é assim que `--reset` as restaura).
         say!(
             "{}",
             messages::config_prompt(prompt.is_some_and(|p| !p.trim().is_empty()))

@@ -6,7 +6,7 @@ use crate::model::{
     Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, StructureFailure,
 };
 use crate::ports::{Clock, Resolution, Store, StoreError, Structurer, StructurerError};
-use crate::prompt::{DEFAULT_PROMPT, PromptInput, build_prompt};
+use crate::prompt::{DEFAULT_GUIDANCE, PromptInput, build_prompt};
 use crate::response::parse_response;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -206,12 +206,12 @@ async fn assemble_prompt<S: Store>(
         projects.push(INBOX_NAME.to_owned());
     }
 
-    let default_prompt = store
+    let guidance = store
         .setting("default_prompt")
         .await?
-        // Vazio ou só espaços vale o prompt embutido.
+        // Vazio ou só espaços vale o embutido.
         .filter(|p| !p.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_PROMPT.to_owned());
+        .unwrap_or_else(|| DEFAULT_GUIDANCE.to_owned());
     let mut project_prompts: Vec<(String, String)> = Vec::new();
     for e in tagged.iter().filter(|e| e.kind == EntityKind::Project) {
         if let Some(p) = store.setting(&format!("project_prompt:{}", e.id.0)).await? {
@@ -237,7 +237,7 @@ async fn assemble_prompt<S: Store>(
         })
         .collect();
     let prompt = build_prompt(&PromptInput {
-        default_prompt: &default_prompt,
+        guidance: &guidance,
         project_prompts: &prompt_projects,
         projects: &project_refs,
         people: &people_refs,

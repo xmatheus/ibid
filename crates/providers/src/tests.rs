@@ -235,8 +235,9 @@ fn unsupported_providers_never_run() {
 fn real_claude_structures_a_note() {
     let s = CliStructurer::new(ProviderKind::Claude, "haiku");
     let prompt = format!(
-        "{}\n\nMensagem: mudamos pra sqlite #notas",
-        ibid_core::prompt::DEFAULT_PROMPT
+        "{}\n\n{}\n\nMensagem: mudamos pra sqlite #notas",
+        ibid_core::prompt::DEFAULT_GUIDANCE,
+        ibid_core::prompt::CONTRACT
     );
     let raw = pollster::block_on(s.complete(&prompt, &[])).unwrap();
     ibid_core::response::parse_response(&raw, 0, &["notas", "inbox"]).unwrap();
