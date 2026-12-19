@@ -554,3 +554,123 @@ pub mod probe {
         s.presses += 1;
     }
 }
+
+/// Um banco de teste cuja busca por texto espera ser solta, ou entra em pânico: a thread de
+/// buscar com uma busca lenta.
+mod slow_search {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::{Arc, Mutex};
+
+    use chrono::{DateTime, Utc};
+    use ibid_core::host::{HostItem, ItemRef, RepoRef};
+    use ibid_core::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
+    use ibid_core::model::{
+        AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation,
+        Retraction,
+    };
+    use ibid_core::ports::{AskedQuestion, Repos, SearchMode, Store, StoreError, StructureBatch};
+    use ibid_core::testing::MemStore;
+
+    /// `MemStore`, com `search_text` parada até o teste soltar (largar o `Sender` de `new`).
+    pub(crate) struct SlowSearch {
+        pub(crate) inner: Arc<MemStore>,
+        gate: Mutex<Receiver<()>>,
+        /// As consultas que chegaram à busca por texto, na ordem.
+        pub(crate) asked: Mutex<Vec<String>>,
+        pub(crate) calls: AtomicUsize,
+        /// A próxima busca por texto entra em pânico.
+        pub(crate) panic_next: AtomicBool,
+    }
+
+    impl SlowSearch {
+        pub(crate) fn new(inner: Arc<MemStore>) -> (Arc<Self>, Sender<()>) {
+            let (release, gate) = channel();
+            let me = Self {
+                inner,
+                gate: Mutex::new(gate),
+                asked: Mutex::default(),
+                calls: AtomicUsize::new(0),
+                panic_next: AtomicBool::new(false),
+            };
+            (Arc::new(me), release)
+        }
+    }
+
+    macro_rules! forward {
+        ($($name:ident($($a:ident: $t:ty),*) -> $r:ty;)*) => {
+            $(async fn $name(&self, $($a: $t),*) -> $r {
+                self.inner.$name($($a),*).await
+            })*
+        };
+    }
+
+    impl Store for SlowSearch {
+        fn device(&self) -> DeviceId {
+            self.inner.device()
+        }
+        async fn search_text(
+            &self,
+            query: &str,
+            mode: SearchMode,
+            limit: usize,
+        ) -> Result<Vec<Claim>, StoreError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.asked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(query.to_owned());
+            assert!(
+                !self.panic_next.swap(false, Ordering::SeqCst),
+                "busca de teste em pânico"
+            );
+            // Solta quando o teste larga o `Sender`: daí em diante, nenhuma espera.
+            let _ = self.gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
+            self.inner.search_text(query, mode, limit).await
+        }
+        forward! {
+            add_message(m: &Message, attachments: &[(AttachmentRef, Vec<u8>)]) -> Result<(), StoreError>;
+            attachment(sha256: &str) -> Result<Vec<u8>, StoreError>;
+            message(id: MessageId) -> Result<Message, StoreError>;
+            message_state(id: MessageId) -> Result<MessageState, StoreError>;
+            set_message_state(id: MessageId, s: MessageState, at: DateTime<Utc>) -> Result<(), StoreError>;
+            oldest_waiting() -> Result<Option<Message>, StoreError>;
+            messages_before(before: Option<MessageId>, limit: usize) -> Result<Vec<Message>, StoreError>;
+            commit_batch(b: &StructureBatch) -> Result<(), StoreError>;
+            add_entity(e: &Entity) -> Result<(), StoreError>;
+            entity_by_name(kind: EntityKind, name: &str) -> Result<Option<Entity>, StoreError>;
+            entities(kind: EntityKind) -> Result<Vec<Entity>, StoreError>;
+            entity(id: EntityId) -> Result<Option<Entity>, StoreError>;
+            merge_entities(from: EntityId, into: EntityId, at: DateTime<Utc>) -> Result<(), StoreError>;
+            claims_of_entity(e: EntityId) -> Result<Vec<Claim>, StoreError>;
+            claim(id: ClaimId) -> Result<Option<Claim>, StoreError>;
+            claims_of_message(m: MessageId) -> Result<Vec<Claim>, StoreError>;
+            relations_touching(claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
+            retractions() -> Result<Vec<Retraction>, StoreError>;
+            add_retractions(rs: &[Retraction]) -> Result<(), StoreError>;
+            supersede_claim(new: &Claim, relation: &Relation) -> Result<(), StoreError>;
+            conclude_claim(relation: &Relation) -> Result<(), StoreError>;
+            question(id: QuestionId) -> Result<Question, StoreError>;
+            open_questions() -> Result<Vec<Question>, StoreError>;
+            questions_of_message(m: MessageId) -> Result<Vec<AskedQuestion>, StoreError>;
+            resolve_question(id: QuestionId, answer: Option<&str>, retractions: &[Retraction], next: MessageState, at: DateTime<Utc>) -> Result<(), StoreError>;
+            setting(key: &str) -> Result<Option<String>, StoreError>;
+            set_setting(key: &str, value: &str, at: DateTime<Utc>) -> Result<(), StoreError>;
+            purge_message(id: MessageId, at: DateTime<Utc>) -> Result<Vec<String>, StoreError>;
+        }
+    }
+
+    impl Repos for SlowSearch {
+        forward! {
+            set_repo_link(project: EntityId, repo: &RepoRef, linked: bool, at: DateTime<Utc>) -> Result<(), StoreError>;
+            repos_of_project(project: EntityId) -> Result<Vec<RepoRef>, StoreError>;
+            linked_repos() -> Result<Vec<RepoRef>, StoreError>;
+            put_host_items(items: &[HostItem]) -> Result<(), StoreError>;
+            host_items(repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
+            host_item(at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
+            last_read(repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;
+            set_last_read(repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError>;
+        }
+    }
+}
+pub(crate) use slow_search::SlowSearch;

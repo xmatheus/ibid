@@ -414,7 +414,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         | Event::Settings(..)
         | Event::Installed(_)
         | Event::Saved(..)
-        | Event::FirstRun(_) => {}
+        | Event::FirstRun(_)
+        | Event::Found(..) => {}
     }
 }
 

@@ -182,6 +182,8 @@ impl<D: Backend> Quick<'_, D> {
             Job::ReadHost => Ok(()),
             // Feito pela própria alça (`Worker::send`); aqui não chega.
             Job::Cancel(_) => Ok(()),
+            // Vai direto para a thread de buscar (`Worker::send`); aqui não chega.
+            Job::Find(_) => Ok(()),
             Job::Project(id) => super::pages::project(store, clock, report, seq, Some(id)),
             Job::Inbox => super::pages::project(store, clock, report, seq, None),
             Job::Thumbs(shas) => {

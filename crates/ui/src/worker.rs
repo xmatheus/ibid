@@ -3,7 +3,8 @@
 //! ler); a outra procura o modelo e organiza, uma mensagem por vez, e é a única que o chama.
 //! Assim uma nota enviada enquanto o modelo pensa (ou enquanto ele é procurado) é guardada na
 //! hora, e as organizações saem em ordem. Uma terceira thread lê o GitHub (só lê), quando a
-//! janela pede: um `gh` lento não atrasa guardar nem organizar.
+//! janela pede: um `gh` lento não atrasa guardar nem organizar. Uma quarta busca o que a
+//! paleta (`Ctrl K`) pede, só a consulta mais nova: digitar não espera busca nenhuma.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(test)]
@@ -17,6 +18,7 @@ use ibid_core::card::Card;
 use ibid_core::host::HostItem;
 use ibid_core::ids::{EntityId, MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
+use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::ProjectPage;
 use ibid_core::usecases::{NameError, PurgePreview, SidebarRow, UndoError};
@@ -32,6 +34,7 @@ mod host;
 mod organizer;
 mod pages;
 mod quick;
+pub(crate) mod search;
 use host::reader;
 use organizer::organizer;
 use quick::Quick;
@@ -95,6 +98,9 @@ pub enum Job {
     /// A primeira abertura: sem programa guardado, escolhe o Claude Code se estiver instalado
     /// (`Event::FirstRun`); com um guardado, nada.
     FirstRun,
+    /// A busca da paleta (`Event::Found`), na thread de buscar: das que chegam durante uma
+    /// busca, só a mais nova roda.
+    Find(PaletteQuery),
 }
 
 impl Job {
@@ -115,6 +121,7 @@ impl Job {
                 | Job::Settings
                 | Job::Detect
                 | Job::FirstRun
+                | Job::Find(_)
         )
     }
 
@@ -204,6 +211,8 @@ pub enum Event {
     Saved(Seq, Setting),
     /// O que a primeira abertura decidiu.
     FirstRun(FirstRun),
+    /// O que a busca do pedido achou.
+    Found(Seq, Box<Found>),
 }
 
 /// Por que um trabalho não deu. O texto para a pessoa fica em `i18n`.
@@ -290,6 +299,8 @@ pub struct Worker {
     jobs: Sender<(Seq, Job)>,
     /// A thread de ler o GitHub.
     reads: Sender<(Seq, Job)>,
+    /// A thread de buscar.
+    finds: Sender<(Seq, Job)>,
     next: AtomicU64,
     /// A thread de guardar: ao fechar, espera ela gravar as notas já pedidas.
     quick: Option<JoinHandle<()>>,
@@ -314,6 +325,7 @@ impl Worker {
         let (wake, woken) = channel::<Poke>();
         let (jobs, inbox) = channel::<(Seq, Job)>();
         let (reads, to_read) = channel::<(Seq, Job)>();
+        let (finds, to_find) = channel::<(Seq, Job)>();
         let turn: Turn = Arc::default();
         let closing = Arc::new(AtomicBool::new(false));
         let running = Arc::new(Running::default());
@@ -327,6 +339,12 @@ impl Worker {
                 .name("ibid-ler".into())
                 .spawn(move || reader(&*deps, &report, to_read, &cancel))?
         };
+        {
+            let (deps, report) = (deps.clone(), report.clone());
+            std::thread::Builder::new()
+                .name("ibid-buscar".into())
+                .spawn(move || search::lane(&*deps, &report, to_find))?;
+        }
         {
             let (deps, report, turn) = (deps.clone(), report.clone(), turn.clone());
             let (forget, running, closing) = (forget.clone(), running.clone(), closing.clone());
@@ -362,6 +380,7 @@ impl Worker {
         Ok(Worker {
             jobs,
             reads,
+            finds,
             next: AtomicU64::new(1),
             quick: Some(quick),
             closing,
@@ -380,6 +399,7 @@ impl Worker {
                 self.cancel(id);
                 return Ok(seq);
             }
+            Job::Find(_) => &self.finds,
             _ => &self.jobs,
         };
         to.send((seq, job)).map(|_| seq).map_err(|_| Gone)
@@ -405,6 +425,7 @@ impl Worker {
         let Worker {
             jobs,
             reads,
+            finds,
             quick,
             closing,
             running,
@@ -422,6 +443,7 @@ impl Worker {
         host_cancel.cancel();
         drop(jobs);
         drop(reads);
+        drop(finds);
         if let Some(quick) = quick {
             let _ = quick.join();
         }
@@ -448,6 +470,7 @@ impl Worker {
         let (jobs, inbox) = channel();
         let w = Worker {
             reads: jobs.clone(),
+            finds: jobs.clone(),
             jobs,
             next: AtomicU64::new(1),
             quick: None,
