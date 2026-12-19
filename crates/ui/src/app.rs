@@ -137,6 +137,19 @@ mod tests {
                 "novo-projeto-falhou",
                 "novo-projeto-parcial",
                 "ligar-repositorios",
+                "item",
+                "item-estreita",
+                "item-no-chat",
+                "item-dois-projetos",
+                "item-substituida",
+                "item-concluida",
+                "item-desfeita",
+                "item-pendente",
+                "item-longo",
+                "item-historico",
+                "item-mover",
+                "item-nao-concluida",
+                "item-concluida-agora",
             ]
         );
     }

@@ -81,4 +81,11 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .on_drop_hover(crate::attach::hover)
         .children((!narrow).then(|| sidebar::view(t, tr, s, false, cx.window_size().1)))
         .child(column)
+        // `.split`: o painel do item, na janela larga, numa coluna de 384 à direita.
+        .children(
+            s.panel
+                .as_ref()
+                .filter(|_| !narrow)
+                .map(|p| super::item::view(s, p, t, tr, false)),
+        )
 }

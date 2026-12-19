@@ -407,6 +407,10 @@ fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
         || key.starts_with("palette-sec-")
         // Na lista de repositórios de «Novo projeto», o `dono/nome` (`.pick .opt .label`).
         || (key.starts_with("np-row-") && key.ends_with("-name") && e.truncate)
+        // A nota de onde o item veio, presa em três linhas com «Mostrar tudo».
+        || key == "item-origin-text"
+        // O nome de um projeto na lista de «Mover», ao lado de «está aqui».
+        || (parent.starts_with("picker-opt-") && e.truncate)
 }
 
 /// O texto cortado de `rt`: com reticências, mais largo ou mais alto que a própria caixa, fora de
@@ -1253,4 +1257,79 @@ fn novo_projeto_01_the_dialog_and_its_states() {
     let rt = scene("novo-projeto-github", Lang::En, SIZE, false);
     assert_eq!(text_of(&rt, "np-create"), "Create 3 projects");
     assert_eq!(text_of(&rt, "np-chosen"), "3 chosen");
+}
+
+/// Board `item/01`: o painel ao lado da página, por cima a 720, sobre o chat e a folha de estados.
+#[test]
+fn item_01_the_item_panel() {
+    const PANEL: &[&str] = &[
+        "item-panel",
+        "item-bar",
+        "item-kind",
+        "item-state",
+        "item-close",
+        "item-body",
+        "item-text",
+    ];
+    for dark in [false, true] {
+        let rt = scene("item", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                PANEL,
+                &["item-notice", "item-facts", "item-origin", "item-foot"],
+            ]
+            .concat(),
+            &["item-scrim", "item-error"],
+        );
+
+        let narrow = (720.0, 480.0);
+        let rt = scene("item-estreita", Lang::Pt, narrow, dark);
+        board(
+            &rt,
+            narrow,
+            &[PANEL, &["item-scrim", "item-foot"]].concat(),
+            &[],
+        );
+
+        let rt = scene("item-no-chat", Lang::Pt, SIZE, dark);
+        board(&rt, SIZE, &[PANEL, COMPOSER].concat(), &["item-scrim"]);
+
+        for (name, keys, absent) in [
+            (
+                "item-dois-projetos",
+                &["item-facts"][..],
+                &["item-notice"][..],
+            ),
+            (
+                "item-substituida",
+                &["item-notice-link", "item-act-unreplace"],
+                &[],
+            ),
+            (
+                "item-concluida",
+                &["item-notice-link", "item-act-reopen"],
+                &[],
+            ),
+            ("item-desfeita", &["item-notice", "item-act-redo"], &[]),
+            ("item-pendente", &["item-notice-link"], &["item-foot"]),
+            ("item-longo", &["item-foot", "item-act-complete"], &[]),
+            ("item-historico", &["item-foot"], &[]),
+            ("item-mover", &["picker", "item-act-move"], &[]),
+            (
+                "item-nao-concluida",
+                &["item-error", "item-act-complete"],
+                &["item-notice"],
+            ),
+            (
+                "item-concluida-agora",
+                &["item-act-reopen"],
+                &["item-act-complete"],
+            ),
+        ] {
+            let rt = scene(name, Lang::Pt, SIZE, dark);
+            board(&rt, SIZE, &[PANEL, keys].concat(), absent);
+        }
+    }
 }

@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use ibid_core::card::Card;
 use ibid_core::host::{HostItem, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
+use ibid_core::item_page::{ItemAction, ItemPage};
 use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, HostError, Repos, Store, StoreError, Structurer};
@@ -123,6 +124,10 @@ pub enum Job {
         project: EntityId,
         repos: Vec<RepoRef>,
     },
+    /// O painel do item (`Event::Item`).
+    Item(ClaimId),
+    /// Uma ação do painel do item, pelo caso de uso dela («Mover» vai pela lista de projetos).
+    ItemAct(ClaimId, ItemAction),
 }
 
 /// Para onde «Mover» leva o item.
@@ -155,6 +160,7 @@ impl Job {
                 | Job::FirstRun
                 | Job::Find(_)
                 | Job::Repos(_)
+                | Job::Item(_)
         )
     }
 
@@ -173,6 +179,7 @@ impl Job {
                 | Job::Settings
                 | Job::Detect
                 | Job::FirstRun
+                | Job::Item(_)
                 // Os ajustes guardados respondem com `Saved`.
                 | Job::SaveProvider(_)
                 | Job::SaveModel(_)
@@ -269,6 +276,8 @@ pub enum Event {
         seq: Seq,
         not_linked: Vec<(RepoRef, ImportError)>,
     },
+    /// O painel do item do pedido; `None` se o item não existe mais (a nota foi apagada).
+    Item(Seq, Option<Box<ItemPage>>),
 }
 
 /// Por que a lista de repositórios não veio.
@@ -299,7 +308,7 @@ pub enum JobError {
     Setting(Setting),
     /// O item não foi movido.
     Move(MoveError),
-    /// «Desfazer» de um item não foi feito.
+    /// «Desfazer» de um item (ou outra ação do painel do item) não foi feita.
     Item(ItemError),
 }
 
@@ -556,6 +565,8 @@ impl Worker {
 mod tests;
 #[cfg(test)]
 mod tests_cancel;
+#[cfg(test)]
+mod tests_item;
 #[cfg(test)]
 mod tests_move;
 #[cfg(test)]

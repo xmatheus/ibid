@@ -204,6 +204,7 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::FirstRunSkipped => "FirstRunSkipped",
         Event::Found(..) => "Found",
         Event::Moved { .. } => "Moved",
+        Event::Item(..) => "Item",
     }
 }
 

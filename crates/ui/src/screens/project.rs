@@ -233,15 +233,19 @@ pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
     choose(p, tx, RowKey::Item(id));
 }
 
-/// O que a linha `row` faz com Enter (`ctrl`: Ctrl Enter): o item fica escolhido (o painel do
-/// item vem depois); a issue ou PR mostra os itens que a citam, ou, com Ctrl, abre no navegador;
+/// O que a linha `row` faz com Enter (`ctrl`: Ctrl Enter): o item fica escolhido e abre no
+/// painel do item; a issue ou PR mostra os itens que a citam, ou, com Ctrl, abre no navegador;
 /// a linha das notas sem organizar leva ao chat, na mais nova.
 pub fn enter(s: &mut State, tx: &mut Tx, row: RowKey, ctrl: bool) {
     let Screen::Project(p) = &mut s.screen else {
         return;
     };
     match row {
-        RowKey::Item(_) if !ctrl => p.selected = Some(row),
+        RowKey::Item(id) if !ctrl => {
+            let key = row.key();
+            p.selected = Some(row);
+            crate::screens::item::open(s, tx, id, &key);
+        }
         RowKey::Host(at) if ctrl => {
             let url = p.page.as_ref().and_then(|page| {
                 page.host_items

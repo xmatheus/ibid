@@ -990,7 +990,9 @@ macro_rules! strings {
     };
 }
 
+mod item;
 mod new_project;
+pub use item::Reopened;
 mod palette;
 mod picker;
 mod project;
@@ -1241,6 +1243,7 @@ mod tests {
             .chain(palette::ALL)
             .chain(picker::ALL)
             .chain(new_project::ALL)
+            .chain(item::ALL)
             .chain(settings::ALL)
         {
             assert!(
@@ -1261,6 +1264,7 @@ mod tests {
                     .chain(palette::ALL)
                     .chain(picker::ALL)
                     .chain(new_project::ALL)
+                    .chain(item::ALL)
                     .chain(settings::ALL)
                     .any(|(n, _, _)| n == name),
                 "SAME cita {name}, que não existe"
@@ -1701,6 +1705,49 @@ mod tests {
                 t.failed_because(t.not_moved(), &t.still_in("Notas sem projeto"))
             });
             add("project_created", &|t| t.project_created("relat"));
+            // O painel do item.
+            let mut pr = crate::sample::host_item(
+                "cooperativa-sul/site#43",
+                HostItemKind::PullRequest,
+                "Remove o Google Analytics",
+            );
+            let at = chrono::NaiveDate::from_ymd_opt(2026, 12, 17)
+                .unwrap()
+                .and_hms_opt(19, 2, 0)
+                .unwrap();
+            add("panel_label", &|t| t.panel_label("Tarefa"));
+            add("steps_n", &|t| t.steps_n(8));
+            add("was_due", &|t| t.was_due(d, today));
+            add("sent_on", &|t| t.sent_on(at, today));
+            add("waits_answer", &|t| t.waits_answer("muda para onde?"));
+            add("step_asked", &|t| t.step_asked("muda para onde?"));
+            add("step_answered", &|t| t.step_answered("só em api"));
+            add("step_replaced", &|t| t.step_replaced("migração"));
+            add("step_completed", &|t| t.step_completed(None));
+            add("step_completed", &|t| t.step_completed(Some("ação")));
+            add("step_moved", &|t| t.step_moved("api", "notas, água viva"));
+            for what in [Reopened::Completion, Reopened::Replacement, Reopened::Move] {
+                add("step_reopened", &|t| t.step_reopened(what).into());
+            }
+            for k in [ClaimKind::Task, ClaimKind::Fact] {
+                add("replaced_on", &|t| t.replaced_on(k, "18/12"));
+                add("undone_tag", &|t| t.undone_tag(k, "14/12"));
+                add("not_in_effect_instead", &|t| t.not_in_effect_instead(k));
+                add("step_replaced_by", &|t| t.step_replaced_by(k, "migração"));
+                add("step_undone", &|t| t.step_undone(k));
+                add("step_redone", &|t| t.step_redone(k));
+            }
+            for c in [None, Some(true), Some(false)] {
+                add("blocked_by", &|t| t.blocked_by(Some("migração"), c));
+                add("blocked_by", &|t| t.blocked_by(None, c));
+            }
+            for state in [HostState::Open, HostState::Merged, HostState::Closed] {
+                pr.state = state;
+                add("cite", &|t| t.cite(&pr));
+                add("cited_closed", &|t| t.cited_closed(&pr, at, today));
+            }
+            pr.kind = HostItemKind::Issue;
+            add("cited_closed", &|t| t.cited_closed(&pr, at, today));
         }
         for n in [1, 12] {
             add("items_of", &|t| {
@@ -1738,6 +1785,7 @@ mod tests {
             .chain(palette::ALL)
             .chain(picker::ALL)
             .chain(new_project::ALL)
+            .chain(item::ALL)
             .chain(settings::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {

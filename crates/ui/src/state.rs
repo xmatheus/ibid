@@ -180,6 +180,9 @@ pub struct Stream {
     /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
     /// não a cada tecla do campo.
     pub stream_rev: u64,
+    /// «Ver no chat» de uma nota mais antiga que as carregadas: as anteriores são pedidas até
+    /// ela chegar, e então ela recebe o foco.
+    pub seeking: Option<MessageId>,
 }
 
 /// O campo de escrever e tudo o que espera para ser enviado.
@@ -376,6 +379,8 @@ pub struct State {
     /// Os pedidos do diálogo ainda sem resposta (mesmo com ele fechado): a resposta de um deles
     /// nunca vira erro no campo.
     pub new_project_asks: std::collections::BTreeSet<Seq>,
+    /// O painel do item aberto ao lado da tela (ou por cima, na janela estreita).
+    pub panel: Option<crate::screens::item::ItemPanel>,
 }
 
 /// Algo aberto pela busca: volta na seção «Recentes».
@@ -432,6 +437,7 @@ pub fn start(
         moved: None,
         new_project: None,
         new_project_asks: Default::default(),
+        panel: None,
     };
     if !tooling {
         open_chat(&mut s);

@@ -188,6 +188,11 @@ pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<E
         return None;
     }
     let pairs: &[(&str, &str)] = match p.selected {
+        // Com o painel aberto, as setas trocam o item dele.
+        Some(RowKey::Item(_)) if s.panel.is_some() => &[
+            (tr.up_down(), tr.hint_panel_follows()),
+            (tr.esc(), tr.hint_closes()),
+        ],
         Some(RowKey::Host(_)) => &[
             (tr.enter(), tr.hint_citing()),
             (tr.ctrl_enter(), tr.hint_browser()),

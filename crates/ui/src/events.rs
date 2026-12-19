@@ -65,8 +65,24 @@ pub fn report_to(handle: AppHandle<State>) -> impl Fn(Event) + Send + Sync + 'st
 
 /// Aplica o que o trabalhador contou e pede as miniaturas que faltam.
 pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
+    // Um movimento do item do painel (pela lista de projetos) que não deu: o painel diz também.
+    if let Event::Failed(Some(seq), e) = &ev
+        && let Some((_, Job::Move { claim, .. })) = s.chat.stream.acting.get(seq)
+    {
+        let claim = *claim;
+        crate::screens::item::move_failed(s, tx, claim, e);
+    }
     // O que é de uma página: só ela muda.
     let ev = match ev {
+        Event::Item(seq, page) => {
+            s.page_asks.remove(&seq);
+            crate::screens::item::landed(s, tx, seq, page.map(|p| *p));
+            return;
+        }
+        // Uma ação do painel do item: só o painel muda (e o que ela mudou chega como
+        // `Changed` e `Sidebar`).
+        Event::Done(seq) if crate::screens::item::done(s, tx, seq) => return,
+        Event::Failed(Some(seq), ref e) if crate::screens::item::failed(s, tx, seq, e) => return,
         Event::Project(seq, page) => {
             s.page_asks.remove(&seq);
             crate::screens::project::landed(s, seq, page.map(|p| *p));
@@ -109,6 +125,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             if s.picker.as_ref().is_some_and(|p| p.message == id) {
                 s.picker = None;
             }
+            crate::screens::item::removed(s, tx, id);
             ev
         }
         // Uma busca que não deu: some, nunca no campo.
@@ -120,6 +137,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         Event::Failed(Some(seq), _) if s.page_asks.remove(&seq) => {
             crate::screens::project::failed(s, seq);
             settings::not_read(s, seq);
+            crate::screens::item::not_read(s, seq);
             return;
         }
         Event::Settings(seq, data) => {
@@ -164,6 +182,12 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         // Toda mudança que a barra lateral conta pode mudar a página aberta.
         Event::Sidebar(..) => {
             crate::screens::project::refresh(s);
+            crate::screens::item::ask(s);
+            ev
+        }
+        // Os itens da mensagem que mudou ficam como estão agora nos recentes da busca.
+        Event::Changed(ref card) => {
+            crate::screens::palette::refresh_recent(s, card);
             ev
         }
         Event::Captured(seq, ref card) => {
@@ -172,6 +196,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         }
         Event::Moved { seq, was, now } => {
             crate::screens::picker::moved(s, tx, seq, was, now);
+            crate::screens::item::moved(s, tx, was, now);
             return;
         }
         // O pedido de mover respondeu: a lista que esperava por ele fecha; o «Desfazer» de 8 s
@@ -201,12 +226,16 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     let loaded = matches!(ev, Event::Loaded(_));
     let host_done = matches!(&ev, Event::Host(h) if *h != crate::health::HostHealth::Reading);
     let sidebar = matches!(ev, Event::Sidebar(..) | Event::Loaded(_));
+    let older = matches!(ev, Event::Older(_));
     change(c, tx, ev);
     if let Some((text, how)) = before.news(c, finished.as_ref(), &tr) {
         tx.announce(text, how);
     }
     if sidebar {
         crate::screens::palette::forget_gone_projects(s);
+    }
+    if older {
+        crate::nav::seek_more(s, tx);
     }
     // Lido o chat pela primeira vez: o que os ajustes guardam (para o menu de modelo) e a
     // primeira abertura, que só escolhe se nenhum programa foi guardado.
@@ -490,7 +519,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         | Event::Moved { .. }
         | Event::Repos(..)
         | Event::Imported { .. }
-        | Event::Linked { .. } => {}
+        | Event::Linked { .. }
+        | Event::Item(..) => {}
     }
 }
 
@@ -624,6 +654,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         now,
         copied,
         moved,
+        panel,
         ..
     } = s;
     // O chat vale em toda tela com campo de escrever: os relógios, o pedido de 60 s e a leitura
@@ -634,12 +665,16 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             tx.scroll_into_view(key);
         }
         // As setas e o Enter da página agem: o foco numa linha, ou em lugar nenhum (andam a
-        // partir da escolhida). Num campo ou noutro controle, não: a dica de teclas some.
+        // partir da escolhida). Num campo ou noutro controle, não: a dica de teclas some. No
+        // painel do item aberto, as setas andam pelos itens e ele acompanha.
         let acts = match tx.focused() {
             None => true,
-            Some(k) => crate::screens::project::rows(p)
-                .iter()
-                .any(|r| r.key() == k),
+            Some(k) => {
+                crate::screens::project::rows(p)
+                    .iter()
+                    .any(|r| r.key() == k)
+                    || (panel.is_some() && k == crate::screens::item::KEY)
+            }
         };
         if p.keys_act != acts {
             p.keys_act = acts;

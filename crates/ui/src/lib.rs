@@ -38,6 +38,8 @@ mod tests {
             "worker/tests_settings.rs",
             "worker/tests_cancel.rs",
             "worker/tests_move.rs",
+            "worker/tests_item.rs",
+            "view/item/tests.rs",
         ];
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut stack = vec![src.clone()];
@@ -86,7 +88,7 @@ mod tests {
     #[test]
     fn only_nav_changes_the_screen() {
         for (rel, code) in window_code() {
-            if rel == "nav.rs" || rel == "state.rs" || rel == "scenes.rs" {
+            if rel == "nav.rs" || rel == "state.rs" || rel.starts_with("scenes") {
                 continue;
             }
             let squeezed: String = code.split_whitespace().collect();

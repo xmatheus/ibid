@@ -644,10 +644,8 @@ mod tests {
         assert_eq!(text_of(&rt, "palette-row-0-label"), MARIA);
     }
 
-    // shortcut: o painel do item é da etapa 8; até lá, Enter num item vai para o projeto dele
-    // (`palette::open_item`). A etapa 8 troca este teste pelo do painel sobre a tela atual.
     #[test]
-    fn enter_on_an_item_goes_to_its_project_until_the_item_panel_exists() {
+    fn enter_on_an_item_opens_the_item_panel_over_the_current_screen() {
         let mut rt = live();
         ctrl_k(&mut rt);
         typ(&mut rt, "lançamento passa");
@@ -655,19 +653,26 @@ mod tests {
         assert_eq!(labels(&rt)[0], "Lançamento passa para março de 2027");
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.palette.is_none(), "a busca fecha");
-        let site = chat_of(&rt)
-            .shell
-            .projects
-            .iter()
-            .find(|p| p.name == crate::sample::SITE)
-            .unwrap()
-            .id;
-        assert!(matches!(&rt.state.screen, Screen::Project(p) if p.id == Some(site)));
-        assert_eq!(focused(&rt).as_deref(), Some("field"));
+        assert!(matches!(rt.state.screen, Screen::Chat), "a tela fica");
+        settle(&mut rt, "o painel leu o item", |rt| {
+            rt.state.panel.as_ref().is_some_and(|p| p.page.is_some())
+        });
+        assert_eq!(
+            text_of(&rt, "item-text"),
+            "Lançamento passa para março de 2027"
+        );
+        assert_eq!(focused(&rt).as_deref(), Some("item-panel"));
         assert!(matches!(
             rt.state.recent.as_slice(),
             [crate::state::Recent::Item(l)] if l.claim.text == "Lançamento passa para março de 2027"
         ));
+        press(&mut rt, Key::Escape, Mods::default());
+        assert!(rt.state.panel.is_none(), "Esc fecha o painel");
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("field"),
+            "o foco volta ao campo"
+        );
     }
 
     #[test]
@@ -1065,7 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn a_recent_item_whose_project_is_gone_keeps_the_palette_open() {
+    fn a_recent_item_whose_project_is_gone_still_opens_in_the_panel() {
         let mut s = chat_state(Default::default());
         busca_vazia(&mut s);
         // O item de RELATORIOS, e a barra lateral sem esse projeto.
@@ -1081,7 +1086,8 @@ mod tests {
             "Marcar a reunião do conselho fiscal de janeiro"
         );
         press(&mut rt, Key::Enter, Mods::default());
-        assert!(rt.state.palette.is_some(), "a busca fica aberta");
+        assert!(rt.state.palette.is_none());
+        assert!(rt.state.panel.is_some(), "o painel abre sobre a tela");
         assert_eq!(
             format!("{:?}", project_of(&rt.state)),
             before,
@@ -1097,17 +1103,27 @@ mod tests {
     }
 
     #[test]
-    fn a_recent_item_without_a_project_opens_notas_sem_projeto() {
+    fn a_recent_item_without_a_project_opens_in_the_panel_too() {
         let mut s = chat_state(Default::default());
         busca_vazia(&mut s);
-        if let Some(crate::state::Recent::Item(l)) = s.recent.get_mut(1) {
-            l.projects = vec![ibid_core::model::INBOX_NAME.to_owned()];
-        }
+        let id = match s.recent.get_mut(1) {
+            Some(crate::state::Recent::Item(l)) => {
+                l.projects = vec![ibid_core::model::INBOX_NAME.to_owned()];
+                l.claim.id
+            }
+            _ => panic!("um item nos recentes"),
+        };
+        let before = format!("{:?}", project_of(&s));
         let mut rt = rt(s);
         press(&mut rt, Key::Down, Mods::default());
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.palette.is_none());
-        assert_eq!(project_of(&rt.state), Some(None), "Notas sem projeto");
+        assert_eq!(rt.state.panel.as_ref().map(|p| p.id), Some(id));
+        assert_eq!(
+            format!("{:?}", project_of(&rt.state)),
+            before,
+            "a tela fica"
+        );
     }
 
     #[test]

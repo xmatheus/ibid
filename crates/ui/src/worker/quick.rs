@@ -297,6 +297,35 @@ impl<D: Backend> Quick<'_, D> {
                 self.stale_again()?;
                 sidebar_now()
             }
+            Job::Item(id) => super::pages::item(store, report, seq, id),
+            Job::ItemAct(id, act) => {
+                let copy = block_on(store.claim(id))
+                    .map_err(|e| JobError::Item(ItemError::Store(e)))?
+                    .ok_or(JobError::Item(ItemError::Store(StoreError::NotFound)))?;
+                let before = card(copy.message)?;
+                super::pages::item_act(store, clock, id, act)?;
+                let changed = card(copy.message)?;
+                // As notas na outra ponta do item, antes e depois (a troca desfeita some do
+                // cartão), mudam junto.
+                let message = copy.message;
+                let touched: Vec<MessageId> = [&before, &changed]
+                    .into_iter()
+                    .flat_map(|c| c.lines.iter().chain(&c.undone_lines))
+                    .filter(|l| l.claim.id == id)
+                    .flat_map(|l| {
+                        l.replaces
+                            .iter()
+                            .chain(&l.concludes)
+                            .chain(&l.replaced_by)
+                            .chain(&l.concluded_by)
+                    })
+                    .map(|c| c.message)
+                    .collect();
+                report(Event::Changed(changed));
+                self.redraw(touched, message)?;
+                self.stale_again()?;
+                sidebar_now()
+            }
             Job::Reload => {
                 let mut chat = load_chat(store, clock, PAGE).map_err(JobError::Store)?;
                 chat.composer.source = block_on(mention_source(store, &[])).unwrap_or_default();

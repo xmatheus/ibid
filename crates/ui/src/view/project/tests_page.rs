@@ -640,7 +640,9 @@ fn the_hint_row_follows_the_row_with_the_focus() {
         .clone();
     click_seen(&mut rt, &item.key());
     rt.frame(0.016);
-    assert_eq!(text_of(&rt, "page-hint-0"), "andar pelos itens");
+    // A linha do item abre o painel do item: as setas andam e ele acompanha.
+    assert!(rt.state.panel.is_some());
+    assert_eq!(text_of(&rt, "page-hint-0"), "o painel acompanha");
     click_seen(&mut rt, &issue.key());
     rt.frame(0.016);
     assert_eq!(text_of(&rt, "page-hint-0"), "itens que citam");

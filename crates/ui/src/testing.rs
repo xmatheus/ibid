@@ -61,6 +61,7 @@ pub fn state(screen: Screen) -> State {
         moved: None,
         new_project: None,
         new_project_asks: Default::default(),
+        panel: None,
     }
 }
 
@@ -621,6 +622,8 @@ mod slow_search {
         pub(crate) calls: AtomicUsize,
         /// A próxima busca por texto entra em pânico.
         pub(crate) panic_next: AtomicBool,
+        /// As gravações de retratação e de conclusão falham sem gravar nada.
+        pub(crate) fail_writes: AtomicBool,
     }
 
     impl SlowSearch {
@@ -632,6 +635,7 @@ mod slow_search {
                 asked: Mutex::default(),
                 calls: AtomicUsize::new(0),
                 panic_next: AtomicBool::new(false),
+                fail_writes: AtomicBool::new(false),
             };
             (Arc::new(me), release)
         }
@@ -668,6 +672,18 @@ mod slow_search {
             let _ = self.gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
             self.inner.search_text(query, mode, limit).await
         }
+        async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError> {
+            if self.fail_writes.load(Ordering::SeqCst) {
+                return Err(StoreError::Backend("banco de teste fora do ar".into()));
+            }
+            self.inner.add_retractions(rs).await
+        }
+        async fn conclude_claim(&self, relation: &Relation) -> Result<(), StoreError> {
+            if self.fail_writes.load(Ordering::SeqCst) {
+                return Err(StoreError::Backend("banco de teste fora do ar".into()));
+            }
+            self.inner.conclude_claim(relation).await
+        }
         forward! {
             add_message(m: &Message, attachments: &[(AttachmentRef, Vec<u8>)]) -> Result<(), StoreError>;
             attachment(sha256: &str) -> Result<Vec<u8>, StoreError>;
@@ -687,9 +703,7 @@ mod slow_search {
             claims_of_message(m: MessageId) -> Result<Vec<Claim>, StoreError>;
             relations_touching(claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
             retractions() -> Result<Vec<Retraction>, StoreError>;
-            add_retractions(rs: &[Retraction]) -> Result<(), StoreError>;
             supersede_claim(new: &Claim, relation: &Relation) -> Result<(), StoreError>;
-            conclude_claim(relation: &Relation) -> Result<(), StoreError>;
             question(id: QuestionId) -> Result<Question, StoreError>;
             open_questions() -> Result<Vec<Question>, StoreError>;
             questions_of_message(m: MessageId) -> Result<Vec<AskedQuestion>, StoreError>;

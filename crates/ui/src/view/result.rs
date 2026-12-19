@@ -12,7 +12,7 @@ use rune::{El, PillStyle, Tx, col, el, row, text};
 
 use super::actions::{card_error, undo_key_acts, undo_target};
 use super::message::{act, with_chat};
-use super::parts::{Button, Tag, chip, link, strong, tag};
+use super::parts::{Button, Tag, as_link, chip, link, strong, tag};
 use super::picker;
 use crate::i18n::{T, kind_name};
 use crate::screens::picker::OnCards;
@@ -300,7 +300,8 @@ fn claim(
         item = item.border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider);
     }
     let item = if line.replaces.is_empty() {
-        item.child(
+        item.child(opens(
+            t,
             text(line.claim.text.clone())
                 .key(part("what"))
                 .font(type_::SMALL)
@@ -308,7 +309,9 @@ fn claim(
                 .wrap()
                 .mt(space::S4)
                 .opacity(dim),
-        )
+            line.claim.id,
+            part("what"),
+        ))
     } else {
         // `.diff`: mono 13/20; o antigo riscado sobre o vermelho, o novo sobre o verde.
         // `.diff > div { gap: 8px }`: o sinal e o texto lado a lado; só o texto é riscado.
@@ -353,17 +356,29 @@ fn claim(
                 true,
             ));
         }
-        diff = diff.child(diff_row(
+        diff = diff.child(opens(
+            t,
+            diff_row(
+                part("add"),
+                tr.added_sign(),
+                &line.claim.text,
+                t.added_bg,
+                t.added_text,
+                false,
+            ),
+            line.claim.id,
             part("add"),
-            tr.added_sign(),
-            &line.claim.text,
-            t.added_bg,
-            t.added_text,
-            false,
         ));
         item.child(diff)
     };
     item.children(error)
+}
+
+/// O texto do item no cartão abre o item no painel (papel `link`, no Tab, Enter aperta); ao
+/// fechar, o foco volta a ele.
+fn opens(t: &Theme, el: El, id: ClaimId, key: String) -> El {
+    as_link(t, el)
+        .on_press(move |s: &mut State, tx: &mut Tx| crate::screens::item::open(s, tx, id, &key))
 }
 
 /// O que a nota virou, em poucas palavras: "Guardada como tarefa", "Guardada como 12 itens".

@@ -4,7 +4,6 @@
 
 use ibid_core::card::CardLine;
 use ibid_core::ids::{ClaimId, EntityId};
-use ibid_core::model::INBOX_NAME;
 use ibid_core::palette::{Found, PaletteQuery};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
@@ -334,40 +333,33 @@ pub fn choose(s: &mut State, tx: &mut Tx, row: Row) {
             ask(s);
         }
         Row::Item(line) | Row::Recent(Recent::Item(line)) => {
-            let (id, projects) = (line.claim.id, line.projects.clone());
-            // Um projeto que a barra lateral não conhece: a busca fica aberta.
-            if item_dest(s, &projects).is_none() {
-                return;
-            }
+            let id = line.claim.id;
+            // Ao fechar o painel, o foco volta a quem o tinha antes da busca.
+            let back = s.palette.as_ref().and_then(|p| p.back_to.clone());
             remember(s, Recent::Item(line));
             close(s, tx);
-            open_item(s, tx, id, &projects);
+            open_item(s, tx, id, back.as_deref().unwrap_or("field"));
         }
     }
 }
 
-/// Abre o item `claim` sobre a tela atual.
-// shortcut: o painel do item ainda não existe (etapa 8); até lá vai para a página do primeiro
-// projeto do item (ou "Notas sem projeto"); um projeto que a barra lateral não conhece deixa a
-// tela como está. A etapa 8 troca este corpo pela abertura do painel.
-pub fn open_item(s: &mut State, tx: &mut Tx, _claim: ClaimId, projects: &[String]) {
-    if let Some(dest) = item_dest(s, projects) {
-        go(s, tx, dest);
-    }
+/// Abre o item `claim` no painel do item, sobre a tela atual; ao fechar, o foco vai a `back_to`.
+pub fn open_item(s: &mut State, tx: &mut Tx, claim: ClaimId, back_to: &str) {
+    crate::screens::item::open(s, tx, claim, back_to);
 }
 
-/// Para onde um item vai: o primeiro projeto dele que a barra lateral conhece (ou "Notas sem
-/// projeto", sem projeto nenhum); `None` se ela não conhece o projeto.
-fn item_dest(s: &State, projects: &[String]) -> Option<Dest> {
-    match projects.iter().find(|n| n.as_str() != INBOX_NAME) {
-        None => Some(Dest::Inbox),
-        Some(name) => s
-            .chat
-            .shell
-            .projects
-            .iter()
-            .find(|p| &p.name == name)
-            .map(|p| Dest::Project(p.id)),
+/// A mensagem do cartão mudou: os itens dela nos recentes ficam como estão agora.
+pub fn refresh_recent(s: &mut State, card: &ibid_core::card::Card) {
+    for r in &mut s.recent {
+        if let Recent::Item(l) = r
+            && let Some(now) = card
+                .lines
+                .iter()
+                .chain(&card.undone_lines)
+                .find(|n| n.claim.id == l.claim.id)
+        {
+            **l = now.clone();
+        }
     }
 }
 

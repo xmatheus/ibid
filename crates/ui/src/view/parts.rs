@@ -109,6 +109,16 @@ pub(crate) fn link(t: &Theme, key: &str, label: String, disabled: bool) -> El {
     }
 }
 
+/// Um texto (ou uma linha) que se aperta como link, sem mudar como aparece: papel `link`, no Tab,
+/// Enter aperta, o anel do foco pelo teclado.
+pub(crate) fn as_link(t: &Theme, el: El) -> El {
+    tab_stop(el)
+        .role("link")
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+}
+
 /// Uma linha que leva a outra tela (`.nav-item`): papel `link`, no Tab, Enter aperta; o fundo
 /// ao passar, menos na selecionada, que já tem o seu.
 pub(crate) fn nav_link(t: &Theme, row_: El, selected: bool) -> El {

@@ -30,6 +30,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         return;
     }
     s.picker = None;
+    s.panel = None;
     let c = &mut s.chat;
     c.shell.drawer = false;
     c.stream.menu = None;
@@ -76,8 +77,35 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         crate::screens::settings::open(s);
     }
     match to {
-        Dest::ChatAt(id) => tx.focus_when_shown(format!("msg-{}", id.0), true),
+        Dest::ChatAt(id) => seek(s, tx, id),
         _ => tx.focus("field", false),
+    }
+}
+
+/// O foco na mensagem `id`, à vista. Mais antiga que as carregadas: as anteriores são pedidas,
+/// página a página (`seek_more`), até ela chegar.
+fn seek(s: &mut State, tx: &mut Tx, id: MessageId) {
+    let key = format!("msg-{}", id.0);
+    tx.focus_when_shown(key.clone(), true);
+    tx.scroll_into_view(key);
+    let stream = &mut s.chat.stream;
+    if stream.cards.iter().any(|c| c.message.id == id) || !stream.more_above {
+        stream.seeking = None;
+        return;
+    }
+    stream.seeking = Some(id);
+    let first = stream.cards.first().map(|c| c.message.id);
+    if let (false, Some(first), Some(w)) = (stream.loading_older, first, &s.worker)
+        && w.send(crate::worker::Job::LoadOlder(first)).is_ok()
+    {
+        stream.loading_older = true;
+    }
+}
+
+/// Chegaram as mensagens anteriores: se «Ver no chat» procura uma delas, pede mais ou a mostra.
+pub fn seek_more(s: &mut State, tx: &mut Tx) {
+    if let Some(id) = s.chat.stream.seeking {
+        seek(s, tx, id);
     }
 }
 
@@ -129,6 +157,11 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
         }
         return true;
     }
+    // O painel do item fecha, e o foco volta a quem o abriu.
+    if s.panel.is_some() {
+        crate::screens::item::close(s, tx);
+        return true;
+    }
     tx.focus("field", false);
     true
 }
@@ -158,7 +191,13 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::screens::palette::on_key(s, ev, tx) {
         return true;
     }
+    // Com o painel do item aberto, ↑ ↓ andam pelos itens da página e ele acompanha; com o foco
+    // nele, nenhuma tecla da página age atrás.
+    if s.palette.is_none() && crate::screens::item::on_key(s, ev, tx) {
+        return true;
+    }
     if s.palette.is_none()
+        && !crate::screens::item::has_focus(s, tx)
         && (crate::view::actions::undo_key(s, ev, tx)
             || crate::screens::settings::on_key(s, ev, tx)
             || project::on_key(s, ev, tx))
@@ -649,7 +688,7 @@ mod tests {
             "entra na mais nova: {walk:?}"
         );
         assert!(
-            walk[1..].iter().all(|k| k.ends_with(&newest_id)),
+            walk[1..].iter().all(|k| k.contains(&newest_id)),
             "depois, só os controles dela: {walk:?}"
         );
         assert!(walk.len() > 1 && walk.len() < 8, "{walk:?}");
@@ -702,7 +741,7 @@ mod tests {
         };
         let walk = walk_from(&mut rt);
         assert!(
-            walk.iter().all(|k| k.ends_with(&prev.0.to_string())),
+            walk.iter().all(|k| k.contains(&prev.0.to_string())),
             "só os controles da anterior: {walk:?}"
         );
         // Da mais antiga, depois de Home.

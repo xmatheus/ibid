@@ -182,7 +182,36 @@ pub(crate) const SCENES: &[Scene] = &[
     ("novo-projeto-parcial", novo_projeto_parcial),
     #[cfg(any(test, feature = "scenes"))]
     ("ligar-repositorios", ligar_repositorios),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item", item::item),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-estreita", item::item),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-no-chat", item::item_no_chat),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-dois-projetos", item::item_dois_projetos),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-substituida", item::item_substituida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-concluida", item::item_concluida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-desfeita", item::item_desfeita),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-pendente", item::item_pendente),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-longo", item::item_longo),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-historico", item::item_historico),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-mover", item::item_mover),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-nao-concluida", item::item_nao_concluida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-concluida-agora", item::item_concluida_agora),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+mod item;
 
 #[cfg(any(test, feature = "scenes"))]
 /// A página de `id` já lida, sobre as notas de exemplo.
