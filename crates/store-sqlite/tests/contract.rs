@@ -2,8 +2,8 @@ use chrono::{DateTime, Utc};
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId, RetractionId};
 use ibid_core::model::{
-    AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, Message, MessageState, Question,
-    Relation, RelationKind, Retraction, RetractionTarget,
+    AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, Message, MessageState,
+    ProjectColor, Question, Relation, RelationKind, Retraction, RetractionTarget,
 };
 use ibid_core::ports::{Repos, SearchMode, Store, StoreError, StructureBatch};
 use ibid_core::testing::{repos_contract, store_contract};
@@ -492,7 +492,7 @@ fn opening_a_newer_schema_is_an_error() {
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
             found: 99,
-            supported: 2
+            supported: 3
         })
     );
 }
@@ -1005,7 +1005,7 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
     let path = dir.path().join("ibid.db");
     let (m, p) = v1_database(&path);
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 2);
+    assert_eq!(user_version(&path), 3);
     block_on(async {
         assert_eq!(s.message(m).await.unwrap().text, "migração não é só ação");
         assert_eq!(s.entity(p).await.unwrap().unwrap().name, "Migração");
@@ -1027,20 +1027,20 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
 }
 
 #[test]
-fn a_v3_database_is_refused() {
+fn a_v4_database_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");
     drop(SqliteStore::open(&path).unwrap());
     rusqlite::Connection::open(&path)
         .unwrap()
-        .pragma_update(None, "user_version", 3)
+        .pragma_update(None, "user_version", 4)
         .unwrap();
     let before = std::fs::read(&path).unwrap();
     assert_eq!(
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
-            found: 3,
-            supported: 2
+            found: 4,
+            supported: 3
         })
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1062,9 +1062,101 @@ fn two_opens_at_once_migrate_once() {
     for d in devices {
         assert_eq!(d, Ok(first));
     }
-    assert_eq!(user_version(&path), 2);
+    assert_eq!(user_version(&path), 3);
     let s = SqliteStore::open(&path).unwrap();
     block_on(s.set_repo_link(p, &repo("acme/site"), true, t("2026-12-18T15:00:00Z"))).unwrap();
+}
+
+#[test]
+fn a_v2_database_gets_project_colors_and_keeps_its_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let (_, p) = v1_database(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch(include_str!("../src/migrations/002_github.sql"))
+            .unwrap();
+        c.execute(
+            "INSERT INTO project_repo_log (project_id, repo, linked, at, device_id) \
+             SELECT ?1, 'acme/site', 1, '2026-12-18T14:00:00.000000000Z', id FROM device",
+            [p.0],
+        )
+        .unwrap();
+        c.pragma_update(None, "user_version", 2).unwrap();
+    }
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(user_version(&path), 3);
+    assert_eq!(
+        block_on(s.repos_of_project(p)).unwrap(),
+        vec![repo("acme/site")]
+    );
+    assert_eq!(block_on(s.project_color(p)).unwrap(), ProjectColor::Default);
+    block_on(s.set_project_color(p, ProjectColor::Moss, t("2026-12-18T15:00:00Z"))).unwrap();
+    drop(s);
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(block_on(s.project_color(p)).unwrap(), ProjectColor::Moss);
+}
+
+/// Rows of `project_color_log` and the device of each, read straight from the file.
+fn color_rows(path: &Path) -> Vec<(String, Vec<u8>)> {
+    let c = rusqlite::Connection::open(path).unwrap();
+    let mut st = c
+        .prepare("SELECT color, device_id FROM project_color_log ORDER BY seq")
+        .unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+fn a_color_is_one_inserted_row_with_the_device_and_a_repeat_writes_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let s = SqliteStore::open(&path).unwrap();
+    let at = t("2026-12-18T14:00:00Z");
+    let p = Entity {
+        id: EntityId::new(at),
+        kind: EntityKind::Project,
+        name: "migração".into(),
+    };
+    block_on(async {
+        s.add_entity(&p).await.unwrap();
+        for c in [ProjectColor::Teal, ProjectColor::Teal, ProjectColor::Indigo] {
+            s.set_project_color(p.id, c, at).await.unwrap();
+        }
+    });
+    let device = s.device().0.as_bytes().to_vec();
+    assert_eq!(
+        color_rows(&path),
+        [("teal".into(), device.clone()), ("indigo".into(), device)]
+    );
+}
+
+#[test]
+fn an_unknown_stored_color_reads_as_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let s = SqliteStore::open(&path).unwrap();
+    let at = t("2026-12-18T14:00:00Z");
+    let p = Entity {
+        id: EntityId::new(at),
+        kind: EntityKind::Project,
+        name: "água viva".into(),
+    };
+    block_on(s.add_entity(&p)).unwrap();
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "INSERT INTO project_color_log (project_id, color, at, device_id) \
+             SELECT ?1, 'magenta', '2026-12-18T14:00:00.000000000Z', id FROM device",
+            [p.id.0],
+        )
+        .unwrap();
+    assert_eq!(
+        block_on(s.project_color(p.id)).unwrap(),
+        ProjectColor::Default
+    );
 }
 
 #[test]

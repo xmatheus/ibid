@@ -1,4 +1,5 @@
-//! The `Repos` port over SQLite: links (INSERT only) and the GitHub cache (overwritten).
+//! The `Repos` port over SQLite: links and project colours (INSERT only) and the GitHub cache
+//! (overwritten).
 
 use crate::SqliteStore;
 use crate::codec::*;
@@ -7,7 +8,7 @@ use crate::rows::exists;
 use chrono::{DateTime, Utc};
 use ibid_core::host::{HostItem, ItemRef, RepoRef};
 use ibid_core::ids::EntityId;
-use ibid_core::model::EntityKind;
+use ibid_core::model::{EntityKind, ProjectColor};
 use ibid_core::ports::{Repos, StoreError};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::collections::HashSet;
@@ -42,6 +43,20 @@ fn linked(c: &Connection, only: Option<EntityId>) -> R<Vec<RepoRef>> {
         .filter(|(.., on)| *on)
         .filter_map(|(_, r, _)| seen.insert(r.clone()).then_some(r))
         .collect())
+}
+
+/// The last colour written for the project (already resolved) or for one merged into it.
+fn color(c: &Connection, root: EntityId) -> R<ProjectColor> {
+    let merges = Merges::load(c)?;
+    let mut st =
+        c.prepare_cached("SELECT project_id, color FROM project_color_log ORDER BY seq DESC")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        if merges.resolve(EntityId(r.get(0)?)) == root {
+            return Ok(ProjectColor::from_text(&r.get::<_, String>(1)?));
+        }
+    }
+    Ok(ProjectColor::Default)
 }
 
 fn repo_col(r: &Row, i: usize) -> rusqlite::Result<RepoRef> {
@@ -171,6 +186,37 @@ impl Repos for SqliteStore {
             )
             .optional()?)
         })
+    }
+
+    async fn set_project_color(
+        &self,
+        project: EntityId,
+        color_now: ProjectColor,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| {
+            let is_project = exists(
+                c,
+                "SELECT 1 FROM entities WHERE id = ?1 AND kind = ?2",
+                params![project.0, word(&EntityKind::Project)?],
+            )?;
+            if !is_project {
+                return Err(StoreError::NotFound.into());
+            }
+            let root = Merges::load(c)?.resolve(project);
+            if color(c, root)? != color_now {
+                c.execute(
+                    "INSERT INTO project_color_log (project_id, color, at, device_id) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![project.0, color_now.as_str(), ts(at), self.device.0],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn project_color(&self, project: EntityId) -> Result<ProjectColor, StoreError> {
+        self.read(|c| color(c, Merges::load(c)?.resolve(project)))
     }
 
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError> {

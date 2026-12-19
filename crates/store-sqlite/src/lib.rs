@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 const SCHEMA: &str = include_str!("schema.sql");
 /// 1 → 2: project↔repository links and the GitHub cache.
 const GITHUB: &str = include_str!("migrations/002_github.sql");
-const SCHEMA_VERSION: i64 = 2;
+/// 2 → 3: the colour of each project's icon.
+const COLORS: &str = include_str!("migrations/003_project_colors.sql");
+const SCHEMA_VERSION: i64 = 3;
 /// Wait for a lock held by another connection.
 const BUSY: Duration = Duration::from_secs(5);
 /// Checkpoint done on the path of a write: does not hold the store waiting for a reader.
@@ -98,8 +100,13 @@ impl SqliteStore {
                     [DeviceId::new(Utc::now()).0],
                 )?;
                 tx.execute_batch(GITHUB)?;
+                tx.execute_batch(COLORS)?;
             }
-            1 => tx.execute_batch(GITHUB)?,
+            1 => {
+                tx.execute_batch(GITHUB)?;
+                tx.execute_batch(COLORS)?;
+            }
+            2 => tx.execute_batch(COLORS)?,
             SCHEMA_VERSION => {}
             v => return Err(newer(v).into()),
         }
