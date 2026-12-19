@@ -174,10 +174,11 @@ pub(crate) fn classify_failure(message: &str) -> StructurerError {
     let m = message.to_lowercase();
     let login = ["login", "logged in", "authenticat"];
     let network = ["network", "econnrefused", "enotfound", "could not resolve"];
-    if login.iter().any(|n| m.contains(n)) {
-        StructurerError::LoggedOut
-    } else if network.iter().any(|n| m.contains(n)) {
+    // A rede vence o login: sem rede, renovar o login também falha, e "/login" não resolveria.
+    if network.iter().any(|n| m.contains(n)) {
         StructurerError::Offline
+    } else if login.iter().any(|n| m.contains(n)) {
+        StructurerError::LoggedOut
     } else {
         StructurerError::Failed(cap(message))
     }

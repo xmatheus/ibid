@@ -121,6 +121,16 @@ fn each_needle_names_its_cause_and_anything_else_is_its_own_failure() {
 }
 
 #[test]
+fn a_network_error_while_refreshing_the_login_is_the_network_in_either_order() {
+    for m in [
+        "Authentication refresh failed: getaddrinfo ENOTFOUND api.anthropic.com",
+        "connect ECONNREFUSED while checking login: não é só a rede",
+    ] {
+        assert_eq!(classify_failure(m), StructurerError::Offline, "{m}");
+    }
+}
+
+#[test]
 fn error_envelopes_for_login_and_network_carry_their_cause() {
     assert_eq!(
         claude_text(&fixture("claude-envelope-synthetic-logged-out.json")),
