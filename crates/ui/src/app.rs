@@ -162,13 +162,13 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
         scenes: SCENES,
         fonts: FONTS,
         families: (SANS, MONO),
-        poll: Some(crate::state::poll),
+        poll: Some(crate::events::poll),
         ..AppSpec::without_init("ibid", SIZE, view)
     })
     // As cores de tokens.css têm alfa pensado como no CSS.
     .srgb_blend(true)
     // Ao fechar, as notas já enviadas são gravadas antes de o processo sair.
-    .on_quit_cleanup(crate::state::QUIT_WAIT, crate::state::close_worker);
+    .on_quit_cleanup(crate::events::QUIT_WAIT, crate::events::close_worker);
     let handle = app.handle();
     app.init(move || init(Some(handle)))
 }

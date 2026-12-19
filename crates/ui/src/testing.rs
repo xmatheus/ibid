@@ -189,7 +189,7 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
 pub fn worker_rt<B: Backend>(chat: crate::state::Chat, backend: B) -> Runtime<State> {
     let mut rt = app(move |handle| {
         let handle = handle.expect("a alça do app");
-        let worker = Worker::spawn(backend, crate::state::report_to(handle.clone()))
+        let worker = Worker::spawn(backend, crate::events::report_to(handle.clone()))
             .expect("as threads do trabalhador");
         State {
             handle: Some(handle),

@@ -380,7 +380,7 @@ mod tests {
         fresh.provider = Some("claude".into());
         fresh.tz = chat_of(&rt).tz;
         rt.update(move |s, tx| {
-            crate::state::apply(s, tx, crate::worker::Event::Loaded(Box::new(fresh)));
+            crate::events::apply(s, tx, crate::worker::Event::Loaded(Box::new(fresh)));
         });
         rt.frame(0.016);
         assert_eq!(text_of(&rt, &key("summary", id)), "Desfeita");
