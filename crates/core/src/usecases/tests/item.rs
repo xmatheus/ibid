@@ -1304,3 +1304,15 @@ fn item_page_carries_the_notes_that_concluded_the_item() {
     let page = block_on(item_page(&store, by_hand.id)).unwrap().unwrap();
     assert!(page.notes.is_empty());
 }
+
+/// A cópia movida sabe de qual item veio (o painel desfaz o movimento e volta a ele); o original
+/// e um item comum, não.
+#[test]
+fn a_moved_copy_names_the_item_it_came_from() {
+    use crate::item_page::moved_from;
+    let (store, _clock, old, copy, _, _) = moved();
+    let page = block_on(item_page(&store, copy.id)).unwrap().unwrap();
+    assert_eq!(moved_from(&page.line).map(|c| c.id), Some(old.id));
+    let page = block_on(item_page(&store, old.id)).unwrap().unwrap();
+    assert_eq!(moved_from(&page.line), None);
+}

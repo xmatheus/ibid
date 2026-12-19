@@ -130,6 +130,11 @@ pub fn moved_away(line: &CardLine) -> bool {
         .is_some_and(|new| is_move(new, &line.claim))
 }
 
+/// A cópia movida: o item de onde ela veio (o que «Desfazer» nela traz de volta).
+pub fn moved_from(line: &CardLine) -> Option<&Claim> {
+    line.replaces.iter().find(|old| is_move(&line.claim, old))
+}
+
 /// As ações que o estado do item permite.
 pub fn actions(line: &CardLine) -> Vec<ItemAction> {
     use ItemAction::*;
