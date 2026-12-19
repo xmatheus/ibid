@@ -3,8 +3,8 @@
 use crate::ids::MessageId;
 use crate::ports::{Clock, Store, StoreError};
 
-/// Única exceção ao só-inserir. Devolve os sha256 dos anexos que ficaram órfãos: quem chama
-/// apaga os arquivos (o core não toca o disco).
+/// Única exceção ao só-inserir. A Store apaga os bytes dos anexos que ficaram órfãos; os sha256
+/// deles voltam só como informação (o core não toca o disco).
 pub async fn purge<S: Store, C: Clock>(
     store: &S,
     clock: &C,

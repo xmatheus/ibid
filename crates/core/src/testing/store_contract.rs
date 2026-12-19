@@ -31,6 +31,8 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     resolve_question_uses_the_given_next_state(make());
     resolve_question_validates_before_writing(make());
     follow_up_may_retract_a_relation_of_its_own_batch(make());
+    add_message_needs_the_bytes_of_a_new_attachment(make());
+    commit_batch_rejects_ids_repeated_in_the_batch(make());
 }
 
 fn t(s: &str) -> DateTime<Utc> {
@@ -1325,5 +1327,62 @@ fn follow_up_may_retract_a_relation_of_its_own_batch<S: Store>(s: S) {
         assert_eq!(s.commit_batch(&follow).await, Ok(()));
         assert_eq!(s.retractions().await, Ok(follow.retractions));
         assert_eq!(s.relations_touching(&[pending.id]).await, Ok(vec![rel]));
+    })
+}
+
+fn add_message_needs_the_bytes_of_a_new_attachment<S: Store>(s: S) {
+    block_on(async {
+        // Anexo citado sem bytes e nunca gravado: NotFound, nada gravado.
+        let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![png("sem-bytes")]);
+        assert_eq!(s.add_message(&m, &[]).await, Err(StoreError::NotFound));
+        assert_eq!(s.message(m.id).await, Err(StoreError::NotFound));
+        assert_eq!(s.attachment("sem-bytes").await, Err(StoreError::NotFound));
+        assert_eq!(s.oldest_waiting().await, Ok(None));
+
+        // Já gravado por outra mensagem: não precisa vir de novo.
+        let first = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![png("ab12")]);
+        s.add_message(&first, &[(png("ab12"), vec![7])])
+            .await
+            .unwrap();
+        let second = msg(&s, "migração", "2026-12-18T14:04:00Z", vec![png("ab12")]);
+        s.add_message(&second, &[]).await.unwrap();
+        assert_eq!(s.message(second.id).await, Ok(second));
+    })
+}
+
+fn commit_batch_rejects_ids_repeated_in_the_batch<S: Store>(s: S) {
+    block_on(async {
+        let m = msg(&s, "migração do banco", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let topic = entity(EntityKind::Topic, "banco");
+        let c = claim(&s, &m, "migração do banco", vec![topic.id]);
+        let twin = Claim {
+            text: "ação repetida".into(),
+            ..c.clone()
+        };
+        let mut other = claim(&s, &m, "não é só", vec![]);
+        other.id = ClaimId::new(t("2026-12-18T14:02:01Z"));
+        let nothing_written = || async {
+            assert_eq!(s.claims_of_message(m.id).await, Ok(vec![]));
+            assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![]));
+            assert_eq!(s.relations_touching(&[c.id, other.id]).await, Ok(vec![]));
+            assert_eq!(s.search_text("migração", 10).await, Ok(vec![]));
+        };
+
+        let mut b = batch(&m, vec![c.clone(), twin]);
+        b.new_entities = vec![topic.clone()];
+        assert_eq!(s.commit_batch(&b).await, Err(StoreError::Conflict));
+        nothing_written().await;
+
+        let r = relation(RelationKind::Relates, c.id, other.id, &m);
+        let mut b = batch(&m, vec![c.clone(), other.clone()]);
+        b.new_entities = vec![topic.clone()];
+        b.relations = vec![r.clone(), r.clone()];
+        assert_eq!(s.commit_batch(&b).await, Err(StoreError::Conflict));
+        nothing_written().await;
+
+        b.relations = vec![r];
+        s.commit_batch(&b).await.unwrap();
+        assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 2);
     })
 }

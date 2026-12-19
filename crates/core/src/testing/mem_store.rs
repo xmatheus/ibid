@@ -160,6 +160,13 @@ impl Store for MemStore {
         if db.message(m.id).is_ok() {
             return Err(StoreError::Conflict);
         }
+        // Anexo citado precisa dos bytes: agora ou de uma mensagem anterior.
+        let has_bytes = |sha: &str| {
+            db.blobs.contains_key(sha) || attachments.iter().any(|(a, _)| a.sha256 == sha)
+        };
+        if !m.attachments.iter().all(|a| has_bytes(&a.sha256)) {
+            return Err(StoreError::NotFound);
+        }
         for (a, bytes) in attachments {
             db.blobs.insert(a.sha256.clone(), bytes.clone());
         }
@@ -267,6 +274,16 @@ impl Store for MemStore {
                 .all(|&e| known_entity(e))
         {
             return Err(StoreError::NotFound);
+        }
+        // Id de item ou de relação repetido no lote, ou já gravado.
+        let repeated = b.claims.iter().enumerate().any(|(i, c)| {
+            b.claims[..i].iter().any(|x| x.id == c.id) || db.claims.iter().any(|x| x.id == c.id)
+        }) || b.relations.iter().enumerate().any(|(i, r)| {
+            b.relations[..i].iter().any(|x| x.id == r.id)
+                || db.relations.iter().any(|x| x.id == r.id)
+        });
+        if repeated {
+            return Err(StoreError::Conflict);
         }
         db.entities.extend(b.new_entities.iter().cloned());
         db.claims.extend(b.claims.iter().cloned());
