@@ -61,6 +61,7 @@ cargo test --workspace
 | Ligações projeto↔repositório e cache de issues e PRs (porta `Repos`) | `store-sqlite` |
 | Esquema SQL, migração, consultas | `store-sqlite` |
 | Nova CLI de modelo, prompt, leitura da resposta | `providers` (validação da resposta em `core`) |
+| `RESPONSE_SCHEMA` (`core/prompt.rs`): muda junto com o `CONTRACT` e com a leitura da resposta | `core` |
 | Leitura de issues, PRs e repositórios pelo `gh` (só leitura) | `github` |
 | Comandos `ibid github …` e a seção de issues e PRs do `show` | `cli` |
 | Telas, componentes, ligação das peças | `ui` |

@@ -387,6 +387,15 @@ Frases fixas (as demais ficam com quem implementa, na mesma regra de texto):
 - [ ] **Step 3: `AGENTS.md`**: o crate `github` existe (`CodeHost` pelo `gh`); a porta `Repos`; o invariante "o ibid só lê o GitHub" com a lista de argumentos proibidos; a exceção do cache nas tabelas só de inserção; linha nova na tabela "que mudança vai em qual crate".
 - [ ] **Step 4: portões e commit** (`feat(cli): comandos do GitHub e issues na visão do projeto`).
 
+
+### Task 7: Resposta do Claude por esquema JSON (acrescentada depois da revisão)
+
+**O quê:** o provedor `claude` passa `--json-schema` com `RESPONSE_SCHEMA` (`crates/core/src/prompt.rs`), e lê a resposta de `structured_output` no envelope; sem ele (ausente, null, texto ou lista), cai para `result`. Um envelope com `is_error: true` é erro mesmo com `structured_output`.
+
+**Por quê:** o CLI valida a forma da resposta antes de devolvê-la, e o modelo erra menos chaves, tipos e enums. O esquema exige rótulos `cN`, `due` como `AAAA-MM-DD` ou null e textos e nomes não vazios; essas restrições ficam só no `RESPONSE_SCHEMA`, para tirar sem mexer em mais nada. O core continua validando tudo ao ler (`parse_response`): o esquema é uma ajuda, não a garantia.
+
+**Testes:** os enums do esquema são conferidos contra os enums do Rust, todo objeto é fechado com todos os campos obrigatórios, o exemplo do `CONTRACT` só usa chaves do esquema; respostas reais do `claude` (com e sem esquema, e um erro) estão gravadas em `crates/providers/tests/fixtures/` e passam pela leitura e pela validação do core.
+
 ---
 
 ## Self-review
