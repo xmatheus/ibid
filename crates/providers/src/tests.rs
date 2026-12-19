@@ -168,7 +168,10 @@ fn complete_sends_prompt_on_stdin_and_exact_args() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let envelope = fixture("claude-envelope-synthetic-ok.json");
-    let p = fake(dir.path(), &format!("printf '%s' '{envelope}'"));
+    let p = fake(
+        dir.path(),
+        &format!("pwd > '{{D}}/pwd'; printf '%s' '{envelope}'"),
+    );
     let prompt = "ação — não é só isso\nmigração";
     let out = pollster::block_on(structurer(&p).complete(prompt, &[])).unwrap();
     assert!(out.contains("migração"));
@@ -178,6 +181,11 @@ fn complete_sends_prompt_on_stdin_and_exact_args() {
     );
     let argv = fs::read_to_string(dir.path().join("argv")).unwrap();
     assert_eq!(argv, EXPECTED_ARGV_SONNET.join("\n") + "\n");
+    let seen = fs::read_to_string(dir.path().join("pwd")).unwrap();
+    assert_eq!(
+        fs::canonicalize(seen.trim()).unwrap(),
+        fs::canonicalize(isolated_dir().unwrap()).unwrap()
+    );
     assert!(!argv.contains("migração"), "o prompt não pode ir no argv");
 }
 
@@ -239,9 +247,10 @@ fn child_runs_in_an_empty_dir_and_without_claude_or_api_key_env() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let p = fake(dir.path(), "pwd > '{D}/pwd'; env > '{D}/env'; echo ok").to_owned();
-    let cwd = isolated_dir();
+    let cwd = isolated_dir().unwrap();
     let extra = [
         ("CLAUDECODE", "1"),
+        ("CLAUDE_CODE_OAUTH_TOKEN", "sub"),
         ("CLAUDE_CODE_ENTRYPOINT", "x"),
         ("ANTHROPIC_API_KEY", "k"),
         ("ANTHROPIC_AUTH_TOKEN", "t"),
@@ -262,22 +271,28 @@ fn child_runs_in_an_empty_dir_and_without_claude_or_api_key_env() {
     let env = fs::read_to_string(dir.path().join("env")).unwrap();
     for gone in [
         "CLAUDECODE",
-        "CLAUDE_CODE_",
+        "CLAUDE_CODE_ENTRYPOINT",
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
     ] {
         assert!(!env.lines().any(|l| l.starts_with(gone)), "{gone} vazou");
     }
     assert!(env.lines().any(|l| l == "IBID_KEEP=1"));
+    assert!(env.lines().any(|l| l == "CLAUDE_CODE_OAUTH_TOKEN=sub"));
 }
 
 fn gone(pid: &str) -> bool {
     for _ in 0..40 {
-        match fs::read_to_string(format!("/proc/{pid}/stat")) {
-            Err(_) => return true,
-            Ok(s) if s.contains(") Z") => return true,
-            Ok(_) => std::thread::sleep(Duration::from_millis(50)),
+        let alive = std::process::Command::new("kill")
+            .args(["-0", pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        if !alive {
+            return true;
         }
+        std::thread::sleep(Duration::from_millis(50));
     }
     false
 }

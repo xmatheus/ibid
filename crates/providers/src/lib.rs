@@ -101,7 +101,7 @@ impl Structurer for CliStructurer {
             &args,
             prompt,
             self.timeout,
-            &cli::isolated_dir(),
+            &cli::isolated_dir()?,
             &[],
         )?;
         if o.ok {

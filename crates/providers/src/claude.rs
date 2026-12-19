@@ -10,7 +10,7 @@ const SYSTEM_PROMPT: &str =
 // Flags conferidas em `claude --help` (2.1.353):
 // --tools ""            "Built-in tools to make available: "" for none"
 // --strict-mcp-config   "Only use built-in MCP servers and those from --mcp-config"
-// --safe-mode           "all customizations (CLAUDE.md, skills, installed plugins, hooks, MCP servers, ...) disabled ... Auth ... work normally"
+// --safe-mode           "all customizations (CLAUDE.md, skills, installed plugins, hooks, MCP servers, ...) disabled ... Auth ... work normally"; admin-managed settings and hooks of managed plugins still apply
 // --disable-slash-commands "Disable all skills and commands"
 // --no-chrome           "Turn off Claude in Chrome"
 // --no-session-persistence "Don't save sessions to disk"

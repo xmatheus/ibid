@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -19,18 +20,27 @@ pub(crate) struct Output {
     pub stderr: String,
 }
 
-/// Diretório vazio só nosso, em vez do cwd do usuário (o CLI descobre CLAUDE.md, git e arquivos a partir dele).
-pub(crate) fn isolated_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ibid-providers-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+/// Diretório vazio só nosso (aleatório, 0700, criação exclusiva, removido ao sair), em vez do cwd do usuário
+/// (o CLI descobre CLAUDE.md, git e arquivos a partir dele).
+pub(crate) fn isolated_dir() -> Result<PathBuf, StructurerError> {
+    static DIR: OnceLock<Result<tempfile::TempDir, String>> = OnceLock::new();
+    DIR.get_or_init(|| {
+        tempfile::Builder::new()
+            .prefix("ibid-providers-")
+            .tempdir()
+            .map_err(|e| e.to_string())
+    })
+    .as_ref()
+    .map(|d| d.path().to_path_buf())
+    .map_err(|e| StructurerError::Failed(cap(e)))
 }
 
 /// Variáveis que não podem chegar ao CLI: o produto usa o login da assinatura, e uma chave de API herdada
 /// moveria a cobrança; as `CLAUDE*` descrevem a sessão que nos chamou.
 fn is_stripped(name: &str) -> bool {
+    // CLAUDE_CODE_OAUTH_TOKEN é o token da assinatura: fica.
     name.starts_with("CLAUDECODE")
-        || name.starts_with("CLAUDE_CODE_")
+        || (name.starts_with("CLAUDE_CODE_") && name != "CLAUDE_CODE_OAUTH_TOKEN")
         || name == "ANTHROPIC_API_KEY"
         || name == "ANTHROPIC_AUTH_TOKEN"
 }
@@ -42,7 +52,7 @@ pub(crate) fn run(
     stdin: &str,
     timeout: Duration,
 ) -> Result<String, StructurerError> {
-    let o = run_raw(program, args, stdin, timeout, &isolated_dir(), &[])?;
+    let o = run_raw(program, args, stdin, timeout, &isolated_dir()?, &[])?;
     if o.ok {
         Ok(o.stdout)
     } else {
@@ -65,6 +75,8 @@ pub(crate) fn run_raw(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        // shortcut: filho em grupo próprio não recebe o Ctrl-C do terminal, e um neto com `setsid`
+        // escapa do kill do grupo; subir para cgroup/job se isso importar.
         .process_group(0);
     for (k, v) in extra_env {
         cmd.env(k, v);
