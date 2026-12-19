@@ -73,6 +73,7 @@ pub fn offerable(src: &MentionSource) -> MentionSource {
             .filter(|n| valid_name(n))
             .cloned()
             .collect(),
+        linked: src.linked.clone(),
     }
 }
 
@@ -189,6 +190,7 @@ mod tests {
             .collect(),
             items: Vec::new(),
             people: vec!["Maria Fernanda".into(), "Ana \"RH\"".into(), "João".into()],
+            linked: Vec::new(),
         };
         let ok = offerable(&src);
         let mut seen = 0;

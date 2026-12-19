@@ -2,7 +2,7 @@
 //! marcam, Escape fecha até a consulta mudar.
 
 use ibid_core::fold::fold;
-use ibid_core::host::HostItemKind;
+use ibid_core::host::{HostItemKind, RepoRef};
 use ibid_core::mentions::{Offer, Offers};
 use rune::{Align, El, Key, KeyEvent, ScrollSpec, Side, TextCase, Tx, col, icon, row, text};
 
@@ -10,7 +10,7 @@ use super::composer::{Write, note_of, tagged_projects, with_field, write};
 use crate::compose_text::trigger;
 use crate::i18n::T;
 use crate::icons;
-use crate::state::{Chat, PopupState, State};
+use crate::state::{Chat, PopupState, SendError, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 
 /// As opções na ordem em que aparecem: projetos, issues, PRs, pessoas e, no fim, criar.
@@ -83,14 +83,20 @@ pub(crate) fn pick(c: &mut Chat, i: usize) {
         Offer::Person { name } => format!("@{name}"),
         Offer::Item(item) => item.at.to_string(),
         Offer::CreateProject(name) => match write(c, Write::Project(name.clone())) {
-            Ok(()) => format!("#{name}"),
+            done @ (Ok(()) | Err(SendError::Reload)) => {
+                c.send_error = done.err();
+                format!("#{name}")
+            }
             Err(e) => {
                 c.send_error = Some(e);
                 return;
             }
         },
         Offer::CreatePerson(name) => match write(c, Write::Person(name.clone())) {
-            Ok(()) => format!("@{name}"),
+            done @ (Ok(()) | Err(SendError::Reload)) => {
+                c.send_error = done.err();
+                format!("@{name}")
+            }
             Err(e) => {
                 c.send_error = Some(e);
                 return;
@@ -106,13 +112,16 @@ pub(crate) fn pick(c: &mut Chat, i: usize) {
 }
 
 /// `.popup.is-floating`: 320 de largura, acima do cursor, a lista rolando depois de 272.
-pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, caret: [f32; 4]) -> El {
+/// `at`: onde a lista se apoia, no x do cursor e na borda de cima do campo.
+pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4]) -> El {
     let all = rows(&p.offers);
     let selected = p.selected.min(all.len().saturating_sub(1));
     let o = &p.offers;
     let mut list = col()
         .key("popup-list")
         .w_full()
+        .min_h(0.0)
+        .shrink()
         .max_h(size::POPUP_LIST)
         .scroll(ScrollSpec {
             stick_bottom: false,
@@ -163,7 +172,12 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, caret: [f32; 
             HostItemKind::Issue => ("popup-issues", tr.issues_in(), &icons::ISSUE),
             HostItemKind::PullRequest => ("popup-pulls", tr.pulls_in(), &icons::PULL),
         };
-        list = list.child(section(t, key, title, Some(place(&tagged, items, tr))));
+        list = list.child(section(
+            t,
+            key,
+            title,
+            Some(place(&tagged, &chat.source.linked, items, tr)),
+        ));
         let one_repo = items.windows(2).all(|w| repo_of(&w[0]) == repo_of(&w[1]));
         for offer in items {
             if let Offer::Item(item) = offer {
@@ -216,13 +230,15 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, caret: [f32; 
         .padding(space::S4)
         .radius(radius::LG)
         .fill(t.surface)
-        .border(size::STROKE, t.divider)
+        .border(size::STROKE, t.shadow_ring)
         .shadow(shadow::STRONG_Y, shadow::STRONG_BLUR, t.shadow_strong)
-        .anchored_rect(caret, Side::Top, Align::Start, space::S8)
-        .child(body.child(list))
+        // Sem lugar acima, a lista encolhe e rola; nunca vira para baixo, sobre o campo.
+        .anchored_rect_fit(at, Side::Top, Align::Start, space::S4)
+        .anchored_flip(false)
+        .child(body.min_h(0.0).shrink().child(list))
 }
 
-fn repo_of(o: &Offer) -> Option<&ibid_core::host::RepoRef> {
+fn repo_of(o: &Offer) -> Option<&RepoRef> {
     match o {
         Offer::Item(i) => Some(&i.at.repo),
         _ => None,
@@ -243,15 +259,23 @@ fn tagged_here(chat: &Chat) -> Vec<String> {
         .collect()
 }
 
-/// De onde vêm as issues e os PRs: os projetos marcados que existem; sem nenhum, os
-/// repositórios dos itens listados.
-fn place(tagged: &[String], items: &[Offer], tr: &T) -> String {
+/// De onde vêm as issues e os PRs: os projetos marcados que existem; sem nenhum, para cada
+/// repositório dos itens listados, o projeto dele quando é um só, senão o próprio repositório.
+fn place(tagged: &[String], linked: &[(RepoRef, String)], items: &[Offer], tr: &T) -> String {
     let mut names: Vec<String> = tagged.to_vec();
     if names.is_empty() {
         for r in items.iter().filter_map(repo_of) {
-            let r = r.to_string();
-            if !names.contains(&r) {
-                names.push(r);
+            let owners: Vec<&String> = linked
+                .iter()
+                .filter(|(l, _)| l == r)
+                .map(|(_, p)| p)
+                .collect();
+            let name = match owners.as_slice() {
+                [one] => (*one).clone(),
+                _ => r.to_string(),
+            };
+            if !names.contains(&name) {
+                names.push(name);
             }
         }
     }

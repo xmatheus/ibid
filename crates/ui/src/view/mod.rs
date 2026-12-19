@@ -22,10 +22,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
         Screen::Chat(chat) => {
-            // O fluxo só é montado de novo quando o que ele mostra muda, não a cada tecla.
+            // O fluxo só é montado de novo quando o que ele mostra muda, não a cada tecla: a
+            // chave tem tudo o que ele lê fora dos cartões; os cartões mudam com `stream_rev`.
             let stream = memo(
                 "stream-pane",
-                (chat.stream_rev, s.lang, chat.cards.len()),
+                (
+                    chat.stream_rev,
+                    s.lang,
+                    cx.system_dark(),
+                    chat.provider.clone(),
+                    chat.now,
+                    chat.tz,
+                ),
                 || {
                     let inner = if chat.cards.is_empty() {
                         empty::stream(&t, &tr)

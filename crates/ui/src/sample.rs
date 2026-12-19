@@ -458,5 +458,6 @@ pub fn mentions() -> ibid_core::mentions::MentionSource {
             host_item("acme/site#19", PullRequest, "Troca auth para device flow"),
         ],
         people: vec!["João".into(), "João Pedro".into(), MARIA.into()],
+        linked: vec![("acme/site".parse().expect("repositório"), "notas".into())],
     }
 }

@@ -122,8 +122,8 @@ fn claim(
     let state = match line.standing {
         Standing::SupersededBy(_) => Some(tr.superseded_on(date_of(&line.replaced_by), days.today)),
         Standing::ConcludedBy(_) => Some(tr.concluded_on(date_of(&line.concluded_by), days.today)),
-        Standing::Retracted => Some(tr.undone().to_owned()),
-        Standing::Current | Standing::Pending(_) => None,
+        // O core tira do cartão os itens desfeitos: `Retracted` não chega aqui.
+        Standing::Current | Standing::Pending(_) | Standing::Retracted => None,
     };
     let mut head = row()
         .items_baseline()

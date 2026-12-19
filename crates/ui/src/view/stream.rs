@@ -348,6 +348,31 @@ mod tests {
     }
 
     #[test]
+    fn a_card_changed_in_the_store_is_drawn_again_after_a_reload() {
+        let notes = Notes::new();
+        notes.project("notas");
+        let id = notes.note(
+            "ideia: tema escuro #notas",
+            Some(Ok(reply(
+                &[item("idea", "Tema escuro", &["notas"])],
+                &[],
+                None,
+            ))),
+        );
+        let mut rt = chat_rt(notes.chat());
+        assert!(rt.find(&key("result", id)).is_some());
+        // Mesmo número de cartões: só a versão do fluxo diz que ele mudou.
+        notes.undo(id);
+        rt.update(|s, _| {
+            if let crate::state::Screen::Chat(c) = &mut s.screen {
+                crate::load::reload(notes.store(), c).unwrap();
+            }
+        });
+        rt.frame(0.016);
+        assert_eq!(text_of(&rt, &key("summary", id)), "Desfeita");
+    }
+
+    #[test]
     fn a_long_paragraph_without_line_breaks_is_clamped_too() {
         for word in ["água-viva-", "migração "] {
             let notes = Notes::new();
@@ -443,25 +468,14 @@ mod tests {
     }
 
     #[test]
-    fn an_old_card_opened_shows_superseded_and_undone_tags() {
+    fn an_old_card_opened_shows_the_superseded_tag() {
         let notes = crate::sample::sheet_07();
-        let opened = || {
-            let mut chat = notes.chat();
-            let old = id_of(&chat, "banco vai ser postgres #notas");
-            chat.expanded.insert(old);
-            (chat, old)
-        };
-        let (chat, old) = opened();
+        let mut chat = notes.chat();
+        let old = id_of(&chat, "banco vai ser postgres #notas");
+        chat.expanded.insert(old);
         let rt = chat_rt(chat);
         let part = |p: &str| format!("{}-0", key(p, old));
         assert_eq!(text_of(&rt, &part("state")), "Substituída em 18/12");
-
-        // O core tira do cartão os itens desfeitos; se um chegar, leva a etiqueta quieta.
-        let (mut chat, _) = opened();
-        let card = chat.cards.iter_mut().find(|c| c.message.id == old).unwrap();
-        card.lines[0].standing = ibid_core::state::Standing::Retracted;
-        let rt = chat_rt(chat);
-        assert_eq!(text_of(&rt, &part("state")), "Desfeita");
     }
 
     #[test]

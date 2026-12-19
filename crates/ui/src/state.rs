@@ -5,6 +5,7 @@ use chrono::{DateTime, FixedOffset, Utc};
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
 use ibid_core::mentions::{MentionSource, Offers};
+use ibid_core::usecases::NameError;
 use ibid_core::usecases::SidebarRow;
 use rune::{AppHandle, TextEdit};
 
@@ -69,15 +70,17 @@ pub struct PopupState {
     pub closed_at: Option<String>,
 }
 
-/// O que o campo não conseguiu gravar. O texto para a pessoa fica em `i18n`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// O que o campo não conseguiu gravar, e por quê. O texto para a pessoa fica em `i18n`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendError {
     /// A nota não foi guardada.
     Note,
+    /// Guardada, mas a releitura falhou: o fluxo ainda não mostra a nota.
+    Reload,
     /// "Criar o projeto" não criou.
-    Project,
+    Project(NameError),
     /// "Criar a pessoa" não criou.
-    Person,
+    Person(NameError),
 }
 
 impl Default for Chat {

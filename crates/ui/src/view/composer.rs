@@ -4,8 +4,9 @@
 use std::ops::Range;
 
 use ibid_core::mentions::Offer;
+use ibid_core::ports::StoreError;
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
-use ibid_core::usecases::{capture, create_person, create_project, valid_name};
+use ibid_core::usecases::{NameError, capture, create_person, create_project, valid_name};
 use pollster::block_on;
 use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
 
@@ -100,30 +101,33 @@ pub(crate) enum Write {
 /// Grava e lê de novo o chat. A nota é gravada antes de qualquer outra coisa; se não deu, o
 /// texto continua no campo e o erro diz o que não foi gravado.
 pub(crate) fn write(chat: &mut Chat, w: Write) -> Result<(), SendError> {
-    let failed = match &w {
-        Write::Note(_) => SendError::Note,
-        Write::Project(_) => SendError::Project,
-        Write::Person(_) => SendError::Person,
-    };
     let Some(deps) = &chat.deps else {
-        return Err(failed);
+        let gone = || NameError::Store(StoreError::Backend("sem arquivo".into()));
+        return Err(match w {
+            Write::Note(_) => SendError::Note,
+            Write::Project(_) => SendError::Project(gone()),
+            Write::Person(_) => SendError::Person(gone()),
+        });
     };
     let (store, clock) = (&*deps.store, &deps.clock);
-    let done = match &w {
-        Write::Note(text) => block_on(capture(store, clock, text, vec![])).is_ok(),
-        Write::Project(name) => block_on(create_project(store, clock, name)).is_ok(),
-        Write::Person(name) => block_on(create_person(store, clock, name)).is_ok(),
-    };
-    if !done {
-        return Err(failed);
+    match &w {
+        Write::Note(text) => block_on(capture(store, clock, text, vec![]))
+            .map(drop)
+            .map_err(|_| SendError::Note)?,
+        Write::Project(name) => block_on(create_project(store, clock, name))
+            .map(drop)
+            .map_err(SendError::Project)?,
+        Write::Person(name) => block_on(create_person(store, clock, name))
+            .map(drop)
+            .map_err(SendError::Person)?,
     }
-    // Gravado: se a releitura falhar, a tela fica como estava até a próxima.
+    // Gravado. Se a releitura falhar, o fluxo fica como estava e a linha de erro diz isso.
     let store = deps.store.clone();
-    let _ = reload(&*store, chat);
+    let read = reload(&*store, chat);
     if let Ok(src) = load_source(&*store, &[]) {
         chat.source = src;
     }
-    Ok(())
+    read.map_err(|_| SendError::Reload)
 }
 
 /// Enter ou "Enviar": guarda a nota e limpa o campo. Campo vazio não faz nada.
@@ -134,10 +138,11 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
             return false;
         }
         match write(c, Write::Note(note)) {
-            Ok(()) => {
+            // Guardada: o campo limpa mesmo se a releitura falhou (e a linha de erro diz isso).
+            done @ (Ok(()) | Err(SendError::Reload)) => {
                 c.field.clear();
                 c.popup = None;
-                c.send_error = None;
+                c.send_error = done.err();
                 true
             }
             Err(e) => {
@@ -179,7 +184,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
         .pb(space::S4)
         .min_h(size::INPUT_MIN)
         .child(auto_grow(field, 1, size::FIELD_LINES));
-    let left = match chat.send_error {
+    let left = match &chat.send_error {
         Some(e) => error(t, tr, e),
         None => hint(t, tr),
     };
@@ -203,8 +208,12 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
     if !focused {
         composer = composer.hover_border(t.border_hover);
     }
-    if let (Some(p), Some(caret)) = (popup::shown(chat), cx.caret("field")) {
-        composer = composer.child(popup::view(chat, p, t, tr, caret));
+    // A lista fica no x do cursor, acima da borda de cima do campo: não cobre o que se escreve.
+    if let (Some(p), Some(caret), Some(edge)) =
+        (popup::shown(chat), cx.caret("field"), cx.layout("composer"))
+    {
+        let at = [caret[0], edge[1], caret[2].max(1.0), 0.0];
+        composer = composer.child(popup::view(chat, p, t, tr, at));
     }
     composer
 }
@@ -228,11 +237,19 @@ fn hint(t: &Theme, tr: &T) -> El {
 }
 
 /// No lugar da dica, o que não foi gravado e por quê (como "Não anexado" do board 07).
-fn error(t: &Theme, tr: &T, e: SendError) -> El {
-    let what = match e {
-        SendError::Note => tr.not_saved(),
-        SendError::Project => tr.project_not_created(),
-        SendError::Person => tr.person_not_created(),
+fn error(t: &Theme, tr: &T, e: &SendError) -> El {
+    let why = |n: &NameError, taken| match n {
+        NameError::Empty => tr.name_empty(),
+        NameError::Reserved => tr.name_reserved(),
+        NameError::Taken => taken,
+        NameError::Invalid => tr.name_invalid(),
+        NameError::Store(_) => tr.create_no_answer(),
+    };
+    let (what, why) = match e {
+        SendError::Note => (tr.not_saved(), tr.store_no_answer()),
+        SendError::Reload => (tr.not_shown(), tr.reload_no_answer()),
+        SendError::Project(n) => (tr.project_not_created(), why(n, tr.project_taken())),
+        SendError::Person(n) => (tr.person_not_created(), why(n, tr.person_taken())),
     };
     row()
         .key("send-error")
@@ -243,7 +260,7 @@ fn error(t: &Theme, tr: &T, e: SendError) -> El {
         .gap(space::S8)
         .child(tag(t, Tag::Danger, "send-error-tag", what.into()))
         .child(
-            text(tr.store_no_answer())
+            text(why)
                 .key("send-error-why")
                 .font(type_::HINT)
                 .color(t.text_muted),
@@ -457,7 +474,7 @@ mod tests {
         assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
         assert_eq!(
             text_of(&rt, "send-error-why"),
-            "o arquivo de notas não respondeu"
+            "o arquivo de notas não respondeu. O texto continua no campo; Enter tenta de novo."
         );
         assert!(
             rt.find("composer-hint").is_none(),
@@ -477,11 +494,21 @@ mod tests {
         assert_eq!(text_of(&rt, "popup-issues"), "Issues em");
         assert_eq!(
             text_of(&rt, "popup-issues-place"),
-            "acme/site",
-            "o nome como está"
+            "notas",
+            "o projeto do repositório, como no board"
         );
         assert_eq!(text_of(&rt, "popup-pulls"), "PRs em");
-        assert_eq!(text_of(&rt, "popup-pulls-place"), "acme/site");
+        assert_eq!(text_of(&rt, "popup-pulls-place"), "notas");
+        // Um repositório de dois projetos: o nome dele, como está gravado.
+        let mut two = mentions();
+        two.linked
+            .push(("acme/site".parse().unwrap(), "site da cooperativa".into()));
+        let mut rt = focused(Chat {
+            source: two,
+            ..Chat::default()
+        });
+        typ(&mut rt, "reunião do #");
+        assert_eq!(text_of(&rt, "popup-issues-place"), "acme/site");
         let popup = rt.presented("popup").unwrap().0;
         let caret = rt.presented("field").unwrap().0;
         assert!(
@@ -619,6 +646,108 @@ mod tests {
         assert_eq!(p.offers.create, None, "aspas no nome: sem Criar");
     }
 
+    /// A lista inteira dentro da janela e acima da borda de cima do campo.
+    fn above_the_field(rt: &Runtime<State>, size: (f32, f32)) {
+        let popup = rt.presented("popup").expect("a lista abre").0;
+        let composer = rt.presented("composer").unwrap().0;
+        assert!(popup[1] >= -0.5, "dentro da janela: {popup:?}");
+        assert!(
+            popup[0] + popup[2] <= size.0 + 0.5,
+            "dentro da janela: {popup:?}"
+        );
+        assert!(
+            popup[1] + popup[3] <= composer[1] + 0.5,
+            "não cobre o campo: {popup:?} {composer:?}"
+        );
+        assert!(popup[3] >= 40.0, "alguma opção à mostra: {popup:?}");
+    }
+
+    #[test]
+    fn the_list_sits_above_the_field_border_and_inside_small_windows() {
+        let mut rt = chat_rt(Chat {
+            source: mentions(),
+            ..Chat::default()
+        });
+        typ(&mut rt, "ver #");
+        above_the_field(&rt, crate::app::SIZE);
+        let caret = rt.presented("popup").unwrap().0;
+        assert!(
+            caret[0] > rt.presented("composer").unwrap().0[0] + 20.0,
+            "no x do cursor"
+        );
+
+        let size = (720.0, 480.0);
+        let mut rt = crate::testing::rt_sized(
+            crate::testing::state(crate::state::Screen::Chat(Box::new(Chat {
+                source: mentions(),
+                ..Chat::default()
+            }))),
+            size,
+            false,
+        );
+        for i in 0..7 {
+            typ(&mut rt, &format!("linha {i} da migração"));
+            press(&mut rt, Key::Enter, SHIFT);
+        }
+        typ(&mut rt, "fim #");
+        above_the_field(&rt, size);
+
+        let size = (1280.0, 220.0);
+        let mut rt = crate::testing::rt_sized(
+            crate::testing::state(crate::state::Screen::Chat(Box::new(Chat {
+                source: mentions(),
+                ..Chat::default()
+            }))),
+            size,
+            false,
+        );
+        typ(&mut rt, "#");
+        above_the_field(&rt, size);
+    }
+
+    #[test]
+    fn a_pill_in_the_field_takes_no_extra_space_after_it() {
+        let mut rt = chat_rt(Chat::default());
+        rt.update(|s, _| {
+            if let crate::state::Screen::Chat(c) = &mut s.screen {
+                c.field.insert("ver ");
+                c.field.insert_pill("@João", "@João");
+                c.field.insert("x");
+            }
+        });
+        rt.frame(0.016);
+        let field = rt.presented("field").unwrap().0;
+        let fill = crate::theme::theme(false).fill_2;
+        let line = |r: [f32; 4]| r[1] >= field[1] && r[1] < field[1] + 30.0;
+        let pill = rt
+            .instances()
+            .iter()
+            .find(|i| {
+                line(i.rect) && i.rect[2] > 30.0 && i.rect[2] < 100.0 && {
+                    let f = fill.hex();
+                    let ch = |k: usize| {
+                        f32::from(u8::from_str_radix(&f[1 + 2 * k..3 + 2 * k], 16).unwrap()) / 255.0
+                    };
+                    (0..3).all(|k| (i.fill[k] - ch(k)).abs() < 0.02)
+                }
+            })
+            .map(|i| i.rect)
+            .expect("o fundo da marcação");
+        let end = pill[0] + pill[2];
+        let next = rt
+            .instances()
+            .iter()
+            .filter(|i| {
+                line(i.rect) && i.rect[0] >= end - 2.0 && i.rect[2] > 4.0 && i.rect[3] < 16.0
+            })
+            .map(|i| i.rect[0])
+            .fold(f32::MAX, f32::min);
+        assert!(
+            next - end <= 1.5,
+            "a letra depois da marcação: {next} vs {end}"
+        );
+    }
+
     #[test]
     fn escape_closes_the_list_until_the_query_changes() {
         let mut rt = offline();
@@ -627,8 +756,96 @@ mod tests {
         hit(&mut rt, Key::Escape);
         assert!(rt.find("popup").is_none(), "Escape fecha");
         assert_eq!(text(&rt), "#no", "e não mexe no texto");
+        rt.frame(0.016);
+        assert!(rt.find("popup").is_none(), "fica fechada");
         typ(&mut rt, "t");
         assert!(rt.find("popup").is_some(), "outra consulta abre de novo");
+        hit(&mut rt, Key::Backspace);
+        assert_eq!(text(&rt), "#no");
+        assert!(
+            rt.find("popup").is_none(),
+            "a consulta fechada continua fechada"
+        );
+    }
+
+    #[test]
+    fn shift_enter_with_the_list_open_adds_a_line_and_picks_nothing() {
+        let mut rt = offline();
+        typ(&mut rt, "#no");
+        press(&mut rt, Key::Enter, SHIFT);
+        assert_eq!(text(&rt), "#no\n");
+        assert!(pills(&rt).is_empty());
+        assert!(stored(&rt).is_empty());
+    }
+
+    #[test]
+    fn arrows_wrap_both_ways() {
+        let mut rt = offline();
+        typ(&mut rt, "@jo");
+        let n = super::popup::rows(&chat_of(&rt).popup.as_ref().unwrap().offers).len();
+        assert!(n >= 2);
+        let sel = |rt: &Runtime<State>| chat_of(rt).popup.as_ref().unwrap().selected;
+        hit(&mut rt, Key::Up);
+        assert_eq!(sel(&rt), n - 1, "de cima para a última");
+        hit(&mut rt, Key::Down);
+        assert_eq!(sel(&rt), 0, "da última para a primeira");
+    }
+
+    #[test]
+    fn the_list_hides_when_the_field_loses_focus_or_has_a_selection() {
+        let mut rt = offline();
+        typ(&mut rt, "ver #no");
+        assert!(rt.find("popup").is_some());
+        // Seleção que termina no cursor: a consulta é a mesma, só a seleção fecha a lista.
+        rt.update(|s, _| {
+            if let crate::state::Screen::Chat(c) = &mut s.screen {
+                c.field.anchor = 0;
+            }
+        });
+        rt.frame(0.016);
+        let f = &chat_of(&rt).field;
+        assert_ne!(f.anchor, f.focus, "seleção");
+        assert!(rt.find("popup").is_none(), "com seleção, fechada");
+        hit(&mut rt, Key::End);
+        assert!(rt.find("popup").is_some(), "sem seleção, abre de novo");
+        // Apertar fora do campo tira o foco dele.
+        let [x, y, ..] = rt.presented("stream").unwrap().0;
+        rt.pointer_down(x + 10.0, y + 10.0);
+        rt.pointer_up(x + 10.0, y + 10.0);
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(!chat_of(&rt).field.focused, "sem foco");
+        assert!(rt.find("popup").is_none(), "sem foco, fechada");
+    }
+
+    #[test]
+    fn the_stream_goes_to_the_bottom_after_sending() {
+        let (_dir, mut rt) = with_db();
+        for i in 0..30 {
+            super::write(
+                chat_mut(&mut rt),
+                super::Write::Note(format!("nota {i}: a migração não é só ação")),
+            )
+            .unwrap();
+        }
+        rt.frame(0.016);
+        rt.update(|_, tx| tx.scroll_to_instant("stream", 0.0, 0.0));
+        rt.frame(0.016);
+        typ(&mut rt, "água viva no fim");
+        hit(&mut rt, Key::Enter);
+        for _ in 0..60 {
+            rt.frame(0.05);
+        }
+        let last = chat_of(&rt).cards.last().unwrap().message.id;
+        let stream = rt.presented("stream").unwrap().0;
+        let msg = rt
+            .presented(&crate::testing::key("msg", last))
+            .expect("a nova desenhada")
+            .0;
+        assert!(
+            msg[1] + msg[3] <= stream[1] + stream[3] + 1.0 && msg[1] >= stream[1] - 1.0,
+            "a nova à vista: {msg:?} {stream:?}"
+        );
     }
 
     #[test]
@@ -650,6 +867,65 @@ mod tests {
             .collect();
         assert_eq!(names, ["relat"], "o projeto existe");
         assert!(stored(&rt).is_empty(), "criar não envia a nota");
+    }
+
+    #[test]
+    fn a_stored_note_whose_re_read_fails_leaves_the_field_and_says_so() {
+        let (dir, mut rt) = with_db();
+        // Outro programa estragou uma tabela que só a leitura do chat usa.
+        let db = rusqlite::Connection::open(dir.path().join("ibid de teste.db")).unwrap();
+        db.execute_batch("DROP TABLE question_followups").unwrap();
+        typ(&mut rt, "migração não é só trocar");
+        hit(&mut rt, Key::Enter);
+        let n: i64 = db
+            .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1, "guardada");
+        assert_eq!(text(&rt), "", "guardada: o campo limpa");
+        assert_eq!(chat_of(&rt).send_error, Some(SendError::Reload));
+        assert_eq!(text_of(&rt, "send-error-tag"), "Guardada, não mostrada");
+    }
+
+    #[test]
+    fn a_create_that_fails_says_why() {
+        let (_dir, mut rt) = with_db();
+        typ(&mut rt, "#relat");
+        assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto \"relat\"");
+        // Outra janela criou o mesmo nome enquanto a lista estava aberta.
+        let deps = chat_of(&rt).deps.as_ref().unwrap();
+        pollster::block_on(ibid_core::usecases::create_project(
+            &*deps.store,
+            &deps.clock,
+            "relat",
+        ))
+        .unwrap();
+        hit(&mut rt, Key::Enter);
+        assert!(pills(&rt).is_empty(), "nada marcado");
+        assert_eq!(text(&rt), "#relat");
+        assert_eq!(
+            chat_of(&rt).send_error,
+            Some(SendError::Project(ibid_core::usecases::NameError::Taken))
+        );
+        assert_eq!(text_of(&rt, "send-error-tag"), "Projeto não criado");
+        assert_eq!(
+            text_of(&rt, "send-error-why"),
+            "Já existe um projeto com esse nome."
+        );
+    }
+
+    #[test]
+    fn pasted_text_stays_plain_text() {
+        let board = clipboard::memory();
+        let mut rt = offline();
+        rt.use_clipboard(&board);
+        board.set_content(ClipboardContent::new("reunião #notas com @João"));
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::NONE
+        };
+        press(&mut rt, Key::Command('v'), ctrl);
+        assert_eq!(text(&rt), "reunião #notas com @João");
+        assert!(pills(&rt).is_empty(), "colar não vira marcação");
     }
 
     #[test]

@@ -375,7 +375,15 @@ strings! {
     not_saved: "Não guardada", "Not saved";
     project_not_created: "Projeto não criado", "Project not created";
     person_not_created: "Pessoa não criada", "Person not created";
-    store_no_answer: "o arquivo de notas não respondeu", "the notes file did not respond";
+    store_no_answer: "o arquivo de notas não respondeu. O texto continua no campo; Enter tenta de novo.", "the notes file did not respond. The text stays in the field; Enter tries again.";
+    create_no_answer: "o arquivo de notas não respondeu", "the notes file did not respond";
+    not_shown: "Guardada, não mostrada", "Saved, not shown";
+    reload_no_answer: "o arquivo de notas não respondeu ao ler de novo", "the notes file did not respond to the re-read";
+    name_empty: "O nome não pode ficar vazio.", "The name cannot be empty.";
+    name_reserved: "Esse nome é reservado.", "That name is reserved.";
+    project_taken: "Já existe um projeto com esse nome.", "A project with that name already exists.";
+    person_taken: "Já existe uma pessoa com esse nome.", "A person with that name already exists.";
+    name_invalid: "O nome não pode ter aspas nem quebra de linha.", "The name cannot have quotes or line breaks.";
     // lista de # e @: "Issues em notas", com o nome como está gravado depois
     issues_in: "Issues em", "Issues in";
     pulls_in: "PRs em", "PRs in";

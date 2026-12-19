@@ -14,13 +14,15 @@ macro_rules! roles {
             pub shadow: Color,
             /// A de `--shadow-strong`, das camadas que flutuam (a lista de `#` e `@`).
             pub shadow_strong: Color,
+            /// O anel de 1 px das duas sombras (`0 0 0 1px <cor>`).
+            pub shadow_ring: Color,
         }
 
         pub fn theme(dark: bool) -> Theme {
             let c = |light: &str, dark_hex: &str| {
                 rune::hex(if dark { dark_hex } else { light }).expect("cor válida em tokens")
             };
-            Theme { $($field: c($light, $dark),)* shadow: c(SHADOW.0, SHADOW.1), shadow_strong: c(SHADOW_STRONG.0, SHADOW_STRONG.1) }
+            Theme { $($field: c($light, $dark),)* shadow: c(SHADOW.0, SHADOW.1), shadow_strong: c(SHADOW_STRONG.0, SHADOW_STRONG.1), shadow_ring: c(SHADOW_RING.0, SHADOW_RING.1) }
         }
 
         /// (campo, claro, escuro), para o teste comparar com `tokens.css`.
@@ -67,6 +69,9 @@ roles! {
 
 /// `--shadow: 0 4px 8px <cor>, …` de `tokens.css`, claro e escuro.
 const SHADOW: (&str, &str) = ("#1b1c1d1f", "#00000066");
+
+/// `--shadow` e `--shadow-strong` terminam no mesmo anel: `0 0 0 1px <cor>`.
+const SHADOW_RING: (&str, &str) = ("#1b1c1d14", "#ecedee1a");
 
 /// `--shadow-strong: 0 16px 32px <cor>, …`.
 const SHADOW_STRONG: (&str, &str) = ("#1b1c1d33", "#00000099");
@@ -339,6 +344,14 @@ mod tests {
                 .trim_end_matches(',')
                 .to_owned()
         };
+        // O anel, a última cor de cada uma, no claro e no escuro.
+        for name in ["--shadow:", "--shadow-strong:"] {
+            for (from, want) in [(0, SHADOW_RING.0), (dark_at, SHADOW_RING.1)] {
+                let at = from + css[from..].find(name).unwrap();
+                let line = &css[at..at + css[at..].find(';').unwrap()];
+                assert!(line.ends_with(&format!("0 0 0 1px {want}")), "{line}");
+            }
+        }
         assert_eq!(strong(0), SHADOW_STRONG.0);
         assert_eq!(strong(dark_at), SHADOW_STRONG.1);
         assert!(css.contains(&format!(
