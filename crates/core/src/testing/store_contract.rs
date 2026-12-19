@@ -235,7 +235,15 @@ fn messages_lists_the_most_recent_oldest_first<S: Store>(s: S) {
         s.purge_message(b.id, t("2026-12-18T15:00:00Z"))
             .await
             .unwrap();
-        assert_eq!(s.messages(usize::MAX).await, Ok(vec![a, c]));
+        assert_eq!(s.messages(usize::MAX).await, Ok(vec![a.clone(), c.clone()]));
+        // Mesmo sent_at: vale a ordem de gravação, mesmo com o id do segundo menor.
+        let d = msg(&s, "empate um", "2026-12-18T16:00:00Z", vec![]);
+        let mut e = msg(&s, "empate dois", "2026-12-18T16:00:00Z", vec![]);
+        e.id = MessageId::new(t("2026-12-18T13:00:00Z"));
+        s.add_message(&d, &[]).await.unwrap();
+        s.add_message(&e, &[]).await.unwrap();
+        assert_eq!(s.messages(usize::MAX).await, Ok(vec![a, c, d, e.clone()]));
+        assert_eq!(s.messages(1).await, Ok(vec![e]));
     })
 }
 

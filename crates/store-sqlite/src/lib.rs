@@ -37,6 +37,7 @@ pub struct SqliteStore {
 impl SqliteStore {
     /// Abre ou cria o banco; os anexos ficam em `<db>.files/`, ao lado.
     pub fn open(db: &Path) -> Result<Self, StoreError> {
+        refuse_foreign_file(db)?;
         let mut files = db.as_os_str().to_owned();
         files.push(".files");
         let conn = Connection::open(db).map_err(|e| E::from(e).0)?;
@@ -182,9 +183,29 @@ fn user_version(c: &Connection) -> R<i64> {
 }
 
 fn newer(version: i64) -> StoreError {
-    StoreError::Backend(format!(
-        "esquema {version} é mais novo que o suportado ({SCHEMA_VERSION})"
-    ))
+    StoreError::NewerVersion {
+        found: u32::try_from(version).unwrap_or(u32::MAX),
+        supported: SCHEMA_VERSION as u32,
+    }
+}
+
+/// Arquivo que existe, não está vazio e não começa com o cabeçalho do SQLite não é nosso:
+/// o SQLite o reescreveria ao abrir, então a recusa vem antes de qualquer abertura.
+fn refuse_foreign_file(db: &Path) -> Result<(), StoreError> {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(db) else {
+        return Ok(()); // não existe (ou não abre): o SQLite decide e reporta
+    };
+    let mut head = Vec::with_capacity(16);
+    f.by_ref()
+        .take(16)
+        .read_to_end(&mut head)
+        .map_err(|e| StoreError::Backend(e.to_string()))?;
+    if head.is_empty() || head == b"SQLite format 3\0" {
+        Ok(())
+    } else {
+        Err(StoreError::NotADatabase)
+    }
 }
 
 impl Drop for SqliteStore {

@@ -13,6 +13,12 @@ pub enum StoreError {
     NotFound,
     #[error("conflict")]
     Conflict,
+    /// O banco foi criado por uma versão mais nova do programa.
+    #[error("database made by a newer version ({found} > {supported})")]
+    NewerVersion { found: u32, supported: u32 },
+    /// O arquivo existe, não está vazio e não é um banco SQLite: nada foi tocado.
+    #[error("not a database")]
+    NotADatabase,
     #[error("backend: {0}")]
     Backend(String),
 }

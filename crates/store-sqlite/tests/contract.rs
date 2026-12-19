@@ -333,9 +333,32 @@ fn opening_a_corrupt_file_is_an_error_not_a_panic() {
     std::fs::write(&path, &garbage).unwrap();
     assert!(matches!(
         SqliteStore::open(&path),
-        Err(StoreError::Backend(_))
+        Err(StoreError::NotADatabase)
     ));
     assert_eq!(std::fs::read(&path).unwrap(), garbage);
+}
+
+#[test]
+fn opening_a_small_text_file_leaves_it_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    for bytes in [&b"x"[..], b"SQLite format 3"] {
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, bytes).unwrap();
+        assert!(matches!(
+            SqliteStore::open(&path),
+            Err(StoreError::NotADatabase)
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert!(!dir.path().join("a.txt-wal").exists());
+    }
+}
+
+#[test]
+fn opening_an_empty_file_creates_the_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    std::fs::write(&path, b"").unwrap();
+    assert!(SqliteStore::open(&path).is_ok());
 }
 
 #[test]
@@ -347,10 +370,13 @@ fn opening_a_newer_schema_is_an_error() {
         .unwrap()
         .pragma_update(None, "user_version", 99)
         .unwrap();
-    assert!(matches!(
-        SqliteStore::open(&path),
-        Err(StoreError::Backend(_))
-    ));
+    assert_eq!(
+        SqliteStore::open(&path).err(),
+        Some(StoreError::NewerVersion {
+            found: 99,
+            supported: 1
+        })
+    );
 }
 
 #[test]
