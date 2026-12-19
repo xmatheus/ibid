@@ -2,6 +2,7 @@
 
 use crate::cli::classify_failure;
 use ibid_core::ports::StructurerError;
+use ibid_core::prompt::RESPONSE_SCHEMA;
 
 /// Texto neutro: o modelo não roda sob o prompt de agente de código.
 const SYSTEM_PROMPT: &str =
@@ -16,6 +17,7 @@ const SYSTEM_PROMPT: &str =
 // --no-session-persistence "Don't save sessions to disk"
 // --permission-prompts none "anything that would prompt is denied automatically"
 // --system-prompt       "System prompt to use for the session"
+// --json-schema <schema>  resposta validada pelo CLI e entregue em `structured_output` (o `result` fica como reserva)
 // Sem --bare: "OAuth and keychain are never read" quebraria o login da assinatura.
 pub(crate) fn claude_args(model: &str) -> Vec<String> {
     [
@@ -35,6 +37,8 @@ pub(crate) fn claude_args(model: &str) -> Vec<String> {
         SYSTEM_PROMPT,
         "--output-format",
         "json",
+        "--json-schema",
+        RESPONSE_SCHEMA,
     ]
     .map(String::from)
     .to_vec()
@@ -52,7 +56,7 @@ pub(crate) fn claude_error_reason(stdout: &str) -> Option<String> {
     })
 }
 
-/// Extrai o campo `result` do envelope JSON.
+/// Extrai a resposta do envelope JSON: `structured_output` (objeto) ou, sem ele, `result`.
 pub(crate) fn claude_text(stdout: &str) -> Result<String, StructurerError> {
     let bad = |m: &str| StructurerError::Failed(m.to_string());
     let v: serde_json::Value = serde_json::from_str(stdout.trim_start_matches('\u{feff}').trim())
@@ -60,6 +64,9 @@ pub(crate) fn claude_text(stdout: &str) -> Result<String, StructurerError> {
     let result = v.get("result").and_then(|r| r.as_str());
     if v.get("is_error").and_then(|e| e.as_bool()) == Some(true) {
         return Err(classify_failure(result.unwrap_or("claude: error envelope")));
+    }
+    if let Some(o) = v.get("structured_output").filter(|o| o.is_object()) {
+        return Ok(o.to_string());
     }
     result
         .map(str::to_string)

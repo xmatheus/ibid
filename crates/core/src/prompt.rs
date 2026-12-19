@@ -37,6 +37,9 @@ Formato:
  "question":null}
 Em `entities`, kind é project, person ou topic; issue ou pull_request só para itens da lista "Issues e PRs". Quando perguntar, `question` é {"text":"…","options":["…","…"]} e `needs_answer` é true no item que depende da resposta."#;
 
+/// O esquema JSON da resposta, para CLIs que o aceitam (`claude --json-schema`); uma linha só, vai em um argumento.
+pub const RESPONSE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["claims","relations","question"],"properties":{"claims":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["label","kind","text","entities","due","needs_answer"],"properties":{"label":{"type":"string"},"kind":{"type":"string","enum":["decision","task","fact","question","idea"]},"text":{"type":"string"},"entities":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","name"],"properties":{"kind":{"type":"string","enum":["project","person","topic","issue","pull_request"]},"name":{"type":"string"}}}},"due":{"type":["string","null"]},"needs_answer":{"type":"boolean"}}}},"relations":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","from","to"],"properties":{"kind":{"type":"string","enum":["supersedes","concludes","relates"]},"from":{"type":"string"},"to":{"type":"string"}}}},"question":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["text","options"],"properties":{"text":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}}}]}}}"#;
+
 const FOLLOW_UP_STORED: &str = "Itens já gravados desta mensagem (não repita)";
 const FOLLOW_UP_PENDING: &str = "Itens pendentes desta pergunta (reescreva com a resposta)";
 
@@ -352,5 +355,126 @@ mod tests {
         );
         assert!(!CONTRACT.contains("não são entidades"), "{CONTRACT}");
         assert!(!CONTRACT.contains("Issues e PRs não"), "{CONTRACT}");
+    }
+
+    fn schema() -> serde_json::Value {
+        serde_json::from_str(RESPONSE_SCHEMA).unwrap()
+    }
+
+    fn enum_of(v: &serde_json::Value) -> Vec<String> {
+        let mut e: Vec<String> = v["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str().unwrap().to_string())
+            .collect();
+        e.sort();
+        e
+    }
+
+    fn serde_names<T: serde::Serialize>(all: &[T]) -> Vec<String> {
+        let mut n: Vec<String> = all
+            .iter()
+            .map(|k| {
+                serde_json::to_value(k)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        n.sort();
+        n
+    }
+
+    #[test]
+    fn schema_is_one_line_json() {
+        assert!(!RESPONSE_SCHEMA.contains('\n'));
+        assert!(schema()["properties"]["claims"].is_object());
+    }
+
+    #[test]
+    fn schema_kinds_are_exactly_the_serde_names() {
+        use crate::model::{ClaimKind as C, EntityKind as E, RelationKind as R};
+        // `match` sem curinga: uma variante nova quebra a compilação aqui e obriga a atualizar as listas.
+        let _ = |c: C, r: R, e: E| {
+            (
+                match c {
+                    C::Decision | C::Task | C::Question | C::Fact | C::Idea => (),
+                },
+                match r {
+                    R::Supersedes | R::Concludes | R::Relates => (),
+                },
+                match e {
+                    E::Project | E::Issue | E::PullRequest | E::Person | E::Topic => (),
+                },
+            )
+        };
+        let s = schema();
+        let claim = &s["properties"]["claims"]["items"]["properties"];
+        assert_eq!(
+            enum_of(&claim["kind"]),
+            serde_names(&[C::Decision, C::Task, C::Question, C::Fact, C::Idea])
+        );
+        assert_eq!(
+            enum_of(&claim["entities"]["items"]["properties"]["kind"]),
+            serde_names(&[E::Project, E::Issue, E::PullRequest, E::Person, E::Topic])
+        );
+        assert_eq!(
+            enum_of(&s["properties"]["relations"]["items"]["properties"]["kind"]),
+            serde_names(&[R::Supersedes, R::Concludes, R::Relates])
+        );
+    }
+
+    /// Todo objeto do esquema é fechado e tem todos os campos obrigatórios.
+    fn check_closed(v: &serde_json::Value) {
+        match v {
+            serde_json::Value::Object(m) => {
+                if let Some(props) = m.get("properties") {
+                    assert_eq!(m["additionalProperties"], false, "{v}");
+                    let mut p: Vec<_> = props.as_object().unwrap().keys().cloned().collect();
+                    let mut r: Vec<String> = m["required"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|s| s.as_str().unwrap().to_string())
+                        .collect();
+                    p.sort();
+                    r.sort();
+                    assert_eq!(p, r);
+                }
+                m.values().for_each(check_closed);
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(check_closed),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn schema_objects_are_closed_with_all_fields_required() {
+        check_closed(&schema());
+    }
+
+    #[test]
+    fn contract_example_uses_only_keys_the_schema_declares() {
+        let start = CONTRACT.find("Formato:\n").unwrap() + "Formato:\n".len();
+        let end = CONTRACT.find("\nEm `entities`").unwrap();
+        let example: serde_json::Value = serde_json::from_str(&CONTRACT[start..end]).unwrap();
+        fn keys_ok(value: &serde_json::Value, schema: &serde_json::Value) {
+            match value {
+                serde_json::Value::Object(m) => {
+                    let props = schema["properties"].as_object().expect("objeto no esquema");
+                    for (k, v) in m {
+                        let sub = props
+                            .get(k)
+                            .unwrap_or_else(|| panic!("chave fora do esquema: {k}"));
+                        keys_ok(v, sub);
+                    }
+                }
+                serde_json::Value::Array(a) => a.iter().for_each(|x| keys_ok(x, &schema["items"])),
+                _ => {}
+            }
+        }
+        keys_ok(&example, &schema());
     }
 }

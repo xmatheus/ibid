@@ -1,8 +1,10 @@
 use crate::claude::{claude_args, claude_text};
-use crate::cli::{isolated_dir, run, run_raw};
+use crate::cli::{classify_failure, isolated_dir, run, run_raw};
 use crate::detect_in;
 use crate::{CliStructurer, ProviderKind, models};
 use ibid_core::ports::{Structurer, StructurerError};
+use ibid_core::prompt::RESPONSE_SCHEMA;
+use ibid_core::response::{Known, parse_response};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -93,7 +95,7 @@ fn login_or_network_stderr_is_unavailable() {
 }
 
 /// Literal de propósito: mudar uma flag de segurança obriga a editar este teste.
-const EXPECTED_ARGV_SONNET: [&str; 16] = [
+const EXPECTED_ARGV_SONNET: [&str; 18] = [
     "-p",
     "--model",
     "sonnet",
@@ -110,6 +112,8 @@ const EXPECTED_ARGV_SONNET: [&str; 16] = [
     SYSTEM_PROMPT_FOR_TEST,
     "--output-format",
     "json",
+    "--json-schema",
+    RESPONSE_SCHEMA,
 ];
 const SYSTEM_PROMPT_FOR_TEST: &str =
     "Você é um assistente que só converte texto em JSON. Responda apenas com o JSON pedido.";
@@ -422,3 +426,71 @@ const KNOWN: ibid_core::response::Known = ibid_core::response::Known {
     projects: &["notas", "inbox"],
     host_items: &[],
 };
+
+/// Envelope real → leitor do provedor → validação do core, com os projetos `notas` e `inbox` conhecidos.
+fn draft_of(
+    envelope: &str,
+) -> Result<ibid_core::response::Draft, ibid_core::response::ResponseError> {
+    let text = claude_text(&fixture(envelope)).unwrap();
+    let known = Known {
+        projects: &["notas", "inbox"],
+        host_items: &[],
+    };
+    parse_response(&text, 0, &known)
+}
+
+#[test]
+fn real_envelopes_yield_valid_drafts() {
+    for (f, n) in [
+        ("claude-envelope-real-plain.json", 3),
+        ("claude-envelope-real-schema-tricky.json", 1),
+        ("claude-envelope-real-plain-tricky.json", 2),
+    ] {
+        assert_eq!(draft_of(f).unwrap().claims.len(), n, "{f}");
+    }
+}
+
+/// Resposta real do modelo que o core recusa: o item c3 pede resposta (`needs_answer`), mas `question` é null.
+/// O esquema não expressa essa regra; a validação do core continua sendo a barreira.
+#[test]
+fn real_schema_answer_with_needs_answer_but_no_question_is_rejected_by_core() {
+    assert_eq!(
+        draft_of("claude-envelope-real-schema.json"),
+        Err(ibid_core::response::ResponseError::NeedsAnswerWithoutQuestion)
+    );
+}
+
+#[test]
+fn schema_envelope_is_read_from_structured_output_not_result() {
+    // `result` adulterado: se o leitor o usasse, a resposta não seria esta.
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fixture("claude-envelope-real-schema.json")).unwrap();
+    v["result"] = "texto que não é a resposta".into();
+    let text = claude_text(&v.to_string()).unwrap();
+    assert_eq!(text, v["structured_output"].to_string());
+    assert!(text.contains("SQLite"));
+}
+
+#[test]
+fn null_structured_output_falls_back_to_result() {
+    let mut v: serde_json::Value =
+        serde_json::from_str(&fixture("claude-envelope-real-schema.json")).unwrap();
+    let expected = v["result"].as_str().unwrap().to_string();
+    v["structured_output"] = serde_json::Value::Null;
+    assert_eq!(claude_text(&v.to_string()).unwrap(), expected);
+}
+
+#[test]
+fn real_error_envelope_is_failed_with_the_model_message() {
+    let envelope = fixture("claude-envelope-real-error-model.json");
+    let r = claude_text(&envelope);
+    assert!(
+        matches!(&r, Err(StructurerError::Failed(m)) if m.contains("modelo-que-nao-existe")),
+        "{r:?}"
+    );
+    let reason = crate::claude::claude_error_reason(&envelope).unwrap();
+    assert!(matches!(
+        classify_failure(&reason),
+        StructurerError::Failed(_)
+    ));
+}
