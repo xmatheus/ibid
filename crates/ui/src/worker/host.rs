@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 
 use ibid_core::host::RepoRef;
 use ibid_core::model::StructureFailure;
-use ibid_core::ports::{Clock, Repos, StoreError};
+use ibid_core::ports::{Cancel, Clock, Repos, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{oldest_read, read_host};
 use pollster::block_on;
@@ -101,10 +101,19 @@ impl Health {
 
 /// A thread de ler o GitHub: um pedido de cada vez; os que chegam durante uma leitura viram um
 /// só. Nunca escreve no GitHub (`read_host` só lê).
-pub(super) fn reader<D: Backend>(deps: &D, report: &Report, inbox: Receiver<(Seq, Job)>) {
+/// Cortada (`cancel`, a janela fechando), não lê mais nada.
+pub(super) fn reader<D: Backend>(
+    deps: &D,
+    report: &Report,
+    inbox: Receiver<(Seq, Job)>,
+    cancel: &Cancel,
+) {
     while inbox.recv().is_ok() {
         while inbox.try_recv().is_ok() {}
-        let read = catch_unwind(AssertUnwindSafe(|| read_once(deps, report)));
+        if cancel.cancelled() {
+            return;
+        }
+        let read = catch_unwind(AssertUnwindSafe(|| read_once(deps, report, cancel)));
         // Sem resposta do banco, ou um erro do ibid: a linha diz que não leu (nunca fica vazia).
         report(Event::Host(match read {
             Ok(Ok(now)) => now,
@@ -114,9 +123,13 @@ pub(super) fn reader<D: Backend>(deps: &D, report: &Report, inbox: Receiver<(Seq
 }
 
 /// Uma leitura: sem `gh` ou sem repositório ligado, não chama nada.
-fn read_once<D: Backend>(deps: &D, report: &Report) -> Result<HostHealth, StoreError> {
+fn read_once<D: Backend>(
+    deps: &D,
+    report: &Report,
+    cancel: &Cancel,
+) -> Result<HostHealth, StoreError> {
     let (store, clock) = (deps.store(), deps.clock());
-    let Some(host) = deps.find_host() else {
+    let Some(host) = deps.find_host(cancel) else {
         return Ok(HostHealth::NoGh);
     };
     if block_on(store.linked_repos())?.is_empty() {

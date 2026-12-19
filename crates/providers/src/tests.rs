@@ -364,7 +364,8 @@ fn child_runs_in_an_empty_dir_and_without_claude_or_api_key_env() {
         &Cancel::default(),
         &cwd,
         &extra,
-    ).unwrap();
+    )
+    .unwrap();
     assert!(o.ok);
     let seen = fs::read_to_string(dir.path().join("pwd")).unwrap();
     assert_eq!(
@@ -623,7 +624,8 @@ fn real_error_envelope_is_failed_with_the_model_message() {
 
 /// O programa falso que não acaba sozinho: grava o próprio pid e o de um neto, ignora o SIGTERM
 /// e dorme 30 s.
-const STUBBORN: &str = "trap '' TERM\necho $$ > '{D}/pid'\nsleep 30 &\necho $! > '{D}/grandchild'\nwait";
+const STUBBORN: &str =
+    "trap '' TERM\necho $$ > '{D}/pid'\nsleep 30 &\necho $! > '{D}/grandchild'\nwait";
 
 /// O pid gravado pelo programa falso, esperando ele aparecer (no máximo 5 s).
 fn pid_in(dir: &Path, name: &str) -> String {

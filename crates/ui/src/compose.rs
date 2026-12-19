@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
-use ibid_core::ports::{Clock, Store, StoreError};
+use ibid_core::ports::{Cancel, Clock, Store, StoreError};
 use ibid_core::usecases as settings;
 use ibid_github::GhHost;
 use ibid_providers::{
@@ -134,8 +134,8 @@ impl Backend for AppBackend {
     }
     /// Fora da thread da janela: procurar o programa roda `--version`. Lê a configuração de
     /// novo a cada procura.
-    fn find_model(&self) -> Option<Model> {
-        load_model(&*self.deps.store, &self.vars)
+    fn find_model(&self, cancel: &Cancel) -> Option<Model> {
+        load_model(&*self.deps.store, &self.vars).map(|m| m.with_cancel(cancel.clone()))
     }
     fn configured_provider(&self) -> Option<String> {
         let vars = &self.vars;
@@ -151,9 +151,9 @@ impl Backend for AppBackend {
     }
     /// O `gh` do `PATH` que a janela recebeu (não o do processo), procurado a cada leitura: instalar
     /// com a janela aberta vale na próxima.
-    fn find_host(&self) -> Option<GhHost> {
+    fn find_host(&self, cancel: &Cancel) -> Option<GhHost> {
         let dirs: Vec<PathBuf> = std::env::split_paths(self.vars.path.as_ref()?).collect();
-        GhHost::find_in(&dirs)
+        GhHost::find_in(&dirs).map(|h| h.with_cancel(cancel.clone()))
     }
     fn installed(&self) -> Vec<Installed> {
         let dirs: Vec<PathBuf> = self
@@ -267,7 +267,9 @@ mod tests {
             block_on(settings::save_provider(&*deps.store, &SystemClock, p)).unwrap();
         }
         let backend = AppBackend::new(deps, env);
-        backend.find_model().map(|m| m.identity())
+        backend
+            .find_model(&Default::default())
+            .map(|m| m.identity())
     }
 
     #[test]
@@ -317,11 +319,16 @@ mod tests {
         let deps = open(&dir.path().join("ibid de migração.db")).unwrap();
         let store = deps.store.clone();
         let backend = AppBackend::new(deps, &env);
-        assert!(backend.find_model().is_none(), "sem provedor configurado");
+        assert!(
+            backend.find_model(&Default::default()).is_none(),
+            "sem provedor configurado"
+        );
         block_on(settings::save_provider(&*store, &SystemClock, "claude")).unwrap();
         use ibid_core::ports::Structurer;
         assert_eq!(
-            backend.find_model().map(|m| m.identity()),
+            backend
+                .find_model(&Default::default())
+                .map(|m| m.identity()),
             Some(("claude".into(), DEFAULT_MODEL.into())),
             "configurado com o app aberto, achado sem reabrir"
         );
@@ -368,7 +375,7 @@ mod tests {
                 open(&tempfile::tempdir().unwrap().path().join("a.db")).unwrap(),
                 &|_| None
             )
-            .find_host()
+            .find_host(&Default::default())
             .is_none(),
             "sem PATH, nenhum gh"
         );
@@ -404,7 +411,9 @@ mod tests {
         ))
         .unwrap();
         let backend = AppBackend::new(deps, &env);
-        let gh = backend.find_host().expect("o gh de mentira");
+        let gh = backend
+            .find_host(&Default::default())
+            .expect("o gh de mentira");
         let report = block_on(ibid_core::usecases::read_host(
             &*store,
             &gh,

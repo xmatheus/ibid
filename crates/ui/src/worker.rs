@@ -11,13 +11,13 @@ use std::sync::mpsc::Receiver;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ibid_core::card::Card;
 use ibid_core::host::HostItem;
 use ibid_core::ids::{EntityId, MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
-use ibid_core::ports::{Clock, CodeHost, Repos, Store, StoreError, Structurer};
+use ibid_core::ports::{Cancel, Clock, CodeHost, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::ProjectPage;
 use ibid_core::usecases::{NameError, PurgePreview, SidebarRow, UndoError};
 use ibid_providers::Installed;
@@ -89,6 +89,9 @@ pub enum Job {
     SaveModel(String),
     /// Guarda as orientações; `None` volta às do ibid.
     SaveGuidance(Option<String>),
+    /// «Cancelar»: corta a chamada ao modelo se é esta a nota sendo organizada. Feito pela
+    /// própria alça (`Worker::send`), sem esperar na fila.
+    Cancel(MessageId),
     /// A primeira abertura: sem programa guardado, escolhe o Claude Code se estiver instalado
     /// (`Event::FirstRun`); com um guardado, nada.
     FirstRun,
@@ -238,12 +241,13 @@ pub trait Backend: Send + Sync + 'static {
     fn clock(&self) -> &Self::Clock;
     /// Procura o modelo configurado (pode rodar `--version`); só a thread de organizar chama.
     /// `None`: as notas ficam guardadas, "Na fila", e a próxima procura lê tudo de novo.
-    fn find_model(&self) -> Option<Self::Model>;
+    /// `cancel` corta a chamada em curso do modelo achado.
+    fn find_model(&self, cancel: &Cancel) -> Option<Self::Model>;
     /// O provedor nas configurações (`claude`): sem modelo achado, diz se falta configurar ou
     /// instalar, e qual.
     fn configured_provider(&self) -> Option<String>;
-    /// O `gh` (só a thread de ler chama); `None` sem ele.
-    fn find_host(&self) -> Option<Self::Host>;
+    /// O `gh` (só a thread de ler chama); `None` sem ele. `cancel` corta a leitura em curso.
+    fn find_host(&self, cancel: &Cancel) -> Option<Self::Host>;
     /// Os programas de modelo: os três, achados ou não (pode rodar `--version`, até 10 s cada);
     /// nunca na thread de guardar nem na da janela.
     fn installed(&self) -> Vec<Installed>;
@@ -252,6 +256,17 @@ pub trait Backend: Send + Sync + 'static {
 }
 
 type Report = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// A organização em curso: a nota que está com o modelo e a bandeira que corta a chamada.
+#[derive(Default)]
+struct Running {
+    current: Mutex<Option<MessageId>>,
+    model: Cancel,
+}
+
+/// Quanto o fechar espera, depois de cortar, o modelo e o `gh` saírem (o grupo de processos é
+/// morto em até 10 ms). O fechar inteiro tem `QUIT_WAIT` como teto.
+const STOP_WAIT: Duration = Duration::from_secs(2);
 
 /// Um trabalho curto inteiro, ou a escolha da próxima a organizar: a janela sempre ouve
 /// `Captured` ou `Changed` de uma mensagem antes do `Started` dela.
@@ -280,6 +295,11 @@ pub struct Worker {
     quick: Option<JoinHandle<()>>,
     /// Fechando: a thread de guardar só grava as notas, sem os outros trabalhos.
     closing: Arc<AtomicBool>,
+    running: Arc<Running>,
+    /// Corta a leitura do GitHub em curso; só ao fechar.
+    host_cancel: Cancel,
+    /// A thread de ler: ao fechar, espera ela sair (o `gh` morto junto).
+    reader: Option<JoinHandle<()>>,
 }
 
 impl Worker {
@@ -296,21 +316,31 @@ impl Worker {
         let (reads, to_read) = channel::<(Seq, Job)>();
         let turn: Turn = Arc::default();
         let closing = Arc::new(AtomicBool::new(false));
+        let running = Arc::new(Running::default());
+        let host_cancel = Cancel::default();
         // Um ajuste de modelo mudou: quem organiza esquece o modelo antes da próxima nota.
         let forget = Arc::new(AtomicBool::new(false));
         let _ = wake.send(Poke::Stalled);
-        {
-            let (deps, report) = (deps.clone(), report.clone());
+        let reader = {
+            let (deps, report, cancel) = (deps.clone(), report.clone(), host_cancel.clone());
             std::thread::Builder::new()
                 .name("ibid-ler".into())
-                .spawn(move || reader(&*deps, &report, to_read))?;
-        }
+                .spawn(move || reader(&*deps, &report, to_read, &cancel))?
+        };
         {
             let (deps, report, turn) = (deps.clone(), report.clone(), turn.clone());
-            let forget = forget.clone();
+            let (forget, running, closing) = (forget.clone(), running.clone(), closing.clone());
             std::thread::Builder::new()
                 .name("ibid-organizar".into())
-                .spawn(move || organizer(&*deps, &report, &turn, woken, &forget))?;
+                .spawn(move || {
+                    let lanes = organizer::Lanes {
+                        turn: &turn,
+                        forget: &forget,
+                        running: &running,
+                        closing: &closing,
+                    };
+                    organizer(&*deps, &report, woken, &lanes)
+                })?;
         }
         let shut = closing.clone();
         // Se esta não começar, `wake` cai junto e a de organizar termina.
@@ -335,6 +365,9 @@ impl Worker {
             next: AtomicU64::new(1),
             quick: Some(quick),
             closing,
+            running,
+            host_cancel,
+            reader: Some(reader),
         })
     }
 
@@ -343,27 +376,67 @@ impl Worker {
         let seq = self.next.fetch_add(1, Ordering::Relaxed);
         let to = match job {
             Job::ReadHost => &self.reads,
+            Job::Cancel(id) => {
+                self.cancel(id);
+                return Ok(seq);
+            }
             _ => &self.jobs,
         };
         to.send((seq, job)).map(|_| seq).map_err(|_| Gone)
     }
 
-    /// Ao fechar o app: não aceita mais pedidos, grava as notas já pedidas e espera a thread de
-    /// guardar terminar. Quem organiza não é esperado: o que ficou na fila é organizado na
-    /// próxima vez que o app abrir.
+    /// «Cancelar»: corta a chamada ao modelo só se `id` é a nota que ele está organizando
+    /// agora; uma nota na fila, ou já organizada, não muda.
+    pub fn cancel(&self, id: MessageId) {
+        let current = self
+            .running
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if *current == Some(id) {
+            self.running.model.cancel();
+        }
+    }
+
+    /// Ao fechar o app: corta o modelo e a leitura do GitHub (os grupos de processos morrem),
+    /// não aceita mais pedidos, grava as notas já pedidas e espera a thread de guardar terminar.
+    /// A nota cortada fica na fila e é organizada na próxima vez que o app abrir.
     pub fn close(self) {
         let Worker {
             jobs,
             reads,
             quick,
             closing,
+            running,
+            host_cancel,
+            reader,
             ..
         } = self;
-        closing.store(true, Ordering::SeqCst);
+        // Com a vez de quem organiza: ou a chamada já começou e é cortada, ou ela vê o fechar
+        // e não começa.
+        {
+            let _current = running.current.lock().unwrap_or_else(|e| e.into_inner());
+            closing.store(true, Ordering::SeqCst);
+            running.model.cancel();
+        }
+        host_cancel.cancel();
         drop(jobs);
         drop(reads);
         if let Some(quick) = quick {
             let _ = quick.join();
+        }
+        // Nenhum programa fica para trás: espera a chamada cortada sair e a thread de ler acabar.
+        let until = Instant::now() + STOP_WAIT;
+        let busy = || {
+            running
+                .current
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+                || reader.as_ref().is_some_and(|r| !r.is_finished())
+        };
+        while busy() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -379,6 +452,9 @@ impl Worker {
             next: AtomicU64::new(1),
             quick: None,
             closing: Arc::default(),
+            running: Arc::default(),
+            host_cancel: Cancel::default(),
+            reader: None,
         };
         (w, inbox)
     }
@@ -386,5 +462,7 @@ impl Worker {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cancel;
 #[cfg(test)]
 mod tests_settings;

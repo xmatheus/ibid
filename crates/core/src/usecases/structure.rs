@@ -30,7 +30,9 @@ pub enum StructureOutcome {
         detail: Option<FailureDetail>,
     },
     /// A chamada ao modelo foi cancelada: nada foi gravado, a nota continua Waiting.
-    Cancelled { message: MessageId },
+    Cancelled {
+        message: MessageId,
+    },
 }
 
 /// Por que a organização falhou, para quem mostra o erro. Sem texto de interface: o

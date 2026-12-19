@@ -58,7 +58,8 @@ impl GhHost {
             &["auth", "status", "--active"],
             self.timeout,
             &self.cancel,
-        )?.ok)
+        )?
+        .ok)
     }
 
     /// `gh api` em GET: parâmetros só na URL, nunca `-f`/`-F`/`--input`/`-X` (mudariam o método).

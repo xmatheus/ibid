@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ibid_core::host::{HostItem, ItemRef, RepoRef};
-use ibid_core::ports::{CodeHost, HostError, Repos, Store, Structurer, StructurerError};
+use ibid_core::ports::{Cancel, CodeHost, HostError, Repos, Store, Structurer, StructurerError};
 use ibid_core::testing::{FakeHost, FixedClock};
 use rune::{ElementInfo, Env, Runtime};
 
@@ -168,9 +168,15 @@ pub enum Reply {
 }
 
 /// Modelo de mentira que espera cada resposta pelo canal: a chamada fica parada até o teste
-/// mandar. Diz ser o Sonnet do Claude Code. Sem quem mande, responde "indisponível".
+/// mandar. Diz ser o Sonnet do Claude Code. Sem quem mande, responde "indisponível". Como o
+/// programa de verdade, uma resposta que já chegou vence o `cancel`; esperando, o `cancel` corta.
 #[derive(Clone)]
 pub struct Scripted {
+    /// A bandeira que o trabalhador deu ao achar o modelo.
+    pub cancel: Cancel,
+    /// Um programa falso (script num diretório temporário do teste): a chamada roda ele pelo
+    /// adaptador de verdade, com a mesma bandeira, em vez de esperar o canal.
+    pub program: Option<std::path::PathBuf>,
     replies: Arc<Mutex<Receiver<Reply>>>,
     calls: Arc<AtomicUsize>,
     /// Os prompts recebidos, em ordem.
@@ -184,6 +190,8 @@ impl Scripted {
         let (tx, rx) = channel();
         let calls = Arc::new(AtomicUsize::new(0));
         let me = Self {
+            cancel: Cancel::default(),
+            program: None,
             replies: Arc::new(Mutex::new(rx)),
             calls: calls.clone(),
             prompts: Arc::default(),
@@ -194,22 +202,34 @@ impl Scripted {
 }
 
 impl Structurer for Scripted {
-    async fn complete(&self, prompt: &str, _: &[Vec<u8>]) -> Result<String, StructurerError> {
+    async fn complete(&self, prompt: &str, images: &[Vec<u8>]) -> Result<String, StructurerError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.prompts
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(prompt.to_owned());
-        let next = self
-            .replies
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .recv();
+        if let Some(p) = &self.program {
+            let kind = ibid_providers::ProviderKind::Claude;
+            let cli = ibid_providers::CliStructurer::with_program(kind, p, &self.model)
+                .with_cancel(self.cancel.clone());
+            return cli.complete(prompt, images).await;
+        }
+        let replies = self.replies.lock().unwrap_or_else(|e| e.into_inner());
+        let next = loop {
+            match replies.recv_timeout(Duration::from_millis(2)) {
+                Ok(r) => break Ok(r),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) if self.cancel.cancelled() => {
+                    return Err(StructurerError::Cancelled);
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Err(()),
+            }
+        };
         match next {
             Ok(Reply::Ok(text)) => Ok(text),
             Ok(Reply::Err(e)) => Err(e),
             Ok(Reply::Panic) => panic!("modelo de teste em pânico"),
-            Err(_) => Err(StructurerError::Unavailable),
+            Err(()) => Err(StructurerError::Unavailable),
         }
     }
     fn identity(&self) -> (String, String) {
@@ -311,7 +331,7 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
     fn clock(&self) -> &FixedClock {
         &self.clock
     }
-    fn find_model(&self) -> Option<Scripted> {
+    fn find_model(&self, cancel: &Cancel) -> Option<Scripted> {
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
@@ -330,6 +350,7 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         {
             found.model = m;
         }
+        found.cancel = cancel.clone();
         Some(found)
     }
     fn configured_provider(&self) -> Option<String> {
@@ -340,7 +361,7 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         }
         self.configured.then(|| "claude".into())
     }
-    fn find_host(&self) -> Option<TestHost> {
+    fn find_host(&self, _: &Cancel) -> Option<TestHost> {
         self.host.clone()
     }
     fn installed(&self) -> Vec<Installed> {

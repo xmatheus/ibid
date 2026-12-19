@@ -180,6 +180,8 @@ impl<D: Backend> Quick<'_, D> {
             }
             // Vai direto para a thread de ler (`Worker::send`); aqui não chega.
             Job::ReadHost => Ok(()),
+            // Feito pela própria alça (`Worker::send`); aqui não chega.
+            Job::Cancel(_) => Ok(()),
             Job::Project(id) => super::pages::project(store, clock, report, seq, Some(id)),
             Job::Inbox => super::pages::project(store, clock, report, seq, None),
             Job::Thumbs(shas) => {

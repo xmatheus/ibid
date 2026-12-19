@@ -13,25 +13,36 @@ use ibid_core::model::StructureFailure;
 use ibid_core::ports::{Clock, Store, StoreError, Structurer};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
-    StructureOutcome, card_of, gone, mark_internal, retry, sidebar, stalled as upkeep_stalled,
-    structure_message,
+    StructureOutcome, card_of, gone, mark_cancelled, mark_internal, retry, sidebar,
+    stalled as upkeep_stalled, structure_message,
 };
 use pollster::block_on;
 
 use super::host::Health;
-use super::{Backend, Event, JobError, Poke, RETRY_SCAN, Report, take};
+use super::{Backend, Event, JobError, Poke, RETRY_SCAN, Report, Running, take};
 use crate::health::{Plan, Poked, give_up, keep_draining, plan, recovered};
 
 /// A thread de organizar: a cada aviso, procura o modelo se ainda não achou, decide (`plan`) o
 /// que vai ao modelo e organiza a fila até ela acabar ou o modelo cair. Um erro do banco para a
 /// volta; o próximo aviso (um trabalho ou o pedido de 60 s) começa outra.
+/// O que a thread de organizar divide com as outras.
+pub(super) struct Lanes<'a> {
+    pub(super) turn: &'a Mutex<()>,
+    /// Um ajuste de modelo mudou: esquece o modelo antes da próxima nota.
+    pub(super) forget: &'a AtomicBool,
+    /// A nota com o modelo agora e a bandeira de cortar a chamada.
+    pub(super) running: &'a Running,
+    /// A janela está fechando: nenhuma chamada nova ao modelo começa.
+    pub(super) closing: &'a AtomicBool,
+}
+
 pub(super) fn organizer<D: Backend>(
     deps: &D,
     report: &Report,
-    turn: &Mutex<()>,
     woken: Receiver<Poke>,
-    forget: &AtomicBool,
+    lanes: &Lanes<'_>,
 ) {
+    let Lanes { turn, forget, .. } = *lanes;
     let mut model: Option<D::Model> = None;
     let mut told: Option<Option<String>> = None;
     let mut tries: HashMap<MessageId, u32> = HashMap::new();
@@ -59,7 +70,7 @@ pub(super) fn organizer<D: Backend>(
             model = None;
         }
         if model.is_none() {
-            model = catch_unwind(AssertUnwindSafe(|| deps.find_model()))
+            model = catch_unwind(AssertUnwindSafe(|| deps.find_model(&lanes.running.model)))
                 .ok()
                 .flatten();
             let provider = model.as_ref().map(|m| m.identity().0);
@@ -110,7 +121,7 @@ pub(super) fn organizer<D: Backend>(
                     // Trocado no meio: esta volta para; o aviso que veio junto começa outra.
                     while keep_draining(health.down(), probe)
                         && !forget.load(Ordering::SeqCst)
-                        && organize_one(deps, m, report, turn, &mut health, &mut errors)?
+                        && organize_one(deps, m, report, lanes, &mut health, &mut errors)?
                     {
                         probe = false;
                     }
@@ -171,18 +182,21 @@ fn back_to_queue<D: Backend>(
     Ok(())
 }
 
-/// Organiza a mais antiga na fila; `false` se não havia nenhuma. Se a organização quebra, ou o
-/// banco falha duas vezes ao guardar a resposta (`give_up`), a mensagem fica "Não organizada"
-/// por um erro do ibid e sai da fila.
+/// Organiza a mais antiga na fila; `false` se não havia nenhuma (ou a janela está fechando). Se
+/// a organização quebra, ou o banco falha duas vezes ao guardar a resposta (`give_up`), a
+/// mensagem fica "Não organizada" por um erro do ibid e sai da fila. Cancelada pela pessoa, fica
+/// "Não organizada" porque ela cancelou; cortada pelo fechar, fica na fila.
 fn organize_one<D: Backend>(
     deps: &D,
     model: &D::Model,
     report: &Report,
-    turn: &Mutex<()>,
+    lanes: &Lanes<'_>,
     health: &mut Health,
     errors: &mut HashMap<MessageId, u32>,
 ) -> Result<bool, StoreError> {
     let (store, clock) = (deps.store(), deps.clock());
+    let (turn, running) = (lanes.turn, lanes.running);
+    let current = || running.current.lock().unwrap_or_else(|e| e.into_inner());
     let next = {
         let _turn = take(turn);
         let next = block_on(store.oldest_waiting())?;
@@ -198,11 +212,23 @@ fn organize_one<D: Backend>(
     if !next.attachments.is_empty() && !model.accepts_images() {
         report(Event::ImagesNotRead(id));
     }
+    {
+        let mut current = current();
+        // Fechando: a nota fica na fila, para a próxima abertura.
+        if lanes.closing.load(Ordering::SeqCst) {
+            return Ok(false);
+        }
+        // Um «Cancelar» de uma chamada anterior não vale para esta.
+        running.model.clear();
+        *current = Some(id);
+    }
     let began = Instant::now();
     let done = catch_unwind(AssertUnwindSafe(|| {
         block_on(structure_message(store, model, clock, next))
     }));
     let took = began.elapsed();
+    // Daqui em diante um «Cancelar» não faz nada: a resposta (ou a falha) já chegou.
+    *current() = None;
     match done {
         // Apagada enquanto o modelo pensava: não é erro, a fila segue.
         Ok(Err(StoreError::NotFound)) if matches!(block_on(gone(store, id)), Ok(true)) => {
@@ -217,7 +243,14 @@ fn organize_one<D: Backend>(
         Ok(Ok(outcome)) => match outcome {
             StructureOutcome::Failed { why, .. } => health.failed(why, clock.now()),
             StructureOutcome::Stored { .. } => health.answered(),
-            StructureOutcome::Nothing | StructureOutcome::Cancelled { .. } => {}
+            StructureOutcome::Nothing => {}
+            // Não conta para a saúde de quem organiza: o modelo não falhou.
+            StructureOutcome::Cancelled { .. } => {
+                if lanes.closing.load(Ordering::SeqCst) {
+                    return Ok(false);
+                }
+                block_on(mark_cancelled(store, clock, id))?;
+            }
         },
         Err(_) => {
             block_on(mark_internal(store, clock, id))?;
