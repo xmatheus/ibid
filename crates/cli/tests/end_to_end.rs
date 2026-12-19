@@ -84,6 +84,27 @@ fn id_of(stdout: &str) -> String {
 }
 
 #[test]
+fn one_decision_can_replace_two_older_ones() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    e.note("banco vai ser postgres #notas");
+    e.model_says(&POSTGRES.replace("Postgres", "MySQL"));
+    e.note("banco pode ser mysql #notas");
+    e.model_says(&SQLITE.replace(
+        r#""relations":[{"kind":"supersedes","from":"c1","to":"k1"}]"#,
+        r#""relations":[{"kind":"supersedes","from":"c1","to":"k1"},{"kind":"supersedes","from":"c1","to":"k2"}]"#,
+    ));
+    let (third, _) = e.note("banco: sqlite no lugar dos dois #notas");
+    let out = &third.stdout;
+    assert!(
+        out.contains("  - decisão · notas · Banco: Postgres"),
+        "{out}"
+    );
+    assert!(out.contains("  - decisão · notas · Banco: MySQL"), "{out}");
+    assert!(out.contains("  + decisão · notas · Banco: SQLite"), "{out}");
+}
+
+#[test]
 fn a_decision_replaces_the_old_one_and_can_be_undone() {
     let e = Env::new();
     e.model_says(POSTGRES);

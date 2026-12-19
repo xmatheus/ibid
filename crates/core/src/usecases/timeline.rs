@@ -53,6 +53,14 @@ async fn build<S: Store>(
     for r in relations.iter().filter(|r| ids.contains(&r.from)) {
         targets.extend(store.claim(r.to).await?);
     }
+    // Quem substitui ou conclui vem de outras mensagens: `standing` ignora relação de origem desconhecida.
+    let mut sources: Vec<Claim> = Vec::new();
+    let mut loaded = HashSet::new();
+    for r in relations.iter().filter(|r| !ids.contains(&r.from)) {
+        if loaded.insert(r.message) {
+            sources.extend(store.claims_of_message(r.message).await?);
+        }
+    }
     let questions = store.questions_of_message(message.id).await?;
     let parts = CardParts {
         claims,
@@ -60,6 +68,7 @@ async fn build<S: Store>(
         retractions: retractions.to_vec(),
         entities,
         targets,
+        sources,
         questions,
     };
     Ok(card(message, state, parts))

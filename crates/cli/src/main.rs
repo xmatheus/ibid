@@ -791,12 +791,22 @@ async fn stored_lines(
         .await
         .map_err(store_err)?
         .ok_or_else(|| store_err(StoreError::NotFound))?;
-    let empty = card.lines.is_empty() && card.question.is_none();
-    if card.lines.is_empty() {
+    // O cartão sabe o estado de cada item no banco todo; a saída conta só o que esta nota fez:
+    // item trocado ou concluído por outra nota ainda aparece como estava (e some o já trocado por esta).
+    let live: Vec<_> = card
+        .lines
+        .iter()
+        .filter(|l| {
+            let by = l.replaced_by.as_ref().or(l.concluded_by.as_ref());
+            by.is_none_or(|c| c.message != message)
+        })
+        .collect();
+    let empty = live.is_empty() && card.question.is_none();
+    if live.is_empty() {
         out.push(format!("  {}", messages::NOTHING_FOUND));
     }
-    for l in &card.lines {
-        if let Some(old) = &l.replaces {
+    for l in live {
+        for old in &l.replaces {
             out.push(format!("  - {}", names.line(s, old).await?));
         }
         let pending = if matches!(l.standing, Standing::Pending(_)) {
@@ -807,7 +817,7 @@ async fn stored_lines(
         let projects: Vec<String> = l.projects.iter().map(|n| project_label(n)).collect();
         out.push(format!(
             "  {}{}{pending}",
-            if l.replaces.is_some() { "+ " } else { "" },
+            if l.replaces.is_empty() { "" } else { "+ " },
             render(&l.claim, &projects.join(", "))
         ));
     }

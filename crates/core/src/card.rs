@@ -10,7 +10,7 @@ use crate::state::{Standing, standing};
 pub struct Card {
     pub message: Message,
     pub state: MessageState,
-    /// Itens vivos (atuais ou pendentes), na ordem de gravação.
+    /// Itens não retratados, na ordem de gravação (inclui os já substituídos ou concluídos).
     pub lines: Vec<CardLine>,
     /// A pergunta ainda aberta.
     pub question: Option<Question>,
@@ -23,15 +23,19 @@ pub struct Card {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardLine {
     pub claim: Claim,
-    /// `Current` ou `Pending`.
+    /// O estado do item no banco todo, com relações e retratações de qualquer mensagem.
     pub standing: Standing,
     /// Nomes como gravados (o projeto reservado vem como `INBOX_NAME`).
     pub projects: Vec<String>,
     pub people: Vec<String>,
-    /// O item que este substitui.
-    pub replaces: Option<Claim>,
-    /// A tarefa que este conclui.
-    pub concludes: Option<Claim>,
+    /// Os itens que este substitui.
+    pub replaces: Vec<Claim>,
+    /// Os itens que este conclui.
+    pub concludes: Vec<Claim>,
+    /// Preenchido quando `standing` é `SupersededBy`.
+    pub replaced_by: Option<Claim>,
+    /// Preenchido quando `standing` é `ConcludedBy`.
+    pub concluded_by: Option<Claim>,
 }
 
 /// As linhas que a `Store` devolve para montar um cartão.
@@ -46,11 +50,15 @@ pub struct CardParts {
     pub entities: Vec<Entity>,
     /// Itens que as relações acima apontam (`to`), para o texto de quem foi substituído ou concluído.
     pub targets: Vec<Claim>,
+    /// Itens de outras mensagens que substituem ou concluem os itens acima (a origem das relações).
+    pub sources: Vec<Claim>,
     pub questions: Vec<AskedQuestion>,
 }
 
 pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
-    let st = standing(&parts.claims, &parts.relations, &parts.retractions);
+    let mut pool = parts.claims.clone();
+    pool.extend(parts.sources.iter().cloned());
+    let st = standing(&pool, &parts.relations, &parts.retractions);
     let names = |c: &Claim, kind: EntityKind| -> Vec<String> {
         c.entities
             .iter()
@@ -63,26 +71,35 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
             .map(|e| e.name.clone())
             .collect()
     };
-    let target = |c: &Claim, kind: RelationKind| -> Option<Claim> {
-        let id: ClaimId = parts
+    let targets = |c: &Claim, kind: RelationKind| -> Vec<Claim> {
+        parts
             .relations
             .iter()
-            .find(|r| r.kind == kind && r.from == c.id)?
-            .to;
-        parts.targets.iter().find(|t| t.id == id).cloned()
+            .filter(|r| r.kind == kind && r.from == c.id)
+            .filter_map(|r| parts.targets.iter().find(|t| t.id == r.to).cloned())
+            .collect()
     };
-    // Itens desfeitos (por exemplo os pendentes que a resposta completou) não aparecem.
+    let by = |id: ClaimId| pool.iter().find(|c| c.id == id).cloned();
+    // Só os itens retratados somem; substituído ou concluído continua no cartão, com quem o substituiu.
     let lines = parts
         .claims
         .iter()
-        .filter(|c| matches!(st[&c.id], Standing::Current | Standing::Pending(_)))
+        .filter(|c| st[&c.id] != Standing::Retracted)
         .map(|c| CardLine {
             claim: c.clone(),
             standing: st[&c.id],
             projects: names(c, EntityKind::Project),
             people: names(c, EntityKind::Person),
-            replaces: target(c, RelationKind::Supersedes),
-            concludes: target(c, RelationKind::Concludes),
+            replaces: targets(c, RelationKind::Supersedes),
+            concludes: targets(c, RelationKind::Concludes),
+            replaced_by: match st[&c.id] {
+                Standing::SupersededBy(id) => by(id),
+                _ => None,
+            },
+            concluded_by: match st[&c.id] {
+                Standing::ConcludedBy(id) => by(id),
+                _ => None,
+            },
         })
         .collect();
     let question = parts
@@ -193,7 +210,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(c.lines.len(), 1);
-        assert_eq!(c.lines[0].replaces, Some(old));
+        assert_eq!(c.lines[0].replaces, vec![old]);
         assert_eq!(c.lines[0].projects, ["notas"]);
         assert_eq!(c.lines[0].standing, Standing::Current);
         assert!(!c.undone);
@@ -210,8 +227,53 @@ mod tests {
             targets: vec![task.clone()],
             ..Default::default()
         });
-        assert_eq!(c.lines[0].concludes, Some(task));
-        assert_eq!(c.lines[0].replaces, None);
+        assert_eq!(c.lines[0].concludes, vec![task]);
+        assert!(c.lines[0].replaces.is_empty());
+    }
+
+    #[test]
+    fn one_item_can_replace_two() {
+        let m = message();
+        let a = claim(&m, ClaimKind::Decision, "Banco: Postgres", vec![]);
+        let b = claim(&m, ClaimKind::Decision, "Banco: MySQL", vec![]);
+        let new = claim(&m, ClaimKind::Decision, "Banco: SQLite", vec![]);
+        let c = build(CardParts {
+            relations: vec![
+                relation(RelationKind::Supersedes, &new, &a),
+                relation(RelationKind::Supersedes, &new, &b),
+            ],
+            claims: vec![new],
+            targets: vec![a.clone(), b.clone()],
+            ..Default::default()
+        });
+        assert_eq!(c.lines[0].replaces, vec![a, b]);
+    }
+
+    #[test]
+    fn standing_counts_claims_of_other_messages() {
+        let m = message();
+        let mut later = message();
+        later.id = MessageId::new(t() + chrono::Duration::minutes(5));
+        let old = claim(&m, ClaimKind::Decision, "Banco: Postgres", vec![]);
+        let new = claim(&later, ClaimKind::Decision, "Banco: SQLite", vec![]);
+        let task = claim(&m, ClaimKind::Task, "Escrever a ação", vec![]);
+        let done = claim(&later, ClaimKind::Fact, "Ação pronta", vec![]);
+        let c = build(CardParts {
+            relations: vec![
+                relation(RelationKind::Supersedes, &new, &old),
+                relation(RelationKind::Concludes, &done, &task),
+            ],
+            claims: vec![old.clone(), task.clone()],
+            sources: vec![new.clone(), done.clone()],
+            ..Default::default()
+        });
+        assert_eq!(c.lines.len(), 2);
+        assert_eq!(c.lines[0].standing, Standing::SupersededBy(new.id));
+        assert_eq!(c.lines[0].replaced_by, Some(new));
+        assert_eq!(c.lines[0].concluded_by, None);
+        assert_eq!(c.lines[1].standing, Standing::ConcludedBy(done.id));
+        assert_eq!(c.lines[1].concluded_by, Some(done));
+        assert!(!c.undone);
     }
 
     #[test]
