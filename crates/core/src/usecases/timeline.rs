@@ -3,7 +3,7 @@
 use super::standings;
 use crate::card::{Card, CardParts, card};
 use crate::ids::{ClaimId, MessageId};
-use crate::model::{Claim, Message, Retraction};
+use crate::model::{Claim, Message, Retraction, RetractionTarget};
 use crate::ports::{Store, StoreError};
 use crate::state::{Standing, standing};
 use std::collections::HashSet;
@@ -86,8 +86,18 @@ pub struct PurgePreview {
 pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePreview, StoreError> {
     let message = store.message(id).await?;
     let own = store.claims_of_message(id).await?;
-    let own_ids: HashSet<ClaimId> = own.iter().map(|c| c.id).collect();
+    let retractions = store.retractions().await?;
     let ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
+    let own_ids: HashSet<ClaimId> = ids.iter().copied().collect();
+    // O que o cartão mostra: sem os itens retratados.
+    let shown = ids
+        .iter()
+        .filter(|c| {
+            !retractions
+                .iter()
+                .any(|r| r.target == RetractionTarget::Claim(**c))
+        })
+        .count();
     let mut targets: Vec<Claim> = Vec::new();
     for r in store.relations_touching(&ids).await? {
         if own_ids.contains(&r.from)
@@ -113,13 +123,13 @@ pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePr
             pool.extend(store.claims_of_message(r.message).await?);
         }
     }
-    let after = standing(&pool, &relations, &store.retractions().await?);
+    let after = standing(&pool, &relations, &retractions);
     let comes_back = targets
         .into_iter()
         .filter(|c| now[&c.id] != Standing::Current && after[&c.id] == Standing::Current)
         .collect();
     Ok(PurgePreview {
-        items: own.len(),
+        items: shown,
         images: message.attachments.len(),
         comes_back,
     })

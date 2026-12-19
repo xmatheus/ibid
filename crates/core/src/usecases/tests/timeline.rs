@@ -1,5 +1,6 @@
 use super::*;
-use crate::usecases::{card_of, purge_preview, timeline};
+use crate::ids::ClaimId;
+use crate::usecases::{answer, card_of, purge_preview, timeline, undo_message};
 
 #[test]
 fn timeline_pages_match_messages_before() {
@@ -87,4 +88,134 @@ fn the_old_decision_card_reads_superseded_by_the_newer_note() {
     let newer = l.replaced_by.as_ref().unwrap();
     assert_eq!(l.standing, Standing::SupersededBy(newer.id));
     assert_eq!(newer.message, b);
+}
+
+/// Grava `text` como item de `message` no projeto `notas`, substituindo `replaces`.
+fn supersede(
+    store: &MemStore,
+    clock: &FixedClock,
+    message: MessageId,
+    text: &str,
+    replaces: ClaimId,
+) -> ClaimId {
+    clock.advance(1);
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap();
+    let claim = Claim {
+        id: ClaimId::new(clock.now()),
+        device: store.device(),
+        message,
+        kind: crate::model::ClaimKind::Fact,
+        text: text.into(),
+        entities: vec![notas.id],
+        created_at: clock.now(),
+        due: None,
+        author: Author::User,
+        pending_on: None,
+    };
+    let relation = Relation {
+        id: crate::ids::RelationId::new(clock.now()),
+        kind: crate::model::RelationKind::Supersedes,
+        from: claim.id,
+        to: replaces,
+        message,
+        created_at: clock.now(),
+    };
+    block_on(store.supersede_claim(&claim, &relation)).unwrap();
+    claim.id
+}
+
+/// Mensagens A e B, cada uma com um item de `notas` (já organizadas).
+fn two_old_claims(store: &MemStore, clock: &FixedClock) -> [(MessageId, ClaimId); 2] {
+    let model = replying(&[
+        Ok(&one_claim("fact", "Banco: Postgres", Some("notas"))),
+        Ok(&one_claim("fact", "Prazo: sexta", Some("notas"))),
+    ]);
+    let ids = [
+        send(store, clock, "Banco do #notas: Postgres."),
+        send(store, clock, "Prazo do #notas: sexta."),
+    ];
+    for _ in 0..2 {
+        block_on(structure_next(store, &model, clock)).unwrap();
+    }
+    ids.map(|m| (m, block_on(store.claims_of_message(m)).unwrap()[0].id))
+}
+
+fn texts(claims: &[Claim]) -> Vec<String> {
+    let mut v: Vec<_> = claims.iter().map(|c| c.text.clone()).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn purge_preview_lists_every_claim_a_message_superseded_and_purge_agrees() {
+    let (store, clock) = setup();
+    let [(_, x), (_, y)] = two_old_claims(&store, &clock);
+    let c = send(&store, &clock, "Troquei o banco e o prazo do #notas");
+    supersede(&store, &clock, c, "Banco: SQLite", x);
+    supersede(&store, &clock, c, "Prazo: segunda", y);
+    assert_eq!(
+        current_of_notas(&store),
+        ["Banco: SQLite", "Prazo: segunda"]
+    );
+    let p = block_on(purge_preview(&store, c)).unwrap();
+    assert_eq!(p.items, 2);
+    assert_eq!(texts(&p.comes_back), ["Banco: Postgres", "Prazo: sexta"]);
+    clock.advance(60);
+    block_on(crate::usecases::purge(&store, &clock, c)).unwrap();
+    let mut now = current_of_notas(&store);
+    now.sort();
+    assert_eq!(now, ["Banco: Postgres", "Prazo: sexta"]);
+}
+
+#[test]
+fn a_claim_superseded_by_two_messages_stays_superseded_when_one_is_previewed() {
+    let (store, clock) = setup();
+    let [(_, x), _] = two_old_claims(&store, &clock);
+    let b = send(&store, &clock, "Banco do #notas: SQLite");
+    let c = send(&store, &clock, "Banco do #notas: DuckDB");
+    supersede(&store, &clock, b, "Banco: SQLite", x);
+    supersede(&store, &clock, c, "Banco: DuckDB", x);
+    for m in [b, c] {
+        let p = block_on(purge_preview(&store, m)).unwrap();
+        assert_eq!((p.items, p.comes_back), (1, vec![]));
+    }
+}
+
+#[test]
+fn a_message_with_every_claim_retracted_previews_nothing_coming_back() {
+    let (store, clock) = setup();
+    let [(_, x), _] = two_old_claims(&store, &clock);
+    let b = send(&store, &clock, "Banco do #notas: SQLite");
+    supersede(&store, &clock, b, "Banco: SQLite", x);
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, b)).unwrap();
+    let p = block_on(purge_preview(&store, b)).unwrap();
+    assert_eq!((p.items, p.comes_back), (0, vec![]));
+}
+
+#[test]
+fn purge_preview_counts_the_lines_the_card_shows_not_the_retracted_pending_item() {
+    let (store, clock) = setup();
+    let completed = one_claim("task", "Remarcar a apresentação da migração do banco", None);
+    let model = replying(&[Ok(QUESTION), Ok(&completed)]);
+    let id = send(
+        &store,
+        &clock,
+        "A reunião mudou, preciso remarcar a apresentação",
+    );
+    let StructureOutcome::Stored {
+        question: Some(q), ..
+    } = block_on(structure_next(&store, &model, &clock)).unwrap()
+    else {
+        panic!("esperava pergunta");
+    };
+    clock.advance(60);
+    block_on(answer(&store, &clock, q, "Migração do banco")).unwrap();
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(block_on(store.claims_of_message(id)).unwrap().len(), 3);
+    let card = block_on(card_of(&store, id)).unwrap().unwrap();
+    assert_eq!(card.lines.len(), 2);
+    assert_eq!(block_on(purge_preview(&store, id)).unwrap().items, 2);
 }

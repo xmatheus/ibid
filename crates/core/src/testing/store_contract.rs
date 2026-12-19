@@ -279,6 +279,8 @@ fn messages_before_pages_backwards<S: Store>(s: S) {
             Ok(m[1..3].to_vec())
         );
         assert_eq!(s.messages_before(Some(m[0].id), 2).await, Ok(vec![]));
+        assert_eq!(s.messages_before(None, 0).await, Ok(vec![]));
+        assert_eq!(s.messages_before(Some(m[3].id), 0).await, Ok(vec![]));
         let unknown = MessageId::new(t("2026-12-18T10:00:00Z"));
         assert_eq!(
             s.messages_before(Some(unknown), 2).await,
