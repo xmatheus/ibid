@@ -214,3 +214,46 @@ pub fn settle(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+
+/// O chat das notas com um trabalhador de verdade e o modelo de mentira; o relógio do
+/// trabalhador para na hora das notas.
+pub fn with_model(notes: &crate::sample::Notes) -> (Runtime<State>, Sender<Reply>) {
+    use ibid_core::ports::Clock;
+    let (model, replies, _) = Scripted::new();
+    let clock = FixedClock::at(&notes.clock().now().to_rfc3339());
+    let backend = TestBackend::new(notes.shared(), clock, Some(model));
+    (worker_rt(notes.chat(), backend), replies)
+}
+
+/// Aperta `key` com `mods` e desenha um quadro.
+pub fn press(rt: &mut Runtime<State>, key: rune::Key, mods: rune::Mods) {
+    rt.key(rune::KeyEvent { key, mods });
+    rt.frame(0.016);
+}
+
+/// Escreve `s` tecla por tecla no que tem o foco.
+pub fn typ(rt: &mut Runtime<State>, s: &str) {
+    for c in s.chars() {
+        press(rt, rune::Key::Text(c.to_string()), rune::Mods::default());
+    }
+}
+
+pub const CTRL: rune::Mods = rune::Mods {
+    ctrl: true,
+    ..rune::Mods::NONE
+};
+
+/// Tab até `key` ficar com o foco (no máximo 300 vezes).
+pub fn tab_to(rt: &mut Runtime<State>, key: &str) {
+    for _ in 0..300 {
+        if rt
+            .elements()
+            .iter()
+            .any(|e| e.key.as_deref() == Some(key) && e.focused)
+        {
+            return;
+        }
+        press(rt, rune::Key::Tab, rune::Mods::default());
+    }
+    panic!("o Tab não chega a «{key}»");
+}

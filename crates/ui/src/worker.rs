@@ -18,8 +18,9 @@ use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::model::{MessageState, StructureFailure};
 use ibid_core::ports::{Clock, Repos, Store, StoreError, Structurer};
 use ibid_core::usecases::{
-    NameError, SidebarRow, UndoError, answer, capture, card_of, create_person, create_project,
-    dismiss, mention_source, purge, redo_message, retry, sidebar, structure_message, undo_message,
+    NameError, PurgePreview, SidebarRow, UndoError, answer, capture, card_of, create_person,
+    create_project, dismiss, mention_source, purge, purge_preview, redo_message, retry, sidebar,
+    structure_message, undo_message,
 };
 use pollster::block_on;
 
@@ -27,7 +28,7 @@ use crate::attach::Pending;
 use crate::load::{PAGE, load_chat, load_older};
 use crate::state::Chat;
 
-/// O que a janela pede. Respostas, desfazer, apagar e ler o GitHub ganham botões nas etapas 8 e 9.
+/// O que a janela pede. Ler o GitHub ganha botão na etapa 9.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Job {
     /// Guarda a nota com as imagens do campo.
@@ -42,6 +43,8 @@ pub enum Job {
     Undo(MessageId),
     Redo(MessageId),
     Purge(MessageId),
+    /// O que apagar a mensagem leva junto e o que volta a valer: o texto do diálogo.
+    Preview(MessageId),
     CreateProject(String),
     CreatePerson(String),
     /// As mensagens anteriores a esta.
@@ -98,6 +101,8 @@ pub enum Event {
     /// A mensagem mudou por outro motivo (tentar de novo, resposta, desfazer).
     Changed(Card),
     Removed(MessageId),
+    /// A prévia de apagar esta mensagem.
+    Preview(MessageId, PurgePreview),
     Older(Vec<Card>),
     /// As abertas de "Notas sem projeto" e os projetos.
     Sidebar(usize, Vec<SidebarRow>),
@@ -347,20 +352,36 @@ impl<D: Backend> Quick<'_, D> {
                 report(Event::Changed(card(message)?));
                 sidebar_now()
             }
-            Job::Undo(id) => {
-                block_on(undo_message(store, clock, id)).map_err(JobError::Undo)?;
-                report(Event::Changed(card(id)?));
-                sidebar_now()
-            }
-            Job::Redo(id) => {
-                block_on(redo_message(store, clock, id)).map_err(JobError::Undo)?;
-                report(Event::Changed(card(id)?));
+            Job::Undo(id) | Job::Redo(id) => {
+                if matches!(job, Job::Undo(_)) {
+                    block_on(undo_message(store, clock, id)).map_err(JobError::Undo)?;
+                } else {
+                    block_on(redo_message(store, clock, id)).map_err(JobError::Undo)?;
+                }
+                let changed = card(id)?;
+                // As que ela substituía ou concluía mudam junto: voltam a valer, ou deixam.
+                let touched: Vec<MessageId> = changed
+                    .lines
+                    .iter()
+                    .chain(&changed.undone_lines)
+                    .flat_map(|l| l.replaces.iter().chain(&l.concludes))
+                    .map(|c| c.message)
+                    .collect();
+                report(Event::Changed(changed));
+                self.redraw(touched, id)?;
                 sidebar_now()
             }
             Job::Purge(id) => {
+                let back = block_on(purge_preview(store, id)).map_err(JobError::Store)?;
                 block_on(purge(store, clock, id)).map_err(JobError::Store)?;
                 report(Event::Removed(id));
+                self.redraw(back.comes_back.iter().map(|c| c.message).collect(), id)?;
                 sidebar_now()
+            }
+            Job::Preview(id) => {
+                let p = block_on(purge_preview(store, id)).map_err(JobError::Store)?;
+                report(Event::Preview(id, p));
+                Ok(())
             }
             Job::CreateProject(name) => {
                 block_on(create_project(store, clock, &name)).map_err(JobError::Project)?;
@@ -416,6 +437,18 @@ impl<D: Backend> Quick<'_, D> {
                 Ok(())
             }
         }
+    }
+
+    /// Conta de novo os cartões destas mensagens (sem repetir, e sem `except`).
+    fn redraw(&self, mut ids: Vec<MessageId>, except: MessageId) -> Result<(), JobError> {
+        ids.sort_by_key(|m| m.0);
+        ids.dedup();
+        for m in ids.into_iter().filter(|m| *m != except) {
+            if let Some(c) = block_on(card_of(self.deps.store(), m)).map_err(JobError::Store)? {
+                (self.report)(Event::Changed(c));
+            }
+        }
+        Ok(())
     }
 
     fn organize(&self, why: Poke) {
@@ -702,6 +735,7 @@ mod tests {
             Event::Source(_) => "Source",
             Event::Created(_) => "Created",
             Event::Failed(..) => "Failed",
+            Event::Preview(..) => "Preview",
         }
     }
 
@@ -1116,6 +1150,50 @@ mod tests {
         r.worker.send(Job::Purge(b)).unwrap();
         assert!(matches!(r.next(), Event::Removed(id) if id == b));
         assert!(block_on(r.store.message(b)).is_err());
+    }
+
+    #[test]
+    fn undo_redo_and_purge_also_redraw_the_card_whose_decision_comes_back() {
+        use ibid_core::state::Standing;
+        let notes = crate::sample::Notes::new();
+        notes.project("notas");
+        let old = notes.note(
+            "banco vai ser postgres #notas",
+            Some(Ok(reply(
+                &[item("decision", "Banco: Postgres", &["notas"])],
+                &[],
+                None,
+            ))),
+        );
+        let new = notes.note(
+            "mudamos pra sqlite #notas",
+            Some(Ok(reply(
+                &[item("decision", "Banco: SQLite", &["notas"])],
+                &[("supersedes", 0, "k1")],
+                None,
+            ))),
+        );
+        let r = rig_on(notes.shared());
+        let standing = |c: Card| (c.message.id, c.lines[0].standing);
+        r.worker.send(Job::Undo(new)).unwrap();
+        assert!(r.changed().undone);
+        assert_eq!(standing(r.changed()), (old, Standing::Current));
+        r.worker.send(Job::Redo(new)).unwrap();
+        r.changed();
+        assert!(matches!(standing(r.changed()), (id, Standing::SupersededBy(_)) if id == old));
+
+        r.worker.send(Job::Preview(new)).unwrap();
+        match r.next() {
+            Event::Preview(id, p) => {
+                assert_eq!(id, new);
+                assert_eq!((p.items, p.images), (1, 0));
+                assert_eq!(p.comes_back[0].text, "Banco: Postgres");
+            }
+            ev => panic!("esperava Preview, veio {}", name(&ev)),
+        }
+        r.worker.send(Job::Purge(new)).unwrap();
+        assert!(matches!(r.next(), Event::Removed(id) if id == new));
+        assert_eq!(standing(r.changed()), (old, Standing::Current));
     }
 
     #[test]

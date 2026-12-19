@@ -3,15 +3,119 @@
 
 use chrono::NaiveDate;
 use ibid_core::card::{Card, CardLine};
-use ibid_core::model::{Author, Claim, INBOX_NAME};
+use ibid_core::ids::MessageId;
+use ibid_core::model::{Author, Claim, INBOX_NAME, MessageState};
 use ibid_core::state::Standing;
-use rune::{El, Tx, col, el, row, text};
+use ibid_core::usecases::UndoError;
+use rune::{El, KeyEvent, Tx, col, el, row, text};
 
-use super::message::with_chat;
-use super::parts::{Tag, chip, link, strong, tag};
+use super::message::{act, with_chat};
+use super::parts::{Tag, button_sm, chip, kbd, link, strong, tag};
 use crate::i18n::{T, kind_name};
-use crate::state::{Chat, State};
+use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, radius, size, space, type_};
+use crate::worker::{Job, JobError};
+
+/// O que o apagado do cartão desfeito usa: `.result.is-undone .what, .diff { opacity: .5 }`.
+const UNDONE_OPACITY: f32 = 0.5;
+
+/// A mensagem que `Ctrl Z` desfaz (e `Ctrl Shift Z` refaz): a mais nova organizada com itens,
+/// desfeita ou não.
+pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {
+    chat.cards
+        .iter()
+        .rev()
+        .find(|c| c.state == MessageState::Structured && (!c.lines.is_empty() || c.undone))
+}
+
+/// `Ctrl Z` e `Ctrl Shift Z` da janela inteira (`App::on_key_capture`). São do campo de escrever
+/// sempre que ele tem texto ou um histórico de desfazer desta nota (o histórico zera quando a
+/// nota é enviada e o campo limpa); só com ele vazio e intocado desfazem ou refazem a mensagem
+/// de `undo_target`. Com outro campo em foco (a resposta de uma pergunta), um menu ou o diálogo
+/// abertos, a tecla segue para eles.
+pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !ev.is_command('z') || ev.mods.alt {
+        return false;
+    }
+    let Screen::Chat(c) = &s.screen else {
+        return false;
+    };
+    let other_field = tx.text_focused() && tx.focused() != Some("field");
+    let touched = !c.field.text.is_empty() || c.field.history_len() != (0, 0);
+    if other_field || touched || c.purge.is_some() || c.menu.is_some() {
+        return false;
+    }
+    let Some(card) = undo_target(c) else {
+        return false;
+    };
+    let id = card.message.id;
+    let job = match (ev.mods.shift, card.undone) {
+        (false, false) => Job::Undo(id),
+        (true, true) => Job::Redo(id),
+        _ => return false,
+    };
+    act(s, id, job);
+    true
+}
+
+/// O erro do último pedido de um cartão: a etiqueta, por quê e, se outra nota bloqueou o
+/// desfazer, o link "Ver a nota".
+pub(crate) fn error_parts(chat: &Chat, card: &Card, e: &JobError, t: &Theme, tr: &T) -> Vec<El> {
+    let id = card.message.id;
+    let k = |part: &str| format!("{part}-{}", id.0);
+    let answering = chat.answering.as_ref().is_some_and(|a| a.id == id);
+    let store = if answering {
+        (tr.answer_not_saved(), tr.answer_no_answer().to_owned())
+    } else {
+        (tr.not_done(), tr.create_no_answer().to_owned())
+    };
+    let mut see: Option<MessageId> = None;
+    let (undo, (what, why)) = match e {
+        JobError::Undo(UndoError::Blocked { by }) => {
+            let hit = card.lines.iter().find_map(|l| match l.standing {
+                Standing::SupersededBy(b) if b == *by => Some((l, false, l.replaced_by.as_ref())),
+                Standing::ConcludedBy(b) if b == *by => Some((l, true, l.concluded_by.as_ref())),
+                _ => None,
+            });
+            see = hit.and_then(|(_, _, c)| c).map(|c| c.message);
+            let why = match hit {
+                Some((l, concluded, _)) => tr.undo_blocked(l.claim.kind, concluded),
+                None => tr.create_no_answer().to_owned(),
+            };
+            (true, (tr.undo_not_done(), why))
+        }
+        JobError::Undo(UndoError::NothingToUndo) => {
+            (true, (tr.undo_not_done(), tr.nothing_to_undo().to_owned()))
+        }
+        JobError::Undo(UndoError::Store(_)) => (true, (tr.undo_not_done(), store.1)),
+        JobError::Panicked => (false, (tr.not_done(), tr.internal_error().to_owned())),
+        _ => (false, store),
+    };
+    let (tag_key, why_key) = if undo {
+        (k("blocked"), k("blocked-why"))
+    } else {
+        (k("card-error"), k("card-error-why"))
+    };
+    let mut parts = vec![
+        tag(t, Tag::Danger, &tag_key, what.into()),
+        text(why)
+            .key(why_key)
+            .font(type_::SMALL)
+            .color(t.text_muted)
+            .min_w(0.0)
+            .wrap(),
+    ];
+    if let Some(msg) = see {
+        parts.push(el().grow(1.0));
+        parts.push(link(t, &k("see-note"), tr.see_note().into()).on_press(
+            move |s: &mut State, tx: &mut Tx| {
+                with_chat(s, |c| c.expanded.insert(msg));
+                tx.scroll_into_view(format!("msg-{}", msg.0));
+            },
+        ));
+    }
+    parts
+}
 
 /// Com mais itens que isso, o cartão mostra os primeiros e "Mostrar mais N itens".
 const FIRST_ITEMS: usize = 3;
@@ -38,21 +142,28 @@ impl Days {
     }
 }
 
-/// O cartão aberto: cada item com seu tipo, onde ficou e o que trocou; no pé, quem organizou.
-pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
+/// O cartão aberto: cada item com seu tipo, onde ficou e o que trocou; no pé, quem organizou e
+/// "Desfazer". Desfeito, os itens apagados, quando, o que voltou a valer e "Refazer". Devolve
+/// também se o pé já disse o erro do último pedido (desfazer que não deu).
+pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
     let days = Days::of(chat);
-    let all = chat.all_items.contains(&id) || card.lines.len() <= FIRST_ITEMS;
-    let shown = if all { card.lines.len() } else { FIRST_ITEMS };
+    let lines = if card.undone {
+        &card.undone_lines
+    } else {
+        &card.lines
+    };
+    let all = chat.all_items.contains(&id) || lines.len() <= FIRST_ITEMS;
+    let shown = if all { lines.len() } else { FIRST_ITEMS };
     let mut result = col()
         .key(k("result"))
         .mt(space::S8)
         .border(size::STROKE, t.border)
         .radius(radius::LG)
         .clip_rounded(radius::LG);
-    for (i, line) in card.lines.iter().take(shown).enumerate() {
-        result = result.child(claim(t, tr, &days, &k, i, line));
+    for (i, line) in lines.iter().take(shown).enumerate() {
+        result = result.child(claim(t, tr, &days, &k, i, line, card.undone));
     }
     // Organizada nesta sessão: quanto o modelo levou ("Sonnet via Claude Code · 4 s").
     let via = card.lines.iter().find_map(|l| match &l.claim.author {
@@ -76,8 +187,57 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
         .pl(space::S16)
         .pr(space::S8)
         .fill(t.fill_1);
-    if !card.lines.is_empty() {
+    if !lines.is_empty() {
         foot = foot.border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider);
+    }
+    if card.undone {
+        // Board 07: "Desfeita às 14h06", o que voltou a valer e "Refazer".
+        if let Some(at) = card.undone_at {
+            foot = foot.child(
+                text(tr.undone_at(at.with_timezone(&chat.tz).time()))
+                    .key(k("undone-at"))
+                    .font(strong(type_::SMALL))
+                    .color(t.text),
+            );
+        }
+        // shortcut: lista o que esta mensagem substituía ou concluía, sem conferir se outra
+        // nota o trocou depois; o `standing` dos alvos no card resolveria.
+        let back: Vec<&str> = lines
+            .iter()
+            .flat_map(|l| l.replaces.iter().chain(&l.concludes))
+            .map(|c| c.text.as_str())
+            .collect();
+        if !back.is_empty() {
+            foot = foot.child(
+                text(tr.holds_again(&back))
+                    .key(k("back"))
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .min_w(0.0)
+                    .wrap(),
+            );
+        }
+        foot = foot.child(el().grow(1.0));
+        let told = match chat.card_errors.get(&id) {
+            Some(e) => {
+                foot = foot.children(error_parts(chat, card, e, t, tr));
+                true
+            }
+            None => false,
+        };
+        foot = foot.child(
+            button_sm(t, &k("redo"), tr.redo()).on_press(move |s: &mut State| {
+                act(s, id, Job::Redo(id));
+            }),
+        );
+        return (result.child(foot), told);
+    }
+    // Board 07: desfazer que não deu fica no pé, no lugar de quem organizou e de "Desfazer".
+    if let Some(e @ JobError::Undo(_)) = chat.card_errors.get(&id) {
+        return (
+            result.child(foot.children(error_parts(chat, card, e, t, tr))),
+            true,
+        );
     }
     if let Some(via) = via {
         foot = foot.child(
@@ -90,14 +250,24 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
     foot = foot.child(el().grow(1.0));
     if !all {
         foot = foot.child(
-            link(t, &k("more"), tr.show_more(card.lines.len() - FIRST_ITEMS)).on_press(
+            link(t, &k("show-more"), tr.show_more(lines.len() - FIRST_ITEMS)).on_press(
                 move |s: &mut State| {
                     with_chat(s, |c| c.all_items.insert(id));
                 },
             ),
         );
     }
-    result.child(foot)
+    let mut undo =
+        button_sm(t, &k("undo"), tr.undo())
+            .gap(space::S8)
+            .on_press(move |s: &mut State| {
+                act(s, id, Job::Undo(id));
+            });
+    // O atalho só aparece no cartão que ele desfaz.
+    if undo_target(chat).is_some_and(|c| c.message.id == id) {
+        undo = undo.child(kbd(t, tr.ctrl_z()).key(k("undo-kbd")));
+    }
+    (result.child(foot.child(undo)), false)
 }
 
 /// `.result .claim`: a cabeça (tipo e onde) e o texto, ou a troca `−antigo` / `+novo`.
@@ -108,6 +278,7 @@ fn claim(
     k: &dyn Fn(&str) -> String,
     i: usize,
     line: &CardLine,
+    undone: bool,
 ) -> El {
     let part = |p: &str| format!("{}-{i}", k(p));
     let mut meta: Vec<String> = Vec::new();
@@ -134,6 +305,7 @@ fn claim(
         // O core tira do cartão os itens desfeitos: `Retracted` não chega aqui.
         Standing::Current | Standing::Pending(_) | Standing::Retracted => None,
     };
+    let dim = if undone { UNDONE_OPACITY } else { 1.0 };
     let mut head = row()
         .items_baseline()
         .gap(space::S8)
@@ -171,7 +343,8 @@ fn claim(
                 .font(type_::SMALL)
                 .color(if quiet { t.text_muted } else { t.text })
                 .wrap()
-                .mt(space::S4),
+                .mt(space::S4)
+                .opacity(dim),
         )
     } else {
         // `.diff`: mono 13/20; o antigo riscado sobre o vermelho, o novo sobre o verde.
@@ -197,6 +370,8 @@ fn claim(
                 .child(words)
         };
         let mut diff = col()
+            .key(part("diff"))
+            .opacity(dim)
             .mt(space::S4)
             .radius(radius::SM)
             .clip_rounded(radius::SM);
@@ -260,6 +435,10 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
             summary.push_str(n);
         }
     }
+    // Board 07: a pergunta respondida fica na linha, com o que a pessoa respondeu.
+    if let (false, Some((_, said))) = (card.undone, card.answered.last()) {
+        summary.push_str(&tr.you_answered(said));
+    }
     let mut line = row()
         .key(k("compact"))
         .mt(space::S4)
@@ -290,7 +469,7 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
                 },
             ));
     }
-    if !card.lines.is_empty() {
+    if !card.lines.is_empty() || card.undone {
         line = line.child(link(t, &k("open"), tr.open_result().into()).on_press(
             move |s: &mut State| {
                 with_chat(s, |c| c.expanded.insert(id));
@@ -298,4 +477,153 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
         ));
     }
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use ibid_core::ids::MessageId;
+    use ibid_core::state::Standing;
+    use rune::{Key, Mods, Runtime};
+
+    use crate::sample::{concluded, replaced, reply};
+    use crate::state::State;
+    use crate::testing::{CTRL, chat_of, click, el, key, press, settle, text_of, typ, with_model};
+
+    fn card(rt: &Runtime<State>, id: MessageId) -> &ibid_core::card::Card {
+        chat_of(rt)
+            .cards
+            .iter()
+            .find(|c| c.message.id == id)
+            .unwrap()
+    }
+
+    fn standing_of(rt: &Runtime<State>, id: MessageId) -> Standing {
+        card(rt, id).lines[0].standing
+    }
+
+    /// O campo de escrever em foco, pelo clique.
+    fn focus_field(rt: &mut Runtime<State>) {
+        let (x, y) = rt.find("field").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn undo_by_button_dims_the_card_says_what_holds_again_and_redo_restores_it() {
+        let (notes, old, new) = replaced(false);
+        let (mut rt, _model) = with_model(&notes);
+        assert_eq!(text_of(&rt, &key("undo", new)), "Desfazer");
+        assert_eq!(text_of(&rt, &key("undo-kbd", new)), "Ctrl Z");
+        click(&mut rt, &key("undo", new));
+        settle(&mut rt, "desfeita", |rt| card(rt, new).undone);
+        settle(&mut rt, "a antiga vale de novo", |rt| {
+            standing_of(rt, old) == Standing::Current
+        });
+        assert!(
+            rt.find(&key("result", new)).is_some(),
+            "o cartão continua aberto"
+        );
+        assert_eq!(text_of(&rt, &key("undone-at", new)), "Desfeita às 14h06");
+        assert_eq!(
+            text_of(&rt, &key("back", new)),
+            "\"Banco: Postgres\" voltou a valer"
+        );
+        assert!(el(&rt, &format!("{}-0", key("claim", new))).opacity >= 0.99);
+        let diff = el(&rt, &format!("{}-0", key("diff", new)));
+        assert!(
+            (diff.opacity - 0.5).abs() < 0.01,
+            "o que foi desfeito, apagado"
+        );
+        assert!(rt.find(&key("undo", new)).is_none());
+        click(&mut rt, &key("redo", new));
+        settle(&mut rt, "refeita", |rt| !card(rt, new).undone);
+        settle(&mut rt, "a antiga substituída de novo", |rt| {
+            matches!(standing_of(rt, old), Standing::SupersededBy(_))
+        });
+        assert!(rt.find(&key("undo", new)).is_some());
+        assert!(rt.find(&key("undone-at", new)).is_none());
+    }
+
+    #[test]
+    fn a_blocked_undo_shows_the_tag_and_the_note_and_changes_nothing() {
+        let (notes, task, done) = concluded();
+        let mut chat = notes.chat();
+        chat.expanded.insert(task);
+        let (mut rt, _model) = {
+            let (model, replies, _) = crate::testing::Scripted::new();
+            let clock = ibid_core::testing::FixedClock::at("2026-12-18T17:06:00Z");
+            let backend = crate::testing::TestBackend::new(notes.shared(), clock, Some(model));
+            (crate::testing::worker_rt(chat, backend), replies)
+        };
+        click(&mut rt, &key("undo", task));
+        settle(&mut rt, "o erro", |rt| {
+            chat_of(rt).card_errors.contains_key(&task)
+        });
+        assert_eq!(text_of(&rt, &key("blocked", task)), "Não desfeita");
+        assert_eq!(
+            text_of(&rt, &key("blocked-why", task)),
+            "outra nota já concluiu esta tarefa"
+        );
+        assert!(!card(&rt, task).undone, "nada mudou");
+        assert!(matches!(standing_of(&rt, task), Standing::ConcludedBy(_)));
+        click(&mut rt, &key("see-note", task));
+        assert!(
+            chat_of(&rt).expanded.contains(&done),
+            "a nota que concluiu, aberta"
+        );
+    }
+
+    #[test]
+    fn ctrl_z_with_typed_text_undoes_the_typing_and_never_the_card() {
+        let (notes, _old, new) = replaced(false);
+        let (mut rt, _model) = with_model(&notes);
+        focus_field(&mut rt);
+        typ(&mut rt, "abc");
+        for _ in 0..3 {
+            press(&mut rt, Key::Command('z'), CTRL);
+        }
+        assert_eq!(
+            chat_of(&rt).field.text,
+            "",
+            "Ctrl Z tirou o que se escreveu"
+        );
+        assert!(!card(&rt, new).undone);
+        // O campo vazio ainda tem o histórico desta nota: o próximo Ctrl Z continua sendo dele.
+        press(&mut rt, Key::Command('z'), CTRL);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        rt.frame(0.016);
+        assert!(!card(&rt, new).undone, "o cartão ficou");
+        assert!(chat_of(&rt).acting.is_empty(), "nenhum pedido de desfazer");
+    }
+
+    #[test]
+    fn ctrl_z_with_an_empty_untouched_field_undoes_the_newest_card_and_ctrl_shift_z_redoes_it() {
+        let (notes, _old, new) = replaced(false);
+        let (mut rt, model) = with_model(&notes);
+        focus_field(&mut rt);
+        press(&mut rt, Key::Command('z'), CTRL);
+        settle(&mut rt, "desfeita", |rt| card(rt, new).undone);
+        press(
+            &mut rt,
+            Key::Command('z'),
+            Mods {
+                shift: true,
+                ..CTRL
+            },
+        );
+        settle(&mut rt, "refeita", |rt| !card(rt, new).undone);
+        // Enviar limpa o campo e o histórico dele: o Ctrl Z seguinte volta a ser do cartão.
+        typ(&mut rt, "nota nova");
+        press(&mut rt, Key::Enter, Mods::default());
+        settle(&mut rt, "guardada", |rt| chat_of(rt).cards.len() == 3);
+        model
+            .send(crate::testing::Reply::Ok(reply(&[], &[], None)))
+            .unwrap();
+        settle(&mut rt, "organizada sem itens", |rt| {
+            chat_of(rt).cards[2].state == ibid_core::model::MessageState::Structured
+        });
+        press(&mut rt, Key::Command('z'), CTRL);
+        settle(&mut rt, "desfeita de novo", |rt| card(rt, new).undone);
+    }
 }

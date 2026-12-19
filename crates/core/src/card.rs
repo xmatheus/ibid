@@ -2,9 +2,10 @@
 
 use crate::ids::ClaimId;
 use crate::model::{Claim, Entity, EntityKind, Message, MessageState, Question, Relation};
-use crate::model::{RelationKind, Retraction};
+use crate::model::{RelationKind, Retraction, RetractionTarget};
 use crate::ports::{AskedQuestion, Resolution};
-use crate::state::{Standing, standing};
+use crate::state::{Standing, active_retractions, standing};
+use chrono::{DateTime, Utc};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
@@ -18,6 +19,11 @@ pub struct Card {
     pub answered: Vec<(Question, String)>,
     /// Todos os itens da mensagem foram retratados.
     pub undone: bool,
+    /// Numa mensagem desfeita, quando: a retratação em vigor mais recente dos itens dela.
+    pub undone_at: Option<DateTime<Utc>>,
+    /// Numa mensagem desfeita, os itens como eram (com o que substituíam), para o cartão
+    /// desfeito mostrá-los apagados; vazio nas outras.
+    pub undone_lines: Vec<CardLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,27 +86,28 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
             .collect()
     };
     let by = |id: ClaimId| pool.iter().find(|c| c.id == id).cloned();
+    let line = |c: &Claim| CardLine {
+        claim: c.clone(),
+        standing: st[&c.id],
+        projects: names(c, EntityKind::Project),
+        people: names(c, EntityKind::Person),
+        replaces: targets(c, RelationKind::Supersedes),
+        concludes: targets(c, RelationKind::Concludes),
+        replaced_by: match st[&c.id] {
+            Standing::SupersededBy(id) => by(id),
+            _ => None,
+        },
+        concluded_by: match st[&c.id] {
+            Standing::ConcludedBy(id) => by(id),
+            _ => None,
+        },
+    };
     // Só os itens retratados somem; substituído ou concluído continua no cartão, com quem o substituiu.
     let lines = parts
         .claims
         .iter()
         .filter(|c| st[&c.id] != Standing::Retracted)
-        .map(|c| CardLine {
-            claim: c.clone(),
-            standing: st[&c.id],
-            projects: names(c, EntityKind::Project),
-            people: names(c, EntityKind::Person),
-            replaces: targets(c, RelationKind::Supersedes),
-            concludes: targets(c, RelationKind::Concludes),
-            replaced_by: match st[&c.id] {
-                Standing::SupersededBy(id) => by(id),
-                _ => None,
-            },
-            concluded_by: match st[&c.id] {
-                Standing::ConcludedBy(id) => by(id),
-                _ => None,
-            },
-        })
+        .map(line)
         .collect();
     let question = parts
         .questions
@@ -120,6 +127,25 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
             .claims
             .iter()
             .all(|c| st[&c.id] == Standing::Retracted);
+    let undone_at = undone
+        .then(|| {
+            active_retractions(&parts.retractions)
+                .into_iter()
+                .filter(|r| {
+                    parts
+                        .claims
+                        .iter()
+                        .any(|c| r.target == RetractionTarget::Claim(c.id))
+                })
+                .map(|r| r.at)
+                .max()
+        })
+        .flatten();
+    let undone_lines = if undone {
+        parts.claims.iter().map(line).collect()
+    } else {
+        Vec::new()
+    };
     Card {
         message,
         state,
@@ -127,6 +153,8 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
         question,
         answered,
         undone,
+        undone_at,
+        undone_lines,
     }
 }
 
@@ -293,6 +321,42 @@ mod tests {
         });
         assert!(c.undone);
         assert!(c.lines.is_empty());
+    }
+
+    #[test]
+    fn an_undone_card_keeps_what_it_undid_and_when() {
+        let m = message();
+        let old = claim(&m, ClaimKind::Decision, "Banco: Postgres", vec![]);
+        let new = claim(&m, ClaimKind::Decision, "Banco: SQLite", vec![]);
+        let rel = relation(RelationKind::Supersedes, &new, &old);
+        let at = |min| t() + chrono::Duration::minutes(min);
+        let retract = |target, min| Retraction {
+            id: RetractionId::new(at(min)),
+            target,
+            at: at(min),
+            author: Author::User,
+        };
+        let c = build(CardParts {
+            claims: vec![new.clone()],
+            retractions: vec![
+                retract(RetractionTarget::Relation(rel.id), 4),
+                retract(RetractionTarget::Claim(new.id), 4),
+            ],
+            relations: vec![rel],
+            targets: vec![old.clone()],
+            ..Default::default()
+        });
+        assert!(c.undone && c.lines.is_empty());
+        assert_eq!(c.undone_at, Some(at(4)));
+        assert_eq!(c.undone_lines.len(), 1);
+        assert_eq!(c.undone_lines[0].claim.text, "Banco: SQLite");
+        assert_eq!(c.undone_lines[0].standing, Standing::Retracted);
+        assert_eq!(c.undone_lines[0].replaces, vec![old]);
+        let live = build(CardParts {
+            claims: vec![new],
+            ..Default::default()
+        });
+        assert_eq!((live.undone_at, live.undone_lines.len()), (None, 0));
     }
 
     #[test]

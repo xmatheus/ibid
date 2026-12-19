@@ -36,6 +36,12 @@ icon16!(
     r#"<path d="M2.5 9.5 4.5 3.5h7l2 6v3h-11zM2.5 9.5H6l.5 1.5h3l.5-1.5h3.5""#
 );
 icon16!(PLUS, "ibid-plus", r#"<path d="M8 3.5v9M3.5 8h9""#);
+// O botão "mais" de cada mensagem: três pontos.
+icon16!(
+    MORE,
+    "ibid-more",
+    r#"<path d="M3.5 8h.01M8 8h.01M12.5 8h.01""#
+);
 icon16!(
     GEAR,
     "ibid-gear",

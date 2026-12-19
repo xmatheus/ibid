@@ -42,7 +42,87 @@ const SCENES: &[Scene] = &[
     ("campo-soltar", campo_soltar),
     #[cfg(any(test, feature = "scenes"))]
     ("imagem-enviada", imagem_enviada),
+    #[cfg(any(test, feature = "scenes"))]
+    ("pergunta", pergunta),
+    #[cfg(any(test, feature = "scenes"))]
+    ("pergunta-texto", pergunta_texto),
+    #[cfg(any(test, feature = "scenes"))]
+    ("desfeita", desfeita),
+    #[cfg(any(test, feature = "scenes"))]
+    ("nao-desfeita", nao_desfeita),
+    #[cfg(any(test, feature = "scenes"))]
+    ("apagar", apagar),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+/// Boards 01 e 08: o cartão de pergunta com as opções, "Responder com texto" e "Descartar".
+fn pergunta(s: &mut State) {
+    s.screen = Screen::Chat(Box::new(crate::sample::asking().0.chat()));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 08: a resposta em texto aberta, com duas linhas escritas.
+fn pergunta_texto(s: &mut State) {
+    let (notes, id) = crate::sample::asking();
+    let mut chat = notes.chat();
+    let typed = "só até o Rafael terminar a migração do importador,\ndepois muda nos dois";
+    let mut field = rune::TextEdit::new(typed);
+    field.set_caret(typed.len());
+    field.focused = true;
+    chat.field.focused = false;
+    chat.answering = Some(crate::state::Answering {
+        id,
+        field,
+        open: true,
+    });
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, "Você desfez": o cartão apagado, quando, o que voltou a valer e "Refazer".
+fn desfeita(s: &mut State) {
+    let (notes, _, new) = crate::sample::replaced(false);
+    notes.undo(new);
+    s.screen = Screen::Chat(Box::new(notes.chat()));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, "Você tentou desfazer e não deu": a tarefa aberta com "Não desfeita".
+fn nao_desfeita(s: &mut State) {
+    use ibid_core::state::Standing;
+    let (notes, task, _) = crate::sample::concluded();
+    let mut chat = notes.chat();
+    chat.expanded.insert(task);
+    let by = chat
+        .cards
+        .iter()
+        .find(|c| c.message.id == task)
+        .and_then(|c| match c.lines[0].standing {
+            Standing::ConcludedBy(by) => Some(by),
+            _ => None,
+        });
+    if let Some(by) = by {
+        chat.card_errors.insert(
+            task,
+            crate::worker::JobError::Undo(ibid_core::usecases::UndoError::Blocked { by }),
+        );
+    }
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, "Apagar de verdade": o diálogo da nota com a imagem e os 2 itens.
+fn apagar(s: &mut State) {
+    let (notes, _, new) = crate::sample::replaced(true);
+    let preview = pollster::block_on(ibid_core::usecases::purge_preview(notes.store(), new)).ok();
+    let mut chat = notes.chat();
+    chat.purge = Some(crate::state::PurgeDialog {
+        id: new,
+        preview,
+        error: None,
+    });
+    s.screen = Screen::Chat(Box::new(chat));
+}
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, "Com imagens anexadas" e "Arquivo que não é imagem": duas miniaturas e o PDF recusado.
@@ -240,6 +320,8 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
     })
     // As cores de tokens.css têm alfa pensado como no CSS.
     .srgb_blend(true)
+    // Ctrl Z e Ctrl Shift Z: do campo de escrever, ou da mensagem mais nova (`undo_key`).
+    .on_key_capture(crate::view::result::undo_key)
     // Ao fechar, as notas já enviadas são gravadas antes de o processo sair.
     .on_quit_cleanup(crate::events::QUIT_WAIT, crate::events::close_worker);
     let handle = app.handle();
@@ -267,7 +349,12 @@ mod tests {
                 "organizando",
                 "campo-imagens",
                 "campo-soltar",
-                "imagem-enviada"
+                "imagem-enviada",
+                "pergunta",
+                "pergunta-texto",
+                "desfeita",
+                "nao-desfeita",
+                "apagar"
             ]
         );
     }

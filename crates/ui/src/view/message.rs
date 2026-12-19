@@ -7,11 +7,13 @@ use ibid_core::model::MessageState;
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
 use rune::{El, col, row, text};
 
-use super::parts::{Tag, button_sm, button_sm_disabled, chip, link, spinner, tag, thumb};
-use super::result;
+use ibid_core::ids::MessageId;
+
+use super::parts::{Tag, button_sm, chip, link, spinner, tag, thumb};
+use super::{ask, dialog, result};
 use crate::i18n::T;
-use crate::state::{Chat, STILL_AFTER, State};
-use crate::theme::{Theme, radius, size, space, type_};
+use crate::state::{Chat, STILL_AFTER, Screen, State};
+use crate::theme::{Theme, size, space, type_};
 use crate::worker::Job;
 
 /// Acima disso o texto chega cortado, com "Mostrar tudo (N linhas)": 12 linhas, ou o tanto de
@@ -106,7 +108,21 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
         }
         body = body.child(row_);
     }
-    body = body.child(outcome(chat, card, open, t, tr));
+    // O erro do último pedido deste cartão: dentro da pergunta ou no pé do cartão aberto, se
+    // eles o mostram; senão, numa linha logo abaixo.
+    let err = chat.card_errors.get(&id);
+    let (shown_outcome, told) = outcome(chat, card, open, t, tr);
+    body = body.child(shown_outcome);
+    if let (Some(e), false) = (err, told) {
+        body = body.child(
+            row()
+                .mt(space::S8)
+                .gap(space::S8)
+                .items_center()
+                .flex_wrap()
+                .children(result::error_parts(chat, card, e, t, tr)),
+        );
+    }
     // Uma linha só, mesmo com várias imagens; nem enquanto espera nem sob a nota que não foi
     // organizada (lá o aviso de falha já diz o que houve). Só nesta sessão: não fica gravado.
     let organized = matches!(
@@ -123,16 +139,40 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
                 .wrap(),
         );
     }
-    row()
+    let mut msg = row()
         .key(k("msg"))
         .gap(space::S8)
         .mb(space::S24)
         .child(time)
         .child(body)
+        .child(dialog::more(t, tr, id));
+    if chat.menu == Some(id) {
+        msg = msg.child(dialog::menu(t, tr, id));
+    }
+    msg
 }
 
-/// O que aconteceu com a mensagem, abaixo do texto.
-fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
+/// Pede ao trabalhador um trabalho de um cartão: um por mensagem de cada vez (um segundo
+/// aperto não faz nada até o primeiro responder). Sem trabalhador (cenas), nada acontece.
+pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
+    let State { screen, worker, .. } = s;
+    let (Screen::Chat(c), Some(w)) = (screen, worker.as_ref()) else {
+        return false;
+    };
+    if c.acting.values().any(|m| *m == id) {
+        return false;
+    }
+    let Ok(seq) = w.send(job) else {
+        return false;
+    };
+    c.acting.insert(seq, id);
+    c.card_errors.remove(&id);
+    c.stream_rev = c.stream_rev.wrapping_add(1);
+    true
+}
+
+/// O que aconteceu com a mensagem, abaixo do texto, e se já disse o erro do último pedido.
+fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool) {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
     // `.msg .status`: 13/20, cinza, com espaço de 8 entre as peças.
@@ -144,7 +184,8 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
             .flex_wrap()
     };
     let small = |key: String, s: String| text(s).key(key).font(type_::SMALL).color(t.text_muted);
-    match (&card.state, &card.question) {
+    let err = chat.card_errors.get(&id);
+    let shown = match (&card.state, &card.question) {
         // Sem quem organize, a nota espera guardada, sem o anel.
         (MessageState::Waiting, _) if chat.queued && !chat.started.contains_key(&id) => {
             status().child(small(k("waiting"), tr.queued().into()))
@@ -176,49 +217,18 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
                 }),
             ),
         (MessageState::AwaitingAnswer, Some(q)) => {
-            // As respostas chegam na etapa 8; até lá as opções aparecem desabilitadas.
-            let options = q
-                .options
-                .iter()
-                .enumerate()
-                .map(|(i, o)| button_sm_disabled(t, &format!("{}-{i}", k("option")), o));
-            col()
-                .key(k("ask"))
-                .mt(space::S8)
-                .border(size::STROKE, t.border_hover)
-                .radius(radius::LG)
-                .padding(space::S16)
-                .child(row().mb(space::S4).child(tag(
-                    t,
-                    Tag::Neutral,
-                    &k("ask-tag"),
-                    tr.question_tag().into(),
-                )))
-                .child(
-                    text(q.text.clone())
-                        .key(k("question"))
-                        .font(type_::SMALL)
-                        .color(t.text)
-                        .wrap()
-                        .mb(space::S8),
-                )
-                .child(
-                    row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(space::S8)
-                        .children(options)
-                        .child(button_sm_disabled(
-                            t,
-                            &k("answer-text"),
-                            tr.answer_in_text(),
-                        )),
-                )
+            return (ask::question(chat, card, q, err, t, tr), true);
         }
-        // Sem itens (nada a guardar, ou desfeita) não há cartão a abrir: só a linha compacta.
-        _ if open && !card.lines.is_empty() => result::card(chat, card, t, tr),
-        _ => result::compact(chat, card, t, tr),
-    }
+        // Sem itens (nada a guardar) não há cartão a abrir: só a linha compacta. O desfeito
+        // abre apagado, com "Refazer".
+        _ if open && (!card.lines.is_empty() || card.undone) => {
+            return result::card(chat, card, t, tr);
+        }
+        _ => return (result::compact(chat, card, t, tr), false),
+    };
+    // Respondida e esperando (ou não organizada): a pergunta, a resposta e o estado.
+    let told = !card.answered.is_empty();
+    (ask::answered(chat, card, shown, t, tr), told)
 }
 
 /// Muda o que o fluxo mostra, se a tela é o chat: o fluxo é montado de novo.

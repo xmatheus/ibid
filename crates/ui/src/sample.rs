@@ -501,3 +501,117 @@ pub fn mentions() -> ibid_core::mentions::MentionSource {
         linked: vec![("acme/site".parse().expect("repositório"), "notas".into())],
     }
 }
+
+/// Board 01: a autenticação via gh CLI em `notas` e `api`, e a nota da troca no `api` com a
+/// pergunta aberta. Devolve as notas e a mensagem da pergunta.
+pub fn asking() -> (Notes, MessageId) {
+    let n = Notes::new();
+    for p in ["notas", "api"] {
+        n.project(p);
+    }
+    n.at("2026-12-18T16:30:00Z");
+    n.note(
+        "#notas e #api: autenticação via gh CLI nos dois",
+        Some(Ok(reply(
+            &[item(
+                "decision",
+                "Autenticação via gh CLI",
+                &["notas", "api"],
+            )],
+            &[],
+            None,
+        ))),
+    );
+    n.at("2026-12-18T16:58:00Z");
+    let id = n.note(
+        "no #api vamos trocar a auth pra oauth device flow",
+        Some(Ok(reply(
+            &[Item {
+                pending: true,
+                ..item("decision", "Autenticação via OAuth device flow", &["api"])
+            }],
+            &[],
+            Some((
+                "A decisão antiga, \"Autenticação via gh CLI\", vale para notas e api. Em notas ela continua?",
+                &["Muda só em api", "Muda nos dois"],
+            )),
+        ))),
+    );
+    n.at("2026-12-18T17:06:00Z");
+    (n, id)
+}
+
+/// Board 07, "Você desfez": "Banco: Postgres" de 02/12 e, em 18/12, a nota que o troca por
+/// SQLite e pede ao João a migração (com o print anexado, se `image`). Devolve as notas, a
+/// mensagem antiga e a nova.
+pub fn replaced(image: bool) -> (Notes, MessageId, MessageId) {
+    let n = Notes::new();
+    n.project("notas");
+    n.at("2026-12-02T12:30:00Z");
+    let old = n.note(
+        "banco vai ser postgres #notas",
+        Some(Ok(reply(
+            &[item("decision", "Banco: Postgres", &["notas"])],
+            &[],
+            None,
+        ))),
+    );
+    n.at("2026-12-18T17:02:00Z");
+    let images = if image {
+        vec![("image/png".to_owned(), print_png(64, 40))]
+    } else {
+        vec![]
+    };
+    let new = n.note_with(
+        "mudamos pra sqlite, postgres era exagero. o @João revê a migração até sexta #notas",
+        images,
+        Some(Ok(reply(
+            &[
+                item(
+                    "decision",
+                    "Banco: SQLite (Postgres era exagero)",
+                    &["notas"],
+                ),
+                Item {
+                    people: &["João"],
+                    due: Some("2026-12-25"),
+                    ..item("task", "Rever a migração para SQLite", &["notas"])
+                },
+            ],
+            &[("supersedes", 0, "k1")],
+            None,
+        ))),
+    );
+    n.at("2026-12-18T17:06:00Z");
+    (n, old, new)
+}
+
+/// Board 07, "Você tentou desfazer e não deu": a tarefa do João e, depois, a nota que a
+/// conclui. Devolve as notas, a mensagem da tarefa e a que a concluiu.
+pub fn concluded() -> (Notes, MessageId, MessageId) {
+    let n = Notes::new();
+    n.project("notas");
+    n.at("2026-12-18T16:40:00Z");
+    let task = n.note(
+        "o @João revê a migração até sexta #notas",
+        Some(Ok(reply(
+            &[Item {
+                people: &["João"],
+                ..item("task", "Rever a migração para SQLite", &["notas"])
+            }],
+            &[],
+            None,
+        ))),
+    );
+    n.at("2026-12-18T17:00:00Z");
+    let done = n.note(
+        "migração revista #notas",
+        Some(Ok(reply(
+            &[item("fact", "A migração foi revista", &["notas"])],
+            &[("concludes", 0, "k1")],
+            None,
+        ))),
+    );
+    n.at("2026-12-18T17:06:00Z");
+    (n, task, done)
+}

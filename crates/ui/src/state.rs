@@ -7,14 +7,14 @@ use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
 use ibid_core::mentions::{MentionSource, Offers};
 use ibid_core::usecases::NameError;
-use ibid_core::usecases::SidebarRow;
+use ibid_core::usecases::{PurgePreview, SidebarRow};
 use rune::{AppHandle, TextEdit};
 
 use crate::attach::{Attached, Refused};
 use crate::compose::{AppBackend, DataDir, Env, OpenError, db_path, open};
 use crate::compose_text::Trigger;
 use crate::i18n::{Lang, lang_from_env};
-use crate::worker::{Job, Seq, Worker};
+use crate::worker::{Job, JobError, Seq, Worker};
 
 pub enum Screen {
     /// O banco não abriu: tela inteira, sem barra lateral.
@@ -90,9 +90,40 @@ pub struct Chat {
     pub thumbs: HashMap<String, Option<rune::Pixels>>,
     /// Mensagens com imagem organizadas nesta sessão por um modelo que não lê imagens.
     pub images_not_read: HashSet<MessageId>,
+    /// Os pedidos feitos de um cartão (responder, descartar, desfazer, refazer, apagar), pelo
+    /// número: um por mensagem de cada vez, e o erro de cada um aparece sob o cartão dele.
+    pub acting: HashMap<Seq, MessageId>,
+    /// O último pedido de cada cartão que não deu, e por quê.
+    pub card_errors: HashMap<MessageId, JobError>,
+    /// A resposta em texto do cartão de pergunta: fica até ser guardada, mesmo com o campo
+    /// fechado (Esc), para nada do que se escreveu se perder.
+    pub answering: Option<Answering>,
+    /// O menu "mais" aberto, de qual mensagem.
+    pub menu: Option<MessageId>,
+    /// O diálogo de apagar para sempre, aberto.
+    pub purge: Option<PurgeDialog>,
     /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
     /// não a cada tecla do campo.
     pub stream_rev: u64,
+}
+
+/// A resposta em texto de uma pergunta.
+#[derive(Debug, Clone)]
+pub struct Answering {
+    pub id: MessageId,
+    pub field: TextEdit,
+    /// O campo está à mostra, no lugar das opções.
+    pub open: bool,
+}
+
+/// O diálogo de apagar uma mensagem para sempre (board 07).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PurgeDialog {
+    pub id: MessageId,
+    /// O que sai junto e o que volta a valer; `None` enquanto o trabalhador lê.
+    pub preview: Option<PurgePreview>,
+    /// O último pedido (ler ou apagar) não deu, e por quê; a mensagem continua.
+    pub error: Option<JobError>,
 }
 
 /// A lista aberta: para qual `#` ou `@`, o que ela oferece e qual opção está escolhida.
@@ -161,6 +192,11 @@ impl Default for Chat {
             choosing: false,
             thumbs: HashMap::new(),
             images_not_read: HashSet::new(),
+            acting: HashMap::new(),
+            card_errors: HashMap::new(),
+            answering: None,
+            menu: None,
+            purge: None,
             stream_rev: 0,
         }
     }

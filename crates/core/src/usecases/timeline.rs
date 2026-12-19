@@ -89,11 +89,12 @@ pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePr
     let retractions = store.retractions().await?;
     let ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
     let own_ids: HashSet<ClaimId> = ids.iter().copied().collect();
-    // O que o cartão mostra: sem os itens retratados.
+    // O que o cartão mostra: sem os itens retratados (uma retratação desfeita não conta).
+    let active = crate::state::active_retractions(&retractions);
     let shown = ids
         .iter()
         .filter(|c| {
-            !retractions
+            !active
                 .iter()
                 .any(|r| r.target == RetractionTarget::Claim(**c))
         })

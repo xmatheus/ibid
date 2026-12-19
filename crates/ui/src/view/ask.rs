@@ -1,0 +1,489 @@
+//! O cartão de pergunta (boards 01, 07 e 08): a pergunta do modelo, uma opção por botão,
+//! "Responder com texto" (um campo no lugar das opções) e "Descartar"; depois de responder, a
+//! resposta citada acima do estado da organização.
+
+use ibid_core::card::Card;
+use ibid_core::ids::{MessageId, QuestionId};
+use ibid_core::model::Question;
+use rune::{El, Key, KeyEvent, TextEdit, Tx, auto_grow, col, row, text, text_input};
+
+use super::message::{act, with_chat};
+use super::parts::{Tag, button_sm, button_sm_disabled, kbd, link, tag};
+use super::result::error_parts;
+use crate::i18n::T;
+use crate::state::{Answering, Chat, Screen, State};
+use crate::theme::{Theme, radius, size, space, type_};
+use crate::worker::{Job, JobError};
+
+/// O campo de resposta cresce até 4 linhas e depois rola (board 08).
+const ANSWER_LINES: usize = 4;
+
+/// `.ask`: a caixa com a etiqueta "Pergunta" e o texto da pergunta.
+fn boxed(t: &Theme, tr: &T, id: MessageId, q: &Question) -> El {
+    let k = |part: &str| format!("{part}-{}", id.0);
+    col()
+        .key(k("ask"))
+        .mt(space::S8)
+        .border(size::STROKE, t.border_hover)
+        .radius(radius::LG)
+        .padding(space::S16)
+        .child(row().mb(space::S4).child(tag(
+            t,
+            Tag::Neutral,
+            &k("ask-tag"),
+            tr.question_tag().into(),
+        )))
+        .child(
+            text(q.text.clone())
+                .key(k("question"))
+                .font(type_::SMALL)
+                .color(t.text)
+                .wrap()
+                .mb(space::S8),
+        )
+}
+
+/// A pergunta aberta: as opções, "Responder com texto" e "Descartar"; ou, aberto, o campo da
+/// resposta com "Responder" e a dica de teclas. Embaixo, o erro do último pedido, se houver.
+pub(crate) fn question(
+    chat: &Chat,
+    card: &Card,
+    q: &Question,
+    err: Option<&JobError>,
+    t: &Theme,
+    tr: &T,
+) -> El {
+    let id = card.message.id;
+    let k = |part: &str| format!("{part}-{}", id.0);
+    let mut b = boxed(t, tr, id, q);
+    let qid = q.id;
+    match chat.answering.as_ref().filter(|a| a.id == id && a.open) {
+        Some(a) => {
+            b = b.child(reply(chat, a, qid, t, tr)).child(hint(t, tr, id));
+        }
+        None => {
+            let options = q.options.iter().enumerate().map(|(i, o)| {
+                let answer = o.clone();
+                button_sm(t, &format!("{}-{i}", k("option")), o).on_press(move |s: &mut State| {
+                    act(s, id, Job::Answer(qid, answer.clone()));
+                })
+            });
+            b = b.child(
+                row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(space::S8)
+                    .children(options)
+                    .child(
+                        link(t, &k("answer-text"), tr.answer_in_text().into())
+                            .ml(space::S8)
+                            .on_press(move |s: &mut State, tx: &mut Tx| open(s, tx, id)),
+                    )
+                    .child(
+                        link(t, &k("dismiss"), tr.dismiss().into())
+                            .ml(space::S8)
+                            .on_press(move |s: &mut State| {
+                                act(s, id, Job::Dismiss(qid));
+                            }),
+                    ),
+            );
+        }
+    }
+    if let Some(e) = err {
+        b = b.child(
+            row()
+                .mt(space::S8)
+                .gap(space::S8)
+                .items_center()
+                .flex_wrap()
+                .children(error_parts(chat, card, e, t, tr)),
+        );
+    }
+    b
+}
+
+/// Respondida: a pergunta, a resposta citada e, abaixo, `status`, o estado da organização
+/// (board 08). Sem resposta, só `status`.
+pub(crate) fn answered(chat: &Chat, card: &Card, status: El, t: &Theme, tr: &T) -> El {
+    let Some((q, said)) = card.answered.last() else {
+        return status;
+    };
+    let id = card.message.id;
+    let k = |part: &str| format!("{part}-{}", id.0);
+    let mut b = boxed(t, tr, id, q)
+        .child(
+            row()
+                .flex_wrap()
+                .gap(space::S4)
+                .child(
+                    text(tr.you_answered_label())
+                        .key(k("said-label"))
+                        .font(type_::SMALL)
+                        .color(t.text_muted),
+                )
+                .child(
+                    text(tr.said(said))
+                        .key(k("said"))
+                        .font(type_::SMALL)
+                        .color(t.text)
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                ),
+        )
+        .child(status);
+    // O erro de um pedido deste cartão (tentar de novo, por exemplo) fica dentro da caixa.
+    if let Some(e) = chat.card_errors.get(&id) {
+        b = b.child(
+            row()
+                .mt(space::S8)
+                .gap(space::S8)
+                .items_center()
+                .flex_wrap()
+                .children(error_parts(chat, card, e, t, tr)),
+        );
+    }
+    b
+}
+
+/// `.ask .reply`: o campo de uma linha que cresce até 4 e "Responder ↵" com borda.
+fn reply(chat: &Chat, a: &Answering, qid: QuestionId, t: &Theme, tr: &T) -> El {
+    let id = a.id;
+    let k = |part: &str| format!("{part}-{}", id.0);
+    let field = text_input(&a.field, type_::BODY)
+        .key(k("answer-field"))
+        .label(tr.answer_placeholder())
+        .placeholder(tr.answer_placeholder(), t.text_placeholder)
+        .color(t.text)
+        .w_full()
+        .on_edit_opt(move |s: &mut State| match &mut s.screen {
+            Screen::Chat(c) => c
+                .answering
+                .as_mut()
+                .filter(|a| a.id == id)
+                .map(|a| &mut a.field),
+            Screen::Fatal(_) => None,
+        })
+        .on_input_change(|s: &mut State, _: &mut Tx| {
+            with_chat(s, |_| ());
+        })
+        .on_input_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+            if ev.key != Key::Escape || ev.mods.shift || ev.mods.ctrl || ev.mods.alt {
+                return false;
+            }
+            with_chat(s, |c| {
+                if let Some(a) = c.answering.as_mut().filter(|a| a.id == id) {
+                    a.open = false;
+                }
+            });
+            tx.focus_when_shown(format!("answer-text-{}", id.0), true);
+            true
+        })
+        .on_submit(move |s: &mut State, _: &mut Tx| send(s, id, qid));
+    let edge = if a.field.focused { t.focus } else { t.border };
+    let field_box = col()
+        .key(k("answer-box"))
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(size::CONTROL)
+        .border(size::STROKE, edge)
+        .hover_border(if a.field.focused {
+            t.focus
+        } else {
+            t.border_hover
+        })
+        .radius(radius::MD)
+        .fill(t.surface)
+        .px(space::S8)
+        .py(space::S4 - size::STROKE)
+        .child(auto_grow(field, 1, ANSWER_LINES));
+    let busy = chat.acting.values().any(|m| *m == id);
+    let send_button = if a.field.text.trim().is_empty() || busy {
+        button_sm_disabled(t, &k("answer-send"), tr.answer_send())
+    } else {
+        button_sm(t, &k("answer-send"), tr.answer_send())
+            .on_press(move |s: &mut State| send(s, id, qid))
+    }
+    .gap(space::S8)
+    .child(kbd(t, tr.enter()))
+    .mb(space::S4);
+    row()
+        .items_end()
+        .gap(space::S8)
+        .child(field_box)
+        .child(send_button)
+}
+
+/// `.ask .hint`: as teclas de nova linha e de voltar às opções.
+fn hint(t: &Theme, tr: &T, id: MessageId) -> El {
+    let hint_text = |s: &'static str| text(s).font(type_::HINT).color(t.text_muted);
+    row()
+        .mt(space::S8)
+        .items_center()
+        .gap(space::S8)
+        .clip_x()
+        .child(kbd(t, tr.shift_enter()))
+        .child(hint_text(tr.hint_newline()))
+        .child(kbd(t, tr.esc()))
+        .child(hint_text(tr.hint_back_to_options()).key(format!("answer-hint-{}", id.0)))
+}
+
+/// "Responder com texto": o campo abre no lugar das opções, com o que já se tinha escrito.
+fn open(s: &mut State, tx: &mut Tx, id: MessageId) {
+    with_chat(s, |c| match c.answering.as_mut().filter(|a| a.id == id) {
+        Some(a) => a.open = true,
+        None => {
+            c.answering = Some(Answering {
+                id,
+                field: TextEdit::new(""),
+                open: true,
+            })
+        }
+    });
+    tx.focus_when_shown(format!("answer-field-{}", id.0), false);
+}
+
+/// Enter ou "Responder": a resposta vai para o trabalhador; o campo fica até ela ser guardada.
+fn send(s: &mut State, id: MessageId, qid: QuestionId) {
+    let answer = match &s.screen {
+        Screen::Chat(c) => c
+            .answering
+            .as_ref()
+            .filter(|a| a.id == id)
+            .map(|a| a.field.text.trim().to_owned()),
+        Screen::Fatal(_) => None,
+    };
+    if let Some(answer) = answer.filter(|a| !a.is_empty()) {
+        act(s, id, Job::Answer(qid, answer));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ibid_core::model::{MessageState, StructureFailure};
+    use rune::{Key, Mods};
+
+    use crate::sample::{Item, asking, item, reply};
+    use crate::state::Screen;
+    use crate::testing::{
+        CTRL, Reply, chat_of, click, el, key, press, settle, tab_to, text_of, typ, with_model,
+    };
+    use crate::worker::{Event, Job, JobError, Worker};
+
+    fn state_of(
+        rt: &rune::Runtime<crate::state::State>,
+        id: ibid_core::ids::MessageId,
+    ) -> MessageState {
+        chat_of(rt)
+            .cards
+            .iter()
+            .find(|c| c.message.id == id)
+            .unwrap()
+            .state
+    }
+
+    fn decision_in_api() -> Reply {
+        Reply::Ok(reply(
+            &[Item {
+                pending: true,
+                ..item("decision", "Autenticação via OAuth device flow", &["api"])
+            }],
+            &[],
+            None,
+        ))
+    }
+
+    #[test]
+    fn the_question_card_shows_the_question_each_option_the_text_link_and_dismiss() {
+        let (notes, id) = asking();
+        let rt = crate::testing::chat_rt(notes.chat());
+        assert!(text_of(&rt, &key("question", id)).ends_with("Em notas ela continua?"));
+        assert_eq!(
+            text_of(&rt, &format!("{}-0", key("option", id))),
+            "Muda só em api"
+        );
+        assert_eq!(
+            text_of(&rt, &format!("{}-1", key("option", id))),
+            "Muda nos dois"
+        );
+        assert_eq!(text_of(&rt, &key("answer-text", id)), "Responder com texto");
+        assert_eq!(text_of(&rt, &key("dismiss", id)), "Descartar");
+        assert!(!el(&rt, &format!("{}-0", key("option", id))).disabled);
+    }
+
+    #[test]
+    fn picking_an_option_calls_the_model_again_and_the_card_becomes_the_you_answered_line() {
+        let (notes, id) = asking();
+        let (mut rt, model) = with_model(&notes);
+        click(&mut rt, &format!("{}-0", key("option", id)));
+        settle(&mut rt, "a resposta guardada", |rt| {
+            state_of(rt, id) == MessageState::Waiting
+        });
+        assert!(text_of(&rt, &key("said", id)).contains("\"Muda só em api\""));
+        model.send(decision_in_api()).unwrap();
+        settle(&mut rt, "organizada", |rt| {
+            state_of(rt, id) == MessageState::Structured
+        });
+        assert_eq!(
+            text_of(&rt, &key("summary", id)),
+            "Guardada como decisão em api · você respondeu \"Muda só em api\""
+        );
+        assert!(rt.find(&key("ask", id)).is_none());
+    }
+
+    #[test]
+    fn the_text_answer_opens_by_keyboard_takes_two_lines_escape_goes_back_and_enter_answers() {
+        let (notes, id) = asking();
+        let (mut rt, model) = with_model(&notes);
+        tab_to(&mut rt, &key("answer-text", id));
+        press(&mut rt, Key::Enter, Mods::default());
+        let field = key("answer-field", id);
+        assert!(el(&rt, &field).focused, "o campo abre em foco");
+        assert!(
+            rt.find(&format!("{}-0", key("option", id))).is_none(),
+            "no lugar das opções"
+        );
+        assert!(text_of(&rt, &key("answer-hint", id)).contains("volta às opções"));
+        assert!(
+            el(&rt, &key("answer-send", id)).disabled,
+            "vazio, Responder espera"
+        );
+        typ(&mut rt, "só até o Rafael terminar");
+        press(&mut rt, Key::Escape, Mods::default());
+        assert!(rt.find(&field).is_none(), "Esc volta às opções");
+        assert!(
+            el(&rt, &key("answer-text", id)).focused,
+            "o foco volta ao link"
+        );
+        press(&mut rt, Key::Enter, Mods::default());
+        assert!(el(&rt, &field).focused);
+        press(&mut rt, Key::End, Mods::default());
+        press(
+            &mut rt,
+            Key::Enter,
+            Mods {
+                shift: true,
+                ..Mods::NONE
+            },
+        );
+        typ(&mut rt, "depois muda nos dois");
+        let typed = "só até o Rafael terminar\ndepois muda nos dois";
+        assert_eq!(
+            chat_of(&rt).answering.as_ref().unwrap().field.text,
+            typed,
+            "o rascunho ficou"
+        );
+        let one_line = el(&rt, &field).rect[3];
+        assert!(one_line > 32.0, "duas linhas: {one_line}");
+        // Ctrl Z dentro da resposta é da resposta, não do cartão.
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert_ne!(chat_of(&rt).answering.as_ref().unwrap().field.text, typed);
+        press(
+            &mut rt,
+            Key::Command('z'),
+            Mods {
+                shift: true,
+                ..CTRL
+            },
+        );
+        assert_eq!(chat_of(&rt).answering.as_ref().unwrap().field.text, typed);
+        assert!(!chat_of(&rt).cards.iter().any(|c| c.undone));
+        press(&mut rt, Key::Enter, Mods::default());
+        settle(&mut rt, "a resposta guardada", |rt| {
+            state_of(rt, id) == MessageState::Waiting
+        });
+        assert!(chat_of(&rt).answering.is_none(), "guardada, o campo fecha");
+        assert!(text_of(&rt, &key("said", id)).contains(typed));
+        model.send(decision_in_api()).unwrap();
+        settle(&mut rt, "organizada", |rt| {
+            state_of(rt, id) == MessageState::Structured
+        });
+        assert!(
+            text_of(&rt, &key("summary", id))
+                .ends_with("você respondeu \"só até o Rafael terminar…\""),
+            "{}",
+            text_of(&rt, &key("summary", id))
+        );
+    }
+
+    #[test]
+    fn an_answer_whose_organizing_fails_is_kept_and_offers_try_again() {
+        let (notes, id) = asking();
+        let (mut rt, model) = with_model(&notes);
+        click(&mut rt, &format!("{}-1", key("option", id)));
+        settle(&mut rt, "a resposta guardada", |rt| {
+            state_of(rt, id) == MessageState::Waiting
+        });
+        model
+            .send(Reply::Err(ibid_core::ports::StructurerError::Unavailable))
+            .unwrap();
+        settle(&mut rt, "não organizada", |rt| {
+            matches!(state_of(rt, id), MessageState::Unstructured(_))
+        });
+        assert_eq!(
+            state_of(&rt, id),
+            MessageState::Unstructured(StructureFailure::ProviderUnavailable)
+        );
+        assert!(text_of(&rt, &key("said", id)).contains("\"Muda nos dois\""));
+        assert_eq!(text_of(&rt, &key("failed", id)), "Não organizada");
+        assert!(rt.find(&key("retry", id)).is_some());
+    }
+
+    #[test]
+    fn dismiss_closes_the_question_and_keeps_the_note() {
+        let (notes, id) = asking();
+        let (mut rt, _model) = with_model(&notes);
+        click(&mut rt, &key("dismiss", id));
+        settle(&mut rt, "descartada", |rt| {
+            state_of(rt, id) == MessageState::Structured
+        });
+        assert!(rt.find(&key("ask", id)).is_none());
+        assert!(rt.find(&key("msg", id)).is_some());
+    }
+
+    #[test]
+    fn an_answer_that_is_not_stored_stays_in_the_field_with_the_reason() {
+        let (notes, id) = asking();
+        let (worker, inbox) = Worker::idle();
+        let mut rt = crate::testing::rt(crate::state::State {
+            worker: Some(worker),
+            ..crate::testing::state(Screen::Chat(Box::new(notes.chat())))
+        });
+        click(&mut rt, &key("answer-text", id));
+        typ(&mut rt, "muda só em api, por enquanto");
+        press(&mut rt, Key::Enter, Mods::default());
+        let (seq, job) = inbox.try_recv().expect("o pedido");
+        assert!(matches!(job, Job::Answer(_, ref t) if t == "muda só em api, por enquanto"));
+        press(&mut rt, Key::Enter, Mods::default());
+        assert!(inbox.try_recv().is_err(), "um pedido por vez");
+        rt.update(move |s, tx| {
+            crate::events::apply(
+                s,
+                tx,
+                Event::Failed(
+                    Some(seq),
+                    JobError::Store(ibid_core::ports::StoreError::NotFound),
+                ),
+            )
+        });
+        rt.frame(0.016);
+        assert_eq!(
+            chat_of(&rt).answering.as_ref().unwrap().field.text,
+            "muda só em api, por enquanto"
+        );
+        assert_eq!(
+            text_of(&rt, &key("card-error", id)),
+            "Resposta não guardada"
+        );
+        assert!(text_of(&rt, &key("card-error-why", id)).contains("A resposta continua no campo"));
+        assert_eq!(
+            chat_of(&rt).send_error,
+            None,
+            "o erro é do cartão, não do campo de baixo"
+        );
+        press(&mut rt, Key::Enter, Mods::default());
+        assert!(
+            matches!(inbox.try_recv(), Ok((_, Job::Answer(..)))),
+            "Enter tenta de novo"
+        );
+    }
+}

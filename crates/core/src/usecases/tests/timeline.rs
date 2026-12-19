@@ -67,6 +67,11 @@ fn purging_the_replacing_message_brings_the_old_decision_back() {
     assert_eq!(back, ["Banco: Postgres"]);
     let p = block_on(purge_preview(&store, a)).unwrap();
     assert_eq!((p.items, p.comes_back.len()), (1, 0));
+    // Desfeita e refeita: o item volta a contar.
+    block_on(undo_message(&store, &clock, b)).unwrap();
+    block_on(crate::usecases::redo_message(&store, &clock, b)).unwrap();
+    let p = block_on(purge_preview(&store, b)).unwrap();
+    assert_eq!((p.items, p.comes_back.len()), (1, 1));
 }
 
 #[test]

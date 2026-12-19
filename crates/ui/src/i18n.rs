@@ -62,6 +62,16 @@ fn kind_the(lang: Lang, k: ClaimKind) -> String {
     }
 }
 
+/// O tipo em minúsculas, com o demonstrativo: "esta tarefa", "este fato" / "this task".
+fn kind_this(lang: Lang, k: ClaimKind) -> String {
+    let lower = kind_name(lang, k).to_lowercase();
+    match (lang, k) {
+        (Lang::Pt, ClaimKind::Fact) => format!("este {lower}"),
+        (Lang::Pt, _) => format!("esta {lower}"),
+        (Lang::En, _) => format!("this {lower}"),
+    }
+}
+
 /// O tipo em minúsculas, com artigo indefinido: "uma tarefa", "um fato" / "a task", "an idea".
 fn kind_a(lang: Lang, k: ClaimKind) -> String {
     let lower = kind_name(lang, k).to_lowercase();
@@ -350,6 +360,140 @@ impl T {
         }
     }
 
+    /// "Desfeita às 14h06" / "Undone at 14:06".
+    pub fn undone_at(&self, t: NaiveTime) -> String {
+        match self.0 {
+            Lang::Pt => format!("Desfeita às {}", self.time(t)),
+            Lang::En => format!("Undone at {}", self.time(t)),
+        }
+    }
+
+    /// O que voltou a valer depois de desfazer: "\"Banco: Postgres\" voltou a valer".
+    pub fn holds_again(&self, texts: &[&str]) -> String {
+        let quoted = self.quoted_list(texts);
+        match (self.0, texts.len()) {
+            (Lang::Pt, 1) => format!("{quoted} voltou a valer"),
+            (Lang::Pt, _) => format!("{quoted} voltaram a valer"),
+            (Lang::En, 1) => format!("{quoted} holds again"),
+            (Lang::En, _) => format!("{quoted} hold again"),
+        }
+    }
+
+    /// `"a", "b" e "c"` / `"a", "b" and "c"`.
+    fn quoted_list(&self, texts: &[&str]) -> String {
+        let and = match self.0 {
+            Lang::Pt => " e ",
+            Lang::En => " and ",
+        };
+        let q: Vec<String> = texts.iter().map(|t| format!("\"{t}\"")).collect();
+        match q.split_last() {
+            Some((last, [])) => last.clone(),
+            Some((last, rest)) => format!("{}{and}{last}", rest.join(", ")),
+            None => String::new(),
+        }
+    }
+
+    /// Por que não deu para desfazer: outra nota já trocou ou concluiu um item desta.
+    pub fn undo_blocked(&self, k: ClaimKind, concluded: bool) -> String {
+        let this = kind_this(self.0, k);
+        match (self.0, concluded) {
+            (Lang::Pt, true) => format!("outra nota já concluiu {this}"),
+            (Lang::Pt, false) => format!("outra nota já substituiu {this}"),
+            (Lang::En, true) => format!("another note already completed {this}"),
+            (Lang::En, false) => format!("another note already replaced {this}"),
+        }
+    }
+
+    /// " · você respondeu \"muda só em api\"", a resposta cortada depois de 24 letras.
+    pub fn you_answered(&self, answer: &str) -> String {
+        const MAX: usize = 24;
+        let one_line = answer.split_whitespace().collect::<Vec<_>>().join(" ");
+        let short = if one_line.chars().count() > MAX {
+            // Corta numa palavra inteira: a que passa das 24 letras sai.
+            let cut: String = one_line.chars().take(MAX + 1).collect();
+            let cut = cut
+                .rsplit_once(' ')
+                .map_or(cut.as_str(), |(a, _)| a)
+                .to_owned();
+            format!("{cut}…")
+        } else {
+            one_line
+        };
+        match self.0 {
+            Lang::Pt => format!(" · você respondeu \"{short}\""),
+            Lang::En => format!(" · you answered \"{short}\""),
+        }
+    }
+
+    /// A resposta inteira, citada no cartão de pergunta: "\"só até o Rafael…\"".
+    pub fn said(&self, answer: &str) -> String {
+        format!("\"{answer}\"")
+    }
+
+    /// O diálogo de apagar: o que sai do banco, o que volta a valer e que não dá para desfazer.
+    pub fn purge_body(&self, items: usize, images: usize, back: &[(ClaimKind, String)]) -> String {
+        let pt = self.0 == Lang::Pt;
+        let mut parts = vec![if pt { "A mensagem" } else { "The message" }.to_owned()];
+        match (pt, images) {
+            (_, 0) => {}
+            (true, 1) => parts.push("a imagem anexada".into()),
+            (true, n) => parts.push(format!("as {n} imagens anexadas")),
+            (false, 1) => parts.push("the attached image".into()),
+            (false, n) => parts.push(format!("the {n} attached images")),
+        }
+        match (pt, items) {
+            (_, 0) => {}
+            (true, 1) => parts.push("o item que veio dela".into()),
+            (true, n) => parts.push(format!("os {n} itens que vieram dela")),
+            (false, 1) => parts.push("the item that came from it".into()),
+            (false, n) => parts.push(format!("the {n} items that came from it")),
+        }
+        let and = if pt { " e " } else { " and " };
+        let what = match parts.split_last() {
+            Some((last, [])) => last.clone(),
+            Some((last, rest)) => format!("{}{and}{last}", rest.join(", ")),
+            None => String::new(),
+        };
+        let leaves = match (pt, parts.len()) {
+            (true, 1) => "sai do banco.",
+            (true, _) => "saem do banco.",
+            (false, 1) => "leaves the database.",
+            (false, _) => "leave the database.",
+        };
+        let mut out = format!("{what} {leaves}");
+        match back {
+            [] => {}
+            [(k, text)] => {
+                let mut kind = kind_the(self.0, *k);
+                kind[..1].make_ascii_uppercase();
+                out.push_str(&if pt {
+                    format!(" {kind} anterior, \"{text}\", volta a valer.")
+                } else {
+                    format!(
+                        " {} previous {}, \"{text}\", holds again.",
+                        &kind[..3],
+                        &kind[4..]
+                    )
+                });
+            }
+            many => {
+                let texts: Vec<&str> = many.iter().map(|(_, t)| t.as_str()).collect();
+                let list = self.quoted_list(&texts);
+                out.push_str(&if pt {
+                    format!(" Voltam a valer: {list}.")
+                } else {
+                    format!(" Holding again: {list}.")
+                });
+            }
+        }
+        out.push_str(if pt {
+            " Não dá para desfazer."
+        } else {
+            " This cannot be undone."
+        });
+        out
+    }
+
     pub fn create_project(&self, name: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Criar o projeto \"{name}\""),
@@ -566,6 +710,28 @@ strings! {
     open_result: "abrir", "open";
     open_new: "ver a nova", "see the new one";
     undone: "Desfeita", "Undone";
+    dismiss: "Descartar", "Dismiss";
+    answer_placeholder: "Escreva a resposta", "Write the answer";
+    answer_send: "Responder", "Answer";
+    esc: "Esc", "Esc";
+    hint_back_to_options: "volta às opções", "back to the options";
+    you_answered_label: "Você respondeu:", "You answered:";
+    undo: "Desfazer", "Undo";
+    redo: "Refazer", "Redo";
+    ctrl_z: "Ctrl Z", "Ctrl Z";
+    undo_not_done: "Não desfeita", "Not undone";
+    see_note: "Ver a nota", "See the note";
+    answer_not_saved: "Resposta não guardada", "Answer not saved";
+    answer_no_answer: "o arquivo de notas não respondeu. A resposta continua no campo; Enter tenta de novo.", "the notes file did not respond. The answer stays in the field; Enter tries again.";
+    nothing_to_undo: "não há o que desfazer", "there is nothing to undo";
+    more_actions: "Mais ações", "More actions";
+    purge_menu: "Apagar para sempre…", "Delete for good…";
+    purge_title: "Apagar esta mensagem para sempre?", "Delete this message for good?";
+    purge_reading: "Contando o que sai junto com a mensagem.", "Counting what leaves with the message.";
+    cancel: "Cancelar", "Cancel";
+    purge_confirm: "Apagar para sempre", "Delete for good";
+    not_purged: "Não apagada", "Not deleted";
+    purge_no_answer: "o arquivo de notas não respondeu. A mensagem continua.", "the notes file did not respond. The message stays.";
     saved_no_items: "Guardada sem itens", "Saved with no items";
     jump_latest: "Ir para a última", "Jump to the latest";
     meta_sep: " · ", " · ";
@@ -586,6 +752,8 @@ mod tests {
         "at",
         "shift_enter",
         "enter",
+        "esc",
+        "ctrl_z",
         "example_person",
         "example_project",
         "meta_sep",

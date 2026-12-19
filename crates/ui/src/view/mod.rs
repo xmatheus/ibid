@@ -1,7 +1,9 @@
 //! A janela: escolhe a tela e monta o chat (barra lateral, fluxo e campo de escrever).
 
+pub(crate) mod ask;
 pub(crate) mod attach;
 pub(crate) mod composer;
+pub(crate) mod dialog;
 pub mod empty;
 pub mod fatal;
 pub(crate) mod message;
@@ -34,6 +36,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     chat.provider.clone(),
                     chat.now,
                     chat.tz,
+                    // A resposta em texto fica no fluxo: cada tecla e o cursor dela o redesenham.
+                    chat.answering.as_ref().map(|a| {
+                        (
+                            a.field.text.clone(),
+                            a.field.anchor,
+                            a.field.focus,
+                            a.field.focused,
+                        )
+                    }),
                 ),
                 || {
                     let inner = if chat.cards.is_empty() {
@@ -62,7 +73,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .child(main)
         }
     };
-    col().w_full().h_full().fill(t.surface).child(screen)
+    let mut root = col().w_full().h_full().fill(t.surface).child(screen);
+    if let Screen::Chat(chat) = &s.screen
+        && let Some(d) = &chat.purge
+    {
+        root = root.children(dialog::layers(chat, d, &t, &tr));
+    }
+    root
 }
 
 #[cfg(test)]

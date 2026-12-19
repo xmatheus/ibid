@@ -99,6 +99,16 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         Event::Changed(card) => upsert(c, card),
         Event::Removed(id) => {
             c.cards.retain(|k| k.message.id != id);
+            // Nada dela fica na memória: contagens, erros, campo de resposta, menu e diálogo.
+            c.took.remove(&id);
+            c.expanded.remove(&id);
+            c.full_text.remove(&id);
+            c.all_items.remove(&id);
+            c.images_not_read.remove(&id);
+            c.card_errors.remove(&id);
+            c.answering.take_if(|a| a.id == id);
+            c.menu.take_if(|m| *m == id);
+            c.purge.take_if(|p| p.id == id);
             // As miniaturas que só ela usava saem junto.
             let used: std::collections::HashSet<&str> = c
                 .cards
@@ -109,6 +119,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.thumbs.retain(|sha, _| used.contains(sha.as_str()));
             c.started.remove(&id);
             c.stream_rev = c.stream_rev.wrapping_add(1);
+        }
+        Event::Preview(id, p) => {
+            if let Some(d) = c.purge.as_mut().filter(|d| d.id == id) {
+                d.preview = Some(p);
+                d.error = None;
+            }
         }
         Event::Older(_) => {}
         Event::Sidebar(inbox, rows) => {
@@ -125,7 +141,15 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.provider = p;
             c.stream_rev = c.stream_rev.wrapping_add(1);
         }
-        Event::Done(_) => c.send_error = None,
+        Event::Done(seq) => match c.acting.remove(&seq) {
+            // Um pedido de cartão: o erro dele sai; a resposta guardada fecha o campo.
+            Some(id) => {
+                c.card_errors.remove(&id);
+                c.answering.take_if(|a| a.id == id);
+                c.stream_rev = c.stream_rev.wrapping_add(1);
+            }
+            None => c.send_error = None,
+        },
         Event::Failed(seq, e) => failed(c, seq, e),
     }
 }
@@ -139,8 +163,19 @@ fn upsert(c: &mut Chat, card: Card) {
     c.stream_rev = c.stream_rev.wrapping_add(1);
 }
 
-/// Só o pedido que falhou muda: a nota dele volta ao campo, inteira e com as marcações.
+/// Só o pedido que falhou muda: a nota dele volta ao campo, inteira e com as marcações; o de um
+/// cartão diz por quê sob ele (ou no diálogo de apagar) e deixa o cartão como estava.
 fn failed(c: &mut Chat, seq: Option<Seq>, e: JobError) {
+    if let Some(id) = seq.and_then(|seq| c.acting.remove(&seq)) {
+        match c.purge.as_mut().filter(|d| d.id == id) {
+            Some(d) => d.error = Some(e),
+            None => {
+                c.card_errors.insert(id, e);
+            }
+        }
+        c.stream_rev = c.stream_rev.wrapping_add(1);
+        return;
+    }
     if let Some(at) = seq.and_then(|seq| c.sending.iter().position(|(s, ..)| *s == seq)) {
         let (_, note, images) = c.sending.remove(at);
         // Guardada (só não mostrada): nada volta, nem as imagens.

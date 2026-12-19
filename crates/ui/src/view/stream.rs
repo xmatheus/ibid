@@ -17,7 +17,8 @@ use crate::worker::Job;
 const NEAR_TOP: f32 = 240.0;
 
 pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
-    // Só a mais nova organizada abre o cartão; as outras abrem com um clique.
+    // Só a mais nova organizada abre o cartão (a respondida fica na linha que diz a resposta,
+    // board 07); as outras abrem com um clique.
     let newest = chat
         .cards
         .iter()
@@ -33,7 +34,8 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
             rows.push(divider(t, tr, day, today));
             last_day = Some(day);
         }
-        let open = Some(card.message.id) == newest || chat.expanded.contains(&card.message.id);
+        let open = (Some(card.message.id) == newest && card.answered.is_empty())
+            || chat.expanded.contains(&card.message.id);
         rows.push(message::view(chat, card, open, t, tr));
     }
     let list = col()
@@ -332,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn a_newest_organized_message_with_no_items_shows_the_compact_line_not_an_empty_card() {
+    fn a_message_with_no_items_shows_the_compact_line_and_the_newest_undone_one_its_dimmed_card() {
         let notes = Notes::new();
         notes.project("notas");
         let empty = notes.note("bom dia, nada a guardar", Some(Ok(reply(&[], &[], None))));
@@ -346,12 +348,29 @@ mod tests {
         );
         notes.undo(undone);
         let rt = chat_rt(notes.chat());
-        for id in [empty, undone] {
-            assert!(rt.find(&key("result", id)).is_none(), "sem cartão vazio");
-            assert!(rt.find(&key("open", id)).is_none(), "nada para abrir");
-        }
+        assert!(rt.find(&key("result", empty)).is_none(), "sem cartão vazio");
+        assert!(rt.find(&key("open", empty)).is_none(), "nada para abrir");
         assert_eq!(text_of(&rt, &key("summary", empty)), "Guardada sem itens");
-        assert_eq!(text_of(&rt, &key("summary", undone)), "Desfeita");
+        // Board 07: a desfeita abre apagada, com "Refazer".
+        assert!(rt.find(&key("result", undone)).is_some());
+        assert_eq!(text_of(&rt, &key("redo", undone)), "Refazer");
+        let notes2 = Notes::new();
+        let older = notes2.note(
+            "ideia: tema escuro",
+            Some(Ok(reply(&[item("idea", "Tema escuro", &[])], &[], None))),
+        );
+        notes2.undo(older);
+        notes2.note(
+            "bom dia",
+            Some(Ok(reply(&[item("fact", "Bom dia", &[])], &[], None))),
+        );
+        let rt = chat_rt(notes2.chat());
+        assert_eq!(text_of(&rt, &key("summary", older)), "Desfeita");
+        assert_eq!(
+            text_of(&rt, &key("open", older)),
+            "abrir",
+            "abre para refazer"
+        );
     }
 
     #[test]
@@ -383,7 +402,8 @@ mod tests {
             crate::events::apply(s, tx, crate::worker::Event::Loaded(Box::new(fresh)));
         });
         rt.frame(0.016);
-        assert_eq!(text_of(&rt, &key("summary", id)), "Desfeita");
+        // A mais nova, desfeita: o cartão apagado com "Refazer" (board 07).
+        assert!(rt.find(&key("redo", id)).is_some());
     }
 
     #[test]
@@ -565,10 +585,10 @@ mod tests {
         let claim = |i: usize| format!("{}-{i}", key("claim", id));
         assert!(rt.find(&claim(2)).is_some());
         assert!(rt.find(&claim(3)).is_none());
-        assert_eq!(text_of(&rt, &key("more", id)), "Mostrar mais 9 itens");
-        click(&mut rt, &key("more", id));
+        assert_eq!(text_of(&rt, &key("show-more", id)), "Mostrar mais 9 itens");
+        click(&mut rt, &key("show-more", id));
         assert!(rt.find(&claim(11)).is_some());
-        assert!(rt.find(&key("more", id)).is_none());
+        assert!(rt.find(&key("show-more", id)).is_none());
     }
 
     #[test]
