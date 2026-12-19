@@ -156,6 +156,11 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
             return;
         }
+        Event::FirstRunSkipped => {
+            s.settings.first_run_looking = false;
+            s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
+            return;
+        }
         // Toda mudança que a barra lateral conta pode mudar a página aberta.
         Event::Sidebar(..) => {
             crate::screens::project::refresh(s);
@@ -480,6 +485,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         | Event::Installed(_)
         | Event::Saved(..)
         | Event::FirstRun(_)
+        | Event::FirstRunSkipped
         | Event::Found(..)
         | Event::Moved { .. }
         | Event::Repos(..)

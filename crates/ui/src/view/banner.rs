@@ -25,9 +25,11 @@ pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
 /// A faixa que o estado de quem organiza pede, se pede.
 /// `in_settings`: a tela de ajustes aberta, onde escolher o programa já está à vista; a faixa
 /// de «nenhum programa» não se repete nela.
-pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, in_settings: bool) -> Option<El> {
+/// `setup_shown`: o que resolve já está na tela (os ajustes, ou o cartão da primeira abertura):
+/// as faixas de configurar não aparecem.
+pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, setup_shown: bool) -> Option<El> {
     let which = banner(&chat.shell.health)?;
-    if in_settings && matches!(which, Banner::NotConfigured | Banner::Missing { .. }) {
+    if setup_shown && matches!(which, Banner::NotConfigured | Banner::Missing { .. }) {
         return None;
     }
     let (ic, ink) = match which {
@@ -736,10 +738,14 @@ mod tests {
         for size in [crate::app::SIZE, crate::theme::size::MIN_WINDOW] {
             let host = crate::sample::failed_read(ibid_core::ports::HostError::Unavailable, None);
             let rt = popup_sized("rever o #", host, vec![], size);
-            let note = text_of(&rt, "popup-host-note");
-            assert!(
-                note.ends_with("Veja em Ajustes › GitHub."),
-                "{size:?}: {note}"
+            // O que houve e onde resolver; o comando fica nos ajustes, não na frase.
+            assert_eq!(
+                text_of(&rt, "popup-host-note"),
+                format!(
+                    "Não foi possível ler {}: o gh está sem login. Veja em Ajustes › GitHub.",
+                    crate::sample::REPO
+                ),
+                "{size:?}"
             );
             assert!(rt.find("popup-host-cmd-0").is_none(), "{size:?}: sem bloco");
             // A parte visível da nota (o texto rola dentro dela, como antes).

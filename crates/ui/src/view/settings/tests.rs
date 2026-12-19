@@ -634,6 +634,38 @@ fn typing_while_saving_is_not_called_saved() {
     assert!(!el(&rt, "guidance-save").disabled);
 }
 
+/// Uma resposta dos ajustes que chegou enquanto as orientações eram guardadas fica de lado; se
+/// guardar não deu, os ajustes são lidos de novo, e o texto que não foi guardado fica no campo.
+#[test]
+fn a_settings_reply_dropped_during_a_failed_guidance_save_is_asked_again() {
+    let (mut rt, inbox) = scene("ajustes");
+    let _ = jobs(&inbox);
+    write_guidance(&mut rt, "\nmigração");
+    click(&mut rt, "guidance-save");
+    let (seq, _) = jobs(&inbox).pop().expect("o pedido");
+    rt.update(|s, _| crate::screens::settings::refresh(s));
+    let asked = jobs(&inbox)
+        .into_iter()
+        .find(|(_, j)| *j == Job::Settings)
+        .map(|(q, _)| q)
+        .expect("pediu os ajustes");
+    let data = rt.state.settings.data.clone().unwrap();
+    tell(&mut rt, Event::Settings(asked, Box::new(data)));
+    tell(
+        &mut rt,
+        Event::Failed(
+            Some(seq),
+            JobError::Store(ibid_core::ports::StoreError::NotFound),
+        ),
+    );
+    assert_eq!(rt.state.settings.guidance.status, GuidanceStatus::NotSaved);
+    assert!(
+        jobs(&inbox).iter().any(|(_, j)| *j == Job::Settings),
+        "lê os ajustes de novo"
+    );
+    assert!(field_text(&rt).ends_with("\nmigração"), "o texto fica");
+}
+
 /// A resposta de um pedido de ajustes mais antigo que a escolha da pessoa não desfaz a escolha;
 /// depois de guardar, os ajustes são lidos de novo.
 #[test]
@@ -755,6 +787,41 @@ fn look_again_on_the_first_run_card_asks_once_and_shows_the_ring() {
         Event::FirstRun(crate::state::FirstRun::NoneInstalled),
     );
     assert!(rt.find("first-run-again-spin").is_none());
+}
+
+/// A procura que não decide nada (o banco não respondeu, ou um programa já foi guardado) também
+/// desliga o anel, e «Procurar de novo» volta a pedir.
+#[test]
+fn look_again_that_decides_nothing_stops_the_ring() {
+    let (mut rt, inbox) = scene("primeira-abertura-nenhum");
+    click(&mut rt, "first-run-again");
+    assert!(rt.find("first-run-again-spin").is_some());
+    tell(&mut rt, Event::FirstRunSkipped);
+    assert!(rt.find("first-run-again-spin").is_none());
+    click(&mut rt, "first-run-again");
+    let asked = jobs(&inbox)
+        .iter()
+        .filter(|(_, j)| *j == Job::FirstRun)
+        .count();
+    assert_eq!(asked, 2);
+}
+
+/// Com o cartão da primeira abertura, a faixa não diz a mesma coisa: um «Abrir ajustes» só. Sem
+/// o cartão, a faixa volta.
+#[test]
+fn the_first_run_card_is_not_repeated_by_the_banner() {
+    let (mut rt, _) = scene("primeira-abertura-nenhum");
+    assert!(rt.find("first-run").is_some());
+    assert!(rt.find("banner").is_none(), "a faixa repetiria o cartão");
+    let opens = rt
+        .elements()
+        .iter()
+        .filter(|e| e.text.as_deref() == Some("Abrir ajustes"))
+        .count();
+    assert_eq!(opens, 1);
+    rt.update(|s, _| s.settings.first_run = None);
+    rt.frame(0.016);
+    assert!(rt.find("banner").is_some());
 }
 
 /// O menu de modelos na ordem dos boards: Opus, Sonnet, Haiku.

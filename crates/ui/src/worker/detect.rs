@@ -29,8 +29,10 @@ pub(super) fn first_run<D: Backend>(
 ) {
     let _ = rune::task::spawn("ibid-primeira-abertura", move || {
         let (store, clock) = (deps.store(), deps.clock());
-        // Sem resposta do banco, nada é decidido: a próxima abertura tenta de novo.
+        // Sem resposta do banco, nada é decidido: a próxima abertura tenta de novo. A janela
+        // sabe, e «Procurar de novo» para de procurar.
         if !matches!(block_on(provider(store)), Ok(None)) {
+            report(Event::FirstRunSkipped);
             return;
         }
         let claude = deps
@@ -52,6 +54,8 @@ pub(super) fn first_run<D: Backend>(
             }));
             forget.store(true, Ordering::SeqCst);
             let _ = wake.send(Poke::Organize);
+        } else {
+            report(Event::FirstRunSkipped);
         }
     });
 }

@@ -244,6 +244,9 @@ pub enum Event {
     Saved(Seq, Setting),
     /// O que a primeira abertura decidiu.
     FirstRun(FirstRun),
+    /// A primeira abertura não decidiu nada: um programa já estava guardado, ou o banco não
+    /// respondeu ou não guardou.
+    FirstRunSkipped,
     /// O que a busca do pedido achou.
     Found(Seq, Box<Found>),
     /// O item `was` foi movido; `now` é a cópia no projeto novo (o que «Desfazer» retrata).

@@ -326,8 +326,11 @@ pub fn failed(s: &mut State, seq: Seq) -> bool {
             // Sem o programa, o modelo dele também não.
             s.settings.model_after.take_if(|(q, _)| *q == seq);
             s.settings.failed = Some(what);
-            refresh(s);
         }
+    }
+    // Uma resposta dos ajustes que chegou enquanto guardava ficou de lado: lê de novo.
+    if s.settings.saving.is_empty() {
+        refresh(s);
     }
     true
 }

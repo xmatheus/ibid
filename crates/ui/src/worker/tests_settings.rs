@@ -270,8 +270,21 @@ fn the_first_run_with_a_program_already_saved_does_nothing() {
     block_on(settings::save_provider(&*store, &clock, "claude")).unwrap();
     let r = first_run(programs(false), store.clone());
     r.worker.send(Job::FirstRun).unwrap();
+    // Nada decidido, e a janela sabe: «Procurar de novo» para de procurar.
+    assert!(matches!(r.next(), Event::FirstRunSkipped));
     r.quiet(300);
     assert_eq!(block_on(settings::model(&*store)).unwrap(), None);
+}
+
+/// O banco não guardou o programa: nada decidido, e a janela sabe.
+#[test]
+fn a_first_run_the_store_does_not_save_says_nothing_was_decided() {
+    let store = store();
+    store.fail_settings(1);
+    let r = first_run(programs(true), store.clone());
+    r.worker.send(Job::FirstRun).unwrap();
+    assert!(matches!(r.next(), Event::FirstRunSkipped));
+    assert_eq!(block_on(settings::provider(&*store)).unwrap(), None);
 }
 
 /// Os eventos de `r` até `n` deles, sem os que não dizem respeito a organizar.

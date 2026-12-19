@@ -47,11 +47,14 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .h_full()
         .min_w(0.0)
         .children(narrow.then(|| sidebar::topbar(t, tr, chat)))
+        // Nos ajustes, ou com o cartão da primeira abertura no chat, a faixa de configurar
+        // repetiria o que já está na tela.
         .children(banner::view(
             chat,
             t,
             tr,
-            matches!(s.screen, Screen::Settings(_)),
+            matches!(s.screen, Screen::Settings(_))
+                || (matches!(s.screen, Screen::Chat) && s.settings.first_run.is_some()),
         ))
         .child(main)
         .child(

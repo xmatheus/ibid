@@ -253,6 +253,17 @@ pub(crate) fn commands_in(sentence: &str) -> Vec<String> {
         .collect()
 }
 
+/// As frases de `sentence` sem as que trazem um comando (entre crases): onde o comando não tem
+/// bloco de copiar, a nota diz o que houve e aponta onde ele está.
+pub(crate) fn without_commands(sentence: &str) -> String {
+    sentence
+        .split_inclusive(". ")
+        .map(str::trim)
+        .filter(|s| !s.contains('`'))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Um bloco para copiar por comando da frase, com as chaves `{prefix}-0`, `{prefix}-1`…
 pub(crate) fn command_copies(
     t: &Theme,
@@ -462,6 +473,21 @@ mod tests {
 
     use super::{Button, error_row, icon_button, link};
     use crate::icons;
+
+    /// Sem bloco de copiar, a nota fica sem as frases dos comandos.
+    #[test]
+    fn a_note_without_commands_keeps_only_the_sentences_without_one() {
+        assert_eq!(
+            super::without_commands(
+                "Não foi possível ler a/b: o gh está sem login. Rode `gh auth login` e tente de novo. Lidos às 14h18."
+            ),
+            "Não foi possível ler a/b: o gh está sem login. Lidos às 14h18."
+        );
+        assert_eq!(
+            super::without_commands("Sem comando aqui."),
+            "Sem comando aqui."
+        );
+    }
 
     /// Um pânico dentro de `outside_tab` não deixa os controles de fora do Tab para sempre.
     #[test]

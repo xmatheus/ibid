@@ -305,9 +305,14 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
         HostHealth::NotYet | HostHealth::Reading | HostHealth::Read { .. } => None,
     };
     if let Some(mut note) = note {
-        // Um comando para rodar fora do ibid não cabe na lista: a nota diz onde ele está.
+        // Um comando para rodar fora do ibid não cabe na lista: a nota diz o que houve, sem a
+        // frase do comando, e onde ele está.
         if !super::parts::commands_in(&note).is_empty() {
-            note = format!("{note} {}", tr.see_settings_github());
+            note = format!(
+                "{} {}",
+                super::parts::without_commands(&note),
+                tr.see_settings_github()
+            );
         }
         // Todas as frases (a barra lateral mostra só a primeira), até três linhas da lista; o
         // resto rola, com a roda ou com Page Up e Page Down no campo, que guarda o foco.

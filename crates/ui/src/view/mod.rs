@@ -113,8 +113,9 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
                 .collect::<Vec<_>>(),
         ),
         || {
-            // A primeira abertura: o cartão no alto, dentro do que rola com o chat (vazio ou
-            // não), para não cobrir nada numa janela baixa.
+            // A primeira abertura: o cartão no alto. Com notas, fica fora do que rola e o chat
+            // rola embaixo dele; sem notas, rola junto com a orientação do chat vazio, para não
+            // cobrir nada numa janela baixa.
             let card = s.settings.first_run.as_ref().map(|f| {
                 col()
                     .w_full()
@@ -124,16 +125,19 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
                     .child(first_run::card(f, s.settings.first_run_looking, t, tr))
             });
             if !chat.stream.cards.is_empty() {
-                stream::view(
-                    chat,
-                    crate::screens::picker::OnCards {
-                        moved: s.moved.as_ref(),
-                        open: s.picker.is_some(),
-                    },
-                    t,
-                    tr,
-                    card,
-                )
+                col()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .children(card.map(|c| col().w_full().px(space::S24).items_center().child(c)))
+                    .child(stream::view(
+                        chat,
+                        crate::screens::picker::OnCards {
+                            moved: s.moved.as_ref(),
+                            open: s.picker.is_some(),
+                        },
+                        t,
+                        tr,
+                    ))
             } else if chat.shell.loaded {
                 empty::stream(t, tr, card)
             } else {
@@ -433,6 +437,45 @@ mod tests {
                 .find(|c| c.message.id == new)
                 .unwrap();
             assert!(!card.undone);
+        }
+    }
+
+    /// Com notas no chat, o cartão da primeira abertura fica no alto, fora do que rola: rolar o
+    /// chat até a nota mais antiga ou a mais nova não o tira do lugar nem da vista.
+    #[test]
+    fn the_first_run_card_stays_above_a_chat_with_notes() {
+        let notes = crate::sample::Notes::new();
+        let ids: Vec<_> = (0..30)
+            .map(|i| {
+                let reply = crate::sample::reply(&[], &[], None);
+                notes.note(
+                    &format!("nota {i}: a migração não é só trocar o banco"),
+                    Some(Ok(reply)),
+                )
+            })
+            .collect();
+        let mut s = chat_state(notes.chat());
+        s.settings.first_run = Some(crate::state::FirstRun::NoneInstalled);
+        let mut rt = crate::testing::rt_sized(s, crate::app::SIZE, false);
+        let whole = |rt: &rune::Runtime<crate::state::State>| {
+            let card = el(rt, "first-run");
+            assert!(card.rect[3] > 0.0);
+            assert!(
+                (card.visible[3] - card.rect[3]).abs() < 0.5,
+                "o cartão inteiro à vista: {:?} de {:?}",
+                card.visible,
+                card.rect
+            );
+            card.rect
+        };
+        let at = whole(&rt);
+        for id in [ids[0], ids[29]] {
+            let key = format!("msg-{}", id.0);
+            rt.update(move |_, tx| tx.scroll_into_view(key));
+            for _ in 0..4 {
+                rt.frame(0.5);
+            }
+            assert_eq!(whole(&rt), at, "no mesmo lugar");
         }
     }
 }
