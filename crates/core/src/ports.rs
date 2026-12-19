@@ -1,5 +1,6 @@
 #![allow(async_fn_in_trait)]
 
+use crate::host::{HostItem, ItemRef, RepoRef};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
 use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation, Retraction,
@@ -27,6 +28,19 @@ pub enum StoreError {
 pub enum StructurerError {
     #[error("unavailable")]
     Unavailable,
+    #[error("timeout")]
+    Timeout,
+    #[error("failed: {0}")]
+    Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum HostError {
+    /// Sem `gh` ou sem login.
+    #[error("unavailable")]
+    Unavailable,
+    #[error("not found")]
+    NotFound,
     #[error("timeout")]
     Timeout,
     #[error("failed: {0}")]
@@ -201,4 +215,44 @@ pub trait Store {
         id: MessageId,
         at: DateTime<Utc>,
     ) -> Result<Vec<String>, StoreError>;
+}
+
+/// Leitura do GitHub (só leitura).
+pub trait CodeHost {
+    /// Repositórios a que a conta tem acesso (dela e das organizações), por atividade recente.
+    async fn repos(&self) -> Result<Vec<RepoRef>, HostError>;
+    /// Issues e PRs abertos do repositório. NotFound se o repositório não existe ou não é visível.
+    async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError>;
+    /// Um item, aberto ou não.
+    async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError>;
+}
+
+/// Ligações projeto↔repositório e cache de issues e PRs.
+pub trait Repos {
+    /// Registro só de inserção; vale a última linha por (projeto, repositório). NotFound se o
+    /// projeto não existe ou não é do tipo Project. Ligar o já ligado (ou desligar o não ligado)
+    /// é Ok e não grava.
+    async fn set_repo_link(
+        &self,
+        project: EntityId,
+        repo: &RepoRef,
+        linked: bool,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    /// Repositórios ligados ao projeto (seguindo fusões de projeto), em ordem de ligação.
+    async fn repos_of_project(&self, project: EntityId) -> Result<Vec<RepoRef>, StoreError>;
+    /// Todos os repositórios ligados a algum projeto, sem repetição.
+    async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError>;
+    /// Cache: grava ou sobrescreve por (repo, número). Uma transação.
+    async fn put_host_items(
+        &self,
+        items: &[HostItem],
+        fetched_at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    /// Itens do repositório no cache, do atualizado por último para o primeiro.
+    async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
+    async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
+    /// Quando o repositório foi lido pela última vez com sucesso; None = nunca.
+    async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;
+    async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError>;
 }

@@ -1,9 +1,12 @@
+use crate::host::{HostItem, ItemRef, RepoRef};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RetractionId};
 use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation,
     RelationKind, Retraction, RetractionTarget,
 };
-use crate::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, StructureBatch};
+use crate::ports::{
+    AskedQuestion, Repos, Resolution, SearchMode, Store, StoreError, StructureBatch,
+};
 use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
@@ -30,6 +33,10 @@ struct Db {
     /// Perguntas já completadas por um lote com `answers`.
     followups: Vec<QuestionId>,
     settings: Vec<(String, String, DateTime<Utc>)>,
+    /// Registro só de inserção: (projeto, repositório, ligado?).
+    repo_links: Vec<(EntityId, RepoRef, bool)>,
+    host_items: HashMap<ItemRef, HostItem>,
+    last_reads: HashMap<RepoRef, DateTime<Utc>>,
 }
 
 impl MemStore {
@@ -145,6 +152,30 @@ impl Db {
             self.merges.push((x, root));
         }
         self.entities.retain(|x| x.id != e);
+    }
+
+    /// Repositórios hoje ligados, em ordem da linha que os ligou; vale a última linha por
+    /// (projeto fundido, repositório). `only` limita a um projeto (já resolvido).
+    fn linked(&self, only: Option<EntityId>) -> Vec<RepoRef> {
+        let mut out: Vec<(EntityId, RepoRef, bool)> = Vec::new();
+        for (p, repo, on) in &self.repo_links {
+            let p = self.resolve(*p);
+            if only.is_some_and(|o| o != p) {
+                continue;
+            }
+            // A grafia gravada primeiro é a que fica; a posição é a da última linha.
+            let first = out.iter().position(|(q, r, _)| *q == p && r == repo);
+            let spelling = first.map_or_else(|| repo.clone(), |i| out[i].1.clone());
+            if let Some(i) = first {
+                out.remove(i);
+            }
+            out.push((p, spelling, *on));
+        }
+        let mut seen = HashSet::new();
+        out.into_iter()
+            .filter(|(.., on)| *on)
+            .filter_map(|(_, r, _)| seen.insert(r.clone()).then_some(r))
+            .collect()
     }
 
     fn resolve(&self, id: EntityId) -> EntityId {
@@ -664,6 +695,76 @@ impl Store for MemStore {
             db.blobs.remove(h);
         }
         Ok(orphans)
+    }
+}
+
+impl Repos for MemStore {
+    async fn set_repo_link(
+        &self,
+        project: EntityId,
+        repo: &RepoRef,
+        linked: bool,
+        _at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        let mut db = self.db();
+        if !db
+            .entities
+            .iter()
+            .any(|e| e.id == project && e.kind == EntityKind::Project)
+        {
+            return Err(StoreError::NotFound);
+        }
+        let target = db.resolve(project);
+        if db.linked(Some(target)).contains(repo) != linked {
+            db.repo_links.push((project, repo.clone(), linked));
+        }
+        Ok(())
+    }
+
+    async fn repos_of_project(&self, project: EntityId) -> Result<Vec<RepoRef>, StoreError> {
+        let db = self.db();
+        Ok(db.linked(Some(db.resolve(project))))
+    }
+
+    async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError> {
+        Ok(self.db().linked(None))
+    }
+
+    async fn put_host_items(
+        &self,
+        items: &[HostItem],
+        _fetched_at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        let mut db = self.db();
+        for i in items {
+            db.host_items.insert(i.at.clone(), i.clone());
+        }
+        Ok(())
+    }
+
+    async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError> {
+        let mut v: Vec<HostItem> = self
+            .db()
+            .host_items
+            .values()
+            .filter(|i| i.at.repo == *repo)
+            .cloned()
+            .collect();
+        v.sort_by_key(|a| std::cmp::Reverse((a.updated_at, a.at.number)));
+        Ok(v)
+    }
+
+    async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError> {
+        Ok(self.db().host_items.get(at).cloned())
+    }
+
+    async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError> {
+        Ok(self.db().last_reads.get(repo).copied())
+    }
+
+    async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError> {
+        self.db().last_reads.insert(repo.clone(), at);
+        Ok(())
     }
 }
 

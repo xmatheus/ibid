@@ -1,11 +1,12 @@
 use super::*;
+use crate::host::{HostItem, ItemRef, RepoRef};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
 use crate::model::{
     AttachmentRef, Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, Question,
     Relation, Retraction, StructureFailure,
 };
 use crate::ports::{
-    AskedQuestion, Clock, SearchMode, Store, StoreError, StructureBatch, StructurerError,
+    AskedQuestion, Clock, Repos, SearchMode, Store, StoreError, StructureBatch, StructurerError,
 };
 use crate::state::{Standing, current_claims, standing};
 use crate::testing::{FakeStructurer, FixedClock, MemStore};
@@ -118,6 +119,43 @@ impl SpyStore {
 
     fn searches(&self) -> Vec<String> {
         self.searches.lock().unwrap().clone()
+    }
+}
+
+impl Repos for SpyStore {
+    async fn set_repo_link(
+        &self,
+        project: EntityId,
+        repo: &RepoRef,
+        linked: bool,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.set_repo_link(project, repo, linked, at).await
+    }
+    async fn repos_of_project(&self, project: EntityId) -> Result<Vec<RepoRef>, StoreError> {
+        self.inner.repos_of_project(project).await
+    }
+    async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError> {
+        self.inner.linked_repos().await
+    }
+    async fn put_host_items(
+        &self,
+        items: &[HostItem],
+        fetched_at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.put_host_items(items, fetched_at).await
+    }
+    async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError> {
+        self.inner.host_items(repo).await
+    }
+    async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError> {
+        self.inner.host_item(at).await
+    }
+    async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError> {
+        self.inner.last_read(repo).await
+    }
+    async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError> {
+        self.inner.set_last_read(repo, at).await
     }
 }
 
