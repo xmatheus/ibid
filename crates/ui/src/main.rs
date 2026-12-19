@@ -56,6 +56,17 @@ fn check_args(args: &[String]) -> Result<Mode, String> {
     }
 }
 
+/// `check_args`, recusando `--snap` quando o Rune deste build não tira fotos (`snaps`).
+fn snap_mode(args: &[String], snaps: bool) -> Result<Mode, String> {
+    match check_args(args)? {
+        Mode::Snap { .. } if !snaps => Err(args.join(" ")),
+        mode => Ok(mode),
+    }
+}
+
+/// O Rune tira fotos num build de depuração (`devtools`) ou com `tooling`, que `scenes` liga.
+const SNAPS: bool = cfg!(any(debug_assertions, feature = "scenes"));
+
 /// Os argumentos como texto; o primeiro que não é UTF-8 é o erro, como `check_args` diz.
 fn utf8_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Vec<String>, String> {
     args.map(|a| {
@@ -67,7 +78,7 @@ fn utf8_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Vec<Strin
 
 fn main() {
     let env = |k: &str| std::env::var(k).ok();
-    let mode = match utf8_args(std::env::args_os().skip(1)).and_then(|a| check_args(&a)) {
+    let mode = match utf8_args(std::env::args_os().skip(1)).and_then(|a| snap_mode(&a, SNAPS)) {
         Ok(m) => m,
         Err(bad) => {
             eprintln!("{}", T(lang_from_env(env)).bad_args(&bad));
@@ -116,6 +127,30 @@ mod tests {
 
     fn args(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()
+    }
+
+    /// O Rune só tira fotos (`--snap`) num build de depuração ou com a feature `tooling`: sem ela,
+    /// um `--snap` de release ignorava a foto e abria uma janela de verdade, que esperava para
+    /// sempre. Com `scenes`, as fotos de release funcionam.
+    #[test]
+    fn the_scenes_feature_turns_on_the_snapshots_of_rune_in_release() {
+        let toml = include_str!("../Cargo.toml");
+        let line = toml
+            .lines()
+            .find(|l| l.trim_start().starts_with("scenes ="))
+            .expect("a feature scenes");
+        assert!(line.contains("\"rune/tooling\""), "{line}");
+    }
+
+    /// Sem as fotos do Rune compiladas, `--snap` é recusado: nunca abre a janela.
+    #[test]
+    fn a_snap_is_refused_where_rune_cannot_take_it() {
+        assert_eq!(
+            super::snap_mode(&args("--snap a.png --scene padrao"), false),
+            Err("--snap a.png --scene padrao".to_owned())
+        );
+        assert!(super::snap_mode(&args("--snap a.png --scene padrao"), true).is_ok());
+        assert_eq!(super::snap_mode(&[], false), Ok(Mode::Window));
     }
 
     #[test]

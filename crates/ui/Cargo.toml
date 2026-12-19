@@ -27,7 +27,8 @@ tempfile.workspace = true
 [features]
 # As cenas `padrao` e `estados` de `--snap` gravam notas de exemplo no `MemStore` do core
 # (`sample.rs`): só com `--features scenes`, para os dublês de teste não irem no app.
-scenes = ["ibid-core/testing"]
+# `rune/tooling`: sem ela, um `--snap` de release abre uma janela de verdade em vez da foto.
+scenes = ["ibid-core/testing", "rune/tooling"]
 
 [lints]
 workspace = true
