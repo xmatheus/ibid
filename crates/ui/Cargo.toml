@@ -15,7 +15,8 @@ ibid-github = { version = "0.1.0", path = "../github" }
 ibid-providers = { version = "0.1.0", path = "../providers" }
 ibid-store-sqlite = { version = "0.1.0", path = "../store-sqlite" }
 pollster.workspace = true
-rune.workspace = true
+# O seletor de arquivos de "Anexar" (o portal do XDG, pelo D-Bus que o Rune já usa).
+rune = { workspace = true, features = ["native-file-dialog"] }
 
 [dev-dependencies]
 ibid-core = { version = "0.1.0", path = "../core", features = ["testing"] }

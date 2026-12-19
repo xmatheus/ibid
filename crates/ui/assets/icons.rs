@@ -47,6 +47,18 @@ icon16!(
     "ibid-clip",
     r#"<path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.5 5""#
 );
+// A imagem anexada sem miniatura, e o lugar de soltar (board 07).
+icon16!(
+    IMAGE,
+    "ibid-image",
+    r#"<rect x="2" y="3" width="12" height="10" rx="1.5""#,
+    r#"<path d="m2.5 11 3.5-3.5 3 3 2-2 2.5 2.5""#
+);
+icon16!(
+    CLOSE,
+    "ibid-close",
+    r#"<path d="M4.5 4.5l7 7M11.5 4.5l-7 7""#
+);
 icon16!(
     CHEVRON_DOWN,
     "ibid-chevron-down",

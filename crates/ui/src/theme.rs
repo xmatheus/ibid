@@ -138,6 +138,13 @@ pub mod size {
     pub const COUNT: f32 = 32.0;
     /// `.spin { width: 12px }`.
     pub const SPIN: f32 = 12.0;
+    /// `.thumb { width: 96px; height: 64px }`.
+    pub const THUMB_W: f32 = 96.0;
+    pub const THUMB_H: f32 = 64.0;
+    /// `.thumb .x { width: 20px; top: -8px; right: -8px }`, com o × de 12.
+    pub const THUMB_X: f32 = 20.0;
+    pub const THUMB_X_OUT: f32 = 8.0;
+    pub const THUMB_X_ICON: f32 = 12.0;
     /// `.diff > div { padding: 2px … }`.
     pub const DIFF_PAD: f32 = 2.0;
 }
@@ -282,11 +289,14 @@ mod tests {
                     let text = std::fs::read_to_string(&path).unwrap();
                     let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
                     for pattern in ["hex(", "rgb(", "rgba(", "Color {", "Color::", "oklch"] {
-                        assert!(
-                            !code.contains(pattern),
-                            "{} escreve uma cor ({pattern})",
-                            path.display()
-                        );
+                        // `rgba(` sozinho é uma cor; `from_rgba(` (bytes de uma imagem) não.
+                        let colour = code.match_indices(pattern).any(|(i, _)| {
+                            !code[..i]
+                                .chars()
+                                .next_back()
+                                .is_some_and(|c| c == '_' || c.is_alphanumeric())
+                        });
+                        assert!(!colour, "{} escreve uma cor ({pattern})", path.display());
                     }
                 }
             }

@@ -1,6 +1,7 @@
 //! A janela do ibid em Rune. `main.rs` só liga as peças e abre a janela.
 
 pub mod app;
+pub mod attach;
 pub mod compose;
 pub mod compose_text;
 pub mod events;

@@ -36,7 +36,78 @@ const SCENES: &[Scene] = &[
     ("campo-marcacoes", campo_marcacoes),
     #[cfg(any(test, feature = "scenes"))]
     ("organizando", organizando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("campo-imagens", campo_imagens),
+    #[cfg(any(test, feature = "scenes"))]
+    ("campo-soltar", campo_soltar),
+    #[cfg(any(test, feature = "scenes"))]
+    ("imagem-enviada", imagem_enviada),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, "Com imagens anexadas" e "Arquivo que não é imagem": duas miniaturas e o PDF recusado.
+fn campo_imagens(s: &mut State) {
+    use crate::attach::{Attached, Pending, Refused, Why};
+    com_campo(s, "print do erro");
+    if let Screen::Chat(chat) = &mut s.screen {
+        for (id, (w, h)) in [(1, (1280, 800)), (2, (640, 960))] {
+            let png = crate::sample::print_png(w, h);
+            chat.attached.push(Attached {
+                id,
+                thumb: crate::attach::thumb(&png),
+                image: Pending {
+                    mime: "image/png",
+                    bytes: std::sync::Arc::new(png),
+                    name: Some(format!("print do erro às 14h ({id}).png")),
+                },
+            });
+        }
+        chat.next_attached = 2;
+        chat.refused = Some(Refused {
+            name: Some("relatório-trimestral.pdf".into()),
+            why: Why::Image(ibid_core::image::ImageError::NotAnImage),
+        });
+    }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07, "Arquivo sendo arrastado para a janela".
+fn campo_soltar(s: &mut State) {
+    com_campo(s, "");
+    if let Screen::Chat(chat) = &mut s.screen {
+        chat.dropping = true;
+    }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 05: a mensagem com o print do erro, organizada por um modelo que não lê imagens.
+fn imagem_enviada(s: &mut State) {
+    use crate::sample::{MARIA, Notes, item, print_png, reply};
+    let notes = Notes::new();
+    notes.project("notas");
+    notes.at("2026-12-18T16:52:00Z");
+    let png = print_png(1280, 800);
+    let thumb = crate::attach::thumb(&png);
+    let id = notes.note_with(
+        &format!("print do erro do deploy na Fly, @\"{MARIA}\" acha que é o healthcheck #notas"),
+        vec![("image/png".into(), png)],
+        Some(Ok(reply(
+            &[item(
+                "question",
+                "O healthcheck derruba o deploy na Fly?",
+                &["notas"],
+            )],
+            &[],
+            None,
+        ))),
+    );
+    let mut chat = notes.chat();
+    for a in chat.cards.iter().flat_map(|c| &c.message.attachments) {
+        chat.thumbs.insert(a.sha256.clone(), thumb.clone());
+    }
+    chat.images_not_read.insert(id);
+    s.screen = Screen::Chat(Box::new(chat));
+}
 
 #[cfg(any(test, feature = "scenes"))]
 /// Boards 01 e 07: uma organizada agora ("· 4 s"), uma organizando há 3 s, uma há 12 s
@@ -191,7 +262,10 @@ mod tests {
                 "campo-issues",
                 "campo-criar",
                 "campo-marcacoes",
-                "organizando"
+                "organizando",
+                "campo-imagens",
+                "campo-soltar",
+                "imagem-enviada"
             ]
         );
     }

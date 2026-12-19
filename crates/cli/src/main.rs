@@ -7,6 +7,7 @@ use chrono::{DateTime, Local, NaiveDate, Utc};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
+use ibid_core::image::{ImageError, MAX_IMAGE, image_mime};
 use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState};
 use ibid_core::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
@@ -511,21 +512,10 @@ fn mime_of(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn matches_type(mime: &str, b: &[u8]) -> bool {
-    match mime {
-        "image/png" => b.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "image/jpeg" => b.starts_with(&[0xFF, 0xD8, 0xFF]),
-        "image/gif" => b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a"),
-        _ => b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP",
-    }
-}
-
-const MAX_IMAGE: u64 = 20 * 1024 * 1024;
-
 /// Confere extensão, tamanho e conteúdo antes de ler tudo; o motivo sai em português.
 fn read_image(path: &Path) -> Result<(String, Vec<u8>), &'static str> {
     use std::io::ErrorKind::{NotFound, PermissionDenied};
-    let mime = mime_of(path).ok_or(messages::IMG_TYPE)?;
+    mime_of(path).ok_or(messages::IMG_TYPE)?;
     let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
         NotFound => messages::IMG_MISSING,
         PermissionDenied => messages::IMG_DENIED,
@@ -534,16 +524,19 @@ fn read_image(path: &Path) -> Result<(String, Vec<u8>), &'static str> {
     if meta.is_dir() {
         return Err(messages::IMG_DIR);
     }
-    if meta.len() > MAX_IMAGE {
+    if meta.len() > MAX_IMAGE as u64 {
         return Err(messages::IMG_BIG);
     }
     let bytes = std::fs::read(path).map_err(|e| match e.kind() {
         PermissionDenied => messages::IMG_DENIED,
         _ => messages::IMG_UNREADABLE,
     })?;
-    if !matches_type(mime, &bytes) {
-        return Err(messages::IMG_MISMATCH);
-    }
+    // Os bytes decidem o tipo; a extensão só barra o que nem se diz imagem.
+    let name = path.file_name().and_then(|n| n.to_str());
+    let mime = image_mime(name, &bytes).map_err(|e| match e {
+        ImageError::TooBig => messages::IMG_BIG,
+        ImageError::NotAnImage | ImageError::Empty => messages::IMG_MISMATCH,
+    })?;
     Ok((mime.to_owned(), bytes))
 }
 

@@ -23,16 +23,17 @@ use ibid_core::usecases::{
 };
 use pollster::block_on;
 
+use crate::attach::Pending;
 use crate::load::{PAGE, load_chat, load_older};
 use crate::state::Chat;
 
 /// O que a janela pede. Respostas, desfazer, apagar e ler o GitHub ganham botões nas etapas 8 e 9.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Job {
-    /// Guarda a nota; `images` são pares (mime, bytes), vazios até a etapa 7.
+    /// Guarda a nota com as imagens do campo.
     Send {
         text: String,
-        images: Vec<(String, Vec<u8>)>,
+        images: Vec<Pending>,
     },
     /// "Tentar de novo": volta a mensagem para a fila e organiza.
     Retry(MessageId),
@@ -45,6 +46,8 @@ pub enum Job {
     CreatePerson(String),
     /// As mensagens anteriores a esta.
     LoadOlder(MessageId),
+    /// As miniaturas das imagens guardadas com estes sha256.
+    Thumbs(Vec<String>),
     /// O que a lista de `#` e `@` oferece, com os projetos já marcados no campo.
     LoadSource(Vec<String>),
     /// Procura o modelo, se ainda não achou, e tenta de novo as que ficaram sem resposta dele
@@ -61,7 +64,11 @@ impl Job {
     fn background(&self) -> bool {
         matches!(
             self,
-            Job::LoadSource(_) | Job::RetryStalled | Job::Reload | Job::LoadOlder(_)
+            Job::LoadSource(_)
+                | Job::RetryStalled
+                | Job::Reload
+                | Job::LoadOlder(_)
+                | Job::Thumbs(_)
         )
     }
 }
@@ -82,6 +89,10 @@ pub enum Event {
     Captured(Seq, Card),
     /// O modelo começou a organizar esta mensagem.
     Started(MessageId),
+    /// A mensagem tem imagens e o modelo que a organizou não lê imagens: vem antes do `Finished`.
+    ImagesNotRead(MessageId),
+    /// A miniatura da imagem guardada com este sha256; `None` se não deu para desenhar.
+    Thumb(String, Option<rune::Pixels>),
     /// Terminou (organizada ou não), e quanto levou.
     Finished(Card, Duration),
     /// A mensagem mudou por outro motivo (tentar de novo, resposta, desfazer).
@@ -294,6 +305,12 @@ impl<D: Backend> Quick<'_, D> {
         };
         match job {
             Job::Send { text, images } => {
+                // O campo ainda segura os bytes (para a nota voltar se não for guardada): a cópia
+                // para o `capture` dura só até a gravação.
+                let images = images
+                    .into_iter()
+                    .map(|p| (p.mime.to_owned(), Arc::unwrap_or_clone(p.bytes)))
+                    .collect();
                 let id =
                     block_on(capture(store, clock, &text, images)).map_err(|_| JobError::Note)?;
                 // Guardada: daqui em diante, nada volta ao campo.
@@ -369,6 +386,21 @@ impl<D: Backend> Quick<'_, D> {
             }
             Job::RetryStalled => {
                 self.organize(Poke::Stalled);
+                Ok(())
+            }
+            Job::Thumbs(shas) => {
+                for sha in shas {
+                    // Sem os bytes, fica o ícone no lugar da miniatura.
+                    let Ok(bytes) = block_on(store.attachment(&sha)) else {
+                        report(Event::Thumb(sha, None));
+                        continue;
+                    };
+                    // Desenhar uma imagem grande leva tempo: fora desta thread, que guarda as notas.
+                    let report = report.clone();
+                    let _ = rune::task::spawn("ibid-miniatura", move || {
+                        report(Event::Thumb(sha, crate::attach::thumb(&bytes)));
+                    });
+                }
                 Ok(())
             }
             Job::Reload => {
@@ -475,6 +507,9 @@ fn organize_one<D: Backend>(
         return Ok(false);
     };
     let id = next.id;
+    if !next.attachments.is_empty() && !model.accepts_images() {
+        report(Event::ImagesNotRead(id));
+    }
     let began = Instant::now();
     let done = catch_unwind(AssertUnwindSafe(|| {
         block_on(structure_message(store, model, clock, next))
@@ -652,6 +687,8 @@ mod tests {
             Event::Captured(..) => "Captured",
             Event::Done(_) => "Done",
             Event::Started(_) => "Started",
+            Event::ImagesNotRead(_) => "ImagesNotRead",
+            Event::Thumb(..) => "Thumb",
             Event::Finished(..) => "Finished",
             Event::Changed(_) => "Changed",
             Event::Removed(_) => "Removed",

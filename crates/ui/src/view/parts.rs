@@ -1,7 +1,7 @@
 //! As peças pequenas da guia (`components.css`) que as telas repetem.
 
 use rune::tok::TextStyle;
-use rune::{El, LoopSpec, PillStyle, TextDecoration, icon, row, text};
+use rune::{El, LoopSpec, PillStyle, Pixels, SurfaceFit, TextDecoration, el, icon, row, text};
 
 use crate::icons;
 use crate::theme::{Theme, radius, size, space, type_};
@@ -151,6 +151,32 @@ pub(crate) fn kbd_pill(t: &Theme) -> PillStyle {
         .fg(t.text_muted)
         .radius(radius::SM)
         .pad_x(space::S4)
+}
+
+/// `.thumb`: a miniatura de uma imagem, 96×64, cortada para cobrir; sem ela, o ícone.
+pub(crate) fn thumb(t: &Theme, key: &str, label: &str, pixels: Option<&Pixels>) -> El {
+    let b = row()
+        .key(key)
+        .role("img")
+        .label(label)
+        .w(size::THUMB_W)
+        .h(size::THUMB_H)
+        .radius(radius::MD)
+        .border(size::STROKE, t.border)
+        .fill(t.fill_2)
+        // A imagem fica dentro da borda.
+        .padding(size::STROKE)
+        .center();
+    match pixels {
+        Some(px) => b.child(
+            el().w_full()
+                .h_full()
+                .radius(radius::MD - size::STROKE)
+                .clip_rounded(radius::MD - size::STROKE)
+                .pixels_fit(px, SurfaceFit::Fill),
+        ),
+        None => b.child(icon(&icons::IMAGE, size::ICON).color(t.text_muted)),
+    }
 }
 
 /// `.spin`: o anel girando, na cor do texto ao lado, a 70 %.

@@ -3,6 +3,7 @@ pub mod card;
 pub mod fold;
 pub mod host;
 pub mod ids;
+pub mod image;
 pub mod mentions;
 pub mod model;
 pub mod ports;

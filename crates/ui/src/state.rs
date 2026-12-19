@@ -10,6 +10,7 @@ use ibid_core::usecases::NameError;
 use ibid_core::usecases::SidebarRow;
 use rune::{AppHandle, TextEdit};
 
+use crate::attach::{Attached, Refused};
 use crate::compose::{AppBackend, DataDir, Env, OpenError, db_path, open};
 use crate::compose_text::Trigger;
 use crate::i18n::{Lang, lang_from_env};
@@ -56,9 +57,9 @@ pub struct Chat {
     pub started: HashMap<MessageId, f64>,
     /// Quanto o modelo levou com as organizadas nesta sessão: o rodapé diz "· 4 s".
     pub took: HashMap<MessageId, Duration>,
-    /// O campo de cada nota enviada e ainda não guardada, com o número do pedido, na ordem:
-    /// volta ao campo se não deu.
-    pub sending: Vec<(Seq, TextEdit)>,
+    /// O campo de cada nota enviada e ainda não guardada, com o número do pedido e as imagens,
+    /// na ordem: volta ao campo se não deu.
+    pub sending: Vec<(Seq, TextEdit, Vec<Attached>)>,
     /// Onde terminam, no começo do campo, as notas que voltaram (bytes): a próxima que voltar
     /// vem depois delas e antes do que se escreveu.
     pub restored: usize,
@@ -70,6 +71,19 @@ pub struct Chat {
     pub source: MentionSource,
     /// O campo não conseguiu gravar; o texto continua nele.
     pub send_error: Option<SendError>,
+    /// As imagens que vão com a nota, na ordem em que entraram.
+    pub attached: Vec<Attached>,
+    /// O número da última imagem que entrou no campo: a chave da miniatura.
+    pub next_attached: u64,
+    /// O último arquivo que não entrou, e por quê.
+    pub refused: Option<Refused>,
+    /// Um arquivo está sendo arrastado sobre a janela.
+    pub dropping: bool,
+    /// As miniaturas das imagens das mensagens, pelo sha256; `None` enquanto o trabalhador lê,
+    /// ou se não deu para desenhar.
+    pub thumbs: HashMap<String, Option<rune::Pixels>>,
+    /// Mensagens com imagem organizadas nesta sessão por um modelo que não lê imagens.
+    pub images_not_read: HashSet<MessageId>,
     /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
     /// não a cada tecla do campo.
     pub stream_rev: u64,
@@ -132,6 +146,12 @@ impl Default for Chat {
             popup: None,
             source: MentionSource::default(),
             send_error: None,
+            attached: Vec::new(),
+            next_attached: 0,
+            refused: None,
+            dropping: false,
+            thumbs: HashMap::new(),
+            images_not_read: HashSet::new(),
             stream_rev: 0,
         }
     }

@@ -152,9 +152,19 @@ impl Notes {
 
     /// Grava a nota um segundo depois da anterior e, com `reply`, organiza com essa resposta.
     pub fn note(&self, text: &str, reply: Option<Result<String, StructurerError>>) -> MessageId {
+        self.note_with(text, vec![], reply)
+    }
+
+    /// `note` com imagens, pares (mime, bytes).
+    pub fn note_with(
+        &self,
+        text: &str,
+        images: Vec<(String, Vec<u8>)>,
+        reply: Option<Result<String, StructurerError>>,
+    ) -> MessageId {
         self.clock.advance(1);
         let id =
-            block_on(capture(&*self.store, &self.clock, text, vec![])).expect("nota de exemplo");
+            block_on(capture(&*self.store, &self.clock, text, images)).expect("nota de exemplo");
         if let Some(r) = reply {
             let model = AsClaude(FakeStructurer::replying(vec![
                 r.as_deref().map_err(Clone::clone),
@@ -182,6 +192,28 @@ impl Default for Notes {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Um print de erro de `w`×`h` em PNG: a barra de cima escura, linhas de texto cinza e uma
+/// vermelha, como o "print do erro do deploy" do board 05.
+pub fn print_png(w: u32, h: u32) -> Vec<u8> {
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let line = (y % 24) / 6 == 2 && x > 24 && x < w - 24 - (y * 7 % 90);
+            let px: [u8; 4] = if y < h / 8 {
+                [40, 44, 52, 255]
+            } else if line && (y / 24) == 4 {
+                [192, 57, 47, 255]
+            } else if line {
+                [150, 155, 160, 255]
+            } else {
+                [246, 246, 244, 255]
+            };
+            rgba.extend_from_slice(&px);
+        }
+    }
+    rune::image::encode_png_rgba8(w, h, &rgba).expect("png de exemplo")
 }
 
 pub const SITE: &str = "site-institucional-da-cooperativa-2027";

@@ -34,15 +34,33 @@ pub fn report_to(handle: AppHandle<State>) -> impl Fn(Event) + Send + Sync + 'st
     move |ev| handle.update(move |s, tx| apply(s, tx, ev))
 }
 
-/// Aplica o que o trabalhador contou.
+/// Aplica o que o trabalhador contou e pede as miniaturas que faltam.
 pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     if let Event::Older(older) = ev {
         crate::view::stream::apply_older(s, tx, older, PAGE);
-        return;
+    } else if let Screen::Chat(c) = &mut s.screen {
+        change(c, tx, ev);
     }
-    let Screen::Chat(c) = &mut s.screen else {
-        return;
-    };
+    if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
+        ask_thumbs(c, w);
+    }
+}
+
+/// As imagens das mensagens à mostra que ainda não têm miniatura nem pedido: um pedido só.
+fn ask_thumbs(c: &mut Chat, w: &crate::worker::Worker) {
+    let mut missing = Vec::new();
+    for a in c.cards.iter().flat_map(|k| &k.message.attachments) {
+        if !c.thumbs.contains_key(&a.sha256) {
+            c.thumbs.insert(a.sha256.clone(), None);
+            missing.push(a.sha256.clone());
+        }
+    }
+    if !missing.is_empty() {
+        let _ = w.send(Job::Thumbs(missing));
+    }
+}
+
+fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
     match ev {
         Event::Loaded(fresh) => {
             let fresh = *fresh;
@@ -57,12 +75,20 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             sync_popup(c, None);
         }
         Event::Captured(seq, card) => {
-            c.sending.retain(|(s, _)| *s != seq);
+            c.sending.retain(|(s, ..)| *s != seq);
             upsert(c, card);
             tx.scroll_to_bottom("stream");
         }
         Event::Started(id) => {
             c.started.insert(id, c.clock);
+            c.stream_rev = c.stream_rev.wrapping_add(1);
+        }
+        Event::ImagesNotRead(id) => {
+            c.images_not_read.insert(id);
+            c.stream_rev = c.stream_rev.wrapping_add(1);
+        }
+        Event::Thumb(sha, thumb) => {
+            c.thumbs.insert(sha, thumb);
             c.stream_rev = c.stream_rev.wrapping_add(1);
         }
         Event::Finished(card, took) => {
@@ -107,10 +133,12 @@ fn upsert(c: &mut Chat, card: Card) {
 
 /// Só o pedido que falhou muda: a nota dele volta ao campo, inteira e com as marcações.
 fn failed(c: &mut Chat, seq: Option<Seq>, e: JobError) {
-    if let Some(at) = seq.and_then(|seq| c.sending.iter().position(|(s, _)| *s == seq)) {
-        let (_, note) = c.sending.remove(at);
+    if let Some(at) = seq.and_then(|seq| c.sending.iter().position(|(s, ..)| *s == seq)) {
+        let (_, note, images) = c.sending.remove(at);
+        // Guardada (só não mostrada): nada volta, nem as imagens.
         if e != JobError::NotShown {
             crate::view::composer::put_back(c, &note);
+            c.attached.extend(images);
         }
     }
     c.send_error = match e {
@@ -228,8 +256,8 @@ mod tests {
         fn failed_sends_come_back_whole_in_order_with_their_pills_before_what_was_typed() {
             let mut chat = Chat {
                 sending: vec![
-                    (1, note("primeira nota ", "#notas")),
-                    (2, note("segunda nota ", "@João")),
+                    (1, note("primeira nota ", "#notas"), vec![]),
+                    (2, note("segunda nota ", "@João"), vec![]),
                 ],
                 ..Chat::default()
             };
@@ -251,8 +279,8 @@ mod tests {
         fn two_failed_sends_into_an_empty_field_read_first_then_second() {
             let chat = Chat {
                 sending: vec![
-                    (1, note("primeira nota ", "#notas")),
-                    (2, note("segunda nota ", "@João")),
+                    (1, note("primeira nota ", "#notas"), vec![]),
+                    (2, note("segunda nota ", "@João"), vec![]),
                 ],
                 ..Chat::default()
             };
@@ -265,11 +293,52 @@ mod tests {
         }
 
         #[test]
+        fn a_failed_send_brings_its_images_back_once_and_a_stored_one_does_not() {
+            use crate::attach::{Attached, Pending};
+            let image = |id: u64| Attached {
+                id,
+                image: Pending {
+                    mime: "image/png",
+                    bytes: std::sync::Arc::new(vec![0x89, b'P', b'N', b'G']),
+                    name: Some(format!("print do erro às 14h ({id}).png")),
+                },
+                thumb: None,
+            };
+            let chat = Chat {
+                sending: vec![
+                    (
+                        1,
+                        note("primeira nota ", "#notas"),
+                        vec![image(1), image(2)],
+                    ),
+                    (2, note("segunda nota ", "@João"), vec![image(3)]),
+                ],
+                attached: vec![image(4)],
+                ..Chat::default()
+            };
+            let mut rt = chat_rt(chat);
+            let ids = |rt: &Runtime<State>| -> Vec<u64> {
+                chat_of(rt).attached.iter().map(|a| a.id).collect()
+            };
+            tell(&mut rt, Event::Failed(Some(1), JobError::Note));
+            assert_eq!(
+                ids(&rt),
+                [4, 1, 2],
+                "as da nota voltam, depois das do campo"
+            );
+            tell(&mut rt, Event::Failed(Some(1), JobError::Note));
+            assert_eq!(ids(&rt), [4, 1, 2], "uma vez só");
+            tell(&mut rt, Event::Failed(Some(2), JobError::NotShown));
+            assert_eq!(ids(&rt), [4, 1, 2], "guardada: as imagens não voltam");
+            assert!(chat_of(&rt).sending.is_empty());
+        }
+
+        #[test]
         fn a_restored_note_starts_a_line_and_ends_with_a_break_before_what_follows() {
             let chat = Chat {
                 sending: vec![
-                    (1, note("primeira nota ", "#notas")),
-                    (2, note("segunda nota ", "@João")),
+                    (1, note("primeira nota ", "#notas"), vec![]),
+                    (2, note("segunda nota ", "@João"), vec![]),
                 ],
                 ..Chat::default()
             };
@@ -298,18 +367,18 @@ mod tests {
             let mut chat = notes.chat();
             chat.cards.clear();
             chat.sending = vec![
-                (1, note("primeira nota ", "#notas")),
-                (2, note("segunda nota ", "@João")),
-                (3, note("terceira nota: migração ", "@Ana")),
+                (1, note("primeira nota ", "#notas"), vec![]),
+                (2, note("segunda nota ", "@João"), vec![]),
+                (3, note("terceira nota: migração ", "@Ana"), vec![]),
             ];
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Panicked));
             assert_eq!(chat_of(&rt).field.text, "primeira nota #notas");
-            let left: Vec<_> = chat_of(&rt).sending.iter().map(|(s, _)| *s).collect();
+            let left: Vec<_> = chat_of(&rt).sending.iter().map(|(s, ..)| *s).collect();
             assert_eq!(left, [2, 3]);
             // A terceira foi guardada antes de a segunda responder: sai a dela, não a primeira da fila.
             tell(&mut rt, Event::Captured(3, card));
-            let left: Vec<_> = chat_of(&rt).sending.iter().map(|(s, _)| *s).collect();
+            let left: Vec<_> = chat_of(&rt).sending.iter().map(|(s, ..)| *s).collect();
             assert_eq!(left, [2]);
             assert_eq!(
                 chat_of(&rt).field.text,

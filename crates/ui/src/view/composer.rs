@@ -6,12 +6,14 @@ use std::ops::Range;
 use ibid_core::mentions::Offer;
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
 use ibid_core::usecases::{NameError, valid_name};
-use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
+use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, icon, row, text, text_input};
 
-use super::parts::{Tag, chip, kbd, strong, tag};
+use super::parts::{Tag, chip, kbd, strong, tag, thumb};
 use super::popup;
+use crate::attach;
 use crate::compose_text::{note_text, offerable, trigger};
 use crate::i18n::T;
+use crate::icons;
 use crate::state::{Chat, PopupState, Screen, SendError, State};
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::worker::{Job, Worker};
@@ -123,31 +125,28 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
     f.set_caret(if caret >= at { caret + grew } else { caret });
 }
 
-/// Enter ou "Enviar": a nota vai para o trabalhador e o campo limpa na hora; se ela não for
-/// guardada, o texto volta ao campo. Campo vazio não faz nada; sem banco ou sem trabalhador, o
-/// texto fica.
+/// Enter ou "Enviar": a nota e as imagens vão para o trabalhador e o campo limpa na hora; se ela
+/// não for guardada, o texto e as imagens voltam ao campo. Campo vazio e sem imagem não faz
+/// nada; sem banco ou sem trabalhador, tudo fica.
 pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
     let sent = with_field(s, |c, w| {
         let note = note_of(c);
-        if note.trim().is_empty() {
+        if note.trim().is_empty() && c.attached.is_empty() {
             return false;
         }
-        let sent = w.and_then(|w| {
-            w.send(Job::Send {
-                text: note,
-                images: vec![],
-            })
-            .ok()
-        });
+        let images = c.attached.iter().map(|a| a.image.clone()).collect();
+        let sent = w.and_then(|w| w.send(Job::Send { text: note, images }).ok());
         let Some(seq) = sent else {
             c.send_error = Some(SendError::Note);
             return false;
         };
-        c.sending.push((seq, c.field.clone()));
+        c.sending
+            .push((seq, c.field.clone(), std::mem::take(&mut c.attached)));
         c.field.clear();
         c.restored = 0;
         c.popup = None;
         c.send_error = None;
+        c.refused = None;
         true
     });
     if sent == Some(true) {
@@ -171,40 +170,80 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
         .on_input_change(|s: &mut State, _: &mut Tx| {
             with_field(s, |c, w| {
                 c.send_error = None;
+                c.refused = None;
                 sync_popup(c, w);
             });
         })
         .on_input_key(popup::on_key)
+        .on_input_paste(attach::paste)
         .on_submit(submit);
-    let input = col()
+    let mut input = col()
         .key("field-box")
         .px(space::S16)
         .pt(space::S16)
         .pb(space::S4)
-        .min_h(size::INPUT_MIN)
-        .child(auto_grow(field, 1, size::FIELD_LINES));
-    let left = match &chat.send_error {
-        Some(e) => error(t, tr, e),
-        None => hint(t, tr),
+        .min_h(size::INPUT_MIN);
+    // `.composer.is-drop`: no lugar do texto, onde soltar; o texto fica, escondido, para voltar.
+    input = if chat.dropping {
+        input
+            .child(auto_grow(field, 1, size::FIELD_LINES).opacity(0.0).inert())
+            .child(
+                row()
+                    .key("drop-here")
+                    .absolute(space::S16, space::S16)
+                    .items_center()
+                    .gap(space::S8)
+                    .child(icon(&icons::IMAGE, size::ICON).color(t.text_muted))
+                    .child(text(tr.drop_here()).font(type_::BODY).color(t.text_muted)),
+            )
+    } else {
+        input.child(auto_grow(field, 1, size::FIELD_LINES))
     };
-    let bar = row()
+    let left = match (&chat.send_error, &chat.refused) {
+        (Some(e), _) => error(t, tr, e),
+        (None, Some(r)) => refused(t, tr, r),
+        (None, None) if !chat.attached.is_empty() => {
+            text(tr.images_hint(chat.attached.len(), attach::total_bytes(&chat.attached)))
+                .key("attach-hint")
+                .font(type_::HINT)
+                .color(t.text_muted)
+        }
+        (None, None) => hint(t, tr),
+    };
+    let ready = !note_of(chat).trim().is_empty() || !chat.attached.is_empty();
+    let mut bar = row()
         .items_center()
         .gap(space::S8)
         .padding(space::S8)
+        .child(attach_button(t, tr))
         .child(left)
         .child(el().grow(1.0))
-        .child(send(t, tr, !note_of(chat).trim().is_empty()));
+        .child(send(t, tr, ready));
+    if chat.dropping {
+        bar = bar.opacity(0.4);
+    }
     let focused = chat.field.focused;
+    let edge = match (chat.dropping, focused) {
+        (true, _) => t.primary,
+        (false, true) => t.focus,
+        (false, false) => t.border,
+    };
     let mut composer = col()
         .key("composer")
         .w_full()
         .max_w(size::CONTENT)
-        .border(size::STROKE, if focused { t.focus } else { t.border })
+        .border(size::STROKE, edge)
         .radius(radius::LG)
         .fill(t.surface)
-        .child(input)
-        .child(bar);
-    if !focused {
+        .child(input);
+    if chat.dropping {
+        composer = composer.border_dash(space::S4, space::S4);
+    }
+    if !chat.attached.is_empty() {
+        composer = composer.child(thumbs(chat, t, tr));
+    }
+    composer = composer.child(bar);
+    if !focused && !chat.dropping {
         composer = composer.hover_border(t.border_hover);
     }
     // A lista fica no x do cursor, acima da borda de cima do campo: não cobre o que se escreve.
@@ -215,6 +254,93 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
         composer = composer.child(popup::view(chat, p, t, tr, at));
     }
     composer
+}
+
+/// `.composer .attach`: as miniaturas do que vai com a nota, cada uma com o × de tirar.
+fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
+    let shown = chat.attached.iter().map(|a| {
+        let id = a.id;
+        let x = row()
+            .key(format!("thumb-x-{id}"))
+            .role("button")
+            .label(tr.remove_image())
+            .focusable(true)
+            .press_on_return()
+            .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+            .absolute(
+                size::THUMB_W - size::THUMB_X + size::THUMB_X_OUT,
+                -size::THUMB_X_OUT,
+            )
+            .w(size::THUMB_X)
+            .h(size::THUMB_X)
+            .radius(radius::FULL)
+            .fill(t.surface)
+            .border(size::STROKE, t.border)
+            .hover_border(t.border_hover)
+            .center()
+            .child(icon(&icons::CLOSE, size::THUMB_X_ICON).color(t.text))
+            .on_press(move |s: &mut State| {
+                with_field(s, |c, _| attach::remove(c, id));
+            });
+        let label = a.image.name.as_deref().unwrap_or(tr.image());
+        col()
+            .w(size::THUMB_W)
+            .h(size::THUMB_H)
+            .child(thumb(t, &format!("thumb-{id}"), label, a.thumb.as_ref()))
+            .child(x)
+    });
+    row()
+        .key("attached")
+        .flex_wrap()
+        .gap(space::S8)
+        .px(space::S16)
+        .pt(space::S8)
+        .pb(space::S8)
+        .children(shown)
+}
+
+/// `.btn.sm.plain` com o clipe: o seletor de arquivos do sistema.
+fn attach_button(t: &Theme, tr: &T) -> El {
+    row()
+        .key("attach")
+        .role("button")
+        .label(tr.attach())
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+        .h(size::CONTROL)
+        .px(space::S8)
+        .radius(radius::MD)
+        .items_center()
+        .gap(space::S8)
+        .hover_fill(t.tint_hover)
+        .press_fill(t.tint_pressed)
+        .child(icon(&icons::CLIP, size::ICON).color(t.text))
+        .child(text(tr.attach()).font(type_::SMALL).color(t.text))
+        .on_press(attach::choose)
+}
+
+/// "Não anexado" e por quê, no lugar da dica (board 07).
+fn refused(t: &Theme, tr: &T, r: &attach::Refused) -> El {
+    row()
+        .key("attach-error")
+        .shrink()
+        .min_w(0.0)
+        .clip_x()
+        .items_center()
+        .gap(space::S8)
+        .child(tag(
+            t,
+            Tag::Danger,
+            "attach-error-tag",
+            tr.not_attached().into(),
+        ))
+        .child(
+            text(tr.not_attached_why(r.name.as_deref(), r.why))
+                .key("attach-error-why")
+                .font(type_::HINT)
+                .color(t.text_muted),
+        )
 }
 
 /// `.hint`: as teclas de marcar e de nova linha. Numa janela estreita é ela que encolhe.

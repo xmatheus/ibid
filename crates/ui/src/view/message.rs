@@ -7,7 +7,7 @@ use ibid_core::model::MessageState;
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
 use rune::{El, col, row, text};
 
-use super::parts::{Tag, button_sm, button_sm_disabled, chip, link, spinner, tag};
+use super::parts::{Tag, button_sm, button_sm_disabled, chip, link, spinner, tag, thumb};
 use super::result;
 use crate::i18n::T;
 use crate::state::{Chat, STILL_AFTER, State};
@@ -81,7 +81,11 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     if clamped {
         message = message.max_lines(CLAMP_LINES);
     }
-    let mut body = col().grow(1.0).min_w(0.0).child(message);
+    let mut body = col().grow(1.0).min_w(0.0);
+    // Uma nota só de imagens não tem linha de texto.
+    if !full.is_empty() {
+        body = body.child(message);
+    }
     if clamped {
         body = body.child(row().mt(space::S8).child(
             link(t, &k("show-all"), tr.show_all(lines)).on_press(move |s: &mut State| {
@@ -89,7 +93,31 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
             }),
         ));
     }
+    let images = &card.message.attachments;
+    if !images.is_empty() {
+        // `.msg .attach`: as miniaturas, entre o texto e o que aconteceu.
+        let shown = images.iter().enumerate().map(|(i, a)| {
+            let px = chat.thumbs.get(&a.sha256).and_then(Option::as_ref);
+            thumb(t, &format!("{}-{i}", k("msg-thumb")), tr.image(), px)
+        });
+        let mut row_ = row().flex_wrap().gap(space::S8).children(shown);
+        if !full.is_empty() {
+            row_ = row_.mt(space::S8);
+        }
+        body = body.child(row_);
+    }
     body = body.child(outcome(chat, card, open, t, tr));
+    // Uma linha só, mesmo com várias imagens.
+    if chat.images_not_read.contains(&id) && card.state != MessageState::Waiting {
+        body = body.child(
+            text(tr.image_not_read())
+                .key(k("not-read"))
+                .mt(space::S8)
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .wrap(),
+        );
+    }
     row()
         .key(k("msg"))
         .gap(space::S8)

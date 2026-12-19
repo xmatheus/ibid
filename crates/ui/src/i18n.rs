@@ -2,7 +2,10 @@
 //! crate escreve texto para a pessoa.
 
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
+use ibid_core::image::ImageError;
 use ibid_core::model::{ClaimKind, StructureFailure};
+
+use crate::attach::Why;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lang {
@@ -353,6 +356,62 @@ impl T {
         }
     }
 
+    /// "2 imagens · 1,4 MB" / "2 images · 1.4 MB": quantas vão com a nota e quanto somam.
+    pub fn images_hint(&self, n: usize, bytes: usize) -> String {
+        let count = match (self.0, n) {
+            (Lang::Pt, 1) => "1 imagem".to_owned(),
+            (Lang::Pt, _) => format!("{n} imagens"),
+            (Lang::En, 1) => "1 image".to_owned(),
+            (Lang::En, _) => format!("{n} images"),
+        };
+        format!("{count} · {}", self.size(bytes))
+    }
+
+    /// "1,4 MB", "812 KB" / "1.4 MB", "812 KB" (1 MB = 1024 KB, como o limite de 20 MB).
+    fn size(&self, bytes: usize) -> String {
+        const KB: usize = 1024;
+        const MB: usize = KB * KB;
+        if bytes < MB {
+            return format!("{} KB", bytes.div_ceil(KB).max(1));
+        }
+        let tenths = (bytes * 10 + MB / 2) / MB;
+        let sep = match self.0 {
+            Lang::Pt => ',',
+            Lang::En => '.',
+        };
+        format!("{}{sep}{} MB", tenths / 10, tenths % 10)
+    }
+
+    /// Por que o arquivo não foi anexado, com o nome dele: "relatório.pdf: só imagens por enquanto".
+    pub fn not_attached_why(&self, name: Option<&str>, why: Why) -> String {
+        let pt = self.0 == Lang::Pt;
+        let reason = match why {
+            Why::Image(ImageError::NotAnImage) if pt => "só imagens por enquanto",
+            Why::Image(ImageError::NotAnImage) => "images only for now",
+            Why::Image(ImageError::Empty) if pt => "o arquivo está vazio",
+            Why::Image(ImageError::Empty) => "the file is empty",
+            Why::Image(ImageError::TooBig) if pt => "passa de 20 MB, o limite de cada imagem",
+            Why::Image(ImageError::TooBig) => "over 20 MB, the limit for each image",
+            Why::TooMany if pt => "a nota já tem 10 imagens, o limite",
+            Why::TooMany => "the note already has 10 images, the limit",
+            Why::Unreadable if pt => "o arquivo não pôde ser lido",
+            Why::Unreadable => "the file could not be read",
+            Why::NoDialog if pt => {
+                return "o seletor de arquivos não abriu; cole ou solte a imagem no campo".into();
+            }
+            Why::NoDialog => {
+                return "the file chooser did not open; paste or drop the image into the field"
+                    .into();
+            }
+        };
+        let name = name.unwrap_or(if pt {
+            "A imagem colada"
+        } else {
+            "The pasted image"
+        });
+        format!("{name}: {reason}")
+    }
+
     /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
     pub fn folder_not_opened(&self, dir: &str) -> String {
         match self.0 {
@@ -385,6 +444,13 @@ strings! {
     // campo de escrever
     placeholder: "Escreva uma nota", "Write a note";
     attach: "Anexar", "Attach";
+    attach_title: "Anexar imagens", "Attach images";
+    images: "Imagens", "Images";
+    image: "Imagem", "Image";
+    remove_image: "Tirar a imagem", "Remove the image";
+    not_attached: "Não anexado", "Not attached";
+    drop_here: "Solte para anexar à nota", "Drop to attach to the note";
+    image_not_read: "A imagem ficou guardada; o modelo não a leu.", "The image was kept; the model did not read it.";
     hash: "#", "#";
     at: "@", "@";
     hint_project: "projeto", "project";
@@ -642,6 +708,31 @@ mod tests {
     }
 
     #[test]
+    fn attached_images_read_as_in_board_07() {
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        let mb = 1024 * 1024;
+        assert_eq!(pt.images_hint(2, mb * 14 / 10), "2 imagens · 1,4 MB");
+        assert_eq!(en.images_hint(2, mb * 14 / 10), "2 images · 1.4 MB");
+        assert_eq!(pt.images_hint(1, 812 * 1024), "1 imagem · 812 KB");
+        assert_eq!(pt.images_hint(1, 70), "1 imagem · 1 KB");
+        assert_eq!(pt.images_hint(3, 20 * mb), "3 imagens · 20,0 MB");
+        let pdf = Some("relatorio-final-v3.pdf");
+        let not_image = Why::Image(ImageError::NotAnImage);
+        assert_eq!(
+            pt.not_attached_why(pdf, not_image),
+            "relatorio-final-v3.pdf: só imagens por enquanto"
+        );
+        assert_eq!(
+            en.not_attached_why(pdf, not_image),
+            "relatorio-final-v3.pdf: images only for now"
+        );
+        assert_eq!(
+            pt.not_attached_why(None, Why::Image(ImageError::TooBig)),
+            "A imagem colada: passa de 20 MB, o limite de cada imagem"
+        );
+    }
+
+    #[test]
     fn the_list_of_hash_and_at_reads_as_in_board_07() {
         let (pt, en) = (T(Lang::Pt), T(Lang::En));
         assert_eq!(pt.open_items(3), "3 abertas");
@@ -702,6 +793,17 @@ mod tests {
         add("create_person", &|t| t.create_person("jo"));
         add("no_match_hash", &|t| t.no_match_hash("relat"));
         add("no_match_at", &|t| t.no_match_at("jo"));
+        add("images_hint", &|t| t.images_hint(2, 1_468_006));
+        for why in [
+            Why::Image(ImageError::NotAnImage),
+            Why::Image(ImageError::Empty),
+            Why::Image(ImageError::TooBig),
+            Why::TooMany,
+            Why::Unreadable,
+            Why::NoDialog,
+        ] {
+            add("not_attached_why", &|t| t.not_attached_why(None, why));
+        }
         let fixed = ALL
             .iter()
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));

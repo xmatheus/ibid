@@ -51,9 +51,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     .pb(space::S16)
                     .child(composer::view(chat, &t, &tr, cx)),
             );
+            // Arquivos soltos em qualquer lugar da janela vão para o campo.
             row()
                 .w_full()
                 .h_full()
+                .on_drop_files(crate::attach::dropped)
+                .on_drop_hover(crate::attach::hover)
                 .child(sidebar::view(&t, &tr, chat))
                 .child(main)
         }
