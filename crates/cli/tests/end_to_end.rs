@@ -885,10 +885,10 @@ fn an_empty_claims_list_is_a_saved_note_with_no_items() {
     e.model_says(r#"{"claims":[],"relations":[],"question":null}"#);
     let o = e.run(&["note", "só um oi"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
-    assert_eq!(
-        o.stdout.trim(),
-        "Nota salva. Não encontrei nenhum item nela."
-    );
+    let lines: Vec<&str> = o.stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", o.stdout);
+    assert!(lines[0].starts_with("Nota salva (código "), "{}", o.stdout);
+    assert_eq!(lines[1], "Não encontrei nenhum item nela.");
     assert!(e.run(&["log"]).stdout.contains("organizada"));
 }
 
@@ -1058,4 +1058,68 @@ fn a_database_of_another_application_is_refused_untouched() {
         o.stderr
     );
     assert_eq!(std::fs::read(&db).unwrap(), bytes);
+}
+
+#[test]
+fn an_empty_follow_up_after_answer_keeps_the_item_and_retry_completes_it() {
+    let e = Env::new();
+    e.model_says(ASKS);
+    let (o, id) = e.note("remarca a apresentação #notas");
+    let q = o
+        .stdout
+        .split("ibid answer ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    e.model_says(r#"{"claims":[],"relations":[],"question":null}"#);
+    let a = e.run(&["answer", &q, "Migração do banco"]);
+    assert_eq!(a.code, 0, "{}", a.stderr);
+    assert!(a.stdout.contains("Resposta salva."), "{}", a.stdout);
+    assert!(a.stdout.contains("não consegui organizar"), "{}", a.stdout);
+    assert!(
+        a.stdout.contains(&format!("ibid retry {id}")),
+        "{}",
+        a.stdout
+    );
+    assert!(e.run(&["log"]).stdout.contains("não consegui organizar"));
+    e.model_says(COMPLETED);
+    let r = e.run(&["retry", &id]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let show = e.run(&["show", "notas"]).stdout;
+    assert!(
+        show.contains("Remarcar a apresentação da migração do banco"),
+        "{show}"
+    );
+}
+
+#[test]
+fn the_saved_line_comes_first_and_help_to_a_full_disk_fails() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let o = e.run(&["note", "banco #notas"]);
+    assert!(
+        o.stdout
+            .lines()
+            .next()
+            .unwrap()
+            .starts_with("Nota salva (código "),
+        "{}",
+        o.stdout
+    );
+    #[cfg(target_os = "linux")]
+    {
+        let mut c = e.command(&["--help"]);
+        c.stdout(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/full")
+                .unwrap(),
+        );
+        let (code, stderr) = out_status(c);
+        assert_eq!(code, 1);
+        assert_eq!(stderr.trim(), "Não consegui escrever a saída.");
+    }
 }

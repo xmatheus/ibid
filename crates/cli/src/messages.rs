@@ -305,5 +305,5 @@ pub const NO_DATA_DIR: &str =
 pub const WRITE_FAILED: &str = "Não consegui escrever a saída.";
 pub const IMG_MISMATCH: &str = "o conteúdo não corresponde à extensão do arquivo";
 pub const NO_TEXT_IMAGE: &str = "(só imagem)";
-pub const ZERO_ITEMS: &str = "Nota salva. Não encontrei nenhum item nela.";
+pub const ZERO_ITEMS: &str = "Não encontrei nenhum item nela.";
 pub const ZERO_ITEMS_AFTER: &str = "Organizei a nota, mas não encontrei nenhum item nela.";

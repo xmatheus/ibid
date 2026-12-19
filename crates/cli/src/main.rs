@@ -174,15 +174,27 @@ type Res<T> = Result<T, String>;
 
 // ---- saída ----
 
-/// Toda saída passa por aqui: se quem lia fechou o cano, o programa termina sem barulho.
-fn emit(line: &str) {
-    if let Err(e) = writeln!(std::io::stdout().lock(), "{line}") {
-        if e.kind() == std::io::ErrorKind::BrokenPipe {
-            std::process::exit(0);
+/// Toda saída passa por aqui. Cano fechado: o programa termina sem barulho (a menos que
+/// `tolerate_closed`, para quem já gravou o que importa e ainda tem trabalho a fazer);
+/// qualquer outro erro de escrita vira uma frase em stderr e código 1.
+fn write_out(text: &str, tolerate_closed: bool) {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
+            if !tolerate_closed {
+                std::process::exit(0);
+            }
         }
-        eprintln!("{}", messages::WRITE_FAILED);
-        std::process::exit(1);
+        Err(_) => {
+            eprintln!("{}", messages::WRITE_FAILED);
+            std::process::exit(1);
+        }
     }
+}
+
+fn emit(line: &str) {
+    write_out(&format!("{line}\n"), false);
 }
 
 macro_rules! say {
@@ -270,7 +282,7 @@ fn parse() -> Cli {
     match parsed {
         Ok(c) => c,
         Err(e) if !e.use_stderr() => {
-            let _ = write!(std::io::stdout(), "{}", e.render());
+            write_out(&e.render().to_string(), false);
             std::process::exit(0)
         }
         Err(_) => {
@@ -547,14 +559,15 @@ async fn note(s: &SqliteStore, text: Option<&str>, images: &[PathBuf]) -> Res<u8
             e => store_err(e),
         })?;
     let code = mcode(id);
-    // Primeiro organiza, depois escreve: um cano fechado não deixa a nota esperando.
+    // A primeira linha sai já: quem interromper durante a chamada do modelo sabe que a nota está
+    // salva. Cano fechado aqui não impede de organizar; o resto só é escrito depois.
+    write_out(&format!("{}\n", messages::note_saved(&code)), true);
     let done = organize_with(s, &code, model::load(s).await, id).await?;
     if done.zero_items {
         done.print(false);
         emit(messages::ZERO_ITEMS);
         return Ok(0);
     }
-    emit(&messages::note_saved(&code));
     done.print(true);
     if let Some(why) = done.failed {
         emit(&messages::organize_failed(why, &code));
