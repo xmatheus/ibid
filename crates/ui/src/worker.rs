@@ -885,6 +885,38 @@ mod tests {
     }
 
     #[test]
+    fn while_closing_only_notes_are_written() {
+        let store = store();
+        let backend = TestBackend::new(store.clone(), FixedClock::at(AT), None);
+        let (wake, _woken) = channel();
+        let (tx, events) = channel();
+        let tx = std::sync::Mutex::new(tx);
+        let report: super::Report = Arc::new(move |ev| {
+            let _ = tx.lock().unwrap().send(ev);
+        });
+        let closing = std::sync::atomic::AtomicBool::new(true);
+        let quick = super::Quick {
+            deps: &backend,
+            report: &report,
+            turn: &std::sync::Mutex::new(()),
+            wake,
+            closing: &closing,
+        };
+        quick.run(1, Job::Reload);
+        quick.run(2, Job::CreateProject("água viva".into()));
+        quick.run(
+            3,
+            Job::Send {
+                text: "ao fechar: ação".into(),
+                images: vec![],
+            },
+        );
+        let got: Vec<&str> = events.try_iter().map(|e| name(&e)).collect();
+        assert_eq!(got, ["Captured", "Done"], "nem chat, nem projeto");
+        assert_eq!(block_on(store.messages_before(None, 10)).unwrap().len(), 1);
+    }
+
+    #[test]
     fn the_model_found_is_reported_by_its_own_event() {
         let r = rig();
         loop {

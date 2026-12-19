@@ -267,23 +267,34 @@ mod tests {
         #[test]
         fn a_panicked_send_restores_its_own_text_and_the_next_captured_matches_its_stash() {
             let notes = Notes::new();
-            notes.note("segunda nota: migração", None);
+            notes.note("terceira nota: migração", None);
             let card = notes.chat().cards.pop().unwrap();
             let mut chat = notes.chat();
             chat.cards.clear();
             chat.sending = vec![
                 (1, note("primeira nota ", "#notas")),
-                (2, note("segunda nota: migração", "@João")),
+                (2, note("segunda nota ", "@João")),
+                (3, note("terceira nota: migração ", "@Ana")),
             ];
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Panicked));
             assert_eq!(chat_of(&rt).field.text, "primeira nota #notas");
-            assert_eq!(chat_of(&rt).sending.len(), 1);
-            assert_eq!(chat_of(&rt).sending[0].0, 2);
-            tell(&mut rt, Event::Captured(2, card));
-            let c = chat_of(&rt);
-            assert!(c.sending.is_empty());
-            assert_eq!(c.field.text, "primeira nota #notas", "o campo não muda");
+            let left: Vec<_> = chat_of(&rt).sending.iter().map(|(s, _)| *s).collect();
+            assert_eq!(left, [2, 3]);
+            // A terceira foi guardada antes de a segunda responder: sai a dela, não a primeira da fila.
+            tell(&mut rt, Event::Captured(3, card));
+            let left: Vec<_> = chat_of(&rt).sending.iter().map(|(s, _)| *s).collect();
+            assert_eq!(left, [2]);
+            assert_eq!(
+                chat_of(&rt).field.text,
+                "primeira nota #notas",
+                "o campo não muda"
+            );
+            tell(&mut rt, Event::Failed(Some(2), JobError::Note));
+            assert_eq!(
+                chat_of(&rt).field.text,
+                "primeira nota #notas\nsegunda nota @João"
+            );
         }
 
         #[test]
