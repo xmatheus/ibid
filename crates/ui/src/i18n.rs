@@ -684,7 +684,7 @@ impl T {
                 format!("o gh terminou com erro sem dizer o motivo. {RETRY_PT}")
             }
             (Lang::Pt, HostError::Failed(t)) => {
-                format!("o gh terminou com erro (Detalhe do gh: {t}). {RETRY_PT}")
+                format!("o gh terminou com erro (Detalhe do gh: {}). {RETRY_PT}", gh_text(t))
             }
             (Lang::En, HostError::Unavailable) => {
                 "gh is not logged in. Run `gh auth login` and try again.".to_owned()
@@ -712,7 +712,7 @@ impl T {
                 format!("gh ended with an error and gave no reason. {RETRY_EN}")
             }
             (Lang::En, HostError::Failed(t)) => {
-                format!("gh ended with an error (gh's detail: {t}). {RETRY_EN}")
+                format!("gh ended with an error (gh's detail: {}). {RETRY_EN}", gh_text(t))
             }
         };
         match self.0 {
@@ -954,6 +954,14 @@ macro_rules! strings {
         #[cfg(test)]
         const ALL: &[(&str, &str, &str)] = &[$((stringify!($name), $pt, $en)),*];
     };
+}
+
+/// Uma crase escrita pelo `gh`, não pelo ibid: `parts::with_commands` a mostra como veio, sem
+/// abrir um comando. Só dentro das frases da leitura do GitHub.
+pub(crate) const GH_TICK: char = '\u{E000}';
+
+fn gh_text(t: &str) -> String {
+    t.replace('`', &GH_TICK.to_string())
 }
 
 strings! {

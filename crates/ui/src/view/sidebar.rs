@@ -579,6 +579,23 @@ mod tests {
         );
     }
 
+    /// O texto do próprio `gh` vem como veio: crases dele não viram comando.
+    #[test]
+    fn the_text_from_gh_keeps_its_backticks_and_gets_no_command() {
+        let said = "não deu para ler `config.yml` da migração";
+        let rt = footer(
+            crate::sample::failed_read(HostError::Failed(said.into()), None),
+            crate::i18n::Lang::Pt,
+            crate::app::SIZE,
+        );
+        let detail = text_of(&rt, "host-detail");
+        assert!(detail.contains(said), "{detail}");
+        assert!(
+            detail.contains("rode gh auth status"),
+            "a frase do ibid tem o comando: {detail}"
+        );
+    }
+
     #[test]
     fn three_renamed_repositories_keep_the_footer_to_a_third_of_the_sidebar() {
         let failed: Vec<_> = ["um", "dois", "tres"]

@@ -38,6 +38,8 @@ pub fn report_to(handle: AppHandle<State>) -> impl Fn(Event) + Send + Sync + 'st
 
 /// Aplica o que o trabalhador contou e pede as miniaturas que faltam.
 pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
+    // A frase de um repositório renomeado nomeia o projeto dele: as ligações de agora.
+    let relink = matches!(ev, Event::Host(crate::health::HostHealth::Failed { .. }));
     if let Event::Older(older) = ev {
         crate::view::stream::apply_older(s, tx, older, PAGE);
     } else if let Screen::Chat(c) = &mut s.screen {
@@ -45,6 +47,10 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     }
     if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
         ask_thumbs(c, w);
+        if relink {
+            let tagged = crate::view::composer::tagged_projects(&crate::view::composer::note_of(c));
+            let _ = w.send(Job::LoadSource(tagged));
+        }
     }
 }
 
@@ -659,6 +665,29 @@ mod tests {
             assert_eq!(asked(&inbox), 0, "aos 59 s, nada");
             rt.frame(1.0);
             assert_eq!(asked(&inbox), 1, "aos 60 s, uma vez");
+        }
+
+        /// A frase de um repositório renomeado nomeia o projeto dele: uma leitura que falhou
+        /// pede as ligações de novo, para o nome estar em dia.
+        #[test]
+        fn a_failed_github_reading_asks_for_the_links_again() {
+            let (worker, inbox) = Worker::idle();
+            let mut rt = crate::testing::rt(State {
+                worker: Some(worker),
+                ..state(Screen::Chat(Box::default()))
+            });
+            let loads = |inbox: &std::sync::mpsc::Receiver<_>| {
+                inbox
+                    .try_iter()
+                    .filter(|(_, j)| matches!(j, Job::LoadSource(_)))
+                    .count()
+            };
+            let _ = loads(&inbox);
+            tell(&mut rt, Event::Host(crate::health::HostHealth::NoRepos));
+            assert_eq!(loads(&inbox), 0, "sem falha, nada");
+            let (failed, _) = crate::sample::renamed(1);
+            tell(&mut rt, Event::Host(failed));
+            assert_eq!(loads(&inbox), 1, "a falha pede as ligações");
         }
 
         #[test]

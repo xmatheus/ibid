@@ -193,16 +193,18 @@ pub(crate) fn spinner(t: &Theme, key: &str) -> El {
         .looping(LoopSpec::rotation(1.0))
 }
 
-/// Uma frase com comandos entre crases (as de `i18n`): sem as crases, os comandos em mono, e a
+/// Uma frase com comandos entre crases (as de `i18n`; as do `gh` chegam como `GH_TICK`): sem as crases, os comandos em mono, e a
 /// frase inteira selecionável, para copiar; quebra a linha, nunca corta.
 pub(crate) fn with_commands(sentence: &str) -> El {
     let mut plain = String::new();
     let mut spans = Vec::new();
     for (i, part) in sentence.split('`').enumerate() {
+        // As crases do próprio `gh` voltam a ser crases, sem comando.
+        let part = part.replace(crate::i18n::GH_TICK, "`");
         if i % 2 == 1 {
             spans.push(Span::new(plain.len(), plain.len() + part.len()).mono());
         }
-        plain.push_str(part);
+        plain.push_str(&part);
     }
     rich(plain, spans).selectable(true)
 }
