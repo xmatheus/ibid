@@ -3,119 +3,20 @@
 
 use chrono::NaiveDate;
 use ibid_core::card::{Card, CardLine};
-use ibid_core::ids::MessageId;
-use ibid_core::model::{Author, Claim, INBOX_NAME, MessageState};
+use ibid_core::model::{Author, Claim, INBOX_NAME};
 use ibid_core::state::Standing;
-use ibid_core::usecases::UndoError;
-use rune::{El, KeyEvent, Tx, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 
+use super::actions::{error_parts, undo_target};
 use super::message::{act, with_chat};
 use super::parts::{Tag, button_sm, chip, kbd, link, strong, tag};
 use crate::i18n::{T, kind_name};
-use crate::state::{Chat, Screen, State};
+use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::worker::{Job, JobError};
 
 /// O que o apagado do cartão desfeito usa: `.result.is-undone .what, .diff { opacity: .5 }`.
 const UNDONE_OPACITY: f32 = 0.5;
-
-/// A mensagem que `Ctrl Z` desfaz (e `Ctrl Shift Z` refaz): a mais nova organizada com itens,
-/// desfeita ou não.
-pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {
-    chat.cards
-        .iter()
-        .rev()
-        .find(|c| c.state == MessageState::Structured && (!c.lines.is_empty() || c.undone))
-}
-
-/// `Ctrl Z` e `Ctrl Shift Z` da janela inteira (`App::on_key_capture`). São do campo de escrever
-/// sempre que ele tem texto ou um histórico de desfazer desta nota (o histórico zera quando a
-/// nota é enviada e o campo limpa); só com ele vazio e intocado desfazem ou refazem a mensagem
-/// de `undo_target`. Com outro campo em foco (a resposta de uma pergunta), um menu ou o diálogo
-/// abertos, a tecla segue para eles.
-pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !ev.is_command('z') || ev.mods.alt {
-        return false;
-    }
-    let Screen::Chat(c) = &s.screen else {
-        return false;
-    };
-    let other_field = tx.text_focused() && tx.focused() != Some("field");
-    let touched = !c.field.text.is_empty() || c.field.history_len() != (0, 0);
-    if other_field || touched || c.purge.is_some() || c.menu.is_some() {
-        return false;
-    }
-    let Some(card) = undo_target(c) else {
-        return false;
-    };
-    let id = card.message.id;
-    let job = match (ev.mods.shift, card.undone) {
-        (false, false) => Job::Undo(id),
-        (true, true) => Job::Redo(id),
-        _ => return false,
-    };
-    act(s, id, job);
-    true
-}
-
-/// O erro do último pedido de um cartão: a etiqueta, por quê e, se outra nota bloqueou o
-/// desfazer, o link "Ver a nota".
-pub(crate) fn error_parts(chat: &Chat, card: &Card, e: &JobError, t: &Theme, tr: &T) -> Vec<El> {
-    let id = card.message.id;
-    let k = |part: &str| format!("{part}-{}", id.0);
-    let answering = chat.answering.as_ref().is_some_and(|a| a.id == id);
-    let store = if answering {
-        (tr.answer_not_saved(), tr.answer_no_answer().to_owned())
-    } else {
-        (tr.not_done(), tr.create_no_answer().to_owned())
-    };
-    let mut see: Option<MessageId> = None;
-    let (undo, (what, why)) = match e {
-        JobError::Undo(UndoError::Blocked { by }) => {
-            let hit = card.lines.iter().find_map(|l| match l.standing {
-                Standing::SupersededBy(b) if b == *by => Some((l, false, l.replaced_by.as_ref())),
-                Standing::ConcludedBy(b) if b == *by => Some((l, true, l.concluded_by.as_ref())),
-                _ => None,
-            });
-            see = hit.and_then(|(_, _, c)| c).map(|c| c.message);
-            let why = match hit {
-                Some((l, concluded, _)) => tr.undo_blocked(l.claim.kind, concluded),
-                None => tr.create_no_answer().to_owned(),
-            };
-            (true, (tr.undo_not_done(), why))
-        }
-        JobError::Undo(UndoError::NothingToUndo) => {
-            (true, (tr.undo_not_done(), tr.nothing_to_undo().to_owned()))
-        }
-        JobError::Undo(UndoError::Store(_)) => (true, (tr.undo_not_done(), store.1)),
-        JobError::Panicked => (false, (tr.not_done(), tr.internal_error().to_owned())),
-        _ => (false, store),
-    };
-    let (tag_key, why_key) = if undo {
-        (k("blocked"), k("blocked-why"))
-    } else {
-        (k("card-error"), k("card-error-why"))
-    };
-    let mut parts = vec![
-        tag(t, Tag::Danger, &tag_key, what.into()),
-        text(why)
-            .key(why_key)
-            .font(type_::SMALL)
-            .color(t.text_muted)
-            .min_w(0.0)
-            .wrap(),
-    ];
-    if let Some(msg) = see {
-        parts.push(el().grow(1.0));
-        parts.push(link(t, &k("see-note"), tr.see_note().into()).on_press(
-            move |s: &mut State, tx: &mut Tx| {
-                with_chat(s, |c| c.expanded.insert(msg));
-                tx.scroll_into_view(format!("msg-{}", msg.0));
-            },
-        ));
-    }
-    parts
-}
 
 /// Com mais itens que isso, o cartão mostra os primeiros e "Mostrar mais N itens".
 const FIRST_ITEMS: usize = 3;
@@ -200,13 +101,8 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
                     .color(t.text),
             );
         }
-        // shortcut: lista o que esta mensagem substituía ou concluía, sem conferir se outra
-        // nota o trocou depois; o `standing` dos alvos no card resolveria.
-        let back: Vec<&str> = lines
-            .iter()
-            .flat_map(|l| l.replaces.iter().chain(&l.concludes))
-            .map(|c| c.text.as_str())
-            .collect();
+        // Só o que vale agora: o que outra nota trocou depois não "voltou a valer".
+        let back: Vec<&str> = card.holds_again.iter().map(|c| c.text.as_str()).collect();
         if !back.is_empty() {
             foot = foot.child(
                 text(tr.holds_again(&back))
@@ -233,7 +129,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
         return (result.child(foot), told);
     }
     // Board 07: desfazer que não deu fica no pé, no lugar de quem organizou e de "Desfazer".
-    if let Some(e @ JobError::Undo(_)) = chat.card_errors.get(&id) {
+    if let Some(e @ (_, JobError::Undo(_))) = chat.card_errors.get(&id) {
         return (
             result.child(foot.children(error_parts(chat, card, e, t, tr))),
             true,
@@ -409,6 +305,13 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
     let days = Days::of(chat);
     let what = match card.lines.as_slice() {
         _ if card.undone => tr.undone().to_owned(),
+        // Board 07: descartar a pergunta não é desfazer; sem "Refazer".
+        [] if card.dismissed => format!(
+            "{}{}{}",
+            tr.saved_no_items(),
+            tr.meta_sep(),
+            tr.question_dismissed()
+        ),
         [] => tr.saved_no_items().to_owned(),
         [one] => match one.concludes.first() {
             Some(done) => tr.concluded(done.kind),
@@ -571,6 +474,84 @@ mod tests {
         assert!(
             chat_of(&rt).expanded.contains(&done),
             "a nota que concluiu, aberta"
+        );
+    }
+
+    #[test]
+    fn ctrl_z_never_undoes_a_card_while_an_image_is_attached_or_an_answer_draft_is_open() {
+        let (notes, _old, new) = replaced(false);
+        let (mut rt, _model) = with_model(&notes);
+        focus_field(&mut rt);
+        rt.update(|s, _| {
+            if let crate::state::Screen::Chat(c) = &mut s.screen {
+                c.attached.push(crate::attach::Attached {
+                    id: 1,
+                    image: crate::attach::Pending {
+                        mime: "image/png",
+                        bytes: std::sync::Arc::new(crate::sample::print_png(8, 8)),
+                        name: Some("print da migração.png".into()),
+                    },
+                    thumb: None,
+                });
+            }
+        });
+        rt.frame(0.016);
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert!(chat_of(&rt).acting.is_empty(), "com imagem anexada, nada");
+        rt.update(|s, _| {
+            if let crate::state::Screen::Chat(c) = &mut s.screen {
+                c.attached.clear();
+                c.reading = 1;
+            }
+        });
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert!(chat_of(&rt).acting.is_empty(), "lendo uma imagem, nada");
+        rt.update(move |s, _| {
+            if let crate::state::Screen::Chat(c) = &mut s.screen {
+                c.reading = 0;
+                c.drafts.insert(
+                    new,
+                    crate::state::Answering {
+                        field: rune::TextEdit::new("resposta pela metade"),
+                        open: false,
+                    },
+                );
+            }
+        });
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert!(
+            chat_of(&rt).acting.is_empty(),
+            "com um rascunho de resposta, nada"
+        );
+        assert!(!card(&rt, new).undone);
+    }
+
+    #[test]
+    fn ctrl_z_does_nothing_to_cards_while_the_newest_note_is_organizing() {
+        let (notes, _old, new) = replaced(false);
+        let (mut rt, model) = with_model(&notes);
+        focus_field(&mut rt);
+        typ(&mut rt, "nota nova");
+        press(&mut rt, Key::Enter, Mods::default());
+        settle(&mut rt, "organizando", |rt| !chat_of(rt).started.is_empty());
+        assert!(
+            rt.find(&key("undo-kbd", new)).is_none(),
+            "sem o atalho num cartão antigo"
+        );
+        press(&mut rt, Key::Command('z'), CTRL);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        rt.frame(0.016);
+        assert!(!card(&rt, new).undone, "o cartão anterior ficou");
+        model
+            .send(crate::testing::Reply::Ok(reply(&[], &[], None)))
+            .unwrap();
+        settle(&mut rt, "organizada", |rt| {
+            chat_of(rt).cards[2].state == ibid_core::model::MessageState::Structured
+        });
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert!(
+            !chat_of(&rt).acting.is_empty(),
+            "organizada, Ctrl Z volta a desfazer"
         );
     }
 

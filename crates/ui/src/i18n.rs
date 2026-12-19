@@ -463,6 +463,11 @@ impl T {
         let mut out = format!("{what} {leaves}");
         match back {
             [] => {}
+            [(ClaimKind::Task, text)] => out.push_str(&if pt {
+                format!(" A tarefa \"{text}\" volta a ficar aberta.")
+            } else {
+                format!(" The task \"{text}\" is open again.")
+            }),
             [(k, text)] => {
                 let mut kind = kind_the(self.0, *k);
                 kind[..1].make_ascii_uppercase();
@@ -724,6 +729,12 @@ strings! {
     answer_not_saved: "Resposta não guardada", "Answer not saved";
     answer_no_answer: "o arquivo de notas não respondeu. A resposta continua no campo; Enter tenta de novo.", "the notes file did not respond. The answer stays in the field; Enter tries again.";
     nothing_to_undo: "não há o que desfazer", "there is nothing to undo";
+    nothing_to_redo: "não há o que refazer", "there is nothing to redo";
+    redo_not_done: "Não refeita", "Not redone";
+    note_gone: "a nota não existe mais", "the note no longer exists";
+    note_changed: "a nota mudou; recarregue", "the note changed; reload";
+    question_dismissed: "pergunta descartada", "question dismissed";
+    preview_failed: "Não foi possível contar o que sai junto.", "Could not count what leaves with it.";
     more_actions: "Mais ações", "More actions";
     purge_menu: "Apagar para sempre…", "Delete for good…";
     purge_title: "Apagar esta mensagem para sempre?", "Delete this message for good?";

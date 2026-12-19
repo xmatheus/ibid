@@ -1,0 +1,179 @@
+//! Os pedidos de um cartão que a janela inteira conhece: `Ctrl Z` / `Ctrl Shift Z` e a linha
+//! que diz por que o último pedido de um cartão não deu.
+
+use ibid_core::card::Card;
+use ibid_core::ids::MessageId;
+use ibid_core::model::MessageState;
+use ibid_core::ports::StoreError;
+use ibid_core::state::Standing;
+use ibid_core::usecases::UndoError;
+use rune::{El, KeyEvent, Tx, el, text};
+
+use super::message::{act, with_chat};
+use super::parts::{Tag, link, tag};
+use crate::i18n::T;
+use crate::state::{Chat, Screen, State};
+use crate::theme::{Theme, type_};
+use crate::worker::{Job, JobError};
+
+/// A mensagem que `Ctrl Z` desfaz (e `Ctrl Shift Z` refaz): a mais nova organizada com itens,
+/// desfeita ou não. Nenhuma enquanto a nota mais nova é enviada, espera ou é organizada: o
+/// atalho não pula para um cartão mais antigo.
+pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {
+    let newest_waiting = chat
+        .cards
+        .last()
+        .is_some_and(|c| c.state == MessageState::Waiting);
+    if newest_waiting || !chat.sending.is_empty() {
+        return None;
+    }
+    chat.cards
+        .iter()
+        .rev()
+        .find(|c| c.state == MessageState::Structured && (!c.lines.is_empty() || c.undone))
+}
+
+/// A pessoa está escrevendo: texto ou histórico de desfazer no campo, imagens anexadas ou sendo
+/// lidas, ou o rascunho de uma resposta em qualquer cartão.
+fn writing(c: &Chat) -> bool {
+    !c.field.text.is_empty()
+        || c.field.history_len() != (0, 0)
+        || !c.attached.is_empty()
+        || c.reading > 0
+        || c.drafts
+            .values()
+            .any(|d| d.open || !d.field.text.is_empty())
+}
+
+/// `Ctrl Z` e `Ctrl Shift Z` da janela inteira (`App::on_key_capture`). Enquanto a pessoa
+/// escreve (`writing`), são do campo; só sem nada escrito desfazem ou refazem a mensagem de
+/// `undo_target`. Com outro campo em foco, um menu ou o diálogo abertos, a tecla segue para eles.
+pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if !ev.is_command('z') || ev.mods.alt {
+        return false;
+    }
+    let Screen::Chat(c) = &s.screen else {
+        return false;
+    };
+    let other_field = tx.text_focused() && tx.focused() != Some("field");
+    if other_field || writing(c) || c.purge.is_some() || c.menu.is_some() {
+        return false;
+    }
+    let Some(card) = undo_target(c) else {
+        return false;
+    };
+    let id = card.message.id;
+    let job = match (ev.mods.shift, card.undone) {
+        (false, false) => Job::Undo(id),
+        (true, true) => Job::Redo(id),
+        _ => return false,
+    };
+    act(s, id, job);
+    true
+}
+
+/// Um pedido deste cartão ainda não respondeu.
+pub(crate) fn busy(chat: &Chat, id: MessageId) -> bool {
+    chat.acting.values().any(|(m, _)| *m == id)
+}
+
+/// Por que o banco não fez o pedido, para a pessoa.
+pub(crate) fn store_why<'a>(tr: &'a T, e: &StoreError) -> &'a str {
+    match e {
+        StoreError::NotFound => tr.note_gone(),
+        StoreError::Conflict => tr.note_changed(),
+        _ => tr.create_no_answer(),
+    }
+}
+
+/// O erro do último pedido de um cartão: a etiqueta, por quê e, conforme o caso, "Ver a nota"
+/// (outra nota bloqueou o desfazer) ou "Tentar de novo" (a resposta por opção não foi guardada).
+pub(crate) fn error_parts(
+    chat: &Chat,
+    card: &Card,
+    (job, e): &(Job, JobError),
+    t: &Theme,
+    tr: &T,
+) -> Vec<El> {
+    let id = card.message.id;
+    let k = |part: &str| format!("{part}-{}", id.0);
+    let redo = matches!(job, Job::Redo(_));
+    let undo_tag = if redo {
+        tr.redo_not_done()
+    } else {
+        tr.undo_not_done()
+    };
+    let field_open = chat.drafts.get(&id).is_some_and(|d| d.open);
+    let mut see: Option<MessageId> = None;
+    let mut retry = false;
+    let (undo, what, why) = match (job, e) {
+        (_, JobError::Undo(UndoError::Blocked { by })) => {
+            let hit = card.lines.iter().find_map(|l| match l.standing {
+                Standing::SupersededBy(b) if b == *by => Some((l, false, l.replaced_by.as_ref())),
+                Standing::ConcludedBy(b) if b == *by => Some((l, true, l.concluded_by.as_ref())),
+                _ => None,
+            });
+            see = hit.and_then(|(_, _, c)| c).map(|c| c.message);
+            let why = match hit {
+                Some((l, concluded, _)) => tr.undo_blocked(l.claim.kind, concluded),
+                None => tr.create_no_answer().to_owned(),
+            };
+            (true, undo_tag, why)
+        }
+        (_, JobError::Undo(UndoError::NothingToUndo)) => {
+            let why = if redo {
+                tr.nothing_to_redo()
+            } else {
+                tr.nothing_to_undo()
+            };
+            (true, undo_tag, why.to_owned())
+        }
+        (_, JobError::Undo(UndoError::Store(e))) => (true, undo_tag, store_why(tr, e).to_owned()),
+        (_, JobError::Panicked) => (false, tr.not_done(), tr.internal_error().to_owned()),
+        // Com o campo aberto, Enter tenta de novo; pela opção, o link.
+        (Job::Answer(..), JobError::Store(StoreError::Backend(_))) if field_open => (
+            false,
+            tr.answer_not_saved(),
+            tr.answer_no_answer().to_owned(),
+        ),
+        (Job::Answer(..), JobError::Store(e)) => {
+            retry = matches!(e, StoreError::Backend(_));
+            let why = format!("{}.", store_why(tr, e));
+            (false, tr.answer_not_saved(), why)
+        }
+        (_, JobError::Store(e)) => (false, tr.not_done(), store_why(tr, e).to_owned()),
+        _ => (false, tr.not_done(), tr.create_no_answer().to_owned()),
+    };
+    let (tag_key, why_key) = if undo {
+        (k("blocked"), k("blocked-why"))
+    } else {
+        (k("card-error"), k("card-error-why"))
+    };
+    let mut parts = vec![
+        tag(t, Tag::Danger, &tag_key, what.into()),
+        text(why)
+            .key(why_key)
+            .font(type_::SMALL)
+            .color(t.text_muted)
+            .min_w(0.0)
+            .wrap(),
+    ];
+    if let Some(msg) = see {
+        parts.push(el().grow(1.0));
+        parts.push(link(t, &k("see-note"), tr.see_note().into()).on_press(
+            move |s: &mut State, tx: &mut Tx| {
+                with_chat(s, |c| c.expanded.insert(msg));
+                tx.scroll_into_view(format!("msg-{}", msg.0));
+            },
+        ));
+    }
+    if retry {
+        let again = job.clone();
+        parts.push(link(t, &k("card-retry"), tr.try_again().into()).on_press(
+            move |s: &mut State| {
+                act(s, id, again.clone());
+            },
+        ));
+    }
+    parts
+}

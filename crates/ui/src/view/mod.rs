@@ -1,5 +1,6 @@
 //! A janela: escolhe a tela e monta o chat (barra lateral, fluxo e campo de escrever).
 
+pub(crate) mod actions;
 pub(crate) mod ask;
 pub(crate) mod attach;
 pub(crate) mod composer;
@@ -36,15 +37,19 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     chat.provider.clone(),
                     chat.now,
                     chat.tz,
-                    // A resposta em texto fica no fluxo: cada tecla e o cursor dela o redesenham.
-                    chat.answering.as_ref().map(|a| {
-                        (
-                            a.field.text.clone(),
-                            a.field.anchor,
-                            a.field.focus,
-                            a.field.focused,
-                        )
-                    }),
+                    // As respostas em texto ficam no fluxo: cada tecla e o cursor delas o redesenham.
+                    chat.drafts
+                        .iter()
+                        .map(|(id, a)| {
+                            (
+                                *id,
+                                a.field.text.clone(),
+                                a.field.anchor,
+                                a.field.focus,
+                                a.field.focused,
+                            )
+                        })
+                        .collect::<Vec<_>>(),
                 ),
                 || {
                     let inner = if chat.cards.is_empty() {

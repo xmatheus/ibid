@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ibid_core::card::Card;
-use ibid_core::ids::{MessageId, QuestionId};
+use ibid_core::ids::{ClaimId, MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::model::{MessageState, StructureFailure};
 use ibid_core::ports::{Clock, Repos, Store, StoreError, Structurer};
@@ -373,9 +373,23 @@ impl<D: Backend> Quick<'_, D> {
             }
             Job::Purge(id) => {
                 let back = block_on(purge_preview(store, id)).map_err(JobError::Store)?;
+                // Os cartões que apontam para os itens dela (substituem ou concluem) também
+                // mudam: sem isso, mostrariam o texto apagado até recarregar.
+                let own: Vec<ClaimId> = block_on(store.claims_of_message(id))
+                    .map_err(JobError::Store)?
+                    .iter()
+                    .map(|c| c.id)
+                    .collect();
+                let mut pointing: Vec<MessageId> = block_on(store.relations_touching(&own))
+                    .map_err(JobError::Store)?
+                    .into_iter()
+                    .filter(|r| own.contains(&r.to))
+                    .map(|r| r.message)
+                    .collect();
                 block_on(purge(store, clock, id)).map_err(JobError::Store)?;
                 report(Event::Removed(id));
-                self.redraw(back.comes_back.iter().map(|c| c.message).collect(), id)?;
+                pointing.extend(back.comes_back.iter().map(|c| c.message));
+                self.redraw(pointing, id)?;
                 sidebar_now()
             }
             Job::Preview(id) => {
@@ -554,6 +568,12 @@ fn organize_one<D: Backend>(
     }));
     let took = began.elapsed();
     match done {
+        // Apagada enquanto o modelo pensava: não é erro, a fila segue.
+        Ok(Err(StoreError::NotFound))
+            if matches!(block_on(store.message(id)), Err(StoreError::NotFound)) =>
+        {
+            return Ok(true);
+        }
         Ok(outcome) => drop(outcome?),
         Err(_) => {
             let broke = MessageState::Unstructured(StructureFailure::Internal);
@@ -1194,6 +1214,25 @@ mod tests {
         r.worker.send(Job::Purge(new)).unwrap();
         assert!(matches!(r.next(), Event::Removed(id) if id == new));
         assert_eq!(standing(r.changed()), (old, Standing::Current));
+    }
+
+    #[test]
+    fn purging_a_note_while_it_is_organized_is_not_an_error_and_the_queue_moves_on() {
+        let r = rig();
+        r.send("vai ser apagada enquanto organiza");
+        let a = r.captured().message.id;
+        assert_eq!(r.started(), a);
+        r.send("a seguinte: migração");
+        let b = r.captured().message.id;
+        r.worker.send(Job::Purge(a)).unwrap();
+        assert!(matches!(r.next(), Event::Removed(id) if id == a));
+        r.answer(task("Apagada"));
+        assert_eq!(r.started(), b, "sem Failed, a fila segue");
+        r.answer(task("Migração"));
+        let done = r.finished();
+        assert_eq!(done.message.id, b);
+        assert_eq!(done.state, MessageState::Structured);
+        r.quiet(100);
     }
 
     #[test]

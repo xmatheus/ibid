@@ -52,6 +52,8 @@ const SCENES: &[Scene] = &[
     ("nao-desfeita", nao_desfeita),
     #[cfg(any(test, feature = "scenes"))]
     ("apagar", apagar),
+    #[cfg(any(test, feature = "scenes"))]
+    ("descartada", descartada),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -70,11 +72,8 @@ fn pergunta_texto(s: &mut State) {
     field.set_caret(typed.len());
     field.focused = true;
     chat.field.focused = false;
-    chat.answering = Some(crate::state::Answering {
-        id,
-        field,
-        open: true,
-    });
+    chat.drafts
+        .insert(id, crate::state::Answering { field, open: true });
     s.screen = Screen::Chat(Box::new(chat));
 }
 
@@ -104,10 +103,30 @@ fn nao_desfeita(s: &mut State) {
     if let Some(by) = by {
         chat.card_errors.insert(
             task,
-            crate::worker::JobError::Undo(ibid_core::usecases::UndoError::Blocked { by }),
+            (
+                crate::worker::Job::Undo(task),
+                crate::worker::JobError::Undo(ibid_core::usecases::UndoError::Blocked { by }),
+            ),
         );
     }
     s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 07: a pergunta descartada, "Guardada sem itens · pergunta descartada", sem "Refazer".
+fn descartada(s: &mut State) {
+    use ibid_core::ports::Store;
+    let (notes, id) = crate::sample::asking();
+    let questions = pollster::block_on(notes.store().questions_of_message(id));
+    if let Some(q) = questions.ok().and_then(|qs| qs.into_iter().next()) {
+        notes.clock().advance(60);
+        let _ = pollster::block_on(ibid_core::usecases::dismiss(
+            notes.store(),
+            notes.clock(),
+            q.question.id,
+        ));
+    }
+    s.screen = Screen::Chat(Box::new(notes.chat()));
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -321,7 +340,7 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
     // As cores de tokens.css têm alfa pensado como no CSS.
     .srgb_blend(true)
     // Ctrl Z e Ctrl Shift Z: do campo de escrever, ou da mensagem mais nova (`undo_key`).
-    .on_key_capture(crate::view::result::undo_key)
+    .on_key_capture(crate::view::actions::undo_key)
     // Ao fechar, as notas já enviadas são gravadas antes de o processo sair.
     .on_quit_cleanup(crate::events::QUIT_WAIT, crate::events::close_worker);
     let handle = app.handle();
@@ -354,7 +373,8 @@ mod tests {
                 "pergunta-texto",
                 "desfeita",
                 "nao-desfeita",
-                "apagar"
+                "apagar",
+                "descartada"
             ]
         );
     }

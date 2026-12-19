@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -92,12 +92,12 @@ pub struct Chat {
     pub images_not_read: HashSet<MessageId>,
     /// Os pedidos feitos de um cartão (responder, descartar, desfazer, refazer, apagar), pelo
     /// número: um por mensagem de cada vez, e o erro de cada um aparece sob o cartão dele.
-    pub acting: HashMap<Seq, MessageId>,
-    /// O último pedido de cada cartão que não deu, e por quê.
-    pub card_errors: HashMap<MessageId, JobError>,
-    /// A resposta em texto do cartão de pergunta: fica até ser guardada, mesmo com o campo
-    /// fechado (Esc), para nada do que se escreveu se perder.
-    pub answering: Option<Answering>,
+    pub acting: HashMap<Seq, (MessageId, Job)>,
+    /// O último pedido de cada cartão que não deu, qual era e por quê.
+    pub card_errors: HashMap<MessageId, (Job, JobError)>,
+    /// As respostas em texto dos cartões de pergunta, uma por mensagem: cada uma fica até a
+    /// resposta dela ser guardada (ou a mensagem apagada), mesmo com o campo fechado (Esc).
+    pub drafts: BTreeMap<MessageId, Answering>,
     /// O menu "mais" aberto, de qual mensagem.
     pub menu: Option<MessageId>,
     /// O diálogo de apagar para sempre, aberto.
@@ -110,7 +110,6 @@ pub struct Chat {
 /// A resposta em texto de uma pergunta.
 #[derive(Debug, Clone)]
 pub struct Answering {
-    pub id: MessageId,
     pub field: TextEdit,
     /// O campo está à mostra, no lugar das opções.
     pub open: bool,
@@ -122,8 +121,8 @@ pub struct PurgeDialog {
     pub id: MessageId,
     /// O que sai junto e o que volta a valer; `None` enquanto o trabalhador lê.
     pub preview: Option<PurgePreview>,
-    /// O último pedido (ler ou apagar) não deu, e por quê; a mensagem continua.
-    pub error: Option<JobError>,
+    /// O último pedido (ler ou apagar) não deu, qual era e por quê; a mensagem continua.
+    pub error: Option<(Job, JobError)>,
 }
 
 /// A lista aberta: para qual `#` ou `@`, o que ela oferece e qual opção está escolhida.
@@ -194,7 +193,7 @@ impl Default for Chat {
             images_not_read: HashSet::new(),
             acting: HashMap::new(),
             card_errors: HashMap::new(),
-            answering: None,
+            drafts: BTreeMap::new(),
             menu: None,
             purge: None,
             stream_rev: 0,

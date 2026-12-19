@@ -57,8 +57,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     let time = text(tr.time(local.time()))
         .key(k("time"))
         .font(type_::TIME)
-        .color(t.text_muted)
-        .w(size::TIME);
+        .color(t.text_muted);
     let full = &card.message.text;
     let lines = full.lines().count();
     let long = lines > CLAMP_OVER || full.chars().count() > CLAMP_CHARS;
@@ -120,7 +119,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
                 .gap(space::S8)
                 .items_center()
                 .flex_wrap()
-                .children(result::error_parts(chat, card, e, t, tr)),
+                .children(super::actions::error_parts(chat, card, e, t, tr)),
         );
     }
     // Uma linha só, mesmo com várias imagens; nem enquanto espera nem sob a nota que não foi
@@ -143,11 +142,17 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
         .key(k("msg"))
         .gap(space::S8)
         .mb(space::S24)
-        .child(time)
-        .child(body)
-        .child(dialog::more(t, tr, id));
+        // O "mais" fica sob a hora: dentro da coluna, sem tomar largura do texto nem cobri-lo.
+        .child(
+            col()
+                .w(size::TIME)
+                .gap(space::S4)
+                .child(time)
+                .child(dialog::more(t, tr, id)),
+        )
+        .child(body);
     if chat.menu == Some(id) {
-        msg = msg.child(dialog::menu(t, tr, id));
+        msg = msg.child(dialog::menu(chat, t, tr, id));
     }
     msg
 }
@@ -159,13 +164,14 @@ pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
     let (Screen::Chat(c), Some(w)) = (screen, worker.as_ref()) else {
         return false;
     };
-    if c.acting.values().any(|m| *m == id) {
+    if super::actions::busy(c, id) {
         return false;
     }
+    let job_kept = job.clone();
     let Ok(seq) = w.send(job) else {
         return false;
     };
-    c.acting.insert(seq, id);
+    c.acting.insert(seq, (id, job_kept));
     c.card_errors.remove(&id);
     c.stream_rev = c.stream_rev.wrapping_add(1);
     true

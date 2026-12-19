@@ -96,7 +96,13 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.took.insert(card.message.id, took);
             upsert(c, card);
         }
-        Event::Changed(card) => upsert(c, card),
+        // Só redesenha um cartão carregado: uma mensagem antiga, fora da página, não entra no fim.
+        Event::Changed(card) => {
+            if let Some(k) = c.cards.iter_mut().find(|k| k.message.id == card.message.id) {
+                *k = card;
+                c.stream_rev = c.stream_rev.wrapping_add(1);
+            }
+        }
         Event::Removed(id) => {
             c.cards.retain(|k| k.message.id != id);
             // Nada dela fica na memória: contagens, erros, campo de resposta, menu e diálogo.
@@ -106,9 +112,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.all_items.remove(&id);
             c.images_not_read.remove(&id);
             c.card_errors.remove(&id);
-            c.answering.take_if(|a| a.id == id);
+            c.drafts.remove(&id);
             c.menu.take_if(|m| *m == id);
-            c.purge.take_if(|p| p.id == id);
+            // Apagada pelo diálogo: o foco vai para o campo de escrever (o "mais" saiu junto).
+            if c.purge.take_if(|p| p.id == id).is_some() {
+                tx.focus("field", false);
+            }
             // As miniaturas que só ela usava saem junto.
             let used: std::collections::HashSet<&str> = c
                 .cards
@@ -142,10 +151,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.stream_rev = c.stream_rev.wrapping_add(1);
         }
         Event::Done(seq) => match c.acting.remove(&seq) {
-            // Um pedido de cartão: o erro dele sai; a resposta guardada fecha o campo.
-            Some(id) => {
+            // Um pedido de cartão: o erro dele sai; só a resposta guardada leva o rascunho dela.
+            Some((id, job)) => {
                 c.card_errors.remove(&id);
-                c.answering.take_if(|a| a.id == id);
+                if matches!(job, Job::Answer(..)) {
+                    c.drafts.remove(&id);
+                }
                 c.stream_rev = c.stream_rev.wrapping_add(1);
             }
             None => c.send_error = None,
@@ -166,11 +177,14 @@ fn upsert(c: &mut Chat, card: Card) {
 /// Só o pedido que falhou muda: a nota dele volta ao campo, inteira e com as marcações; o de um
 /// cartão diz por quê sob ele (ou no diálogo de apagar) e deixa o cartão como estava.
 fn failed(c: &mut Chat, seq: Option<Seq>, e: JobError) {
-    if let Some(id) = seq.and_then(|seq| c.acting.remove(&seq)) {
-        match c.purge.as_mut().filter(|d| d.id == id) {
-            Some(d) => d.error = Some(e),
+    if let Some((id, job)) = seq.and_then(|seq| c.acting.remove(&seq)) {
+        let dialog = matches!(job, Job::Preview(_) | Job::Purge(_));
+        match c.purge.as_mut().filter(|d| d.id == id && dialog) {
+            Some(d) => d.error = Some((job, e)),
+            // A mensagem já saiu (apagada): o erro que chegou depois não tem onde ficar.
+            None if !c.cards.iter().any(|k| k.message.id == id) => {}
             None => {
-                c.card_errors.insert(id, e);
+                c.card_errors.insert(id, (job, e));
             }
         }
         c.stream_rev = c.stream_rev.wrapping_add(1);
