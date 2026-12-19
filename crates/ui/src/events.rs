@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use ibid_core::card::Card;
-use rune::{AppHandle, QuitCleanup, Tx};
+use rune::{AppHandle, QuitCleanup, QuitReason, QuitResponse, Tx};
 
 use crate::load::PAGE;
 use crate::state::{Chat, Screen, SendError, State};
@@ -25,6 +25,30 @@ pub fn close_worker(s: &mut State, cleanup: QuitCleanup, _: &mut Tx) {
             w.close();
             cleanup.finish();
         });
+    }
+}
+
+/// Pedido de fechar: com notas ainda sendo guardadas, a janela espera, diz por quê e fecha
+/// quando todas forem guardadas (ou fica aberta, com o texto de volta, se alguma não for).
+pub fn quit_request(s: &mut State, reason: QuitReason, _: &mut Tx) -> QuitResponse {
+    // shortcut: o sistema encerrando a sessão não espera; a nota conta só com `QUIT_WAIT`. Com um
+    // aviso de "ainda guardando" ao sistema, esperaria também aqui.
+    if reason.is_session_end() {
+        return QuitResponse::Quit;
+    }
+    match &mut s.screen {
+        Screen::Chat(c) if !c.sending.is_empty() => {
+            c.closing = true;
+            QuitResponse::Defer
+        }
+        _ => QuitResponse::Quit,
+    }
+}
+
+/// Fechando e sem nota a guardar: fecha (o fechar das notas já enviadas, `close_worker`, roda).
+fn close_if_saved(c: &Chat, tx: &mut Tx) {
+    if c.closing && c.sending.is_empty() {
+        tx.quit();
     }
 }
 
@@ -79,6 +103,9 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.tz = fresh.tz;
             c.source = fresh.source;
             c.stale = fresh.stale;
+            c.loaded = true;
+            c.reloading = None;
+            c.load_failed = false;
             c.stream_rev = c.stream_rev.wrapping_add(1);
             drop_closed_drafts(c);
             sync_popup(c, None);
@@ -87,6 +114,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.sending.retain(|(s, ..)| *s != seq);
             upsert(c, card, true);
             tx.scroll_to_bottom("stream");
+            close_if_saved(c, tx);
         }
         Event::Started(id) => {
             c.started.insert(id, c.clock);
@@ -101,6 +129,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.stream_rev = c.stream_rev.wrapping_add(1);
         }
         Event::Finished(card, took) => {
+            // Quem organiza voltou a terminar: uma falha nova dele aparece de novo.
+            c.organizer_error = None;
             c.started.remove(&card.message.id);
             c.took.insert(card.message.id, took);
             upsert(c, card, false);
@@ -176,9 +206,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
                 }
                 c.stream_rev = c.stream_rev.wrapping_add(1);
             }
-            None => c.send_error = None,
+            // Outro pedido terminou bem: tira o erro de outro pedido, não «Não guardada».
+            None => {
+                c.send_error.take_if(|e| *e != SendError::Note);
+            }
         },
-        Event::Failed(seq, e) => failed(c, seq, e),
+        Event::Failed(seq, e) => failed(c, tx, seq, e),
         Event::Provider(h) => {
             // Uma tentativa vale para a queda em que foi feita: outra queda (ou a volta) a esquece.
             if h.down_since().is_none() || h.down_since() != c.health.down_since() {
@@ -245,7 +278,14 @@ fn drop_closed_drafts(c: &mut Chat) {
 
 /// Só o pedido que falhou muda: a nota dele volta ao campo, inteira e com as marcações; o de um
 /// cartão diz por quê sob ele (ou no diálogo de apagar) e deixa o cartão como estava.
-fn failed(c: &mut Chat, seq: Option<Seq>, e: JobError) {
+fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
+    // A leitura do chat não veio: o fluxo diz isso (o pedido de 60 s lê de novo).
+    if seq.is_some() && seq == c.reloading {
+        c.reloading = None;
+        c.load_failed = !c.loaded;
+        c.stream_rev = c.stream_rev.wrapping_add(1);
+        return;
+    }
     if let Some((id, job)) = seq.and_then(|seq| c.acting.remove(&seq)) {
         let dialog = matches!(job, Job::Preview(_) | Job::Purge(_));
         match c.purge.as_mut().filter(|d| d.id == id && dialog) {
@@ -261,13 +301,26 @@ fn failed(c: &mut Chat, seq: Option<Seq>, e: JobError) {
     }
     if let Some(at) = seq.and_then(|seq| c.sending.iter().position(|(s, ..)| *s == seq)) {
         let (_, note, images) = c.sending.remove(at);
-        // Guardada (só não mostrada): nada volta, nem as imagens.
+        // Guardada (só não mostrada): nada volta, nem as imagens, e fechar segue.
         if e != JobError::NotShown {
+            // Não guardada: a janela fica aberta, com o texto de volta.
+            c.closing = false;
             crate::view::composer::put_back(c, &note);
             for a in images {
                 crate::attach::insert(c, a);
             }
         }
+        close_if_saved(c, tx);
+    }
+    if seq.is_none() {
+        // Quem organiza parou: a contagem pararia num número que não anda mais.
+        c.started.clear();
+        c.stream_rev = c.stream_rev.wrapping_add(1);
+        // De novo pela mesma causa: a linha não repete a cada minuto.
+        if c.organizer_error.as_ref() == Some(&e) {
+            return;
+        }
+        c.organizer_error = Some(e.clone());
     }
     c.send_error = match e {
         JobError::Note => Some(SendError::Note),
@@ -276,16 +329,11 @@ fn failed(c: &mut Chat, seq: Option<Seq>, e: JobError) {
         JobError::Person(n) => Some(SendError::Person(n)),
         JobError::Older => {
             c.loading_older = false;
-            None
+            return;
         }
         JobError::Undo(_) | JobError::Store(_) => Some(SendError::Store),
         JobError::Panicked => Some(SendError::Internal),
     };
-    if seq.is_none() {
-        // Quem organiza parou: a contagem pararia num número que não anda mais.
-        c.started.clear();
-        c.stream_rev = c.stream_rev.wrapping_add(1);
-    }
 }
 
 /// A cada quadro (e quando pede para acordar): os segundos de "Organizando", o dia de "Hoje"
@@ -343,6 +391,10 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         let at = *retry_at.get_or_insert(t + RETRY_EVERY);
         if t >= at {
             let _ = w.send(Job::RetryStalled);
+            // O chat ainda não foi lido (a primeira leitura falhou): lê de novo.
+            if !c.loaded && c.reloading.is_none() {
+                c.reloading = w.send(Job::Reload).ok();
+            }
             *retry_at = Some(t + RETRY_EVERY);
         }
         next = retry_at.map(|at| at - t);
@@ -358,6 +410,15 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     for at in c.started.values() {
         let tick = 1.0 - (t - at).rem_euclid(1.0);
         next = Some(next.map_or(tick, |n| n.min(tick)));
+    }
+    // Uma leitura de imagem que passa de 20 s: a dica passa a oferecer cancelar.
+    if let Some(since) = c.reading_since {
+        let left = since + crate::attach::CANCEL_AFTER - t;
+        if left > 0.0 {
+            next = Some(next.map_or(left, |n| n.min(left)));
+        } else if left > -1.0 {
+            changed = true;
+        }
     }
     if let Some(next) = next {
         tx.wake_after(Duration::from_secs_f64(next.max(0.001)));
@@ -396,6 +457,97 @@ mod tests {
             f.pills()
                 .map(|(r, id)| format!("{id}@{}", r.start))
                 .collect()
+        }
+
+        /// «Não guardada» só sai escrevendo ou enviando; o erro de quem organiza aparece uma vez
+        /// por causa, não a cada minuto.
+        #[test]
+        fn the_error_line_keeps_not_saved_and_says_an_organizer_error_once() {
+            let mut rt = chat_rt(Chat {
+                send_error: Some(SendError::Note),
+                ..Chat::default()
+            });
+            tell(&mut rt, Event::Failed(Some(90), JobError::Older));
+            assert_eq!(
+                chat_of(&rt).send_error,
+                Some(SendError::Note),
+                "as anteriores"
+            );
+            tell(&mut rt, Event::Done(91));
+            assert_eq!(
+                chat_of(&rt).send_error,
+                Some(SendError::Note),
+                "outro pedido"
+            );
+            let busy = || JobError::Store(ibid_core::ports::StoreError::Backend("travado".into()));
+            rt.update(|s, _| {
+                if let Screen::Chat(c) = &mut s.screen {
+                    c.send_error = None;
+                }
+            });
+            tell(&mut rt, Event::Failed(None, busy()));
+            assert_eq!(chat_of(&rt).send_error, Some(SendError::Store));
+            rt.update(|s, _| {
+                if let Screen::Chat(c) = &mut s.screen {
+                    c.send_error = None;
+                }
+            });
+            tell(&mut rt, Event::Failed(None, busy()));
+            assert_eq!(
+                chat_of(&rt).send_error,
+                None,
+                "a mesma causa, de novo: não repete"
+            );
+            tell(&mut rt, Event::Failed(None, JobError::Panicked));
+            assert_eq!(
+                chat_of(&rt).send_error,
+                Some(SendError::Internal),
+                "outra causa"
+            );
+        }
+
+        /// Antes da primeira leitura do chat não há tela de primeiro uso; se ela falha, a frase
+        /// dela, e o pedido de 60 s lê de novo.
+        #[test]
+        fn the_first_load_shows_no_first_use_screen_and_a_failure_says_so_and_is_retried() {
+            let (worker, inbox) = Worker::idle();
+            let seq = worker.send(Job::Reload).unwrap();
+            let chat = Chat {
+                reloading: Some(seq),
+                ..Chat::default()
+            };
+            let mut rt = chat_rt(chat);
+            rt.update(|s, _| s.worker = Some(worker));
+            rt.frame(0.016);
+            assert!(rt.find("empty-title").is_none(), "ainda não leu");
+            tell(
+                &mut rt,
+                Event::Failed(
+                    Some(seq),
+                    JobError::Store(ibid_core::ports::StoreError::Backend("travado".into())),
+                ),
+            );
+            assert!(rt.find("empty-title").is_none());
+            assert_eq!(
+                text_of(&rt, "load-failed"),
+                "O banco de notas não respondeu ao ler as notas. A leitura é tentada de novo a cada minuto."
+            );
+            assert_eq!(chat_of(&rt).send_error, None, "não é o campo que falhou");
+            let _ = inbox.try_iter().count();
+            rt.update(|s, tx| {
+                crate::events::poll(s, 0.0, tx);
+                crate::events::poll(s, 61.0, tx);
+            });
+            assert!(
+                inbox.try_iter().any(|(_, j)| j == Job::Reload),
+                "o pedido de 60 s lê o chat de novo"
+            );
+            tell(&mut rt, Event::Loaded(Box::default()));
+            assert!(rt.find("load-failed").is_none());
+            assert!(
+                rt.find("empty-title").is_some(),
+                "lido e vazio: o primeiro uso"
+            );
         }
 
         /// 56 notas, a mais antiga parada: organizada fora da página carregada, não entra no
@@ -982,7 +1134,14 @@ mod tests {
             let (mut rt, _model, _) = window(&notes);
             typ(&mut rt, "enviada ao fechar: migração");
             enter(&mut rt);
-            rt.request_quit(rune::QuitReason::User);
+            // Ainda sendo guardada, o fechar espera; guardada, a janela fecha (o runtime sem janela
+            // não atende o pedido feito de dentro do evento: o teste fecha de novo).
+            let first = rt.request_quit(rune::QuitReason::User);
+            settle(&mut rt, "guardada", |rt| chat_of(rt).sending.is_empty());
+            if first == rune::QuitResponse::Defer {
+                assert_eq!(rt.take_shell_request(), Some(rune::Shell::Quit));
+                rt.request_quit(rune::QuitReason::User);
+            }
             let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while rt.quit_cleanup_status() == rune::QuitCleanupStatus::Waiting {
                 assert!(std::time::Instant::now() < limit, "o fechar não terminou");

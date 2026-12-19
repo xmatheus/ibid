@@ -59,10 +59,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .collect::<Vec<_>>(),
                 ),
                 || {
-                    let inner = if chat.cards.is_empty() {
+                    let inner = if !chat.cards.is_empty() {
+                        stream::view(chat, &t, &tr)
+                    } else if chat.loaded {
                         empty::stream(&t, &tr)
                     } else {
-                        stream::view(chat, &t, &tr)
+                        empty::not_loaded(chat, &t, &tr)
                     };
                     col().grow(1.0).min_h(0.0).child(inner)
                 },

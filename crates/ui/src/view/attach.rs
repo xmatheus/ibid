@@ -4,7 +4,7 @@
 use rune::{El, col, icon, row, text};
 
 use super::composer::with_field;
-use super::parts::{Tag, tag, thumb};
+use super::parts::{Tag, link, tag, thumb};
 use crate::attach::{self, Refused};
 use crate::i18n::T;
 use crate::icons;
@@ -95,7 +95,28 @@ pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
             .color(t.text_muted)
     };
     if chat.reading > 0 {
-        return Some(hint(tr.reading_images(chat.reading)));
+        let slow = chat
+            .reading_since
+            .is_some_and(|at| chat.clock - at >= attach::CANCEL_AFTER);
+        if !slow {
+            return Some(hint(tr.reading_images(chat.reading)));
+        }
+        // Uma leitura que trava: dá para desistir dela e enviar.
+        return Some(
+            row()
+                .items_center()
+                .gap(space::S8)
+                .min_w(0.0)
+                .shrink()
+                .child(hint(tr.reading_images(chat.reading)))
+                .child(link(t, "cancel-read", tr.cancel_read().into()).on_press(
+                    |s: &mut State| {
+                        if let crate::state::Screen::Chat(c) = &mut s.screen {
+                            attach::cancel_reading(c);
+                        }
+                    },
+                )),
+        );
     }
     if let Some(r) = &chat.refused {
         return Some(refused(t, tr, r));

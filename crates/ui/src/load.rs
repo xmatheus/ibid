@@ -42,6 +42,7 @@ pub fn load_chat<S: Store + Repos>(
             projects,
             now,
             tz: *now.with_timezone(&Local).offset(),
+            loaded: true,
             ..Chat::default()
         })
     })

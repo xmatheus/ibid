@@ -527,7 +527,10 @@ fn estados(s: &mut State) {
 }
 
 fn vazio(s: &mut State) {
-    s.screen = Screen::Chat(Box::default());
+    s.screen = Screen::Chat(Box::new(crate::state::Chat {
+        loaded: true,
+        ..Default::default()
+    }));
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -561,6 +564,8 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
     .srgb_blend(true)
     // Ctrl Z e Ctrl Shift Z: do campo de escrever, ou da mensagem mais nova (`undo_key`).
     .on_key_capture(crate::view::actions::undo_key)
+    // Fechar com uma nota ainda sendo guardada espera por ela.
+    .on_quit_request_with_reason(crate::events::quit_request)
     // Ao fechar, as notas já enviadas são gravadas antes de o processo sair.
     .on_quit_cleanup(crate::events::QUIT_WAIT, crate::events::close_worker);
     let handle = app.handle();

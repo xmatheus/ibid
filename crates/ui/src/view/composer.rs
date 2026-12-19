@@ -198,6 +198,13 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
     };
     let left = match &chat.send_error {
         Some(e) => error(t, tr, e),
+        None if chat.closing => text(tr.closing())
+            .key("closing")
+            .font(type_::HINT)
+            .color(t.text_muted)
+            .min_w(0.0)
+            .shrink()
+            .wrap(),
         None => attach::status(chat, t, tr).unwrap_or_else(|| hint(t, tr)),
     };
     let ready =
@@ -730,6 +737,83 @@ mod tests {
         hit(&mut rt, Key::Enter);
         assert_eq!(text(&rt), "");
         assert_eq!(stored_soon(&mut rt, 1), ["migração #notas não é só trocar"]);
+    }
+
+    /// Fechar com uma nota sendo guardada: a janela espera, diz por quê e fecha depois.
+    #[test]
+    fn quitting_while_a_note_is_being_stored_waits_for_it_then_quits() {
+        let db = db();
+        db.store
+            .set_busy_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
+        let mut rt = on(&db);
+        let file = db.dir.path().join("ibid de teste.db");
+        let lock = rusqlite::Connection::open(&file).unwrap();
+        lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+        typ(&mut rt, "enviada ao fechar: migração");
+        hit(&mut rt, Key::Enter);
+        assert_eq!(
+            rt.request_quit(rune::QuitReason::User),
+            rune::QuitResponse::Defer,
+            "a nota ainda não foi guardada"
+        );
+        rt.frame(0.016);
+        assert!(!rt.quitted());
+        assert_eq!(
+            text_of(&rt, "closing"),
+            "Guardando a nota; a janela fecha em seguida."
+        );
+        lock.execute_batch("ROLLBACK").unwrap();
+        // Guardada, a janela fecha. (O runtime sem janela guarda o pedido feito de dentro de um
+        // evento sem atendê-lo: o teste o lê.)
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut asked = None;
+        while asked.is_none() {
+            assert!(std::time::Instant::now() < limit, "não pediu para fechar");
+            rt.frame(0.016);
+            asked = rt.take_shell_request();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(asked, Some(rune::Shell::Quit));
+        let saved: Vec<String> = block_on(ibid_core::ports::Store::messages_before(
+            &*db.store, None, 10,
+        ))
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+        assert_eq!(saved, ["enviada ao fechar: migração"]);
+    }
+
+    /// A nota não foi guardada: a janela fica aberta, com o texto de volta e «Não guardada».
+    #[test]
+    fn quitting_while_a_note_fails_to_be_stored_keeps_the_window_open_with_the_text() {
+        let db = db();
+        db.store
+            .set_busy_timeout(std::time::Duration::from_millis(500))
+            .unwrap();
+        let mut rt = on(&db);
+        let file = db.dir.path().join("ibid de teste.db");
+        let lock = rusqlite::Connection::open(&file).unwrap();
+        lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+        typ(&mut rt, "não é só trocar o banco");
+        hit(&mut rt, Key::Enter);
+        assert_eq!(
+            rt.request_quit(rune::QuitReason::User),
+            rune::QuitResponse::Defer
+        );
+        settle(&mut rt, "o aviso de não guardada", |rt| {
+            chat_of(rt).send_error.is_some()
+        });
+        for _ in 0..5 {
+            rt.frame(0.016);
+        }
+        assert_eq!(rt.take_shell_request(), None, "a janela fica");
+        assert!(!rt.quitted());
+        assert_eq!(text(&rt), "não é só trocar o banco");
+        assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
+        assert!(rt.find("closing").is_none());
+        lock.execute_batch("ROLLBACK").unwrap();
     }
 
     #[test]

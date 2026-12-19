@@ -237,7 +237,9 @@ mod tests {
         assert!(matches!(&rt.state.screen, Screen::Chat(_)));
         assert!(rt.state.worker.is_some(), "o trabalhador começou");
         assert!(path.exists(), "o banco novo foi criado no mesmo lugar");
-        assert!(rt.find("empty-title").is_some());
+        crate::testing::settle(&mut rt, "o chat lido", |rt| {
+            rt.find("empty-title").is_some()
+        });
     }
 
     #[test]

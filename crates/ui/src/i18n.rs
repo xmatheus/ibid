@@ -1025,6 +1025,9 @@ strings! {
     store_no_answer: "o arquivo de notas não respondeu. O texto continua no campo; Enter tenta de novo.", "the notes file did not respond. The text stays in the field; Enter tries again.";
     create_no_answer: "o arquivo de notas não respondeu", "the notes file did not respond";
     not_shown: "Guardada, não mostrada", "Saved, not shown";
+    cancel_read: "Cancelar leitura", "Cancel reading";
+    closing: "Guardando a nota; a janela fecha em seguida.", "Saving the note; the window closes right after.";
+    load_failed: "O banco de notas não respondeu ao ler as notas. A leitura é tentada de novo a cada minuto.", "The notes database did not respond when reading the notes. Reading is tried again every minute.";
     not_done: "Não feito", "Not done";
     internal_error: "um erro interno interrompeu o trabalho; tente de novo", "an internal error stopped the work; try again";
     reload_no_answer: "o arquivo de notas não respondeu ao ler de novo", "the notes file did not respond to the re-read";

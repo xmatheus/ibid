@@ -166,15 +166,15 @@ fn load(s: &mut State, sources: Vec<Source>) {
             batch: c.batch,
             got: None,
         };
+        // Conta antes: a `Landing` desconta ao sair de cena, também se a tarefa nem começar.
+        c.reading += 1;
+        c.reading_since.get_or_insert(c.clock);
         // shortcut: sem thread livre no sistema, esse arquivo não entra e nada é dito; um aviso
         // "Não anexado" pediria mais um motivo.
-        let spawned = rune::task::spawn("ibid-anexar", move || {
+        let _ = rune::task::spawn("ibid-anexar", move || {
             let mut landing = landing;
             landing.got = Some(open(source));
         });
-        if spawned.is_ok() {
-            c.reading += 1;
-        }
     }
 }
 
@@ -192,14 +192,45 @@ impl Drop for Landing {
         let (id, batch, got) = (self.id, self.batch, self.got.take());
         self.handle.update(move |s, _| {
             if let Screen::Chat(c) = &mut s.screen {
-                c.reading = c.reading.saturating_sub(1);
-                if let Some(got) = got {
-                    landed(c, id, batch, got);
+                match got {
+                    Some(got) => land(c, id, batch, got),
+                    None => {
+                        done_reading(c, id);
+                    }
                 }
             }
         });
     }
 }
+
+/// Uma leitura acabou (sem resultado: quebrou ou nem começou). A cancelada já saiu da conta.
+fn done_reading(c: &mut Chat, id: u64) -> bool {
+    if id <= c.dropped_reads {
+        return false;
+    }
+    c.reading = c.reading.saturating_sub(1);
+    if c.reading == 0 {
+        c.reading_since = None;
+    }
+    true
+}
+
+/// O resultado de uma leitura chega à janela; o de uma cancelada não entra.
+pub(crate) fn land(c: &mut Chat, id: u64, batch: u64, got: Got) {
+    if done_reading(c, id) {
+        landed(c, id, batch, got);
+    }
+}
+
+/// "Cancelar leitura": as leituras em curso saem da conta e, se chegarem, não entram.
+pub(crate) fn cancel_reading(c: &mut Chat) {
+    c.reading = 0;
+    c.reading_since = None;
+    c.dropped_reads = c.next_attached;
+}
+
+/// Depois de tanto tempo lendo, a dica oferece cancelar.
+pub const CANCEL_AFTER: f64 = 20.0;
 
 /// Lê (se é arquivo), confere pelo core e faz a miniatura.
 fn open(source: Source) -> Got {
@@ -310,6 +341,40 @@ mod tests {
         ctrl: true,
         ..Mods::NONE
     };
+
+    /// Uma leitura que trava: depois de 20 s a dica oferece cancelar; cancelada, Enviar volta a
+    /// valer e o resultado que chegar depois não entra.
+    #[test]
+    fn a_read_that_hangs_can_be_cancelled_after_twenty_seconds() {
+        let chat = Chat {
+            reading: 1,
+            reading_since: Some(0.0),
+            next_attached: 1,
+            batch: 1,
+            ..Chat::default()
+        };
+        let mut rt = chat_rt(chat);
+        frames(&mut rt);
+        assert!(rt.find("cancel-read").is_none(), "antes de 20 s, só a dica");
+        rt.frame(21.0);
+        frames(&mut rt);
+        assert_eq!(text_of(&rt, "cancel-read"), "Cancelar leitura");
+        crate::testing::click(&mut rt, "cancel-read");
+        assert_eq!(chat_of(&rt).reading, 0, "Enviar volta a valer");
+        rt.update(|s, _| {
+            if let crate::state::Screen::Chat(c) = &mut s.screen {
+                let png = print_png(8, 8);
+                let image = super::Pending {
+                    mime: "image/png",
+                    bytes: std::sync::Arc::new(png),
+                    name: Some("print da migração.png".into()),
+                };
+                super::land(c, 1, 1, Ok((image, None)));
+            }
+        });
+        assert_eq!(chat_of(&rt).reading, 0);
+        assert!(chat_of(&rt).attached.is_empty(), "a cancelada não entra");
+    }
 
     fn frames(rt: &mut Runtime<State>) {
         rt.frame(0.016);

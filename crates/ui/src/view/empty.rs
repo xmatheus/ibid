@@ -18,6 +18,30 @@ pub(crate) fn stream(t: &Theme, tr: &T) -> El {
         .child(guide(t, tr))
 }
 
+/// Antes da primeira leitura: nada; se ela falhou, por quê (o pedido de 60 s lê de novo).
+pub(crate) fn not_loaded(chat: &crate::state::Chat, t: &Theme, tr: &T) -> El {
+    let mut c = col()
+        .key("stream")
+        .grow(1.0)
+        .min_h(0.0)
+        .justify_end()
+        .items_center()
+        .px(space::S24);
+    if chat.load_failed {
+        c = c.child(
+            text(tr.load_failed())
+                .key("load-failed")
+                .font(type_::BODY)
+                .color(t.text_muted)
+                .wrap()
+                .w_full()
+                .max_w(size::EMPTY)
+                .pb(space::S32),
+        );
+    }
+    c
+}
+
 /// A orientação: título, o que o ibid faz, uma nota de exemplo e como marcar.
 fn guide(t: &Theme, tr: &T) -> El {
     let (before, person, middle, project) = (
@@ -88,7 +112,10 @@ mod tests {
 
     #[test]
     fn the_empty_chat_shows_the_heading_the_example_and_the_hint_of_board_02() {
-        let rt = rt(state(Screen::Chat(Box::default())));
+        let rt = rt(state(Screen::Chat(Box::new(crate::state::Chat {
+            loaded: true,
+            ..Default::default()
+        }))));
         assert_eq!(
             text_of(&rt, "empty-title"),
             "Escreva como você escreveria no Slack"
@@ -145,7 +172,14 @@ mod tests {
 
     #[test]
     fn in_a_narrow_window_the_hint_shrinks_and_the_send_button_stays_inside_the_field() {
-        let rt = rt_sized(state(Screen::Chat(Box::default())), (720.0, 480.0), false);
+        let rt = rt_sized(
+            state(Screen::Chat(Box::new(crate::state::Chat {
+                loaded: true,
+                ..Default::default()
+            }))),
+            (720.0, 480.0),
+            false,
+        );
         let composer = rt.presented("composer").unwrap().0;
         let send = rt.presented("send").unwrap().0;
         let hint = rt.presented("composer-hint").unwrap().0;
@@ -161,7 +195,10 @@ mod tests {
 
     #[test]
     fn the_empty_chat_speaks_english_from_the_locale() {
-        let mut s = state(Screen::Chat(Box::default()));
+        let mut s = state(Screen::Chat(Box::new(crate::state::Chat {
+            loaded: true,
+            ..Default::default()
+        })));
         s.lang = Lang::En;
         let rt = rt(s);
         assert_eq!(

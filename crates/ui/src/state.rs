@@ -85,6 +85,10 @@ pub struct Chat {
     pub dropping: bool,
     /// Arquivos ou imagens coladas ainda sendo lidos: Enviar espera.
     pub reading: usize,
+    /// Desde quando (relógio dos quadros) há leitura: passados 20 s, dá para cancelar.
+    pub reading_since: Option<f64>,
+    /// As leituras canceladas: as de número até este, quando chegarem, não entram.
+    pub dropped_reads: u64,
     /// O seletor de arquivos de "Anexar" está aberto.
     pub choosing: bool,
     /// As miniaturas das imagens das mensagens, pelo sha256; `None` enquanto o trabalhador lê,
@@ -124,6 +128,16 @@ pub struct Chat {
     pub retried_at: Option<DateTime<Utc>>,
     /// A hora do relógio de parede, trocada a cada minuto: "lidos há 2 min".
     pub wall: DateTime<Utc>,
+    /// A pessoa fechou a janela com notas ainda sendo guardadas: ela fecha quando acabarem.
+    pub closing: bool,
+    /// O chat já foi lido do banco: antes disso não há tela de primeiro uso.
+    pub loaded: bool,
+    /// O pedido da leitura do chat ainda sem resposta (o pedido de 60 s pede de novo até ler).
+    pub reloading: Option<Seq>,
+    /// A primeira leitura do chat falhou.
+    pub load_failed: bool,
+    /// A última falha de quem organiza já dita na linha de erro.
+    pub organizer_error: Option<JobError>,
 }
 
 /// A resposta em texto de uma pergunta.
@@ -207,6 +221,8 @@ impl Default for Chat {
             refused: None,
             dropping: false,
             reading: 0,
+            reading_since: None,
+            dropped_reads: 0,
             choosing: false,
             thumbs: HashMap::new(),
             images_not_read: HashSet::new(),
@@ -224,6 +240,11 @@ impl Default for Chat {
             retrying: None,
             retried_at: None,
             wall: DateTime::UNIX_EPOCH,
+            closing: false,
+            loaded: false,
+            reloading: None,
+            load_failed: false,
+            organizer_error: None,
         }
     }
 }
@@ -321,7 +342,10 @@ pub fn open_chat(s: &mut State) {
                     crate::events::report_to(h.clone()),
                 ) {
                     Ok(worker) => {
-                        let _ = worker.send(Job::Reload);
+                        let reloading = worker.send(Job::Reload).ok();
+                        if let Screen::Chat(c) = &mut s.screen {
+                            c.reloading = reloading;
+                        }
                         s.worker = Some(worker);
                     }
                     Err(e) => {
