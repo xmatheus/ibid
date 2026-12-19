@@ -888,4 +888,45 @@ fn the_first_run_card_and_the_empty_chat_do_not_overlap() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+
+#[test]
+fn board_08_cancel_organizing() {
+    for dark in [false, true] {
+        let rt = scene("ainda-organizando", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["msg", "spin", "waiting", "cancel"],
+            &["organize"],
+        );
+        let cancels: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| matches(e, "cancel"))
+            .collect();
+        assert_eq!(cancels.len(), 1, "só na nota com o modelo");
+        assert!(!cancels[0].disabled);
+
+        let rt = scene("cancelando", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["msg", "spin", "waiting", "cancel"],
+            &["organize"],
+        );
+        let cancel = rt
+            .elements()
+            .into_iter()
+            .find(|e| matches(e, "cancel"))
+            .unwrap();
+        assert!(cancel.disabled, "desligado enquanto cancela");
+
+        let rt = scene("cancelada", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["msg", "failed", "reason", "organize"],
+            &["cancel"],
+        );
+    }
 }

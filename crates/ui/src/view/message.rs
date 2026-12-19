@@ -297,18 +297,54 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
             line
         }
         (MessageState::Waiting, _) => {
-            // O modelo começou: os segundos contam, e depois de um tempo "Ainda organizando".
-            let label = match chat.stream.started.get(&id) {
-                Some(at) => {
-                    let secs = (chat.shell.clock - at).max(0.0);
-                    tr.organizing_for(secs as u64, secs >= STILL_AFTER)
-                }
+            // O modelo começou: os segundos contam, e depois de um tempo "Ainda organizando",
+            // com «Cancelar» (board 08). Só a nota com o modelo tem `started`.
+            let secs = chat
+                .stream
+                .started
+                .get(&id)
+                .map(|at| (chat.shell.clock - at).max(0.0));
+            let cancelling = chat.stream.cancelling.contains(&id);
+            let label = match secs {
+                _ if cancelling => tr.cancelling().into(),
+                Some(secs) => tr.organizing_for(secs as u64, secs >= STILL_AFTER),
                 None => tr.organizing().into(),
             };
+            let cancel = (cancelling || secs.is_some_and(|s| s >= STILL_AFTER)).then(|| {
+                Button::new(&k("cancel"), tr.cancel_organizing())
+                    .disabled(cancelling)
+                    .on_press(move |s: &mut State| {
+                        with_chat(s, |c| c.stream.cancelling.insert(id));
+                        if let Some(w) = &s.worker {
+                            let _ = w.send(Job::Cancel(id));
+                        }
+                    })
+                    .el(t)
+            });
             status()
                 .child(spinner(t, &k("spin")))
                 .child(small(k("waiting"), label))
+                .children(cancel)
         }
+        // Cancelada pela pessoa: não é erro (etiqueta neutra) e só volta a ser organizada
+        // quando ela pede.
+        (MessageState::Unstructured(StructureFailure::Cancelled), _) => status()
+            .child(tag(
+                t,
+                Tag::Neutral,
+                &k("failed"),
+                tr.not_organized().into(),
+            ))
+            .child(small(k("reason"), tr.you_cancelled().into()))
+            .child(
+                Button::new(&k("organize"), tr.organize())
+                    .on_press(move |s: &mut State| {
+                        if let Some(w) = &s.worker {
+                            let _ = w.send(Job::Retry(id));
+                        }
+                    })
+                    .el(t),
+            ),
         (MessageState::Unstructured(why), _) => error_row(
             t,
             &k("failed"),
@@ -353,6 +389,171 @@ pub(crate) fn with_chat<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) -> R {
 #[cfg(test)]
 mod tests {
     use super::chips;
+
+    mod cancel {
+        use ibid_core::ids::MessageId;
+        use ibid_core::model::{MessageState, StructureFailure};
+        use rune::Runtime;
+
+        use crate::sample::{Notes, item, reply};
+        use crate::state::State;
+        use crate::testing::{chat_of, chat_rt, click, key, settle, text_of, with_model};
+        use crate::worker::{Event, Job};
+
+        const SLOW: &str = "o cache do build quebrou de novo, terceira vez na semana";
+
+        /// Duas notas na fila, a primeira com o modelo (sem trabalhador: o teste conta os
+        /// eventos).
+        fn two_waiting() -> (Notes, MessageId, MessageId, Runtime<State>) {
+            let notes = Notes::new();
+            let a = notes.note(SLOW, None);
+            let b = notes.note("lembrar de renovar o domínio", None);
+            let mut rt = chat_rt(notes.chat());
+            apply(&mut rt, Event::Started(a));
+            (notes, a, b, rt)
+        }
+
+        fn apply(rt: &mut Runtime<State>, ev: Event) {
+            rt.update(move |s, tx| crate::events::apply(s, tx, ev));
+            rt.frame(0.016);
+        }
+
+        #[test]
+        fn board_08_cancel_appears_after_ten_seconds() {
+            let (_notes, a, b, mut rt) = two_waiting();
+            rt.frame(9.9);
+            assert!(text_of(&rt, &key("waiting", a)).starts_with("Organizando · 9 s"));
+            assert!(rt.find(&key("cancel", a)).is_none(), "até 10 s, sem botão");
+            rt.frame(0.2);
+            assert_eq!(text_of(&rt, &key("waiting", a)), "Ainda organizando · 10 s");
+            assert_eq!(text_of(&rt, &key("cancel", a)), "Cancelar");
+            assert!(rt.find(&key("cancel", b)).is_none(), "nunca na fila");
+            assert_eq!(text_of(&rt, &key("waiting", b)), "Organizando");
+        }
+
+        #[test]
+        fn pressing_cancel_shows_cancelling_with_the_button_the_same_size() {
+            let (_notes, a, _, mut rt) = two_waiting();
+            rt.frame(12.0);
+            rt.frame(0.016);
+            let before = rt.presented(&key("cancel", a)).unwrap().0;
+            let line = rt.presented(&key("waiting", a)).unwrap().0;
+            click(&mut rt, &key("cancel", a));
+            assert!(chat_of(&rt).stream.cancelling.contains(&a));
+            assert_eq!(text_of(&rt, &key("waiting", a)), "Cancelando…");
+            let button = crate::testing::el(&rt, &key("cancel", a));
+            assert!(button.disabled && !button.focusable);
+            assert_eq!(text_of(&rt, &key("cancel", a)), "Cancelar");
+            let after = rt.presented(&key("cancel", a)).unwrap().0;
+            assert_eq!(
+                (before[2], before[3]),
+                (after[2], after[3]),
+                "o mesmo tamanho"
+            );
+            let now = rt.presented(&key("waiting", a)).unwrap().0;
+            assert_eq!(line[1], now[1], "a linha não pula");
+            // Os segundos andam e a frase fica até o trabalhador contar o fim.
+            rt.frame(3.0);
+            assert_eq!(text_of(&rt, &key("waiting", a)), "Cancelando…");
+        }
+
+        #[test]
+        fn the_card_wins_when_it_arrives_while_cancelling() {
+            let (notes, a, _, mut rt) = two_waiting();
+            rt.frame(12.0);
+            click(&mut rt, &key("cancel", a));
+            assert_eq!(text_of(&rt, &key("waiting", a)), "Cancelando…");
+            // A resposta chegou antes do corte: a nota foi organizada.
+            let model = ibid_core::testing::FakeStructurer::replying(vec![Ok(&reply(
+                &[item("task", "Limpar o cache do build", &[])],
+                &[],
+                None,
+            ))]);
+            pollster::block_on(ibid_core::usecases::structure_next(
+                notes.store(),
+                &model,
+                notes.clock(),
+            ))
+            .unwrap();
+            let card = pollster::block_on(ibid_core::usecases::card_of(notes.store(), a))
+                .unwrap()
+                .unwrap();
+            assert_eq!(card.state, MessageState::Structured);
+            apply(
+                &mut rt,
+                Event::Finished(card, std::time::Duration::from_secs(13)),
+            );
+            assert!(!chat_of(&rt).stream.cancelling.contains(&a));
+            assert!(rt.find(&key("cancel", a)).is_none());
+            assert!(rt.find(&key("waiting", a)).is_none());
+            assert!(rt.find(&key("organize", a)).is_none());
+            let heard = rt.take_announcements();
+            assert!(
+                heard.iter().any(|(t, _)| t.starts_with("Organizada: ")),
+                "{heard:?}"
+            );
+        }
+
+        #[test]
+        fn a_cancelled_note_offers_organizar_and_says_who_cancelled() {
+            let notes = Notes::new();
+            let (mut rt, model) = with_model(&notes);
+            rt.state
+                .worker
+                .as_ref()
+                .unwrap()
+                .send(Job::Send {
+                    text: SLOW.into(),
+                    images: vec![],
+                })
+                .unwrap();
+            settle(&mut rt, "começou a organizar", |rt| {
+                !chat_of(rt).stream.started.is_empty()
+            });
+            let a = *chat_of(&rt).stream.started.keys().next().unwrap();
+            rt.frame(10.5);
+            rt.take_announcements();
+            click(&mut rt, &key("cancel", a));
+            settle(&mut rt, "cancelada", |rt| {
+                rt.find(&key("organize", a)).is_some()
+            });
+            let card = chat_of(&rt)
+                .stream
+                .cards
+                .iter()
+                .find(|c| c.message.id == a)
+                .unwrap()
+                .clone();
+            assert_eq!(
+                card.state,
+                MessageState::Unstructured(StructureFailure::Cancelled)
+            );
+            assert_eq!(text_of(&rt, &key("failed", a)), "Não organizada");
+            assert_eq!(text_of(&rt, &key("reason", a)), "você cancelou");
+            assert_eq!(text_of(&rt, &key("organize", a)), "Organizar");
+            assert!(rt.find(&key("retry", a)).is_none());
+            let heard = rt.take_announcements();
+            assert!(
+                heard.iter().any(|(t, _)| t == "Organização cancelada"),
+                "{heard:?}"
+            );
+            // «Organizar»: volta para a fila e o modelo organiza.
+            click(&mut rt, &key("organize", a));
+            settle(&mut rt, "o anel de novo", |rt| {
+                rt.find(&key("spin", a)).is_some()
+            });
+            model
+                .send(crate::testing::Reply::Ok(reply(
+                    &[item("task", "Limpar o cache do build", &[])],
+                    &[],
+                    None,
+                )))
+                .unwrap();
+            settle(&mut rt, "organizada", |rt| {
+                rt.find(&key("result", a)).is_some()
+            });
+        }
+    }
 
     fn shown(text: &str) -> Vec<String> {
         let (shown, ranges) = chips(text);

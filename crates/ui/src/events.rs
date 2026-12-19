@@ -221,6 +221,9 @@ impl Heard {
             MessageState::Structured => {
                 joined(tr.organized(), &crate::view::result::what_saved(card, tr))
             }
+            MessageState::Unstructured(ibid_core::model::StructureFailure::Cancelled) => {
+                tr.heard_cancelled().into()
+            }
             MessageState::Unstructured(why) => joined(
                 tr.not_organized(),
                 &tr.failure(why, c.shell.provider.as_deref()),
@@ -280,6 +283,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         }
         Event::Started(id) => {
             c.stream.started.insert(id, c.shell.clock);
+            // Um «Cancelar» apertado tarde (a nota já tinha terminado) não vale para esta vez.
+            c.stream.cancelling.remove(&id);
             c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
         Event::ImagesNotRead(id) => {
@@ -294,6 +299,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             // Quem organiza voltou a terminar: uma falha nova dele aparece de novo.
             c.shell.organizer_error = None;
             c.stream.started.remove(&card.message.id);
+            // Organizada ou cancelada: o «Cancelando…» acaba com o que o trabalhador contou.
+            c.stream.cancelling.remove(&card.message.id);
             c.stream.took.insert(card.message.id, took);
             upsert(c, card, false);
         }
@@ -335,6 +342,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
                 .collect();
             c.stream.thumbs.retain(|sha, _| used.contains(sha.as_str()));
             c.stream.started.remove(&id);
+            c.stream.cancelling.remove(&id);
             c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
         Event::Preview(id, p) => {

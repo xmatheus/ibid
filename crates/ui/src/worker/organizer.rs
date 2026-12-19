@@ -201,6 +201,15 @@ fn organize_one<D: Backend>(
         let _turn = take(turn);
         let next = block_on(store.oldest_waiting())?;
         if let Some(m) = &next {
+            let mut current = current();
+            // Fechando: a nota fica na fila, para a próxima abertura.
+            if lanes.closing.load(Ordering::SeqCst) {
+                return Ok(false);
+            }
+            // Antes do `Started`: um «Cancelar» da janela já acha a nota. Um de uma chamada
+            // anterior não vale para esta.
+            running.model.clear();
+            *current = Some(m.id);
             report(Event::Started(m.id));
         }
         next
@@ -211,16 +220,6 @@ fn organize_one<D: Backend>(
     let id = next.id;
     if !next.attachments.is_empty() && !model.accepts_images() {
         report(Event::ImagesNotRead(id));
-    }
-    {
-        let mut current = current();
-        // Fechando: a nota fica na fila, para a próxima abertura.
-        if lanes.closing.load(Ordering::SeqCst) {
-            return Ok(false);
-        }
-        // Um «Cancelar» de uma chamada anterior não vale para esta.
-        running.model.clear();
-        *current = Some(id);
     }
     let began = Instant::now();
     let done = catch_unwind(AssertUnwindSafe(|| {

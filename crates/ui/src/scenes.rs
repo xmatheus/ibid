@@ -120,6 +120,12 @@ pub(crate) const SCENES: &[Scene] = &[
     ("primeira-abertura-nenhum", primeira_abertura_nenhum),
     #[cfg(any(test, feature = "scenes"))]
     ("rodape-sem-rede", rodape_sem_rede),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ainda-organizando", ainda_organizando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("cancelando", cancelando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("cancelada", cancelada),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -903,4 +909,61 @@ fn primeira_abertura_nenhum(s: &mut State) {
 fn rodape_sem_rede(s: &mut State) {
     sem_rede(s);
     s.chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 08: a nota com o modelo há 12 s, com «Cancelar», e outra na fila, sem ele. Devolve as
+/// notas e a que está com o modelo.
+fn com_o_modelo(s: &mut State) -> (crate::sample::Notes, ibid_core::ids::MessageId) {
+    use crate::sample::{Notes, item, reply};
+    let notes = Notes::new();
+    notes.project("notas");
+    notes.at("2026-12-19T13:40:00Z");
+    notes.note(
+        "o login voltou, pr 19 resolveu #notas",
+        Some(Ok(reply(
+            &[item("fact", "O login voltou com o PR 19", &["notas"])],
+            &[],
+            None,
+        ))),
+    );
+    notes.at("2026-12-19T14:05:00Z");
+    let slow = notes.note(
+        "o cache do build quebrou de novo, terceira vez na semana. a @\"Maria Fernanda de Albuquerque Santos\" acha que é o runner novo",
+        None,
+    );
+    notes.at("2026-12-19T14:06:00Z");
+    notes.note("lembrar de renovar o domínio", None);
+    let mut chat = notes.chat();
+    chat.stream.started.insert(slow, -12.0);
+    s.screen = Screen::Chat;
+    s.chat = chat;
+    (notes, slow)
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn ainda_organizando(s: &mut State) {
+    com_o_modelo(s);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Cancelar» apertado: «Cancelando…» e o botão desligado, no mesmo tamanho.
+fn cancelando(s: &mut State) {
+    let (_, slow) = com_o_modelo(s);
+    s.chat.stream.cancelling.insert(slow);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Cancelada: «Não organizada», «você cancelou» e «Organizar».
+fn cancelada(s: &mut State) {
+    let (notes, slow) = com_o_modelo(s);
+    pollster::block_on(ibid_core::usecases::mark_cancelled(
+        notes.store(),
+        notes.clock(),
+        slow,
+    ))
+    .expect("cancelar exemplo");
+    let mut chat = notes.chat();
+    chat.stream.started.clear();
+    s.chat = chat;
 }

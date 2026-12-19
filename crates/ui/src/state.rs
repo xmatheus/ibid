@@ -156,6 +156,8 @@ pub struct Stream {
     pub loading_older: bool,
     /// As que o modelo está organizando, e quando (relógio dos quadros) começou.
     pub started: HashMap<MessageId, f64>,
+    /// As que a pessoa mandou cancelar e cujo fim o trabalhador ainda não contou.
+    pub cancelling: HashSet<MessageId>,
     /// Quanto o modelo levou com as organizadas nesta sessão: o rodapé diz "· 4 s".
     pub took: HashMap<MessageId, Duration>,
     /// As miniaturas das imagens das mensagens, pelo sha256; `None` enquanto o trabalhador lê,

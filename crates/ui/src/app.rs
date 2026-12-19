@@ -106,6 +106,9 @@ mod tests {
                 "primeira-abertura",
                 "primeira-abertura-nenhum",
                 "rodape-sem-rede",
+                "ainda-organizando",
+                "cancelando",
+                "cancelada",
             ]
         );
     }
