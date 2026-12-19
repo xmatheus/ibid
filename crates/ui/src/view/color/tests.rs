@@ -174,10 +174,22 @@ fn esc_closes_the_popover_before_the_item_panel() {
     assert!(rt.state.panel.is_none(), "then the panel");
 }
 
-/// The coloured notes with a real worker over them, on the chat.
+/// The coloured notes with a real worker over them, on the chat, its start-up reports in.
 fn with_worker(n: &Notes) -> Runtime<State> {
     let backend = TestBackend::new(n.shared(), FixedClock::at("2026-12-18T14:02:00Z"), None);
-    worker_rt(n.chat(), backend)
+    started(worker_rt(n.chat(), backend))
+}
+
+/// Waits for the worker's start-up report (no model program: «não foi encontrado», announced),
+/// so it cannot land among what a test then hears.
+fn started(mut rt: Runtime<State>) -> Runtime<State> {
+    settle(&mut rt, "the start-up health", |rt| {
+        matches!(
+            chat_of(rt).shell.health,
+            crate::health::ProviderHealth::Missing { .. }
+        )
+    });
+    rt
 }
 
 #[test]
@@ -248,7 +260,7 @@ fn a_refused_colour_keeps_the_old_one_and_says_so() {
     slow.fail_writes
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let backend = TestBackend::new(slow, FixedClock::at("2026-12-18T14:02:00Z"), None);
-    let mut rt = worker_rt(n.chat(), backend);
+    let mut rt = started(worker_rt(n.chat(), backend));
     let api = id_of(&rt, "api");
     rt.take_announcements();
     rt.update(move |s, _| {
