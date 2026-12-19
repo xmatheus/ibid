@@ -1279,3 +1279,28 @@ fn no_steps_leave_an_item_of_a_note_in_effect_twice() {
 /// Dois itens já dão mais caminhos que a tarefa só: quatro passos cabem no tempo da suíte e
 /// alcançam o caso de três (desfazer X, mover T, refazer X).
 const DEPTH_IN_NOTE: usize = 4;
+
+/// O painel cita a nota que concluiu o item, com as palavras da nota, não as do item que ela
+/// gravou; concluída à mão, nenhuma nota.
+#[test]
+fn item_page_carries_the_notes_that_concluded_the_item() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let by_note = task(&store, &clock, "Ligar para o João", &[n]);
+    let fact = one(
+        &store,
+        &clock,
+        ClaimKind::Fact,
+        "O João atendeu",
+        &[n],
+        Some((RelationKind::Concludes, by_note.id)),
+    );
+    let page = block_on(item_page(&store, by_note.id)).unwrap().unwrap();
+    let note = block_on(store.message(fact.message)).unwrap();
+    assert_eq!(page.notes, [note]);
+    let by_hand = task(&store, &clock, "Marcar as fotos", &[n]);
+    clock.advance(60);
+    block_on(conclude_item(&store, &clock, by_hand.id)).unwrap();
+    let page = block_on(item_page(&store, by_hand.id)).unwrap().unwrap();
+    assert!(page.notes.is_empty());
+}

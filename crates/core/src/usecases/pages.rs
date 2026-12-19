@@ -202,6 +202,18 @@ pub async fn item_page<S: Store + Repos>(
     let in_a_project = entities
         .iter()
         .any(|e| e.kind == EntityKind::Project && claim.entities.contains(&e.id));
+    // As notas que concluíram o item ou o original de uma cópia movida (a da relação é a do
+    // item que conclui); à mão, nenhuma.
+    let mut notes: Vec<crate::model::Message> = Vec::new();
+    for r in &relations {
+        if r.kind == crate::model::RelationKind::Concludes
+            && r.from != r.to
+            && r.message != claim.message
+            && !notes.iter().any(|m| m.id == r.message)
+        {
+            notes.push(store.message(r.message).await?);
+        }
+    }
     let parts = HistoryParts {
         origin: origin.clone(),
         questions,
@@ -234,6 +246,7 @@ pub async fn item_page<S: Store + Repos>(
         }
     }
     Ok(Some(ItemPage {
+        notes,
         steps: history(&claim, &parts),
         line,
         origin,

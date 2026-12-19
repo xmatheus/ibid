@@ -95,6 +95,8 @@ pub struct ItemPage {
     pub stale: Vec<HostItem>,
     /// A pergunta aberta que o item espera.
     pub waits_on: Option<Question>,
+    /// As notas que concluíram o item (a de `Step::Completed { by }` é a de `by.message`).
+    pub notes: Vec<Message>,
     pub actions: Vec<ItemAction>,
 }
 
