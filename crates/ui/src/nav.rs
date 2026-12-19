@@ -31,6 +31,10 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     }
     s.picker = None;
     s.panel = None;
+    // O menu do botão ao lado de «Enviar» não fica aberto sem o botão (os ajustes não o têm).
+    s.settings
+        .model_menu
+        .take_if(|m| *m == crate::screens::settings::MenuFrom::Field);
     let c = &mut s.chat;
     c.shell.drawer = false;
     c.stream.menu = None;
@@ -53,7 +57,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         if to == Dest::Settings {
             crate::screens::settings::refresh(s);
         }
-        tx.focus("field", false);
+        focus_home(s, tx);
         return;
     }
     s.screen = match to {
@@ -78,7 +82,17 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     }
     match to {
         Dest::ChatAt(id) => seek(s, tx, id),
-        _ => tx.focus("field", false),
+        _ => focus_home(s, tx),
+    }
+}
+
+/// Onde o foco volta (abrir uma tela, Esc): o campo de escrever; nos ajustes, que não têm
+/// campo, o primeiro controle da página.
+pub(crate) fn focus_home(s: &State, tx: &mut Tx) {
+    if matches!(s.screen, Screen::Settings(_)) {
+        tx.focus_next_in("page", false);
+    } else {
+        tx.focus("field", false);
     }
 }
 
@@ -162,7 +176,7 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
         crate::screens::item::close(s, tx);
         return true;
     }
-    tx.focus("field", false);
+    focus_home(s, tx);
     true
 }
 

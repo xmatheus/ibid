@@ -125,3 +125,5 @@ fn line(t: &Theme, key: &str, label: Option<&str>) -> El {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_frame;

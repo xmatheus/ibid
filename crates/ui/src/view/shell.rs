@@ -1,5 +1,6 @@
 //! O que toda tela além da de erro mostra: a barra lateral (ou a faixa de cima, na janela
-//! estreita), a faixa do modelo, a tela e o campo de escrever, um só para a janela.
+//! estreita), a faixa do modelo, a tela e o campo de escrever, um só para a janela. Os ajustes
+//! não têm o campo: a página vai até o fim da janela.
 
 use rune::{Cx, El, col, row};
 
@@ -42,6 +43,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         ),
         _ => (None, None),
     };
+    let settings = matches!(s.screen, Screen::Settings(_));
     let column = col()
         .grow(1.0)
         .h_full()
@@ -53,11 +55,10 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
             chat,
             t,
             tr,
-            matches!(s.screen, Screen::Settings(_))
-                || (matches!(s.screen, Screen::Chat) && s.settings.first_run.is_some()),
+            settings || (matches!(s.screen, Screen::Chat) && s.settings.first_run.is_some()),
         ))
         .child(main)
-        .child(
+        .children((!settings).then(|| {
             col()
                 .items_center()
                 .px(space::S24)
@@ -71,14 +72,16 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                     cx,
                     (&label, &placeholder, hints),
                     super::model_menu::button(s, t, tr),
-                )),
-        );
-    // Arquivos soltos em qualquer lugar da janela vão para o campo.
-    row()
-        .w_full()
-        .h_full()
-        .on_drop_files(crate::attach::dropped)
-        .on_drop_hover(crate::attach::hover)
+                ))
+        }));
+    // Arquivos soltos em qualquer lugar da janela vão para o campo (nos ajustes, não há campo).
+    let mut frame = row().w_full().h_full();
+    if !settings {
+        frame = frame
+            .on_drop_files(crate::attach::dropped)
+            .on_drop_hover(crate::attach::hover);
+    }
+    frame
         .children((!narrow).then(|| sidebar::view(t, tr, s, false, cx.window_size().1)))
         .child(column)
         // `.split`: o painel do item, na janela larga, numa coluna de 384 à direita.

@@ -151,12 +151,17 @@ fn choosing_a_model_in_settings_and_in_the_field_shows_the_same_current() {
             .any(|(_, j)| *j == Job::SaveModel("opus".into()))
     );
     assert_eq!(text_of(&rt, "settings-model-button"), "Opus");
+    // O campo de escrever (no chat; os ajustes não o têm) diz o mesmo.
+    rt.update(|s, tx| go(s, tx, Dest::Chat));
+    rt.frame(0.016);
     assert_eq!(text_of(&rt, "model-button"), "Opus", "o campo diz o mesmo");
     click(&mut rt, "model-button");
     assert!(rt.find("model-opt-opus-current").is_some());
     assert!(rt.find("model-opt-sonnet-current").is_none());
     // Escolhido no campo, os ajustes dizem o mesmo.
     click(&mut rt, "model-opt-haiku");
+    rt.update(|s, tx| go(s, tx, Dest::Settings));
+    rt.frame(0.016);
     assert_eq!(text_of(&rt, "settings-model-button"), "Haiku");
 }
 
