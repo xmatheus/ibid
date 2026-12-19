@@ -46,6 +46,26 @@ pub(crate) fn button(t: &Theme, kind: Button, key: &str, label: &'static str) ->
     }
 }
 
+/// `.btn.sm.bordered`: 28 de altura, texto 13; Enter e Espaço apertam.
+pub(crate) fn button_sm(t: &Theme, key: &str, label: &str) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+        .h(size::CONTROL_SM)
+        .px(space::S8)
+        .radius(radius::MD)
+        .items_center()
+        .fill(t.surface)
+        .border(size::STROKE, t.border)
+        .hover_border(t.border_hover)
+        .press_fill(t.fill_1)
+        .child(text(label.to_owned()).font(type_::SMALL).color(t.text))
+}
+
 /// `.btn.sm.bordered.is-disabled`: o botão de uma ação que ainda não funciona nesta etapa.
 pub(crate) fn button_sm_disabled(t: &Theme, key: &str, label: &str) -> El {
     row()

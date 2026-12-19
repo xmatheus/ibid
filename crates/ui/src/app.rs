@@ -34,7 +34,43 @@ const SCENES: &[Scene] = &[
     ("campo-criar", campo_criar),
     #[cfg(any(test, feature = "scenes"))]
     ("campo-marcacoes", campo_marcacoes),
+    #[cfg(any(test, feature = "scenes"))]
+    ("organizando", organizando),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+/// Boards 01 e 07: uma organizada agora ("· 4 s"), uma organizando há 3 s, uma há 12 s
+/// ("Ainda organizando") e uma na fila, sem quem organize.
+fn organizando(s: &mut State) {
+    use crate::sample::{Notes, item, reply};
+    let notes = Notes::new();
+    notes.project("notas");
+    notes.at("2026-12-18T16:58:00Z");
+    let done = notes.note(
+        "mudamos pra sqlite, postgres era exagero #notas",
+        Some(Ok(reply(
+            &[item(
+                "decision",
+                "Banco: SQLite (Postgres era exagero)",
+                &["notas"],
+            )],
+            &[],
+            None,
+        ))),
+    );
+    notes.at("2026-12-18T17:01:00Z");
+    let slow = notes.note("o cache do build quebrou de novo", None);
+    notes.at("2026-12-18T17:02:00Z");
+    let busy = notes.note("revisar o texto da página de adesão com o @João", None);
+    notes.at("2026-12-18T17:03:00Z");
+    notes.note("lembrar de renovar o domínio", None);
+    let mut chat = notes.chat();
+    chat.took.insert(done, std::time::Duration::from_secs(4));
+    chat.started.insert(slow, -12.0);
+    chat.started.insert(busy, -3.0);
+    chat.queued = true;
+    s.screen = Screen::Chat(Box::new(chat));
+}
 
 #[cfg(any(test, feature = "scenes"))]
 /// O board 01 com `texto` no campo, o cursor no fim e a lista de exemplo.
@@ -44,7 +80,7 @@ fn com_campo(s: &mut State, texto: &str) {
     chat.field = rune::TextEdit::new(texto).rich();
     chat.field.set_caret(texto.len());
     chat.field.focused = true;
-    crate::view::composer::sync_popup(&mut chat);
+    crate::view::composer::sync_popup(&mut chat, None);
     s.screen = Screen::Chat(Box::new(chat));
 }
 
@@ -61,7 +97,7 @@ fn campo_issues(s: &mut State) {
     if let Screen::Chat(chat) = &mut s.screen {
         chat.source.projects.truncate(2);
         chat.popup = None;
-        crate::view::composer::sync_popup(chat);
+        crate::view::composer::sync_popup(chat, None);
     }
 }
 
@@ -126,6 +162,7 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
         scenes: SCENES,
         fonts: FONTS,
         families: (SANS, MONO),
+        poll: Some(crate::state::poll),
         ..AppSpec::without_init("ibid", SIZE, view)
     })
     // As cores de tokens.css têm alfa pensado como no CSS.
@@ -151,7 +188,8 @@ mod tests {
                 "campo-lista",
                 "campo-issues",
                 "campo-criar",
-                "campo-marcacoes"
+                "campo-marcacoes",
+                "organizando"
             ]
         );
     }

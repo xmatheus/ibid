@@ -7,7 +7,7 @@ use rune::{El, Tx, col, row, text};
 use super::parts::{Button, button};
 use crate::compose::OpenError;
 use crate::i18n::T;
-use crate::state::{State, open_screen};
+use crate::state::{State, open_chat};
 use crate::theme::{Theme, radius, size, space, type_};
 
 pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
@@ -149,7 +149,7 @@ fn report(s: &State, e: &OpenError, tr: &T) -> String {
 
 /// Abre o mesmo arquivo de novo (ou procura o caminho de novo, se nem isso se sabia).
 fn retry(s: &mut State) {
-    s.screen = open_screen(&mut s.db, &*s.env, s.data_dir);
+    open_chat(s);
 }
 
 #[cfg(test)]
@@ -234,7 +234,8 @@ mod tests {
         );
         std::fs::remove_file(&path).unwrap();
         click(&mut rt, "fatal-retry");
-        assert!(matches!(&rt.state.screen, Screen::Chat(chat) if chat.deps.is_some()));
+        assert!(matches!(&rt.state.screen, Screen::Chat(_)));
+        assert!(rt.state.worker.is_some(), "o trabalhador começou");
         assert!(path.exists(), "o banco novo foi criado no mesmo lugar");
         assert!(rt.find("empty-title").is_some());
     }

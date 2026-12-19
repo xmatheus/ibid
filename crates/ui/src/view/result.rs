@@ -54,8 +54,17 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
     for (i, line) in card.lines.iter().take(shown).enumerate() {
         result = result.child(claim(t, tr, &days, &k, i, line));
     }
+    // Organizada nesta sessão: quanto o modelo levou ("Sonnet via Claude Code · 4 s").
     let via = card.lines.iter().find_map(|l| match &l.claim.author {
-        Author::Model { provider, model } => Some(tr.via(provider, model)),
+        Author::Model { provider, model } => Some(match chat.took.get(&id) {
+            Some(d) => format!(
+                "{}{}{}",
+                tr.via(provider, model),
+                tr.meta_sep(),
+                tr.seconds(d.as_secs())
+            ),
+            None => tr.via(provider, model),
+        }),
         Author::User => None,
     });
     let mut foot = row()

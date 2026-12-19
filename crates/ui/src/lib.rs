@@ -14,3 +14,4 @@ pub mod state;
 mod testing;
 pub mod theme;
 pub mod view;
+pub mod worker;

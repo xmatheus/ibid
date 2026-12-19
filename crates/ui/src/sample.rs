@@ -16,7 +16,7 @@ const TZ_SECS: i32 = -3 * 3600;
 
 /// Um banco em memória com um relógio que só anda para a frente.
 pub struct Notes {
-    store: MemStore,
+    store: std::sync::Arc<MemStore>,
     clock: FixedClock,
 }
 
@@ -118,7 +118,7 @@ impl Notes {
     pub fn new() -> Self {
         let clock = FixedClock::at("2026-11-20T12:00:00Z").with_offset(TZ_SECS);
         Self {
-            store: MemStore::new(DeviceId::new(clock.now())),
+            store: std::sync::Arc::new(MemStore::new(DeviceId::new(clock.now()))),
             clock,
         }
     }
@@ -131,8 +131,13 @@ impl Notes {
         &self.clock
     }
 
+    /// O mesmo banco, para um trabalhador de teste.
+    pub fn shared(&self) -> std::sync::Arc<MemStore> {
+        self.store.clone()
+    }
+
     pub fn project(&self, name: &str) {
-        block_on(create_project(&self.store, &self.clock, name)).expect("projeto de exemplo");
+        block_on(create_project(&*self.store, &self.clock, name)).expect("projeto de exemplo");
     }
 
     /// Anda o relógio até `rfc3339` (nunca para trás).
@@ -149,24 +154,24 @@ impl Notes {
     pub fn note(&self, text: &str, reply: Option<Result<String, StructurerError>>) -> MessageId {
         self.clock.advance(1);
         let id =
-            block_on(capture(&self.store, &self.clock, text, vec![])).expect("nota de exemplo");
+            block_on(capture(&*self.store, &self.clock, text, vec![])).expect("nota de exemplo");
         if let Some(r) = reply {
             let model = AsClaude(FakeStructurer::replying(vec![
                 r.as_deref().map_err(Clone::clone),
             ]));
-            block_on(structure_next(&self.store, &model, &self.clock)).expect("organizar exemplo");
+            block_on(structure_next(&*self.store, &model, &self.clock)).expect("organizar exemplo");
         }
         id
     }
 
     pub fn undo(&self, id: MessageId) {
         self.clock.advance(1);
-        block_on(undo_message(&self.store, &self.clock, id)).expect("desfazer exemplo");
+        block_on(undo_message(&*self.store, &self.clock, id)).expect("desfazer exemplo");
     }
 
     /// O chat como a janela o carrega, com o relógio e o fuso das notas.
     pub fn chat(&self) -> Chat {
-        let mut chat = load_chat(&self.store, &self.clock, PAGE).expect("carregar exemplo");
+        let mut chat = load_chat(&*self.store, &self.clock, PAGE).expect("carregar exemplo");
         chat.tz = FixedOffset::east_opt(TZ_SECS).expect("fuso");
         chat.provider = Some("claude".into());
         chat

@@ -228,6 +228,22 @@ impl T {
         }
     }
 
+    /// "Organizando · 3 s"; depois de um tempo, "Ainda organizando · 12 s".
+    pub fn organizing_for(&self, secs: u64, still: bool) -> String {
+        let what = match (self.0, still) {
+            (Lang::Pt, false) => "Organizando",
+            (Lang::Pt, true) => "Ainda organizando",
+            (Lang::En, false) => "Organizing",
+            (Lang::En, true) => "Still organizing",
+        };
+        format!("{what}{}{}", self.meta_sep(), self.seconds(secs))
+    }
+
+    /// "4 s": quanto o modelo levou, igual nos dois idiomas.
+    pub fn seconds(&self, secs: u64) -> String {
+        format!("{secs} s")
+    }
+
     /// "Mostrar mais 9 itens" / "Show 9 more items".
     pub fn show_more(&self, n: usize) -> String {
         match (self.0, n) {
@@ -378,6 +394,8 @@ strings! {
     store_no_answer: "o arquivo de notas não respondeu. O texto continua no campo; Enter tenta de novo.", "the notes file did not respond. The text stays in the field; Enter tries again.";
     create_no_answer: "o arquivo de notas não respondeu", "the notes file did not respond";
     not_shown: "Guardada, não mostrada", "Saved, not shown";
+    not_done: "Não feito", "Not done";
+    internal_error: "um erro interno interrompeu o trabalho; tente de novo", "an internal error stopped the work; try again";
     reload_no_answer: "o arquivo de notas não respondeu ao ler de novo", "the notes file did not respond to the re-read";
     name_empty: "O nome não pode ficar vazio.", "The name cannot be empty.";
     name_reserved: "Esse nome é reservado.", "That name is reserved.";
@@ -421,6 +439,7 @@ strings! {
     yesterday: "Ontem", "Yesterday";
     not_organized: "Não organizada", "Not organized";
     organizing: "Organizando", "Organizing";
+    queued: "Na fila", "Queued";
     question_tag: "Pergunta", "Question";
     answer_in_text: "Responder com texto", "Answer in text";
     open_result: "abrir", "open";
@@ -599,6 +618,16 @@ mod tests {
             pt.failure(StructureFailure::InvalidResponse, Some("claude")),
             "a resposta do modelo não pôde ser lida"
         );
+    }
+
+    #[test]
+    fn organizing_counts_seconds_as_in_boards_01_and_07() {
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        assert_eq!(pt.organizing_for(3, false), "Organizando · 3 s");
+        assert_eq!(pt.organizing_for(12, true), "Ainda organizando · 12 s");
+        assert_eq!(en.organizing_for(12, true), "Still organizing · 12 s");
+        assert_eq!(pt.queued(), "Na fila");
+        assert_eq!(en.seconds(4), "4 s");
     }
 
     #[test]

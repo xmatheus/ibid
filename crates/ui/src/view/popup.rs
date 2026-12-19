@@ -4,14 +4,17 @@
 use ibid_core::fold::fold;
 use ibid_core::host::{HostItemKind, RepoRef};
 use ibid_core::mentions::{Offer, Offers};
+use ibid_core::ports::StoreError;
+use ibid_core::usecases::NameError;
 use rune::{Align, El, Key, KeyEvent, ScrollSpec, Side, TextCase, Tx, col, icon, row, text};
 
-use super::composer::{Write, note_of, tagged_projects, with_field, write};
+use super::composer::{note_of, tagged_projects, with_field};
 use crate::compose_text::trigger;
 use crate::i18n::T;
 use crate::icons;
 use crate::state::{Chat, PopupState, SendError, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
+use crate::worker::{Job, Worker};
 
 /// As opções na ordem em que aparecem: projetos, issues, PRs, pessoas e, no fim, criar.
 pub(crate) fn rows(o: &Offers) -> Vec<&Offer> {
@@ -39,7 +42,7 @@ pub(crate) fn shown(chat: &Chat) -> Option<&PopupState> {
 
 /// As teclas do campo com a lista à mostra; sem ela, seguem para o campo.
 pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    with_field(s, |c| {
+    with_field(s, |c, w| {
         let Some(p) = shown(c) else {
             return false;
         };
@@ -55,7 +58,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 return true;
             }
             Key::Enter | Key::Tab if !ev.mods.shift => {
-                pick(c, selected);
+                pick(c, w, selected);
                 return true;
             }
             _ => return false,
@@ -69,9 +72,10 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     .unwrap_or(false)
 }
 
-/// Marca a opção `i`: troca o `#consulta` pela marcação, seguida de um espaço. "Criar" cria
-/// antes; se não deu, nada muda no campo e o erro aparece no lugar da dica.
-pub(crate) fn pick(c: &mut Chat, i: usize) {
+/// Marca a opção `i`: troca o `#consulta` pela marcação, seguida de um espaço. "Criar" pede ao
+/// trabalhador e marca quando ele contar que criou (`created`); se não deu, nada muda no campo e
+/// o erro aparece no lugar da dica.
+pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
     let Some(p) = c.popup.clone() else {
         return;
     };
@@ -82,33 +86,56 @@ pub(crate) fn pick(c: &mut Chat, i: usize) {
         Offer::Project { name, .. } => format!("#{name}"),
         Offer::Person { name } => format!("@{name}"),
         Offer::Item(item) => item.at.to_string(),
-        Offer::CreateProject(name) => match write(c, Write::Project(name.clone())) {
-            done @ (Ok(()) | Err(SendError::Reload)) => {
-                c.send_error = done.err();
-                format!("#{name}")
+        Offer::CreateProject(_) | Offer::CreatePerson(_) => {
+            let (project, name) = match offer {
+                Offer::CreateProject(n) => (true, n),
+                Offer::CreatePerson(n) => (false, n),
+                _ => return,
+            };
+            match w {
+                Some(w) if project => w.send(Job::CreateProject(name)),
+                Some(w) => w.send(Job::CreatePerson(name)),
+                None => {
+                    let gone = NameError::Store(StoreError::Backend("sem arquivo".into()));
+                    c.send_error = Some(if project {
+                        SendError::Project(gone)
+                    } else {
+                        SendError::Person(gone)
+                    });
+                }
             }
-            Err(e) => {
-                c.send_error = Some(e);
-                return;
-            }
-        },
-        Offer::CreatePerson(name) => match write(c, Write::Person(name.clone())) {
-            done @ (Ok(()) | Err(SendError::Reload)) => {
-                c.send_error = done.err();
-                format!("@{name}")
-            }
-            Err(e) => {
-                c.send_error = Some(e);
-                return;
-            }
-        },
+            return;
+        }
     };
+    mark(c, &p, &label);
+}
+
+/// Troca o `#consulta` de `p` pela marcação `label` e um espaço; a lista fecha.
+fn mark(c: &mut Chat, p: &PopupState, label: &str) {
     let caret = c.field.focus;
     c.field.undo_group(|e| {
-        e.replace_with_pill(p.at.start..caret, label.clone(), &label);
+        e.replace_with_pill(p.at.start..caret, label.to_owned(), label);
         e.insert(" ");
     });
     c.popup = None;
+}
+
+/// O trabalhador criou o projeto ou a pessoa de "Criar": marca no campo, se a lista ainda está
+/// nessa consulta. Se a pessoa já escreveu outra coisa, o nome fica para a próxima lista.
+pub(crate) fn created(c: &mut Chat, offer: &Offer) {
+    c.send_error = None;
+    let Some(p) = shown(c).cloned() else {
+        return;
+    };
+    if p.offers.create.as_ref() != Some(offer) {
+        return;
+    }
+    let label = match offer {
+        Offer::CreateProject(name) => format!("#{name}"),
+        Offer::CreatePerson(name) => format!("@{name}"),
+        _ => return,
+    };
+    mark(c, &p, &label);
 }
 
 /// `.popup.is-floating`: 320 de largura, acima do cursor, a lista rolando depois de 272.
@@ -138,7 +165,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
         let at = i;
         i += 1;
         list.child(el.on_press(move |s: &mut State| {
-            with_field(s, |c| pick(c, at));
+            with_field(s, |c, w| pick(c, w, at));
         }))
     };
     if !o.projects.is_empty() {

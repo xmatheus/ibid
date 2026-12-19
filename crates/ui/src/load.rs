@@ -1,12 +1,11 @@
-//! O que o chat lê do banco. Roda fora da thread da janela (no trabalhador, etapa 6): cada
-//! função bloqueia até a `Store` responder.
+//! O que o chat lê do banco. Roda no trabalhador, fora da thread da janela: cada função
+//! bloqueia até a `Store` responder.
 
 use chrono::Local;
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
-use ibid_core::mentions::MentionSource;
 use ibid_core::ports::{Clock, Repos, Store, StoreError};
-use ibid_core::usecases::{mention_source, sidebar, timeline};
+use ibid_core::usecases::{sidebar, timeline};
 use pollster::block_on;
 
 use crate::state::Chat;
@@ -42,32 +41,6 @@ pub fn load_chat<S: Store + Repos>(
             ..Chat::default()
         })
     })
-}
-
-/// Lê de novo o fluxo e a barra lateral, com ao menos as mensagens que já estavam carregadas;
-/// o que a pessoa abriu e o campo de escrever ficam como estavam.
-pub fn reload<S: Store + Repos>(
-    store: &S,
-    clock: &impl Clock,
-    chat: &mut Chat,
-) -> Result<(), StoreError> {
-    let fresh = load_chat(store, clock, chat.cards.len().max(PAGE))?;
-    chat.cards = fresh.cards;
-    chat.more_above = fresh.more_above;
-    chat.inbox_open = fresh.inbox_open;
-    chat.projects = fresh.projects;
-    chat.now = fresh.now;
-    chat.tz = fresh.tz;
-    chat.stream_rev = chat.stream_rev.wrapping_add(1);
-    Ok(())
-}
-
-/// O que a lista de `#` e `@` oferece; `tagged` são os projetos já marcados no campo.
-pub fn load_source<S: Store + Repos>(
-    store: &S,
-    tagged: &[String],
-) -> Result<MentionSource, StoreError> {
-    block_on(mention_source(store, tagged))
 }
 
 /// As `limit` mensagens anteriores a `before`, da mais antiga para a mais nova.

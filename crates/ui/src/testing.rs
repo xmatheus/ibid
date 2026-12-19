@@ -1,7 +1,16 @@
 //! Ajudas dos testes de tela: o app sem janela, a 1280×800. O ambiente é vazio: nenhum teste
-//! chega ao banco real.
+//! chega ao banco real, nem a um modelo de verdade (sem `PATH`, nenhum programa é achado).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use ibid_core::ports::{Repos, Store, Structurer, StructurerError};
+use ibid_core::testing::FixedClock;
 use rune::{ElementInfo, Env, Runtime};
+
+use crate::worker::{Backend, Worker};
 
 use crate::app::{SIZE, app};
 use crate::i18n::Lang;
@@ -17,6 +26,8 @@ pub fn state(screen: Screen) -> State {
         env: Box::new(|_| None),
         data_dir: || None,
         handle: None,
+        worker: None,
+        retry_at: None,
     }
 }
 
@@ -28,8 +39,11 @@ pub fn rt_in(state: State, dark: bool) -> Runtime<State> {
     rt_sized(state, SIZE, dark)
 }
 
+/// Com a alça do app: "Tentar de novo" da tela de erro começa um trabalhador (sobre o banco
+/// temporário do teste e o ambiente vazio).
 pub fn rt_sized(state: State, size: (f32, f32), dark: bool) -> Runtime<State> {
-    let mut rt = app(move |_| state).headless_runtime(size, Env::new(dark, 1.0));
+    let mut rt =
+        app(move |handle| State { handle, ..state }).headless_runtime(size, Env::new(dark, 1.0));
     rt.frame(0.0);
     rt
 }
@@ -79,10 +93,104 @@ pub fn chat_of(rt: &Runtime<State>) -> &crate::state::Chat {
     }
 }
 
-/// O chat dentro do estado, para mudar.
-pub fn chat_mut(rt: &mut Runtime<State>) -> &mut crate::state::Chat {
-    match &mut rt.state.screen {
-        Screen::Chat(c) => c,
-        Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
+/// Uma resposta do modelo de mentira.
+pub enum Reply {
+    Ok(String),
+    Err(StructurerError),
+    /// A chamada entra em pânico: um erro do próprio ibid no meio do trabalho.
+    Panic,
+}
+
+/// Modelo de mentira que espera cada resposta pelo canal: a chamada fica parada até o teste
+/// mandar. Diz ser o Sonnet do Claude Code. Sem quem mande, responde "indisponível".
+pub struct Scripted {
+    replies: Mutex<Receiver<Reply>>,
+    calls: Arc<AtomicUsize>,
+}
+
+impl Scripted {
+    pub fn new() -> (Self, Sender<Reply>, Arc<AtomicUsize>) {
+        let (tx, rx) = channel();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let me = Self {
+            replies: Mutex::new(rx),
+            calls: calls.clone(),
+        };
+        (me, tx, calls)
+    }
+}
+
+impl Structurer for Scripted {
+    async fn complete(&self, _: &str, _: &[Vec<u8>]) -> Result<String, StructurerError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let next = self
+            .replies
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .recv();
+        match next {
+            Ok(Reply::Ok(text)) => Ok(text),
+            Ok(Reply::Err(e)) => Err(e),
+            Ok(Reply::Panic) => panic!("modelo de teste em pânico"),
+            Err(_) => Err(StructurerError::Unavailable),
+        }
+    }
+    fn identity(&self) -> (String, String) {
+        ("claude".into(), "sonnet".into())
+    }
+    fn accepts_images(&self) -> bool {
+        false
+    }
+}
+
+/// O trabalhador dos testes: um banco compartilhado com o teste, um relógio parado e, se houver,
+/// o modelo de mentira.
+pub struct TestBackend<S> {
+    pub store: Arc<S>,
+    pub clock: FixedClock,
+    pub model: Option<Scripted>,
+}
+
+impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
+    type Store = S;
+    type Model = Scripted;
+    type Clock = FixedClock;
+    fn store(&self) -> &S {
+        &self.store
+    }
+    fn clock(&self) -> &FixedClock {
+        &self.clock
+    }
+    fn model(&self) -> Option<&Scripted> {
+        self.model.as_ref()
+    }
+}
+
+/// O chat numa janela de 1280×800 com um trabalhador de verdade sobre `backend`.
+pub fn worker_rt<B: Backend>(chat: crate::state::Chat, backend: B) -> Runtime<State> {
+    let mut rt = app(move |handle| {
+        let handle = handle.expect("a alça do app");
+        let worker = Worker::spawn(backend, crate::state::report_to(handle.clone()));
+        State {
+            handle: Some(handle),
+            worker: Some(worker),
+            ..state(Screen::Chat(Box::new(chat)))
+        }
+    })
+    .headless_runtime(SIZE, Env::new(false, 1.0));
+    rt.frame(0.0);
+    rt
+}
+
+/// Quadros de 16 ms até `done`, esperando o trabalhador (no máximo 5 s de verdade).
+pub fn settle(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
+    let limit = Instant::now() + Duration::from_secs(5);
+    loop {
+        rt.frame(0.016);
+        if done(rt) {
+            return;
+        }
+        assert!(Instant::now() < limit, "esperou demais: {what}");
+        std::thread::sleep(Duration::from_millis(2));
     }
 }

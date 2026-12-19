@@ -7,11 +7,12 @@ use ibid_core::model::MessageState;
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
 use rune::{El, col, row, text};
 
-use super::parts::{Tag, button_sm_disabled, chip, link, spinner, tag};
+use super::parts::{Tag, button_sm, button_sm_disabled, chip, link, spinner, tag};
 use super::result;
 use crate::i18n::T;
-use crate::state::{Chat, State};
+use crate::state::{Chat, STILL_AFTER, State};
 use crate::theme::{Theme, radius, size, space, type_};
+use crate::worker::Job;
 
 /// Acima disso o texto chega cortado, com "Mostrar tudo (N linhas)": 12 linhas, ou o tanto de
 /// letras que 12 linhas de 80 levam (um parágrafo sem quebras também é longo).
@@ -111,17 +112,36 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
     };
     let small = |key: String, s: String| text(s).key(key).font(type_::SMALL).color(t.text_muted);
     match (&card.state, &card.question) {
-        (MessageState::Waiting, _) => status()
-            .child(spinner(t, &k("spin")))
-            .child(small(k("waiting"), tr.organizing().into())),
+        // Sem quem organize, a nota espera guardada, sem o anel.
+        (MessageState::Waiting, _) if chat.queued && !chat.started.contains_key(&id) => {
+            status().child(small(k("waiting"), tr.queued().into()))
+        }
+        (MessageState::Waiting, _) => {
+            // O modelo começou: os segundos contam, e depois de um tempo "Ainda organizando".
+            let label = match chat.started.get(&id) {
+                Some(at) => {
+                    let secs = (chat.clock - at).max(0.0);
+                    tr.organizing_for(secs as u64, secs >= STILL_AFTER)
+                }
+                None => tr.organizing().into(),
+            };
+            status()
+                .child(spinner(t, &k("spin")))
+                .child(small(k("waiting"), label))
+        }
         (MessageState::Unstructured(why), _) => status()
             .child(tag(t, Tag::Danger, &k("failed"), tr.not_organized().into()))
             .child(small(
                 k("reason"),
                 tr.failure(*why, chat.provider.as_deref()),
             ))
-            // Tentar de novo de verdade chega com o trabalhador (etapa 6).
-            .child(button_sm_disabled(t, &k("retry"), tr.try_again())),
+            .child(
+                button_sm(t, &k("retry"), tr.try_again()).on_press(move |s: &mut State| {
+                    if let Some(w) = &s.worker {
+                        w.send(Job::Retry(id));
+                    }
+                }),
+            ),
         (MessageState::AwaitingAnswer, Some(q)) => {
             // As respostas chegam na etapa 8; até lá as opções aparecem desabilitadas.
             let options = q

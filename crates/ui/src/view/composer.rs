@@ -4,24 +4,26 @@
 use std::ops::Range;
 
 use ibid_core::mentions::Offer;
-use ibid_core::ports::StoreError;
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
-use ibid_core::usecases::{NameError, capture, create_person, create_project, valid_name};
-use pollster::block_on;
+use ibid_core::usecases::{NameError, valid_name};
 use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
 
 use super::parts::{Tag, chip, kbd, strong, tag};
 use super::popup;
 use crate::compose_text::{note_text, offerable, trigger};
 use crate::i18n::T;
-use crate::load::{load_source, reload};
 use crate::state::{Chat, PopupState, Screen, SendError, State};
 use crate::theme::{Theme, radius, size, space, type_};
+use crate::worker::{Job, Worker};
 
-/// Muda o chat pelo campo, sem montar o fluxo de novo (ao contrário de `with_chat`).
-pub(crate) fn with_field<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) -> Option<R> {
+/// Muda o chat pelo campo, sem montar o fluxo de novo (ao contrário de `with_chat`), com o
+/// trabalhador para pedir o que grava ou lê.
+pub(crate) fn with_field<R>(
+    s: &mut State,
+    f: impl FnOnce(&mut Chat, Option<&Worker>) -> R,
+) -> Option<R> {
     match &mut s.screen {
-        Screen::Chat(c) => Some(f(c)),
+        Screen::Chat(c) => Some(f(c, s.worker.as_ref())),
         Screen::Fatal(_) => None,
     }
 }
@@ -46,8 +48,9 @@ pub(crate) fn tagged_projects(note: &str) -> Vec<String> {
 }
 
 /// Abre, muda ou fecha a lista conforme o `#` ou `@` que o cursor está escrevendo. Um `#` novo
-/// lê de novo o que oferecer, só dos repositórios dos projetos já marcados.
-pub(crate) fn sync_popup(chat: &mut Chat) {
+/// pede ao trabalhador o que oferecer, só dos repositórios dos projetos já marcados; até chegar,
+/// a lista oferece o que já tinha.
+pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
     let f = &chat.field;
     let ranges: Vec<Range<usize>> = f.pills().map(|(r, _)| r).collect();
     let Some(at) = (f.focused && f.anchor == f.focus)
@@ -62,13 +65,10 @@ pub(crate) fn sync_popup(chat: &mut Chat) {
         .take()
         .filter(|p| p.at.start == at.start && p.at.sigil == at.sigil);
     if same.is_none()
-        && let Some(deps) = &chat.deps
+        && let Some(w) = worker
     {
-        // Uma leitura por `#` ou `@` escrito, não por tecla. Sem resposta, fica a lista de antes.
-        let note = note_of(chat);
-        if let Ok(src) = load_source(&*deps.store, &tagged_projects(&note)) {
-            chat.source = src;
-        }
+        // Uma leitura por `#` ou `@` escrito, não por tecla.
+        w.send(Job::LoadSource(tagged_projects(&note_of(chat))));
     }
     let (selected, closed_at) = match same {
         Some(p) if p.at.query == at.query => (p.selected, p.closed_at),
@@ -90,66 +90,27 @@ pub(crate) fn sync_popup(chat: &mut Chat) {
     });
 }
 
-/// O que o campo grava. Roda aqui, na hora; com o trabalhador (etapa 6) passa para fora da
-/// thread da janela.
-pub(crate) enum Write {
-    Note(String),
-    Project(String),
-    Person(String),
-}
-
-/// Grava e lê de novo o chat. A nota é gravada antes de qualquer outra coisa; se não deu, o
-/// texto continua no campo e o erro diz o que não foi gravado.
-pub(crate) fn write(chat: &mut Chat, w: Write) -> Result<(), SendError> {
-    let Some(deps) = &chat.deps else {
-        let gone = || NameError::Store(StoreError::Backend("sem arquivo".into()));
-        return Err(match w {
-            Write::Note(_) => SendError::Note,
-            Write::Project(_) => SendError::Project(gone()),
-            Write::Person(_) => SendError::Person(gone()),
-        });
-    };
-    let (store, clock) = (&*deps.store, &deps.clock);
-    match &w {
-        Write::Note(text) => block_on(capture(store, clock, text, vec![]))
-            .map(drop)
-            .map_err(|_| SendError::Note)?,
-        Write::Project(name) => block_on(create_project(store, clock, name))
-            .map(drop)
-            .map_err(SendError::Project)?,
-        Write::Person(name) => block_on(create_person(store, clock, name))
-            .map(drop)
-            .map_err(SendError::Person)?,
-    }
-    // Gravado. Se a releitura falhar, o fluxo fica como estava e a linha de erro diz isso.
-    let store = deps.store.clone();
-    let read = reload(&*store, &crate::compose::SystemClock, chat);
-    if let Ok(src) = load_source(&*store, &[]) {
-        chat.source = src;
-    }
-    read.map_err(|_| SendError::Reload)
-}
-
-/// Enter ou "Enviar": guarda a nota e limpa o campo. Campo vazio não faz nada.
+/// Enter ou "Enviar": a nota vai para o trabalhador e o campo limpa na hora; se ela não for
+/// guardada, o texto volta ao campo. Campo vazio não faz nada; sem banco, o texto fica.
 pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
-    let sent = with_field(s, |c| {
+    let sent = with_field(s, |c, w| {
         let note = note_of(c);
         if note.trim().is_empty() {
             return false;
         }
-        match write(c, Write::Note(note)) {
-            // Guardada: o campo limpa mesmo se a releitura falhou (e a linha de erro diz isso).
-            done @ (Ok(()) | Err(SendError::Reload)) => {
-                c.field.clear();
-                c.popup = None;
-                c.send_error = done.err();
-                true
-            }
-            Err(e) => {
-                c.send_error = Some(e);
-                false
-            }
-        }
+        let Some(w) = w else {
+            c.send_error = Some(SendError::Note);
+            return false;
+        };
+        w.send(Job::Send {
+            text: note,
+            images: vec![],
+        });
+        c.sending.push(c.field.clone());
+        c.field.clear();
+        c.popup = None;
+        c.send_error = None;
+        true
     });
     if sent == Some(true) {
         tx.scroll_to_bottom("stream");
@@ -170,9 +131,9 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
             Screen::Fatal(_) => None,
         })
         .on_input_change(|s: &mut State, _: &mut Tx| {
-            with_field(s, |c| {
+            with_field(s, |c, w| {
                 c.send_error = None;
-                sync_popup(c);
+                sync_popup(c, w);
             });
         })
         .on_input_key(popup::on_key)
@@ -250,6 +211,8 @@ fn error(t: &Theme, tr: &T, e: &SendError) -> El {
         SendError::Reload => (tr.not_shown(), tr.reload_no_answer()),
         SendError::Project(n) => (tr.project_not_created(), why(n, tr.project_taken())),
         SendError::Person(n) => (tr.person_not_created(), why(n, tr.person_taken())),
+        SendError::Store => (tr.not_done(), tr.create_no_answer()),
+        SendError::Internal => (tr.not_done(), tr.internal_error()),
     };
     row()
         .key("send-error")
@@ -314,10 +277,16 @@ fn send(t: &Theme, tr: &T, ready: bool) -> El {
 mod tests {
     use rune::{ClipboardContent, Ime, Key, KeyEvent, Mods, Runtime, clipboard};
 
-    use crate::compose::open;
+    use std::sync::Arc;
+
+    use ibid_core::ports::Clock;
+    use ibid_core::testing::FixedClock;
+    use ibid_store_sqlite::SqliteStore;
+    use pollster::block_on;
+
     use crate::sample::{MARIA, SITE, mentions};
     use crate::state::{Chat, SendError, State};
-    use crate::testing::{chat_mut, chat_of, chat_rt, el, text_of};
+    use crate::testing::{TestBackend, chat_of, chat_rt, el, settle, text_of, worker_rt};
 
     /// O chat com o campo em foco: o clique foca, como a pessoa faz.
     fn focused(chat: Chat) -> Runtime<State> {
@@ -338,15 +307,49 @@ mod tests {
         })
     }
 
-    /// Com um banco numa pasta temporária, que vive enquanto a pasta viver.
-    fn with_db() -> (tempfile::TempDir, Runtime<State>) {
+    /// Um banco numa pasta temporária, que vive enquanto a pasta viver.
+    struct Db {
+        dir: tempfile::TempDir,
+        store: Arc<SqliteStore>,
+        clock: FixedClock,
+    }
+
+    fn db() -> Db {
         let dir = tempfile::tempdir().unwrap();
-        let deps = open(&dir.path().join("ibid de teste.db")).unwrap();
-        let rt = focused(Chat {
-            deps: Some(deps),
-            ..Chat::default()
+        let store = Arc::new(SqliteStore::open(&dir.path().join("ibid de teste.db")).unwrap());
+        let clock = FixedClock::at("2026-12-18T14:02:00Z");
+        Db { dir, store, clock }
+    }
+
+    /// O chat com um trabalhador sobre `db`, sem modelo, e o campo em foco.
+    fn on(db: &Db) -> Runtime<State> {
+        let backend = TestBackend {
+            store: db.store.clone(),
+            clock: FixedClock::at(&db.clock.now().to_rfc3339()),
+            model: None,
+        };
+        let chat = crate::load::load_chat(&*db.store, &db.clock, crate::load::PAGE).unwrap();
+        let mut rt = worker_rt(chat, backend);
+        let (x, y) = rt.find("field").unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        rt
+    }
+
+    /// Com um banco numa pasta temporária e o trabalhador.
+    fn with_db() -> (Db, Runtime<State>) {
+        let db = db();
+        let rt = on(&db);
+        (db, rt)
+    }
+
+    /// Espera as notas guardadas aparecerem no fluxo.
+    fn stored_soon(rt: &mut Runtime<State>, n: usize) -> Vec<String> {
+        settle(rt, "a nota guardada no fluxo", |rt| {
+            chat_of(rt).cards.len() >= n
         });
-        (dir, rt)
+        stored(rt)
     }
 
     fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
@@ -423,8 +426,11 @@ mod tests {
         assert!(stored(&rt).is_empty());
         typ(&mut rt, "não é só trocar");
         hit(&mut rt, Key::Enter);
-        assert_eq!(stored(&rt), ["migração do banco\nnão é só trocar"]);
-        assert_eq!(text(&rt), "", "o campo limpa");
+        assert_eq!(text(&rt), "", "o campo limpa na hora");
+        assert_eq!(
+            stored_soon(&mut rt, 1),
+            ["migração do banco\nnão é só trocar"]
+        );
         assert!(chat_of(&rt).field.focused, "e fica em foco");
         assert!(el(&rt, "send").disabled);
     }
@@ -460,8 +466,8 @@ mod tests {
         assert_eq!(primaries, 1, "um só botão principal");
         rt.click("send");
         rt.frame(0.016);
-        assert_eq!(stored(&rt), ["água viva"]);
         assert_eq!(text(&rt), "");
+        assert_eq!(stored_soon(&mut rt, 1), ["água viva"]);
     }
 
     #[test]
@@ -546,17 +552,24 @@ mod tests {
 
     #[test]
     fn tab_picks_too_and_a_long_name_goes_quoted_to_the_note() {
-        let (_dir, mut rt) = with_db();
-        typ(&mut rt, "reunião com a ");
+        let db = db();
         // Com banco, a lista vem do banco: a pessoa precisa existir.
-        super::write(chat_mut(&mut rt), super::Write::Person(MARIA.into())).unwrap();
+        block_on(ibid_core::usecases::create_person(
+            &*db.store, &db.clock, MARIA,
+        ))
+        .unwrap();
+        let mut rt = on(&db);
+        typ(&mut rt, "reunião com a ");
         typ(&mut rt, "@mari");
+        settle(&mut rt, "a lista lida do banco", |rt| {
+            !chat_of(rt).source.people.is_empty()
+        });
         hit(&mut rt, Key::Tab);
         assert_eq!(pills(&rt), [format!("@{MARIA}")]);
         typ(&mut rt, "sobre a ação");
         hit(&mut rt, Key::Enter);
         assert_eq!(
-            stored(&rt),
+            stored_soon(&mut rt, 1),
             [format!("reunião com a @\"{MARIA}\" sobre a ação")]
         );
     }
@@ -611,26 +624,32 @@ mod tests {
 
     #[test]
     fn a_locked_database_keeps_the_note_and_its_pills_in_the_field() {
-        let (dir, mut rt) = with_db();
-        let db = dir.path().join("ibid de teste.db");
-        super::write(chat_mut(&mut rt), super::Write::Project("notas".into())).unwrap();
-        chat_of(&rt)
-            .deps
-            .as_ref()
-            .unwrap()
-            .store
+        let db = db();
+        block_on(ibid_core::usecases::create_project(
+            &*db.store, &db.clock, "notas",
+        ))
+        .unwrap();
+        db.store
             .set_busy_timeout(std::time::Duration::from_millis(50))
             .unwrap();
+        let mut rt = on(&db);
+        let file = db.dir.path().join("ibid de teste.db");
         typ(&mut rt, "migração #nota");
+        settle(&mut rt, "a lista lida do banco", |rt| {
+            !chat_of(rt).source.projects.is_empty()
+        });
         hit(&mut rt, Key::Enter);
         typ(&mut rt, "não é só trocar");
         let before = text(&rt);
         assert_eq!(pills(&rt), ["#notas"]);
 
-        let lock = rusqlite::Connection::open(&db).unwrap();
+        let lock = rusqlite::Connection::open(&file).unwrap();
         lock.execute_batch("BEGIN IMMEDIATE").unwrap();
         hit(&mut rt, Key::Enter);
-        assert_eq!(text(&rt), before, "o texto fica");
+        settle(&mut rt, "o aviso de não guardada", |rt| {
+            chat_of(rt).send_error.is_some()
+        });
+        assert_eq!(text(&rt), before, "o texto volta ao campo");
         assert_eq!(pills(&rt), ["#notas"], "as marcações ficam");
         assert_eq!(chat_of(&rt).send_error, Some(SendError::Note));
         assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
@@ -638,8 +657,8 @@ mod tests {
 
         lock.execute_batch("ROLLBACK").unwrap();
         hit(&mut rt, Key::Enter);
-        assert_eq!(stored(&rt), ["migração #notas não é só trocar"]);
         assert_eq!(text(&rt), "");
+        assert_eq!(stored_soon(&mut rt, 1), ["migração #notas não é só trocar"]);
     }
 
     #[test]
@@ -845,19 +864,25 @@ mod tests {
 
     #[test]
     fn the_stream_goes_to_the_bottom_after_sending() {
-        let (_dir, mut rt) = with_db();
+        let db = db();
         for i in 0..30 {
-            super::write(
-                chat_mut(&mut rt),
-                super::Write::Note(format!("nota {i}: a migração não é só ação")),
-            )
+            db.clock.advance(1);
+            let text = format!("nota {i}: a migração não é só ação");
+            block_on(ibid_core::usecases::capture(
+                &*db.store,
+                &db.clock,
+                &text,
+                vec![],
+            ))
             .unwrap();
         }
+        let mut rt = on(&db);
         rt.frame(0.016);
         rt.update(|_, tx| tx.scroll_to_instant("stream", 0.0, 0.0));
         rt.frame(0.016);
         typ(&mut rt, "água viva no fim");
         hit(&mut rt, Key::Enter);
+        stored_soon(&mut rt, 31);
         for _ in 0..60 {
             rt.frame(0.05);
         }
@@ -875,7 +900,7 @@ mod tests {
 
     #[test]
     fn hash_relat_enter_creates_the_project_and_inserts_the_pill() {
-        let (_dir, mut rt) = with_db();
+        let (_db, mut rt) = with_db();
         typ(&mut rt, "#relat");
         assert_eq!(
             text_of(&rt, "popup-note"),
@@ -883,6 +908,9 @@ mod tests {
         );
         assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto \"relat\"");
         hit(&mut rt, Key::Enter);
+        settle(&mut rt, "o projeto criado", |rt| {
+            !chat_of(rt).projects.is_empty() && !pills(rt).is_empty()
+        });
         assert_eq!(pills(&rt), ["#relat"]);
         assert_eq!(text(&rt), "#relat ");
         let names: Vec<_> = chat_of(&rt)
@@ -896,12 +924,13 @@ mod tests {
 
     #[test]
     fn a_stored_note_whose_re_read_fails_leaves_the_field_and_says_so() {
-        let (dir, mut rt) = with_db();
+        let (files, mut rt) = with_db();
         // Outro programa estragou uma tabela que só a leitura do chat usa.
-        let db = rusqlite::Connection::open(dir.path().join("ibid de teste.db")).unwrap();
+        let db = rusqlite::Connection::open(files.dir.path().join("ibid de teste.db")).unwrap();
         db.execute_batch("DROP TABLE question_followups").unwrap();
         typ(&mut rt, "migração não é só trocar");
         hit(&mut rt, Key::Enter);
+        settle(&mut rt, "o aviso", |rt| chat_of(rt).send_error.is_some());
         let n: i64 = db
             .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
             .unwrap();
@@ -913,18 +942,25 @@ mod tests {
 
     #[test]
     fn a_create_that_fails_says_why() {
-        let (_dir, mut rt) = with_db();
+        let db = db();
+        block_on(ibid_core::usecases::create_project(
+            &*db.store, &db.clock, "notas",
+        ))
+        .unwrap();
+        let mut rt = on(&db);
         typ(&mut rt, "#relat");
+        // A lista lida do banco (com "notas") já chegou: a criação abaixo vem depois dela.
+        settle(&mut rt, "a lista lida do banco", |rt| {
+            !chat_of(rt).source.projects.is_empty()
+        });
         assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto \"relat\"");
         // Outra janela criou o mesmo nome enquanto a lista estava aberta.
-        let deps = chat_of(&rt).deps.as_ref().unwrap();
-        pollster::block_on(ibid_core::usecases::create_project(
-            &*deps.store,
-            &deps.clock,
-            "relat",
+        block_on(ibid_core::usecases::create_project(
+            &*db.store, &db.clock, "relat",
         ))
         .unwrap();
         hit(&mut rt, Key::Enter);
+        settle(&mut rt, "o aviso", |rt| chat_of(rt).send_error.is_some());
         assert!(pills(&rt).is_empty(), "nada marcado");
         assert_eq!(text(&rt), "#relat");
         assert_eq!(
@@ -990,10 +1026,9 @@ mod tests {
         use ibid_core::usecases::{create_project, link_repo};
         use pollster::block_on;
 
-        let (_dir, mut rt) = with_db();
+        let db = db();
         {
-            let deps = chat_of(&rt).deps.as_ref().unwrap();
-            let (store, clock) = (&*deps.store, &deps.clock);
+            let (store, clock) = (&*db.store, &db.clock);
             for (project, repo) in [("notas", "acme/notas"), (SITE, "acme/site")] {
                 let id = block_on(create_project(store, clock, project)).unwrap();
                 block_on(link_repo(store, clock, id, &repo.parse().unwrap())).unwrap();
@@ -1005,12 +1040,18 @@ mod tests {
             ]))
             .unwrap();
         }
+        let mut rt = on(&db);
         typ(&mut rt, "#");
-        assert!(rt.find("popup-pulls").is_some(), "sem marca: todos");
+        settle(&mut rt, "sem marca: todos", |rt| {
+            rt.find("popup-pulls").is_some()
+        });
         typ(&mut rt, "nota");
         hit(&mut rt, Key::Enter);
         assert_eq!(pills(&rt), ["#notas"]);
         typ(&mut rt, "#");
+        settle(&mut rt, "só os do projeto marcado", |rt| {
+            rt.find("popup-pulls").is_none()
+        });
         assert_eq!(text_of(&rt, "popup-issues-place"), "notas");
         assert!(
             rt.find("popup-pulls").is_none(),

@@ -11,6 +11,7 @@ use crate::icons;
 use crate::load::add_older;
 use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
+use crate::worker::Job;
 
 /// A essa distância do topo (em pontos) já pede as mensagens anteriores.
 const NEAR_TOP: f32 = 240.0;
@@ -43,12 +44,16 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
         .scroll_anchor()
         .scroll_edge_fade(space::S48)
         .on_near_top(NEAR_TOP, |s: &mut State, near| {
-            if near {
-                with_chat(s, |c| {
-                    if c.more_above && !c.loading_older {
-                        c.loading_older = true;
-                    }
-                });
+            if !near {
+                return;
+            }
+            let first = with_chat(s, |c| {
+                let ask = c.more_above && !c.loading_older;
+                c.loading_older |= ask;
+                c.cards.first().map(|f| f.message.id).filter(|_| ask)
+            });
+            if let (Some(Some(first)), Some(w)) = (first, &s.worker) {
+                w.send(Job::LoadOlder(first));
             }
         })
         .on_far_from_bottom(0.0, |s: &mut State, far| {
@@ -195,14 +200,14 @@ mod tests {
         assert_eq!(text_of(&rt, &key("open", ids[0])), "abrir");
         assert!(rt.find(&key("result", ids[0])).is_none());
 
-        // 13h52: não organizada, o motivo e "Tentar de novo" (desabilitado até o trabalhador).
+        // 13h52: não organizada, o motivo e "Tentar de novo".
         assert_eq!(text_of(&rt, &key("failed", ids[1])), "Não organizada");
         assert_eq!(
             text_of(&rt, &key("reason", ids[1])),
             "sem resposta do Claude Code"
         );
         assert_eq!(text_of(&rt, &key("retry", ids[1])), "Tentar de novo");
-        assert!(el(&rt, &key("retry", ids[1])).disabled);
+        assert!(!el(&rt, &key("retry", ids[1])).disabled);
         assert_eq!(
             text_of(&rt, &key("text", ids[1])),
             "print do erro do deploy na Fly, @Maria acha que é o healthcheck"
@@ -367,10 +372,13 @@ mod tests {
         assert!(rt.find(&key("result", id)).is_some());
         // Mesmo número de cartões: só a versão do fluxo diz que ele mudou.
         notes.undo(id);
-        rt.update(|s, _| {
-            if let crate::state::Screen::Chat(c) = &mut s.screen {
-                crate::load::reload(notes.store(), &same_time, c).unwrap();
-            }
+        let mut fresh =
+            crate::load::load_chat(notes.store(), &same_time, crate::load::PAGE).unwrap();
+        // Como o trabalhador lê: o mesmo programa e o mesmo fuso de antes.
+        fresh.provider = Some("claude".into());
+        fresh.tz = chat_of(&rt).tz;
+        rt.update(move |s, tx| {
+            crate::state::apply(s, tx, crate::worker::Event::Loaded(Box::new(fresh)));
         });
         rt.frame(0.016);
         assert_eq!(text_of(&rt, &key("summary", id)), "Desfeita");

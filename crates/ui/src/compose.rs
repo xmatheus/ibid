@@ -1,12 +1,17 @@
-//! Raiz de composição: onde o banco é encontrado e aberto, e o relógio do sistema.
+//! Raiz de composição: onde o banco é encontrado e aberto, o relógio do sistema e o modelo que
+//! organiza.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
-use ibid_core::ports::{Clock, StoreError};
+use ibid_core::ports::{Clock, Store, StoreError};
+use ibid_providers::{CliStructurer, DEFAULT_MODEL, Model, detect_in, kind_named};
 use ibid_store_sqlite::SqliteStore;
+use pollster::block_on;
+
+use crate::worker::Backend;
 
 pub struct SystemClock;
 
@@ -80,6 +85,73 @@ pub fn open(path: &Path) -> Result<Deps, OpenError> {
     })
 }
 
+/// O que o trabalhador usa no app: o banco aberto e o modelo das configurações `provider` e
+/// `model`, procurado no `PATH`, como na CLI.
+pub struct AppBackend {
+    deps: Deps,
+    vars: ModelVars,
+    model: OnceLock<Option<Model>>,
+}
+
+/// O que do ambiente a escolha do modelo lê, copiado na thread da janela (o `Env` não sai dela).
+struct ModelVars {
+    path: Option<OsString>,
+    /// `IBID_FAKE_RESPONSE` e `IBID_FAKE_ERROR`: só em build de depuração, como na CLI.
+    fake_response: Option<OsString>,
+    fake_error: Option<OsString>,
+}
+
+impl AppBackend {
+    pub fn new(deps: Deps, env: &Env) -> Self {
+        let debug = |k: &str| env(k).filter(|_| cfg!(debug_assertions));
+        Self {
+            deps,
+            vars: ModelVars {
+                path: env("PATH"),
+                fake_response: debug("IBID_FAKE_RESPONSE"),
+                fake_error: debug("IBID_FAKE_ERROR"),
+            },
+            model: OnceLock::new(),
+        }
+    }
+}
+
+impl Backend for AppBackend {
+    type Store = SqliteStore;
+    type Model = Model;
+    type Clock = SystemClock;
+    fn store(&self) -> &SqliteStore {
+        &self.deps.store
+    }
+    fn clock(&self) -> &SystemClock {
+        &self.deps.clock
+    }
+    /// Lido na primeira vez que um trabalho pede, fora da thread da janela: procurar o programa
+    /// roda `--version`.
+    fn model(&self) -> Option<&Model> {
+        self.model
+            .get_or_init(|| load_model(&*self.deps.store, &self.vars))
+            .as_ref()
+    }
+}
+
+/// Como a CLI escolhe: o erro ou a resposta de mentira (depuração), senão o provedor configurado,
+/// se o programa dele está no `PATH`. Sem nada disso, nenhum.
+fn load_model<S: Store>(store: &S, vars: &ModelVars) -> Option<Model> {
+    if let Some(text) = &vars.fake_error {
+        return Some(Model::Failing(text.to_string_lossy().into_owned()));
+    }
+    if let Some(p) = &vars.fake_response {
+        return Some(Model::File(p.into()));
+    }
+    let setting = |k| block_on(store.setting(k)).ok().flatten();
+    let kind = kind_named(&setting("provider")?)?;
+    let dirs: Vec<PathBuf> = std::env::split_paths(vars.path.as_ref()?).collect();
+    let found = detect_in(&dirs).into_iter().find(|d| d.kind == kind)?;
+    let model = setting("model").unwrap_or_else(|| DEFAULT_MODEL.into());
+    Some(Model::Cli(CliStructurer::from_detected(&found, &model)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +205,61 @@ mod tests {
             matches!(&err, OpenError::Other { path, detail } if *path == data_dir.join("ibid") && !detail.is_empty()),
             "{err:?}"
         );
+    }
+
+    /// O modelo que o app escolheria com este ambiente e esta configuração `provider`.
+    fn model_with(env: &Env, provider: Option<&str>) -> Option<(String, String)> {
+        use crate::worker::Backend;
+        use ibid_core::ports::Structurer;
+        let dir = tempfile::tempdir().unwrap();
+        let deps = open(&dir.path().join("ibid de teste.db")).unwrap();
+        if let Some(p) = provider {
+            block_on(deps.store.set_setting("provider", p, SystemClock.now())).unwrap();
+        }
+        let backend = AppBackend::new(deps, env);
+        backend.model().map(|m| m.identity())
+    }
+
+    #[test]
+    fn without_a_path_no_model_program_is_found_even_when_configured() {
+        assert_eq!(model_with(&|_| None, Some("claude")), None);
+        assert_eq!(model_with(&|_| None, None), None);
+    }
+
+    #[test]
+    fn the_program_is_looked_up_only_in_the_path_the_window_was_given() {
+        let bin = tempfile::tempdir().unwrap();
+        let fake = bin.path().join("claude");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\necho '9.9.9 (teste, não é o de verdade)'\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path: OsString = bin.path().into();
+        let env = move |k: &str| (k == "PATH").then(|| path.clone());
+        assert_eq!(
+            model_with(&env, Some("claude")),
+            Some(("claude".into(), DEFAULT_MODEL.into()))
+        );
+        assert_eq!(
+            model_with(&env, None),
+            None,
+            "sem provedor configurado, nenhum"
+        );
+    }
+
+    #[test]
+    fn a_debug_build_takes_the_fake_answer_from_the_given_environment() {
+        let env =
+            |k: &str| (k == "IBID_FAKE_RESPONSE").then(|| "/tmp/resposta-de-migração.json".into());
+        let got = model_with(&env, None);
+        if cfg!(debug_assertions) {
+            assert_eq!(got, Some(("fake".into(), "fake".into())));
+        } else {
+            assert_eq!(got, None);
+        }
     }
 
     #[test]
