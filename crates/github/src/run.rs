@@ -43,7 +43,8 @@ pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Ou
             std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
                 HostError::Unavailable
             }
-            _ => HostError::Failed(short(&e.to_string())),
+            // O texto do sistema não chega à pessoa: o gh não pôde ser rodado.
+            _ => HostError::Unavailable,
         })?;
 
     let deadline = Instant::now() + timeout;
@@ -62,7 +63,7 @@ pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Ou
                 _ => return Err(timed_out(&mut child)),
             },
             Ok(None) => thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Err(HostError::Failed(short(&e.to_string()))),
+            Err(_) => return Err(HostError::Failed(String::new())),
         }
     };
     // Um neto que herdou o cano não pode segurar a leitura além do prazo; uma folga curta deixa as
@@ -75,7 +76,7 @@ pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Ou
         return Err(timed_out(&mut child));
     };
     if out.len() > OUTPUT_CAP {
-        return Err(HostError::Failed("gh output over 32 MB, discarded".into()));
+        return Err(HostError::BadResponse);
     }
     Ok(Output {
         ok: status.success(),
@@ -110,15 +111,21 @@ fn drain(r: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
 /// Classifica um `gh api` que saiu com erro, pelo texto que o `gh` põe no stderr.
 pub(crate) fn api_failure(stderr: &str) -> HostError {
     let m = stderr.to_lowercase();
+    let offline = [
+        "error connecting to",
+        "dial tcp",
+        "no such host",
+        "check your internet connection",
+    ];
     if m.contains("rate limit") {
         // Um 403 de limite não é falta de acesso.
-        HostError::Failed(short(&format!("rate limited: {}", short(stderr))))
+        HostError::RateLimited
     } else if m.contains("gh auth login") || m.contains("(http 401)") {
         HostError::Unavailable
     } else if m.contains("(http 404)") || m.contains("(http 403)") {
         HostError::NotFound
-    } else if stderr.trim().is_empty() {
-        HostError::Failed("gh failed without a message".into())
+    } else if offline.iter().any(|o| m.contains(o)) {
+        HostError::Offline
     } else {
         HostError::Failed(short(stderr))
     }

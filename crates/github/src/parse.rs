@@ -43,11 +43,7 @@ struct RawItem {
 pub(crate) fn repos(out: &str) -> Result<Vec<RepoRef>, HostError> {
     pages::<RawRepo>(out)?
         .into_iter()
-        .map(|r| {
-            r.full_name
-                .parse()
-                .map_err(|_| failed(format!("invalid repository name {:?}", r.full_name)))
-        })
+        .map(|r| r.full_name.parse().map_err(|_| HostError::BadResponse))
         .collect()
 }
 
@@ -55,31 +51,37 @@ pub(crate) fn items(out: &str, repo: &RepoRef) -> Result<Vec<HostItem>, HostErro
     pages::<RawItem>(out)?
         .into_iter()
         .map(|r| {
-            if !belongs(&r, repo) {
-                return Err(failed(format!(
-                    "item #{} is from {}, not {repo}",
-                    r.number, r.repository_url
-                )));
-            }
+            belongs(&r, repo)?;
             to_item(r, repo)
         })
         .collect()
 }
 
-/// Uma resposta de outro número ou repositório (issue transferida: o gh segue o redirecionamento)
-/// não é o item pedido: NotFound.
+/// Uma resposta de outro repositório é Renamed (o gh segue o redirecionamento de um repositório
+/// renomeado); de outro número no mesmo repositório (issue transferida) não é o item pedido: NotFound.
 pub(crate) fn item(out: &str, at: &ItemRef) -> Result<HostItem, HostError> {
-    let r: RawItem = serde_json::from_str(out).map_err(bad_json)?;
-    if r.number != at.number || !belongs(&r, &at.repo) {
+    let r: RawItem = serde_json::from_str(out).map_err(|_| HostError::BadResponse)?;
+    belongs(&r, &at.repo)?;
+    if r.number != at.number {
         return Err(HostError::NotFound);
     }
     to_item(r, &at.repo)
 }
 
-fn belongs(r: &RawItem, repo: &RepoRef) -> bool {
-    r.repository_url
-        .to_ascii_lowercase()
-        .ends_with(&format!("/repos/{repo}"))
+/// Ok se o item é de `repo`; Renamed com o repositório de onde ele veio, se é de outro.
+fn belongs(r: &RawItem, repo: &RepoRef) -> Result<(), HostError> {
+    let from: RepoRef = r
+        .repository_url
+        .split_once("/repos/")
+        .and_then(|(_, rest)| rest.parse().ok())
+        .ok_or(HostError::BadResponse)?;
+    if from == *repo {
+        Ok(())
+    } else {
+        Err(HostError::Renamed {
+            now: from.to_string(),
+        })
+    }
 }
 
 /// Controles e marcas de direção do texto (bidi) não chegam a um terminal.
@@ -94,21 +96,21 @@ fn pages<T: DeserializeOwned>(out: &str) -> Result<Vec<T>, HostError> {
     let mut all = Vec::new();
     let mut n = 0;
     for page in serde_json::Deserializer::from_str(out).into_iter::<Vec<T>>() {
-        all.extend(page.map_err(bad_json)?);
+        all.extend(page.map_err(|_| HostError::BadResponse)?);
         n += 1;
     }
     if n == 0 {
-        return Err(failed("gh printed no JSON".into()));
+        return Err(HostError::BadResponse);
     }
     Ok(all)
 }
 
 fn to_item(r: RawItem, repo: &RepoRef) -> Result<HostItem, HostError> {
     if r.number == 0 {
-        return Err(failed("item number 0".into()));
+        return Err(HostError::BadResponse);
     }
     if !r.html_url.starts_with("https://") {
-        return Err(failed(format!("item #{} has a non-https url", r.number)));
+        return Err(HostError::BadResponse);
     }
     let kind = match r.pull_request {
         Some(_) => HostItemKind::PullRequest,
@@ -122,10 +124,7 @@ fn to_item(r: RawItem, repo: &RepoRef) -> Result<HostItem, HostError> {
     };
     let closed_at = match state {
         HostState::Open => None,
-        _ => Some(
-            r.closed_at
-                .ok_or_else(|| failed(format!("closed item #{} without closed_at", r.number)))?,
-        ),
+        _ => Some(r.closed_at.ok_or(HostError::BadResponse)?),
     };
     Ok(HostItem {
         at: ItemRef {
@@ -139,12 +138,4 @@ fn to_item(r: RawItem, repo: &RepoRef) -> Result<HostItem, HostError> {
         updated_at: r.updated_at,
         closed_at,
     })
-}
-
-fn bad_json(e: serde_json::Error) -> HostError {
-    failed(format!("unexpected JSON from gh: {e}"))
-}
-
-fn failed(reason: String) -> HostError {
-    HostError::Failed(crate::run::short(&reason))
 }

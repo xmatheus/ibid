@@ -1495,8 +1495,10 @@ fn import_creates_links_and_reads() {
         o.stdout
     );
     let status = e.gh(&gh, &["github"]).stdout;
-    assert!(status.contains("acme/site"), "{status}");
-    assert!(status.contains("lido em"), "{status}");
+    assert!(
+        status.contains("  acme/site · projeto «site» · lido em "),
+        "{status}"
+    );
     let show = e.gh(&gh, &["show", "site"]).stdout;
     assert!(show.contains("Issues e PRs abertos"), "{show}");
     assert!(
@@ -1575,7 +1577,8 @@ fn closing_an_issue_marks_the_item() {
     let o = e.gh(&gh, &["github", "read"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(
-        o.stdout.contains("Li nenhuma issue e 1 PR de acme/site."),
+        o.stdout
+            .contains("Li 1 PR de acme/site (nenhuma issue aberta)."),
         "{}",
         o.stdout
     );
@@ -1604,6 +1607,25 @@ fn read_reports_a_repo_it_could_not_read_and_keeps_going() {
     // acme/api-de-notas não tem resposta: o gh falso devolve 404.
     let link = e.gh(&gh, &["github", "link", "notas", "acme/api-de-notas"]);
     assert_eq!(link.code, 1);
+    // Logo depois de ligar, o nome digitado é o suspeito, não uma mudança de nome.
+    assert!(
+        link.stderr.contains(
+            "Não consegui ler acme/api-de-notas: o repositório não existe ou a sua conta não tem acesso. Confira o nome."
+        ),
+        "{}",
+        link.stderr
+    );
+    assert!(!link.stderr.contains("mudou de nome"), "{}", link.stderr);
+    let show = e.gh(&gh, &["show", "notas"]).stdout;
+    assert!(
+        show.contains("  acme/api-de-notas ainda não foi lido. Rode `ibid github read notas`."),
+        "{show}"
+    );
+    let status = e.gh(&gh, &["github"]).stdout;
+    assert!(
+        status.contains("  acme/api-de-notas · projeto «notas» · ainda não lido"),
+        "{status}"
+    );
     let o = e.gh(&gh, &["github", "read"]);
     assert_eq!(o.code, 1);
     assert!(
@@ -1615,6 +1637,12 @@ fn read_reports_a_repo_it_could_not_read_and_keeps_going() {
         o.stderr.contains(
             "Não consegui ler acme/api-de-notas: o repositório não existe ou a sua conta não tem acesso."
         ),
+        "{}",
+        o.stderr
+    );
+    assert!(
+        o.stderr
+            .contains("Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo."),
         "{}",
         o.stderr
     );
@@ -1700,4 +1728,177 @@ fn no_command_writes_to_github() {
                     .all(|b| b.is_ascii_digit()));
         assert!(ok, "chamada fora das quatro formas: {c}");
     }
+}
+
+#[test]
+fn import_of_a_missing_repo_says_the_project_was_created_anyway() {
+    let e = Env::new();
+    let gh = Gh::new();
+    let o = e.gh(&gh, &["github", "import", "acme/sitee"]);
+    assert_eq!(o.code, 1);
+    assert!(
+        o.stdout
+            .contains("Projeto «sitee» criado e ligado a acme/sitee."),
+        "{}",
+        o.stdout
+    );
+    assert_eq!(
+        o.stderr.trim(),
+        "Não consegui ler acme/sitee: o repositório não existe ou a sua conta não tem acesso. Confira o nome. O projeto «sitee» foi criado mesmo assim."
+    );
+}
+
+#[test]
+fn read_failures_say_what_to_do() {
+    let e = Env::new();
+    let gh = Gh::new();
+    gh.answer(OPEN_SITE, &open_site_both());
+    assert_eq!(e.gh(&gh, &["github", "import", "acme/site"]).code, 0);
+    let again = e.gh(&gh, &["github", "link", "site", "acme/site"]);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(
+        again
+            .stdout
+            .contains("acme/site já estava ligado ao projeto «site»."),
+        "{}",
+        again.stdout
+    );
+    let cases = [
+        (
+            "error connecting to api.github.com",
+            "não consegui falar com o GitHub. Confira a internet e tente de novo.",
+        ),
+        (
+            "something odd happened",
+            "o gh devolveu um erro (Detalhe do gh: something odd happened). Tente de novo; se continuar, rode `gh auth status`.",
+        ),
+        (
+            "",
+            "o gh terminou com erro e não disse o motivo. Tente de novo; se continuar, rode `gh auth status`.",
+        ),
+    ];
+    for (stderr, said) in cases {
+        gh.fail(OPEN_SITE, stderr);
+        let o = e.gh(&gh, &["github", "read", "site"]);
+        assert_eq!(o.code, 1);
+        assert_eq!(
+            o.stderr.trim(),
+            format!("Não consegui ler acme/site: {said}")
+        );
+    }
+    gh.answer(OPEN_SITE, "<html>Unicorn!</html>");
+    let o = e.gh(&gh, &["github", "read", "site"]);
+    assert_eq!(
+        o.stderr.trim(),
+        "Não consegui ler acme/site: não entendi a resposta do gh. Tente de novo; se continuar, confira a versão com `gh --version`."
+    );
+    let moved = item_json(12, "Migração do banco", "open", false)
+        .replace("/repos/acme/site", "/repos/Acme/Site-Novo");
+    gh.answer(OPEN_SITE, &format!("[{moved}]"));
+    let o = e.gh(&gh, &["github", "read", "site"]);
+    assert_eq!(
+        o.stderr.trim(),
+        "Não consegui ler acme/site: o GitHub respondeu com outro repositório (acme/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink site acme/site` e ligue o novo com `ibid github link site acme/site-novo`."
+    );
+    let o = e.gh(&gh, &["github", "read"]);
+    assert!(
+        o.stderr.contains(
+            "`ibid github unlink <projeto> acme/site` e ligue o novo com `ibid github link <projeto> acme/site-novo`."
+        ),
+        "{}",
+        o.stderr
+    );
+}
+
+#[test]
+fn repos_reads_every_page_and_a_refusal_says_to_check_access() {
+    let e = Env::new();
+    let gh = Gh::new();
+    gh.answer(
+        USER_REPOS,
+        "[{\"full_name\":\"acme/site\"}]\n[{\"full_name\":\"acme/api-de-notas\"}]",
+    );
+    let o = e.gh(&gh, &["github", "repos"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert_eq!(o.stdout, "  acme/site\n  acme/api-de-notas\n");
+    gh.fail(
+        USER_REPOS,
+        "gh: Resource not accessible by integration (HTTP 403)",
+    );
+    let o = e.gh(&gh, &["github", "repos"]);
+    assert_eq!(o.code, 1);
+    assert_eq!(
+        o.stderr.trim(),
+        "Não consegui listar os seus repositórios: o GitHub recusou o pedido. Rode `gh auth status` para conferir o acesso da sua conta."
+    );
+}
+
+#[test]
+fn a_gh_that_cannot_run_is_reported() {
+    let e = Env::new();
+    let gh = Gh::new();
+    let bin = gh.dir.path().join("bin").join("gh");
+    std::fs::write(&bin, "#!/caminho/que/nao/existe\n").unwrap();
+    let o = e.gh(&gh, &["github"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout.contains(
+            "Encontrei o gh, mas não consegui rodá-lo. Confira a instalação com `gh --version`."
+        ),
+        "{}",
+        o.stdout
+    );
+}
+
+const CITES_ALL: &str = r#"{"claims":[{"label":"c1","kind":"task","text":"Revisar a migração antes de fechar","entities":[{"kind":"project","name":"site"},{"kind":"issue","name":"acme/site#12"},{"kind":"pull_request","name":"acme/site#15"}],"due":null,"needs_answer":false},{"label":"c2","kind":"fact","text":"O PR das datas resolve o fuso","entities":[{"kind":"project","name":"site"},{"kind":"pull_request","name":"acme/site#14"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+
+#[test]
+fn merged_and_closed_prs_have_their_own_tags_in_one_group() {
+    let e = Env::new();
+    let gh = Gh::new();
+    gh.answer(
+        OPEN_SITE,
+        &format!(
+            "[{},{},{}]",
+            item_json(15, "feat: ação de exportar", "open", true),
+            item_json(14, "fix: migração das datas", "open", true),
+            item_json(12, "Migração do banco", "open", false)
+        ),
+    );
+    assert_eq!(e.gh(&gh, &["github", "import", "acme/site"]).code, 0);
+    e.model_says(CITES_ALL);
+    assert_eq!(e.gh(&gh, &["note", "migração e datas #site"]).code, 0);
+    gh.answer(OPEN_SITE, "[]");
+    gh.answer(
+        ISSUE_12,
+        &item_json(12, "Migração do banco", "closed", false),
+    );
+    gh.answer(
+        "repos/acme/site/issues/14",
+        &item_json(14, "fix: migração das datas", "merged", true),
+    );
+    gh.answer(
+        "repos/acme/site/issues/15",
+        &item_json(15, "feat: ação de exportar", "closed", true),
+    );
+    let o = e.gh(&gh, &["github", "read"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout
+            .contains("acme/site não tem issues nem PRs abertos."),
+        "{}",
+        o.stdout
+    );
+    let show = e.gh(&gh, &["show", "site"]).stdout;
+    assert!(
+        show.contains(
+            "Revisar a migração antes de fechar [possivelmente vencido: acme/site#12 fechou, acme/site#15 foi fechado]"
+        ),
+        "{show}"
+    );
+    assert!(
+        show.contains("O PR das datas resolve o fuso [possivelmente vencido: acme/site#14 entrou]"),
+        "{show}"
+    );
+    assert!(show.contains("  Nenhuma issue ou PR aberto."), "{show}");
 }

@@ -193,6 +193,46 @@ fn an_item_gone_from_the_repo_is_closed_now() {
 /// Lista os abertos, mas falha ao ler um item sozinho.
 struct ItemTimesOut(FakeHost);
 
+/// Lista os abertos, mas o item sozinho vem de outro repositório (renomeado).
+struct ItemRenamed(FakeHost);
+
+impl CodeHost for ItemRenamed {
+    async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
+        self.0.repos().await
+    }
+    async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
+        self.0.open_items(repo).await
+    }
+    async fn item(&self, _: &ItemRef) -> Result<HostItem, HostError> {
+        Err(HostError::Renamed {
+            now: "acme/site-novo".into(),
+        })
+    }
+}
+
+#[test]
+fn a_renamed_answer_for_one_item_fails_the_repo_and_closes_nothing() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
+    let host = ItemRenamed(FakeHost::new().with_items(vec![open("acme/site#13")]));
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(
+        report.failed,
+        [(
+            repo("acme/site"),
+            HostError::Renamed {
+                now: "acme/site-novo".into()
+            }
+        )]
+    );
+    assert!(report.read.is_empty() && report.closed.is_empty());
+    assert_eq!(
+        block_on(store.host_items(&repo("acme/site"))).unwrap(),
+        [open("acme/site#12")]
+    );
+}
+
 impl CodeHost for ItemTimesOut {
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         self.0.repos().await

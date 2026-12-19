@@ -367,18 +367,22 @@ pub const NO_LOGIN: &str =
     "O gh está instalado, mas sem login. Rode `gh auth login` e tente de novo.";
 pub const GH_READY: &str = "O gh está instalado e com login.";
 pub const GH_UNCONFIRMED: &str = "O gh está instalado, mas não confirmou o login. Rode `gh auth status` para ver o motivo, ou `gh auth login` para entrar.";
+pub const GH_CANNOT_RUN: &str =
+    "Encontrei o gh, mas não consegui rodá-lo. Confira a instalação com `gh --version`.";
 pub fn gh_status_failed(e: &HostError) -> String {
     format!(
         "O gh está instalado, mas não consegui falar com ele: {}",
-        host_problem(e, false)
+        host_problem(e)
     )
 }
 pub const NO_LINKED: &str = "Nenhum repositório ligado. Para ligar um, rode `ibid github import dono/repo` ou `ibid github link <projeto> dono/repo`.";
 pub const LINKED_HEAD: &str = "Repositórios ligados:";
-pub fn linked_line(repo: &RepoRef, last_read: Option<&str>) -> String {
+pub fn linked_line(repo: &RepoRef, project: &str, last_read: Option<&str>) -> String {
     match last_read {
-        Some(when) => format!("  {repo} · lido em {when}"),
-        None => format!("  {repo} · ainda não lido (rode `ibid github read`)"),
+        Some(when) => format!("  {repo} · projeto «{project}» · lido em {when}"),
+        None => format!(
+            "  {repo} · projeto «{project}» · ainda não lido (rode `ibid github read {project}`)"
+        ),
     }
 }
 pub fn bad_repo(given: &str) -> String {
@@ -387,6 +391,9 @@ pub fn bad_repo(given: &str) -> String {
 pub const INBOX_NO_REPOS: &str = "«Notas sem projeto» não pode ter repositórios ligados. Escolha um projeto, ou crie um com `ibid project add`.";
 pub fn linked(repo: &RepoRef, project: &str) -> String {
     format!("Liguei {repo} ao projeto «{project}».")
+}
+pub fn already_linked(repo: &RepoRef, project: &str) -> String {
+    format!("{repo} já estava ligado ao projeto «{project}».")
 }
 pub fn unlinked(repo: &RepoRef, project: &str) -> String {
     format!("Desliguei {repo} do projeto «{project}». As notas e os itens continuam onde estavam.")
@@ -409,22 +416,22 @@ pub fn project_without_repos(name: &str) -> String {
         "O projeto «{name}» não tem repositórios ligados. Para ligar um, rode `ibid github link {name} dono/repo`."
     )
 }
-fn how_many(n: usize, one: &str, many: &str, none: &str) -> String {
-    match n {
-        0 => none.into(),
-        1 => format!("1 {one}"),
-        n => format!("{n} {many}"),
+fn how_many(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
     }
 }
 pub fn read_counts(repo: &RepoRef, issues: usize, prs: usize) -> String {
-    if issues == 0 && prs == 0 {
-        return format!("Li {repo}: não há issues nem PRs abertos.");
+    let issues_said = how_many(issues, "issue", "issues");
+    let prs_said = how_many(prs, "PR", "PRs");
+    match (issues, prs) {
+        (0, 0) => format!("{repo} não tem issues nem PRs abertos."),
+        (0, _) => format!("Li {prs_said} de {repo} (nenhuma issue aberta)."),
+        (_, 0) => format!("Li {issues_said} de {repo} (nenhum PR aberto)."),
+        _ => format!("Li {issues_said} e {prs_said} de {repo}."),
     }
-    format!(
-        "Li {} e {} de {repo}.",
-        how_many(issues, "issue", "issues", "nenhuma issue"),
-        how_many(prs, "PR", "PRs", "nenhum PR")
-    )
 }
 pub fn closed_since(items: &[HostItem]) -> String {
     let list: Vec<String> = items
@@ -433,43 +440,74 @@ pub fn closed_since(items: &[HostItem]) -> String {
         .collect();
     format!("Fecharam desde a última leitura: {}.", list.join(", "))
 }
-/// O que deu errado e o que fazer, terminando em ponto. `renamed`: lembrar que o repositório pode
-/// ter mudado de nome (um repositório renomeado chega como NotFound ou como "item #N is from …").
-fn host_problem(e: &HostError, renamed: bool) -> String {
-    let hint = if renamed {
-        " Se o repositório mudou de nome no GitHub, desligue o nome antigo com `ibid github unlink` e ligue o novo com `ibid github link`."
-    } else {
-        ""
-    };
+/// O que deu errado e o que fazer, terminando em ponto; sem dica de mudança de nome.
+fn host_problem(e: &HostError) -> String {
+    const RETRY: &str = "Tente de novo; se continuar, rode `gh auth status`.";
     match e {
         HostError::Unavailable => {
             "o gh está sem login. Rode `gh auth login` e tente de novo.".into()
         }
-        HostError::NotFound => {
-            format!("o repositório não existe ou a sua conta não tem acesso.{hint}")
-        }
+        HostError::NotFound => "o repositório não existe ou a sua conta não tem acesso.".into(),
         HostError::Timeout => {
             "o gh demorou demais para responder. Tente de novo daqui a pouco.".into()
         }
-        HostError::Failed(t) if t.starts_with("rate limited") => {
+        HostError::Offline => {
+            "não consegui falar com o GitHub. Confira a internet e tente de novo.".into()
+        }
+        HostError::RateLimited => {
             "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde.".into()
         }
-        HostError::Failed(t) => format!("o gh terminou com erro (Detalhe do gh: {t}).{hint}"),
+        HostError::Renamed { now } => format!("o GitHub respondeu com outro repositório ({now})."),
+        HostError::BadResponse => "não entendi a resposta do gh. Tente de novo; se continuar, confira a versão com `gh --version`.".into(),
+        HostError::Failed(t) if t.trim().is_empty() => {
+            format!("o gh terminou com erro e não disse o motivo. {RETRY}")
+        }
+        HostError::Failed(t) => format!("o gh devolveu um erro (Detalhe do gh: {t}). {RETRY}"),
     }
 }
-pub fn read_failed(repo: &RepoRef, e: &HostError) -> String {
-    match e {
-        HostError::Unavailable => format!("Não consegui ler {repo}. {NO_LOGIN}"),
-        e => format!("Não consegui ler {repo}: {}", host_problem(e, true)),
+/// O comando que levou à leitura, e o projeto quando ele é conhecido.
+#[derive(Clone, Copy)]
+pub enum Asked<'a> {
+    /// Acabou de criar o projeto com este nome.
+    Import(&'a str),
+    /// Acabou de ligar o repositório a este projeto.
+    Link(&'a str),
+    /// `ibid github read`, com ou sem projeto.
+    Read(Option<&'a str>),
+}
+pub fn read_failed(repo: &RepoRef, e: &HostError, asked: Asked) -> String {
+    match (e, asked) {
+        (HostError::Unavailable, _) => format!("Não consegui ler {repo}. {NO_LOGIN}"),
+        (HostError::NotFound, _) => {
+            let next = match asked {
+                // Logo depois de digitar o nome, o suspeito é o nome.
+                Asked::Import(p) => {
+                    format!(" Confira o nome. O projeto «{p}» foi criado mesmo assim.")
+                }
+                Asked::Link(_) => " Confira o nome.".into(),
+                Asked::Read(_) => {
+                    " Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo.".into()
+                }
+            };
+            format!("Não consegui ler {repo}: {}{next}", host_problem(e))
+        }
+        (HostError::Renamed { now }, _) => {
+            let p = match asked {
+                Asked::Import(p) | Asked::Link(p) | Asked::Read(Some(p)) => p,
+                Asked::Read(None) => "<projeto>",
+            };
+            format!(
+                "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink {p} {repo}` e ligue o novo com `ibid github link {p} {now}`."
+            )
+        }
+        _ => format!("Não consegui ler {repo}: {}", host_problem(e)),
     }
 }
 pub fn repos_failed(e: &HostError) -> String {
     match e {
         HostError::Unavailable => NO_LOGIN.into(),
-        e => format!(
-            "Não consegui listar os seus repositórios: {}",
-            host_problem(e, false)
-        ),
+        HostError::NotFound => "Não consegui listar os seus repositórios: o GitHub recusou o pedido. Rode `gh auth status` para conferir o acesso da sua conta.".into(),
+        e => format!("Não consegui listar os seus repositórios: {}", host_problem(e)),
     }
 }
 pub const NO_REPOS: &str = "A sua conta não tem acesso a nenhum repositório.";
@@ -485,11 +523,18 @@ pub fn host_kind(k: HostItemKind) -> &'static str {
 pub fn never_read(repo: &RepoRef, project: &str) -> String {
     format!("{repo} ainda não foi lido. Rode `ibid github read {project}`.")
 }
-pub fn stale_tag(i: &HostItem) -> String {
-    let what = match (i.kind, i.state) {
-        (HostItemKind::PullRequest, HostState::Merged) => "entrou",
-        (HostItemKind::PullRequest, _) => "foi fechado",
-        (HostItemKind::Issue, _) => "fechou",
-    };
-    format!("possivelmente vencido: {} {what}", i.at)
+/// `possivelmente vencido: acme/site#12 fechou, acme/site#15 foi fechado`.
+pub fn stale_tags(items: &[&HostItem]) -> String {
+    let each: Vec<String> = items
+        .iter()
+        .map(|i| {
+            let what = match (i.kind, i.state) {
+                (HostItemKind::PullRequest, HostState::Merged) => "entrou",
+                (HostItemKind::PullRequest, _) => "foi fechado",
+                (HostItemKind::Issue, _) => "fechou",
+            };
+            format!("{} {what}", i.at)
+        })
+        .collect();
+    format!("possivelmente vencido: {}", each.join(", "))
 }

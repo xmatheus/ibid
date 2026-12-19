@@ -36,13 +36,26 @@ pub enum StructurerError {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HostError {
-    /// Sem `gh` ou sem login.
+    /// Sem `gh`, sem login, ou o `gh` não pôde ser rodado.
     #[error("unavailable")]
     Unavailable,
+    /// O repositório ou item não existe, ou a conta não tem acesso.
     #[error("not found")]
     NotFound,
     #[error("timeout")]
     Timeout,
+    /// Não deu para falar com o GitHub (rede).
+    #[error("offline")]
+    Offline,
+    #[error("rate limited")]
+    RateLimited,
+    /// A resposta é de outro repositório: o pedido mudou de nome. `now`: "dono/nome", minúsculas.
+    #[error("renamed to {now}")]
+    Renamed { now: String },
+    /// O `gh` respondeu algo que não é o JSON esperado (ou grande demais).
+    #[error("bad response")]
+    BadResponse,
+    /// O próprio erro do `gh` (primeira linha do stderr, sem controles); pode ser vazio.
     #[error("failed: {0}")]
     Failed(String),
 }

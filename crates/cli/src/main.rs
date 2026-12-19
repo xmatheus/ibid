@@ -8,7 +8,7 @@ use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState, RelationKind};
-use ibid_core::ports::{Clock, CodeHost, Repos, Store, StoreError};
+use ibid_core::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::state::{Standing, standing};
 use ibid_core::usecases::{self, RepoError, StructureOutcome};
@@ -937,8 +937,13 @@ async fn shown_line(
     stale: &[(ClaimId, HostItem)],
 ) -> Res<String> {
     let mut out = names.line(s, c).await?;
-    for (_, i) in stale.iter().filter(|(id, _)| *id == c.id) {
-        out += &format!(" [{}]", messages::stale_tag(i));
+    let mine: Vec<&HostItem> = stale
+        .iter()
+        .filter(|(id, _)| *id == c.id)
+        .map(|(_, i)| i)
+        .collect();
+    if !mine.is_empty() {
+        out += &format!(" [{}]", messages::stale_tags(&mine));
     }
     Ok(format!("{out}  {}", messages::item_note(&mcode(c.message))))
 }
@@ -1157,18 +1162,23 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                     e => repo_err(e),
                 })?;
             say!("{}", messages::imported(repo.name(), &repo));
-            read_and_report(s, &gh, Some(id)).await
+            read_and_report(s, &gh, Some(id), messages::Asked::Import(repo.name())).await
         }
         GithubAction::Link { project, repo } => {
             let Some(repo) = repo_arg(&repo) else {
                 return Ok(2);
             };
             let (id, name) = repo_project(s, &project).await?;
-            usecases::link_repo(s, &SystemClock, id, &repo)
-                .await
-                .map_err(repo_err)?;
-            say!("{}", messages::linked(&repo, &name));
-            read_and_report(s, &need_gh(gh)?, Some(id)).await
+            let had = s.repos_of_project(id).await.map_err(store_err)?;
+            if had.contains(&repo) {
+                say!("{}", messages::already_linked(&repo, &name));
+            } else {
+                usecases::link_repo(s, &SystemClock, id, &repo)
+                    .await
+                    .map_err(repo_err)?;
+                say!("{}", messages::linked(&repo, &name));
+            }
+            read_and_report(s, &need_gh(gh)?, Some(id), messages::Asked::Link(&name)).await
         }
         GithubAction::Unlink { project, repo } => {
             let Some(repo) = repo_arg(&repo) else {
@@ -1208,7 +1218,8 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                 }
                 return Ok(0);
             }
-            read_and_report(s, &gh, project.map(|(id, _)| id)).await
+            let asked = messages::Asked::Read(project.as_ref().map(|(_, n)| n.as_str()));
+            read_and_report(s, &gh, project.as_ref().map(|(id, _)| *id), asked).await
         }
     }
 }
@@ -1219,24 +1230,41 @@ async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
         None => say!("{}", messages::NO_GH),
         Some(Ok(true)) => say!("{}", messages::GH_READY),
         Some(Ok(false)) => say!("{}", messages::GH_UNCONFIRMED),
+        // Unavailable aqui: o programa não pôde ser rodado (o login dá Ok(false)).
+        Some(Err(HostError::Unavailable | HostError::Failed(_))) => {
+            say!("{}", messages::GH_CANNOT_RUN)
+        }
         Some(Err(e)) => say!("{}", messages::gh_status_failed(&e)),
     }
-    let repos = s.linked_repos().await.map_err(store_err)?;
-    if repos.is_empty() {
+    // `entities` já deixa de fora os projetos fundidos: uma linha por (projeto, repositório).
+    let mut projects = s.entities(EntityKind::Project).await.map_err(store_err)?;
+    projects.sort_by_cached_key(|p| p.name.to_lowercase());
+    let mut lines = Vec::new();
+    for p in &projects {
+        for repo in s.repos_of_project(p.id).await.map_err(store_err)? {
+            let last = s.last_read(&repo).await.map_err(store_err)?;
+            let when = last.map(|t| t.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string());
+            lines.push(messages::linked_line(&repo, &p.name, when.as_deref()));
+        }
+    }
+    if lines.is_empty() {
         say!("{}", messages::NO_LINKED);
         return Ok(0);
     }
     say!("\n{}", messages::LINKED_HEAD);
-    for repo in &repos {
-        let last = s.last_read(repo).await.map_err(store_err)?;
-        let when = last.map(|t| t.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string());
-        say!("{}", messages::linked_line(repo, when.as_deref()));
+    for l in lines {
+        say!("{l}");
     }
     Ok(0)
 }
 
 /// Lê e conta o que leu; um repositório que falhou vai para o stderr e o código sai 1.
-async fn read_and_report(s: &SqliteStore, gh: &GhHost, project: Option<EntityId>) -> Res<u8> {
+async fn read_and_report(
+    s: &SqliteStore,
+    gh: &GhHost,
+    project: Option<EntityId>,
+    asked: messages::Asked<'_>,
+) -> Res<u8> {
     let report = usecases::read_host(s, gh, &SystemClock, project)
         .await
         .map_err(store_err)?;
@@ -1259,7 +1287,7 @@ async fn read_and_report(s: &SqliteStore, gh: &GhHost, project: Option<EntityId>
         say!("{}", messages::closed_since(&report.closed));
     }
     for (repo, e) in &report.failed {
-        eprintln!("{}", messages::read_failed(repo, e));
+        eprintln!("{}", messages::read_failed(repo, e, asked));
     }
     Ok(u8::from(!report.failed.is_empty()))
 }

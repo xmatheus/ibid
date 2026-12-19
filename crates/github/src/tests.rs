@@ -26,8 +26,9 @@ fn site() -> RepoRef {
     "acme/site".parse().unwrap()
 }
 
-fn is_failed<T: std::fmt::Debug>(r: Result<T, HostError>) -> bool {
-    matches!(r, Err(HostError::Failed(ref m)) if !m.is_empty())
+/// Resposta que não é o JSON esperado: nunca vira texto em inglês dentro de `Failed`.
+fn is_bad<T: std::fmt::Debug>(r: Result<T, HostError>) -> bool {
+    matches!(r, Err(HostError::BadResponse))
 }
 
 /// Um elemento do endpoint `issues`, com os campos que lemos.
@@ -159,7 +160,7 @@ fn titles_keep_accents_and_emoji_but_not_control_characters() {
 }
 
 #[test]
-fn garbage_is_failed_not_a_panic() {
+fn garbage_is_a_bad_response_not_a_panic() {
     let not_found = fixture("not-found.json");
     for out in [
         "<!DOCTYPE html><html><body>Unicorn!</body></html>",
@@ -170,10 +171,10 @@ fn garbage_is_failed_not_a_panic() {
         "[{\"number\": 1}]",
         "[] lixo",
     ] {
-        assert!(is_failed(parse::items(out, &site())), "items {out:?}");
-        assert!(is_failed(parse::repos(out)), "repos {out:?}");
+        assert!(is_bad(parse::items(out, &site())), "items {out:?}");
+        assert!(is_bad(parse::repos(out)), "repos {out:?}");
         assert!(
-            is_failed(parse::item(out, &item_ref("acme/site#1"))),
+            is_bad(parse::item(out, &item_ref("acme/site#1"))),
             "item {out:?}"
         );
     }
@@ -186,10 +187,10 @@ fn garbage_is_failed_not_a_panic() {
         issue_json(5, "open", None, None).replace("2026-12-10T10:00:00Z", "ontem"),
     ] {
         let page = format!("[{},{bad}]", issue_json(1, "open", None, None));
-        assert!(is_failed(parse::items(&page, &site())), "{bad}");
+        assert!(is_bad(parse::items(&page, &site())), "{bad}");
     }
-    assert!(is_failed(parse::repos(r#"[{"full_name":"sem barra"}]"#)));
-    assert!(is_failed(parse::repos(r#"[{"name":"site"}]"#)));
+    assert!(is_bad(parse::repos(r#"[{"full_name":"sem barra"}]"#)));
+    assert!(is_bad(parse::repos(r#"[{"name":"site"}]"#)));
 }
 
 // ---- O adaptador, contra um `gh` falso ----
@@ -402,7 +403,7 @@ fn not_found_and_no_access_are_not_found() {
 }
 
 #[test]
-fn rate_limit_is_failed_not_not_found() {
+fn rate_limit_is_rate_limited_not_not_found() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let gh = failing_gh(
@@ -410,12 +411,25 @@ fn rate_limit_is_failed_not_not_found() {
         "gh: API rate limit exceeded for user ID 1234. If you reach out to GitHub Support for help, please include the request ID ABCD:1234. (HTTP 403)\n",
         1,
     );
-    match block_on(gh.repos()) {
-        Err(HostError::Failed(m)) => {
-            assert!(m.starts_with("rate limited"), "{m}");
-            assert!(m.chars().count() <= 300);
-        }
-        other => panic!("{other:?}"),
+    assert_eq!(block_on(gh.repos()), Err(HostError::RateLimited));
+}
+
+#[test]
+fn no_connection_is_offline() {
+    let _g = lock();
+    for stderr in [
+        "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com\n",
+        "Get \"https://api.github.com/user/repos\": dial tcp: lookup api.github.com: no such host\n",
+        "dial tcp 140.82.112.6:443: i/o timeout\n",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = failing_gh(dir.path(), stderr, 1);
+        assert_eq!(block_on(gh.repos()), Err(HostError::Offline), "{stderr}");
+        assert_eq!(
+            block_on(gh.open_items(&site())),
+            Err(HostError::Offline),
+            "{stderr}"
+        );
     }
 }
 
@@ -424,22 +438,26 @@ fn other_failures_are_short_and_clean() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let long = format!(
-        "\nerror connecting to api.github.com\u{1b}[31m {}\nsegunda linha\n",
+        "\nsomething odd happened\u{1b}[31m {}\nsegunda linha\n",
         "x".repeat(500)
     );
     let gh = failing_gh(dir.path(), &long, 1);
     match block_on(gh.repos()) {
         Err(HostError::Failed(m)) => {
-            assert!(m.starts_with("error connecting to api.github.com"), "{m}");
+            assert!(m.starts_with("something odd happened"), "{m}");
             assert_eq!(m.chars().count(), 300);
             assert!(!m.chars().any(char::is_control), "{m:?}");
         }
         other => panic!("{other:?}"),
     }
-    // Saída 0 com lixo no stdout também é Failed.
+    // Erro sem mensagem: Failed vazio, sem frase inventada pelo adaptador.
+    let dir = tempfile::tempdir().unwrap();
+    let gh = failing_gh(dir.path(), "  \n", 1);
+    assert_eq!(block_on(gh.repos()), Err(HostError::Failed(String::new())));
+    // Saída 0 com lixo no stdout é resposta ruim.
     let dir = tempfile::tempdir().unwrap();
     let gh = fake_gh(dir.path(), "echo '<html>Unicorn!</html>'");
-    assert!(is_failed(block_on(gh.repos())));
+    assert!(is_bad(block_on(gh.repos())));
 }
 
 #[test]
@@ -501,14 +519,14 @@ fn a_slow_gh_times_out_and_is_killed() {
 }
 
 #[test]
-fn huge_output_is_failed() {
+fn huge_output_is_a_bad_response() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let gh = fake_gh(
         dir.path(),
         "printf '['\nhead -c 40000000 /dev/zero | tr '\\0' ' '\necho ']'",
     );
-    assert!(is_failed(block_on(gh.repos())));
+    assert!(is_bad(block_on(gh.repos())));
 }
 
 #[test]
@@ -542,13 +560,15 @@ fn environment_is_passed_through_except_pagers() {
 }
 
 #[test]
-fn an_item_from_another_repository_or_number_is_not_found() {
-    // Issue transferida: o GitHub redireciona e o gh segue; a resposta é de outro lugar.
+fn an_item_from_another_repository_is_renamed_and_another_number_not_found() {
+    // Repositório renomeado: o GitHub redireciona e o gh segue; a resposta é de outro lugar.
     let moved =
-        issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/acme/api-de-notas");
+        issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/Acme/Site-Novo");
     assert_eq!(
         parse::item(&moved, &item_ref("acme/site#9")),
-        Err(HostError::NotFound)
+        Err(HostError::Renamed {
+            now: "acme/site-novo".into()
+        })
     );
     let renumbered = issue_json(31, "open", None, None);
     assert_eq!(
@@ -569,21 +589,31 @@ fn an_item_from_another_repository_or_number_is_not_found() {
         issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/xacme/site");
     assert_eq!(
         parse::item(&lookalike, &item_ref("acme/site#9")),
-        Err(HostError::NotFound)
+        Err(HostError::Renamed {
+            now: "xacme/site".into()
+        })
     );
+    // Um repository_url que não termina em dono/nome é resposta ruim.
+    let odd = issue_json(9, "open", None, None).replace("/repos/acme/site", "/nada");
+    assert!(is_bad(parse::item(&odd, &item_ref("acme/site#9"))));
     let missing = issue_json(9, "open", None, None).replace(
         r#""repository_url":"https://api.github.com/repos/acme/site","#,
         "",
     );
-    assert!(is_failed(parse::item(&missing, &item_ref("acme/site#9"))));
+    assert!(is_bad(parse::item(&missing, &item_ref("acme/site#9"))));
 }
 
 #[test]
-fn open_items_from_another_repository_are_failed() {
+fn open_items_from_another_repository_are_renamed() {
     let other =
         issue_json(2, "open", None, None).replace("/repos/acme/site", "/repos/acme/api-de-notas");
     let page = format!("[{},{other}]", issue_json(1, "open", None, None));
-    assert!(is_failed(parse::items(&page, &site())));
+    assert_eq!(
+        parse::items(&page, &site()),
+        Err(HostError::Renamed {
+            now: "acme/api-de-notas".into()
+        })
+    );
 }
 
 #[test]
@@ -596,7 +626,7 @@ fn html_url_must_be_https() {
         let json =
             issue_json(3, "open", None, None).replace("https://github.com/acme/site/issues/3", url);
         assert!(
-            is_failed(parse::item(&json, &item_ref("acme/site#3"))),
+            is_bad(parse::item(&json, &item_ref("acme/site#3"))),
             "{url}"
         );
     }
