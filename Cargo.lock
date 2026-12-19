@@ -434,6 +434,7 @@ name = "ibid-ui"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "dirs",
  "ibid-core",
  "ibid-github",
  "ibid-providers",

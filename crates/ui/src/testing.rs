@@ -15,6 +15,7 @@ pub fn state(screen: Screen) -> State {
         open_folder: |_| true,
         folder_failed: false,
         env: Box::new(|_| None),
+        data_dir: || None,
         handle: None,
     }
 }

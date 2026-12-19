@@ -8,6 +8,7 @@ fn main() {
         start(
             tooling,
             Box::new(|k| std::env::var_os(k)),
+            dirs::data_dir,
             system_open_folder,
             handle,
         )

@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 chrono.workspace = true
+dirs = "6"
 ibid-core = { version = "0.1.0", path = "../core" }
 ibid-github = { version = "0.1.0", path = "../github" }
 ibid-providers = { version = "0.1.0", path = "../providers" }

@@ -40,24 +40,21 @@ pub enum OpenError {
 /// Como lê uma variável de ambiente; os testes passam uma que não toca o ambiente real.
 pub type Env = dyn Fn(&str) -> Option<OsString>;
 
+/// Onde fica a pasta de dados do sistema: `dirs::data_dir` na janela, como na CLI, para as duas
+/// nunca escolherem bancos diferentes; os testes trocam por uma pasta temporária ou nenhuma.
+pub type DataDir = fn() -> Option<PathBuf>;
+
 /// Como a CLI: `IBID_DB` quando não vazio, senão `<pasta de dados>/ibid/ibid.db`.
-pub fn db_path(env: &Env) -> Result<PathBuf, OpenError> {
+pub fn db_path(env: &Env, data_dir: DataDir) -> Result<PathBuf, OpenError> {
     if let Some(p) = env("IBID_DB").filter(|p| !p.is_empty()) {
         return Ok(p.into());
     }
-    let dir = data_dir(env).ok_or(OpenError::NoDataDir)?.join("ibid");
+    let dir = data_dir().ok_or(OpenError::NoDataDir)?.join("ibid");
     std::fs::create_dir_all(&dir).map_err(|e| OpenError::Other {
         path: dir.clone(),
         detail: e.to_string(),
     })?;
     Ok(dir.join("ibid.db"))
-}
-
-/// A pasta de dados do XDG: `XDG_DATA_HOME` absoluto, senão `$HOME/.local/share`.
-// shortcut: só a regra do Linux (como `dirs` faz lá); macOS e Windows quando houver build para eles.
-fn data_dir(env: &Env) -> Option<PathBuf> {
-    let absolute = |k: &str| env(k).map(PathBuf::from).filter(|p| p.is_absolute());
-    absolute("XDG_DATA_HOME").or_else(|| absolute("HOME").map(|h| h.join(".local/share")))
 }
 
 pub fn open(path: &Path) -> Result<Deps, OpenError> {
@@ -87,29 +84,50 @@ pub fn open(path: &Path) -> Result<Deps, OpenError> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn ibid_db_names_the_file() {
-        let p = db_path(&|k| (k == "IBID_DB").then(|| "/tmp/ação/notas.db".into())).unwrap();
-        assert_eq!(p, PathBuf::from("/tmp/ação/notas.db"));
+    fn no_dir() -> Option<PathBuf> {
+        None
     }
 
     #[test]
-    fn an_empty_ibid_db_falls_back_to_the_xdg_data_folder() {
+    fn ibid_db_names_the_file() {
+        let p = db_path(
+            &|k| (k == "IBID_DB").then(|| "/tmp/ação/notas.db".into()),
+            no_dir,
+        )
+        .unwrap();
+        assert_eq!(p, PathBuf::from("/tmp/ação/notas.db"));
+    }
+
+    thread_local! {
+        static DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    }
+
+    fn data() -> Option<PathBuf> {
+        DATA.with(|d| d.borrow().clone())
+    }
+
+    #[test]
+    fn an_empty_ibid_db_falls_back_to_the_system_data_folder() {
         let home = tempfile::tempdir().unwrap();
-        let h = home.path().to_path_buf();
-        let env = move |k: &str| match k {
-            "IBID_DB" => Some(OsString::new()),
-            "HOME" => Some(h.clone().into()),
-            _ => None,
-        };
-        let p = db_path(&env).unwrap();
-        assert_eq!(p, home.path().join(".local/share/ibid/ibid.db"));
-        assert!(home.path().join(".local/share/ibid").is_dir());
+        DATA.with(|d| *d.borrow_mut() = Some(home.path().join("dados de migração")));
+        let env = |k: &str| (k == "IBID_DB").then(OsString::new);
+        let p = db_path(&env, data).unwrap();
+        assert_eq!(p, home.path().join("dados de migração/ibid/ibid.db"));
+        assert!(home.path().join("dados de migração/ibid").is_dir());
+    }
+
+    #[test]
+    fn the_window_uses_the_same_data_folder_function_as_the_cli() {
+        // A CLI usa `dirs::data_dir`; `main.rs` passa a mesma função (sem chamá-la aqui: o teste
+        // não lê o ambiente real).
+        let _: DataDir = dirs::data_dir;
+        assert!(include_str!("main.rs").contains("dirs::data_dir"));
+        assert!(include_str!("../../cli/src/main.rs").contains("dirs::data_dir()"));
     }
 
     #[test]
     fn without_a_data_folder_there_is_no_path() {
-        assert_eq!(db_path(&|_| None), Err(OpenError::NoDataDir));
+        assert_eq!(db_path(&|_| None, no_dir), Err(OpenError::NoDataDir));
     }
 
     #[test]
@@ -117,11 +135,11 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("migração.txt");
         std::fs::write(&file, "não é pasta").unwrap();
-        let data = file.join("dados");
-        let d = data.clone();
-        let err = db_path(&move |k| (k == "XDG_DATA_HOME").then(|| d.clone().into())).unwrap_err();
+        let data_dir = file.join("dados");
+        DATA.with(|d| *d.borrow_mut() = Some(data_dir.clone()));
+        let err = db_path(&|_| None, data).unwrap_err();
         assert!(
-            matches!(&err, OpenError::Other { path, detail } if *path == data.join("ibid") && !detail.is_empty()),
+            matches!(&err, OpenError::Other { path, detail } if *path == data_dir.join("ibid") && !detail.is_empty()),
             "{err:?}"
         );
     }

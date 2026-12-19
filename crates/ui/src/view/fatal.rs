@@ -149,7 +149,7 @@ fn report(s: &State, e: &OpenError, tr: &T) -> String {
 
 /// Abre o mesmo arquivo de novo (ou procura o caminho de novo, se nem isso se sabia).
 fn retry(s: &mut State) {
-    s.screen = open_screen(&mut s.db, &*s.env);
+    s.screen = open_screen(&mut s.db, &*s.env, s.data_dir);
 }
 
 #[cfg(test)]

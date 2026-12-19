@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use rune::AppHandle;
 
-use crate::compose::{Deps, Env, OpenError, db_path, open};
+use crate::compose::{DataDir, Deps, Env, OpenError, db_path, open};
 use crate::i18n::{Lang, lang_from_env};
 
 pub enum Screen {
@@ -31,6 +31,8 @@ pub struct State {
     pub folder_failed: bool,
     /// Leitura do ambiente (`IBID_DB`, `HOME`…); os testes trocam por uma que não toca o real.
     pub env: Box<Env>,
+    /// A pasta de dados do sistema (`dirs::data_dir`); os testes trocam por uma temporária ou nenhuma.
+    pub data_dir: DataDir,
     pub handle: Option<AppHandle<State>>,
 }
 
@@ -39,6 +41,7 @@ pub struct State {
 pub fn start(
     tooling: bool,
     env: Box<Env>,
+    data_dir: DataDir,
     open_folder: fn(&Path) -> bool,
     handle: Option<AppHandle<State>>,
 ) -> State {
@@ -47,7 +50,7 @@ pub fn start(
     let screen = if tooling {
         Screen::Chat(Chat::default())
     } else {
-        open_screen(&mut db, &*env)
+        open_screen(&mut db, &*env, data_dir)
     };
     State {
         screen,
@@ -56,6 +59,7 @@ pub fn start(
         open_folder,
         folder_failed: false,
         env,
+        data_dir,
         handle,
     }
 }
@@ -72,10 +76,10 @@ pub fn system_open_folder(dir: &Path) -> bool {
 }
 
 /// Abre o banco `db` (ou o que `db_path` indicar, guardando-o em `db`) e diz que tela mostrar.
-pub fn open_screen(db: &mut Option<PathBuf>, env: &Env) -> Screen {
+pub fn open_screen(db: &mut Option<PathBuf>, env: &Env, data_dir: DataDir) -> Screen {
     let path = match db {
         Some(p) => Ok(p.clone()),
-        None => db_path(env),
+        None => db_path(env, data_dir),
     };
     let opened = path.and_then(|p| {
         let opened = open(&p);
@@ -105,6 +109,7 @@ mod tests {
                 a.borrow_mut().push(k.to_owned());
                 (k == "LANG").then(|| "pt_BR.UTF-8".into())
             }),
+            || panic!("com ferramenta não procura a pasta de dados"),
             |_| true,
             None,
         );
@@ -128,6 +133,7 @@ mod tests {
         let s = start(
             false,
             Box::new(move |k| (k == "IBID_DB").then(|| d.clone().into())),
+            || None,
             |_| true,
             None,
         );

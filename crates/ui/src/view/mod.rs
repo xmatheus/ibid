@@ -177,25 +177,59 @@ mod tests {
     use crate::compose::OpenError;
     use crate::state::{Chat, Screen};
     use crate::testing::{el, rt, state};
+    use crate::theme::{size, theme};
+
+    /// O anel de foco que o quadro desenhou em volta de `key`: um contorno de 2 na cor de foco,
+    /// 2 para fora da borda (`.is-focus` de `components.css`).
+    fn drawn_ring(rt: &rune::Runtime<crate::state::State>, key: &str) -> bool {
+        let [x, y, w, h] = rt.presented(key).unwrap().0;
+        let out = size::FOCUS_RING + size::FOCUS_OFFSET;
+        let hex = theme(false).focus.hex();
+        let channel = |i: usize| {
+            f32::from(u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap()) / 255.0
+        };
+        let focus = [channel(0), channel(1), channel(2), channel(3)];
+        rt.instances().iter().any(|i| {
+            let r = i.rect;
+            (r[0] - (x - out)).abs() < 1.0
+                && (r[1] - (y - out)).abs() < 1.0
+                && (r[3] - (h + 2.0 * out)).abs() < 1.0
+                && (r[2] - (w + 2.0 * out)).abs() < 1.5
+                && i.params[0] == size::FOCUS_RING
+                && i.border
+                    .iter()
+                    .zip(focus)
+                    .all(|(a, b)| (a - b).abs() < 0.01)
+        })
+    }
 
     #[test]
-    fn a_button_shows_the_focus_ring_after_tab_and_not_after_a_pointer_press() {
+    fn a_button_draws_the_focus_ring_after_tab_and_not_after_a_pointer_press() {
         let mut keyboard = rt(state(Screen::Fatal(OpenError::Newer)));
+        assert!(
+            !drawn_ring(&keyboard, "fatal-retry"),
+            "sem anel antes do Tab"
+        );
         keyboard.key(KeyEvent {
             key: Key::Tab,
             mods: Mods::default(),
         });
         keyboard.frame(0.016);
         let retry = el(&keyboard, "fatal-retry");
-        assert!(retry.focused && retry.focus_visible, "anel depois do Tab");
+        assert!(retry.focused && retry.focus_visible, "foco depois do Tab");
+        assert!(
+            drawn_ring(&keyboard, "fatal-retry"),
+            "anel desenhado depois do Tab"
+        );
 
         let mut pointer = rt(state(Screen::Fatal(OpenError::Newer)));
         let (x, y) = pointer.find("fatal-copy").unwrap();
         pointer.pointer_down(x, y);
         pointer.pointer_up(x, y);
         pointer.frame(0.016);
+        assert!(el(&pointer, "fatal-copy").focused, "o clique foca");
         assert!(
-            !el(&pointer, "fatal-copy").focus_visible,
+            !drawn_ring(&pointer, "fatal-copy"),
             "sem anel depois do clique"
         );
     }
