@@ -1,15 +1,16 @@
 //! Da resposta validada do modelo ao lote que a `Store` grava.
 
+use crate::host::ItemRef;
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId};
 use crate::model::{
     Author, Claim, Entity, EntityKind, INBOX_NAME, MessageState, Question, Relation,
 };
-use crate::ports::{Store, StoreError, StructureBatch};
+use crate::ports::{Repos, Store, StoreError, StructureBatch};
 use crate::response::{Draft, DraftEntity, DraftTarget};
 use chrono::{DateTime, Utc};
 
 /// Transforma a resposta validada no lote a gravar; `None` se algo não se resolve.
-pub(super) async fn to_batch<S: Store>(
+pub(super) async fn to_batch<S: Store + Repos>(
     store: &S,
     draft: Draft,
     candidates: &[Claim],
@@ -37,16 +38,24 @@ pub(super) async fn to_batch<S: Store>(
                 entities.push(eid);
             }
         }
-        // Item sem projeto vai para o inbox: senão nenhuma visão de projeto o mostraria.
+        // Item sem projeto vai para o projeto das issues e PRs que cita, se há um só; senão para
+        // o inbox: senão nenhuma visão de projeto o mostraria.
         if !d.entities.iter().any(|e| e.kind == EntityKind::Project) {
-            let inbox = DraftEntity {
-                kind: EntityKind::Project,
-                name: INBOX_NAME.to_owned(),
+            let project = match project_of_items(store, &d.entities).await? {
+                Some(p) => p,
+                None => {
+                    let inbox = DraftEntity {
+                        kind: EntityKind::Project,
+                        name: INBOX_NAME.to_owned(),
+                    };
+                    let Some(eid) = resolve_entity(store, &mut new_entities, &inbox, now).await?
+                    else {
+                        return Ok(None);
+                    };
+                    eid
+                }
             };
-            let Some(eid) = resolve_entity(store, &mut new_entities, &inbox, now).await? else {
-                return Ok(None);
-            };
-            entities.push(eid);
+            entities.push(project);
         }
         claims.push(Claim {
             id: ClaimId::new(now),
@@ -106,8 +115,38 @@ pub(super) async fn to_batch<S: Store>(
     }))
 }
 
+/// O único projeto ligado aos repositórios das issues e PRs citados; `None` se não há citação ou
+/// se há zero ou vários projetos.
+async fn project_of_items<S: Store + Repos>(
+    store: &S,
+    entities: &[DraftEntity],
+) -> Result<Option<EntityId>, StoreError> {
+    let repos: Vec<_> = entities
+        .iter()
+        .filter(|e| matches!(e.kind, EntityKind::Issue | EntityKind::PullRequest))
+        .filter_map(|e| e.name.parse::<ItemRef>().ok())
+        .map(|at| at.repo)
+        .collect();
+    if repos.is_empty() {
+        return Ok(None);
+    }
+    let mut found = None;
+    // `entities` não devolve projetos fundidos: cada ligação conta uma vez.
+    for p in store.entities(EntityKind::Project).await? {
+        let linked = store.repos_of_project(p.id).await?;
+        if repos.iter().any(|r| linked.contains(r)) {
+            if found.is_some() {
+                return Ok(None);
+            }
+            found = Some(p.id);
+        }
+    }
+    Ok(found)
+}
+
 /// Projeto: só existente, ou o inbox criado sob demanda (`None` = desconhecido).
-/// Pessoa e assunto: reaproveita pelo nome ou cria no lote.
+/// Pessoa, assunto, issue e PR: reaproveita pelo nome ou cria no lote (issue e PR já chegam com o
+/// nome canônico do cache).
 async fn resolve_entity<S: Store>(
     store: &S,
     new_entities: &mut Vec<Entity>,

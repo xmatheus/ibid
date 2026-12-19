@@ -414,3 +414,45 @@ fn a_superseded_claim_is_never_stale() {
     assert_eq!(open_refs, ["acme/site#13"]);
     assert!(view.host_items[0].citing.is_empty());
 }
+
+#[test]
+fn a_reopened_item_loses_the_warning() {
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    let issue = Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Issue,
+        name: "acme/site#12".into(),
+    };
+    block_on(store.add_entity(&issue)).unwrap();
+    block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
+    let claim = claim_at(
+        &store,
+        notas,
+        &[issue.id],
+        "A migração depende da #12",
+        "2026-12-18T14:00:00Z",
+    );
+
+    let closed = item(
+        "acme/site#12",
+        HostState::Closed,
+        Some("2026-12-18T15:00:00Z"),
+    );
+    let host = FakeHost::new().with_items(vec![closed.clone()]);
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(report.closed, std::slice::from_ref(&closed));
+    let view = block_on(load_project(&store, notas)).unwrap();
+    assert_eq!(view.stale, [(claim.id, closed)]);
+
+    // Reaberta: volta à lista dos abertos e o aviso some.
+    let host = FakeHost::new().with_items(vec![open("acme/site#12")]);
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert!(report.closed.is_empty());
+    let view = block_on(load_project(&store, notas)).unwrap();
+    assert!(view.stale.is_empty());
+    assert_eq!(view.host_items.len(), 1);
+    assert_eq!(view.host_items[0].item, open("acme/site#12"));
+    assert_eq!(view.host_items[0].citing, [claim]);
+}

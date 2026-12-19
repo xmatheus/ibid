@@ -1,0 +1,3 @@
+{"claims":[{"label":"c1","kind":"task","text":"Revisar a migração do banco, não é só cópia","entities":[{"kind":"project","name":"notas"},{"kind":"issue","name":"acme/site#99"},{"kind":"issue","name":"acme/site#7"}],"due":null,"needs_answer":false}],
+ "relations":[],
+ "question":null}

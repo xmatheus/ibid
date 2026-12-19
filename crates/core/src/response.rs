@@ -1,5 +1,6 @@
 //! Leitura e validação pura da resposta JSON do modelo.
 
+use crate::host::{HostItem, ItemRef};
 use crate::model::{ClaimKind, EntityKind, RelationKind};
 use chrono::NaiveDate;
 use serde::Deserialize;
@@ -150,12 +151,18 @@ fn parse_kind<T: for<'de> Deserialize<'de>>(s: &str) -> Result<T, ResponseError>
         .map_err(|_| ResponseError::UnknownKind(s.to_owned()))
 }
 
+/// O que o modelo pode citar: projetos existentes e issues/PRs da lista que recebeu.
+pub struct Known<'a> {
+    pub projects: &'a [&'a str],
+    pub host_items: &'a [HostItem],
+}
+
 /// Erros são reportados na ordem do documento: afirmações, relações, pergunta;
 /// o primeiro encontrado vence. O primeiro objeto com "claims" ou "question" é o usado.
 pub fn parse_response(
     raw: &str,
     candidate_count: usize,
-    known_projects: &[&str],
+    known: &Known,
 ) -> Result<Draft, ResponseError> {
     let parsed = extract(raw).ok_or(ResponseError::NotJson)?;
 
@@ -179,9 +186,15 @@ pub fn parse_response(
         let mut entities = Vec::new();
         for e in c.entities {
             let kind: EntityKind = parse_kind(&e.kind)?;
-            // shortcut: issues e PRs vindos do modelo são descartados até o plano do
-            // GitHub fornecer os conhecidos; trocar por validação contra eles então.
+            // Issue ou PR: só da lista recebida, com o tipo e o nome do cache; fora dela, descartado.
             if matches!(kind, EntityKind::Issue | EntityKind::PullRequest) {
+                let at = e.name.trim().parse::<ItemRef>().ok();
+                if let Some(item) = known.host_items.iter().find(|i| Some(&i.at) == at.as_ref()) {
+                    entities.push(DraftEntity {
+                        kind: item.kind.entity_kind(),
+                        name: item.at.to_string(),
+                    });
+                }
                 continue;
             }
             let name = e.name.trim().to_owned();
@@ -189,7 +202,8 @@ pub fn parse_response(
                 return Err(ResponseError::EmptyText(c.label));
             }
             if kind == EntityKind::Project
-                && !known_projects
+                && !known
+                    .projects
                     .iter()
                     .any(|p| p.trim().to_lowercase() == name.to_lowercase())
             {
@@ -254,6 +268,7 @@ pub fn parse_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::{HostItemKind, HostState};
 
     const DECISION: &str = include_str!("../tests/fixtures/responses/ok_decision_supersedes.json");
     const TWO: &str = include_str!("../tests/fixtures/responses/ok_two_claims.json");
@@ -266,7 +281,26 @@ mod tests {
         include_str!("../tests/fixtures/responses/bad_model_creates_project.json");
     const EMPTY: &str = include_str!("../tests/fixtures/responses/bad_empty.json");
 
-    const PROJECTS: &[&str] = &["notas", "Casa"];
+    const UNKNOWN_ISSUE: &str =
+        include_str!("../tests/fixtures/responses/issue_unknown_and_wrong_kind.json");
+    const ISSUE: &str = include_str!("../tests/fixtures/responses/ok_issue_from_the_list.json");
+
+    const PROJECTS: &Known = &Known {
+        projects: &["notas", "Casa"],
+        host_items: &[],
+    };
+
+    fn listed(at: &str, kind: HostItemKind) -> HostItem {
+        HostItem {
+            at: at.parse().unwrap(),
+            kind,
+            title: "Migração do banco não é só cópia".into(),
+            state: HostState::Open,
+            url: String::new(),
+            updated_at: chrono::DateTime::UNIX_EPOCH,
+            closed_at: None,
+        }
+    }
 
     #[test]
     fn reads_decision_that_supersedes_a_candidate() {
@@ -515,5 +549,62 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn issue_from_the_list_becomes_an_entity() {
+        let items = [listed("acme/site#12", HostItemKind::Issue)];
+        let known = Known {
+            host_items: &items,
+            ..*PROJECTS
+        };
+        let d = parse_response(ISSUE, 0, &known).unwrap();
+        assert_eq!(
+            d.claims[0].entities[1],
+            DraftEntity {
+                kind: EntityKind::Issue,
+                name: "acme/site#12".into()
+            }
+        );
+    }
+
+    #[test]
+    fn unknown_issue_is_dropped_and_kind_comes_from_the_cache() {
+        let items = [
+            listed("acme/site#12", HostItemKind::Issue),
+            listed("acme/site#7", HostItemKind::PullRequest),
+        ];
+        let known = Known {
+            host_items: &items,
+            ..*PROJECTS
+        };
+        let d = parse_response(UNKNOWN_ISSUE, 0, &known).unwrap();
+        assert_eq!(
+            d.claims[0].entities,
+            vec![
+                DraftEntity {
+                    kind: EntityKind::Project,
+                    name: "notas".into()
+                },
+                DraftEntity {
+                    kind: EntityKind::PullRequest,
+                    name: "acme/site#7".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn issue_name_matches_without_case() {
+        let items = [listed("acme/site#12", HostItemKind::Issue)];
+        let known = Known {
+            host_items: &items,
+            ..*PROJECTS
+        };
+        let raw = ISSUE.replace("acme/site#12", " ACME/Site#12 ");
+        let d = parse_response(&raw, 0, &known).unwrap();
+        // O nome vem do cache, na forma canônica.
+        assert_eq!(d.claims[0].entities[1].name, "acme/site#12");
+        assert_eq!(d.claims[0].entities[1].kind, EntityKind::Issue);
     }
 }

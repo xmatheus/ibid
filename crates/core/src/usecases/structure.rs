@@ -2,13 +2,14 @@ use super::batch::to_batch;
 use super::gather::gather_candidates;
 use super::question::pending_retractions;
 use super::standings;
+use crate::host::{HOST_ITEM_CAP, HostItem, ItemRef, pick_host_items};
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use crate::model::{
     Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, StructureFailure,
 };
-use crate::ports::{Clock, Resolution, Store, StoreError, Structurer, StructurerError};
+use crate::ports::{Clock, Repos, Resolution, Store, StoreError, Structurer, StructurerError};
 use crate::prompt::{DEFAULT_GUIDANCE, PromptInput, build_prompt};
-use crate::response::{Draft, ResponseError, parse_response};
+use crate::response::{Draft, Known, ResponseError, parse_response};
 use crate::state::Standing;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -44,7 +45,7 @@ pub const DETAIL_CAP: usize = 500;
 /// Pega a mensagem Waiting mais antiga e a organiza. Chamado em laço por quem tem a thread de fundo.
 /// Se a mensagem tem pergunta respondida e ainda não completada, manda (pergunta, resposta) ao
 /// modelo e grava o lote como complemento: os itens pendentes dela são retratados junto.
-pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
+pub async fn structure_next<S: Store + Repos, M: Structurer, C: Clock>(
     store: &S,
     model: &M,
     clock: &C,
@@ -60,6 +61,18 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
             && !tagged.contains(&e)
         {
             tagged.push(e);
+        }
+    }
+    let mentioned = mentioned_items(store, &message.text, &tagged).await?;
+    let host_items = listed_host_items(store, &tagged, &mentioned).await?;
+    // A issue ou PR citado entra como marcação: os itens que o citam viram candidatas.
+    for at in &mentioned {
+        for kind in [EntityKind::Issue, EntityKind::PullRequest] {
+            if let Some(e) = store.entity_by_name(kind, &at.to_string()).await?
+                && !tagged.contains(&e)
+            {
+                tagged.push(e);
+            }
         }
     }
     let candidates = gather_candidates(store, &message, &tagged).await?;
@@ -90,7 +103,7 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
     let (prompt, projects) = assemble_prompt(
         store,
         &message,
-        &tagged,
+        (&tagged, &host_items),
         &candidates,
         qa,
         (&stored, &pending),
@@ -135,7 +148,11 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
             }
         };
         let project_refs: Vec<&str> = projects.iter().map(String::as_str).collect();
-        match parse_response(&raw, candidates.len(), &project_refs) {
+        let known = Known {
+            projects: &project_refs,
+            host_items: &host_items,
+        };
+        match parse_response(&raw, candidates.len(), &known) {
             Ok(draft) => draft,
             Err(e) => {
                 let detail = Some(FailureDetail::Response(e));
@@ -265,7 +282,7 @@ async fn fail_with<S: Store>(
 async fn assemble_prompt<S: Store>(
     store: &S,
     message: &Message,
-    tagged: &[Entity],
+    (tagged, host_items): (&[Entity], &[HostItem]),
     candidates: &[Claim],
     answer: Option<(&str, &str)>,
     (stored, pending): (&[Claim], &[Claim]),
@@ -274,7 +291,14 @@ async fn assemble_prompt<S: Store>(
     let mut names: HashMap<EntityId, String> = HashMap::new();
     let mut projects: Vec<String> = Vec::new();
     let mut people: Vec<String> = Vec::new();
-    for kind in [EntityKind::Project, EntityKind::Person, EntityKind::Topic] {
+    // Issues e PRs aparecem nas candidatas pelo nome: o modelo liga "fechamos a #12" à tarefa.
+    for kind in [
+        EntityKind::Project,
+        EntityKind::Person,
+        EntityKind::Topic,
+        EntityKind::Issue,
+        EntityKind::PullRequest,
+    ] {
         for e in store.entities(kind).await? {
             match kind {
                 EntityKind::Project => projects.push(e.name.clone()),
@@ -324,6 +348,7 @@ async fn assemble_prompt<S: Store>(
         project_prompts: &prompt_projects,
         projects: &project_refs,
         people: &people_refs,
+        host_items,
         candidates: &named,
         message: &message.text,
         answer,
@@ -334,9 +359,124 @@ async fn assemble_prompt<S: Store>(
     Ok((prompt, projects))
 }
 
+/// Citação de issue ou PR no texto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ItemTag {
+    /// `dono/repo#12`.
+    Full(ItemRef),
+    /// `#12`: precisa de um repositório só no contexto da nota.
+    Bare(u64),
+}
+
+/// `dono/repo#12` (no início do texto ou depois de algo que não é letra nem dígito) e `#12`
+/// sozinho. Endereços da web (`…/issues/12`) não são lidos.
+pub(super) fn item_tags(text: &str) -> Vec<ItemTag> {
+    let repo_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
+    let mut out = Vec::new();
+    for (at, _) in text.match_indices('#') {
+        let after = &text[at + 1..];
+        let end = after
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-')))
+            .unwrap_or(after.len());
+        let number = after[..end].trim_end_matches(['.', '-']);
+        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let before = &text[..at];
+        let start = before
+            .char_indices()
+            .rev()
+            .find(|(_, c)| !repo_char(*c))
+            .map_or(0, |(i, c)| i + c.len_utf8());
+        if before[..start]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_alphanumeric)
+        {
+            continue;
+        }
+        let tag = if start == at {
+            Some(number)
+                .filter(|n| !n.starts_with('0'))
+                .and_then(|n| n.parse().ok())
+                .map(ItemTag::Bare)
+        } else {
+            format!("{}#{number}", &before[start..])
+                .parse()
+                .ok()
+                .map(ItemTag::Full)
+        };
+        out.extend(tag);
+    }
+    out
+}
+
+/// Os itens que a nota cita, sem repetir. `#12` vale quando a nota marca um projeto só e ele tem
+/// um repositório ligado só.
+async fn mentioned_items<S: Store + Repos>(
+    store: &S,
+    text: &str,
+    tagged: &[Entity],
+) -> Result<Vec<ItemRef>, StoreError> {
+    let tags = item_tags(text);
+    let projects: Vec<&Entity> = tagged
+        .iter()
+        .filter(|e| e.kind == EntityKind::Project)
+        .collect();
+    let mut bare_repo = None;
+    if let ([p], true) = (
+        projects.as_slice(),
+        tags.iter().any(|t| matches!(t, ItemTag::Bare(_))),
+    ) && let [r] = store.repos_of_project(p.id).await?.as_slice()
+    {
+        bare_repo = Some(r.clone());
+    }
+    let mut out: Vec<ItemRef> = Vec::new();
+    for t in tags {
+        let at = match t {
+            ItemTag::Full(at) => Some(at),
+            ItemTag::Bare(number) => bare_repo.clone().map(|repo| ItemRef { repo, number }),
+        };
+        if let Some(at) = at
+            && !out.contains(&at)
+        {
+            out.push(at);
+        }
+    }
+    Ok(out)
+}
+
+/// O que o modelo vê do cache: os itens dos repositórios dos projetos marcados (sem projeto
+/// marcado, de todos os ligados) e os citados no texto, passados por `pick_host_items`.
+async fn listed_host_items<S: Store + Repos>(
+    store: &S,
+    tagged: &[Entity],
+    mentioned: &[ItemRef],
+) -> Result<Vec<HostItem>, StoreError> {
+    let mut repos = Vec::new();
+    for p in tagged.iter().filter(|e| e.kind == EntityKind::Project) {
+        for r in store.repos_of_project(p.id).await? {
+            if !repos.contains(&r) {
+                repos.push(r);
+            }
+        }
+    }
+    if !tagged.iter().any(|e| e.kind == EntityKind::Project) {
+        repos = store.linked_repos().await?;
+    }
+    let mut cached = Vec::new();
+    for r in &repos {
+        cached.extend(store.host_items(r).await?);
+    }
+    for at in mentioned.iter().filter(|at| !repos.contains(&at.repo)) {
+        cached.extend(store.host_item(at).await?);
+    }
+    Ok(pick_host_items(cached, mentioned, HOST_ITEM_CAP))
+}
+
 /// Marcações `#projeto` e `@pessoa`: letras, dígitos, `_`, `.`, `-`; sem `.`/`-` no fim.
 /// Só começam no início do texto ou depois de algo que não é letra nem dígito (`a@b.com` não vale);
-/// só dígitos (`#123`) ficam de fora: issues chegam com o plano do GitHub.
+/// só dígitos (`#123`) ficam de fora: citam issues e PRs (ver `item_tags`).
 pub(super) fn tags(text: &str) -> Vec<(EntityKind, String)> {
     let mut out = Vec::new();
     let mut from = 0;

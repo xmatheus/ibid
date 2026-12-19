@@ -1,5 +1,6 @@
 //! Montagem pura do prompt enviado ao modelo.
 
+use crate::host::{HostItem, HostItemKind, HostState};
 use crate::model::Claim;
 use chrono::{Datelike, NaiveDate, Weekday};
 use std::fmt::Write;
@@ -17,7 +18,7 @@ pub const DEFAULT_GUIDANCE: &str = r#"Você estrutura notas pessoais. Leia a men
 /// porque sem ele a resposta não pode ser lida.
 pub const CONTRACT: &str = r#"Regras fixas da resposta (valem sempre):
 - Tipos permitidos: decision, task, question, fact, idea.
-- Use apenas projetos da lista fornecida; se nenhum servir, use o projeto `inbox`. Nunca invente um projeto. Pessoas e tópicos podem ser novos. Issues e PRs não são entidades: não os emita.
+- Use apenas projetos da lista fornecida; se nenhum servir, use o projeto `inbox`. Nunca invente um projeto. Pessoas e tópicos podem ser novos. Em `entities`, `kind` também pode ser `issue` ou `pull_request`, com `name` exatamente como na lista "Issues e PRs" (`dono/repo#número`); só da lista.
 - Os itens novos têm rótulos c1, c2, … As candidatas existentes aparecem como k1…kN, exatamente como listadas.
 - Relações: marque `supersedes` só quando o item novo torna o antigo falso; `concludes` só para tarefa ou dúvida resolvida; na dúvida use `relates`. O campo `from` é sempre um rótulo novo (c1, c2, …); `to` é uma candidata (k1…kN) ou outro rótulo novo.
 - Converta datas relativas ("sexta", "amanhã") em datas absolutas usando a data de hoje e coloque-as em `due` no formato AAAA-MM-DD, ou null quando não houver data.
@@ -56,6 +57,8 @@ pub struct PromptInput<'a> {
     pub project_prompts: &'a [(&'a str, &'a str)],
     pub projects: &'a [&'a str],
     pub people: &'a [&'a str],
+    /// Issues e PRs que o modelo pode citar (seção omitida quando vazia).
+    pub host_items: &'a [HostItem],
     pub candidates: &'a [(&'a Claim, Vec<&'a str>)],
     pub message: &'a str,
     pub answer: Option<(&'a str, &'a str)>,
@@ -82,6 +85,24 @@ pub fn build_prompt(input: &PromptInput) -> String {
     let _ = write!(out, "\n\nHoje: {} ({weekday})", input.today);
     let _ = write!(out, "\nProjetos: {}", input.projects.join(", "));
     let _ = write!(out, "\nPessoas: {}", input.people.join(", "));
+    if !input.host_items.is_empty() {
+        out.push_str("\n\nIssues e PRs:");
+    }
+    for i in input.host_items {
+        let state = match (i.kind, i.state) {
+            (HostItemKind::Issue, HostState::Open) => "aberta",
+            (HostItemKind::Issue, _) => "fechada",
+            (HostItemKind::PullRequest, HostState::Open) => "aberto",
+            (HostItemKind::PullRequest, HostState::Closed) => "fechado",
+            (HostItemKind::PullRequest, HostState::Merged) => "entrou",
+        };
+        let kind = match i.kind {
+            HostItemKind::Issue => "issue",
+            HostItemKind::PullRequest => "pull_request",
+        };
+        let title = i.title.replace(['\n', '\r'], " ");
+        let _ = write!(out, "\n{} [{kind}, {state}] {title}", i.at);
+    }
     out.push_str("\n\nCandidatas:");
     for (i, (claim, names)) in input.candidates.iter().enumerate() {
         let kind = kind_word(claim);
@@ -149,6 +170,7 @@ mod tests {
             project_prompts: &[("notas", "Notas é o app de captura; prefira português.")],
             projects: &["notas", "api"],
             people: &["João"],
+            host_items: &[],
             candidates,
             message,
             answer,
@@ -188,7 +210,17 @@ mod tests {
         let start = CONTRACT.find("Formato:\n").unwrap() + "Formato:\n".len();
         let end = CONTRACT.find("\nEm `entities`").unwrap();
         let example = &CONTRACT[start..end];
-        assert!(crate::response::parse_response(example, 1, &["notas"]).is_ok());
+        assert!(
+            crate::response::parse_response(
+                example,
+                1,
+                &crate::response::Known {
+                    projects: &["notas"],
+                    host_items: &[],
+                },
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -249,5 +281,62 @@ mod tests {
         assert!(long.len() >= 200_000);
         let p = build_prompt(&input(&[], &long, None));
         assert!(p.contains(&long));
+    }
+
+    fn host_item(at: &str, kind: HostItemKind, state: HostState, title: &str) -> HostItem {
+        HostItem {
+            at: at.parse().unwrap(),
+            kind,
+            title: title.into(),
+            state,
+            url: String::new(),
+            updated_at: DateTime::UNIX_EPOCH,
+            closed_at: None,
+        }
+    }
+
+    #[test]
+    fn lists_host_items_one_per_line() {
+        use HostItemKind::{Issue, PullRequest};
+        use HostState::{Closed, Merged, Open};
+        let items = [
+            host_item(
+                "acme/site#12",
+                Issue,
+                Open,
+                "Migração do banco não é só cópia",
+            ),
+            host_item("acme/site#13", Issue, Closed, "Ação de deploy"),
+            host_item(
+                "acme/api-de-notas#3",
+                PullRequest,
+                Open,
+                "Revisão\nem duas linhas",
+            ),
+            host_item("acme/api-de-notas#4", PullRequest, Closed, "Rascunho"),
+            host_item("acme/api-de-notas#5", PullRequest, Merged, "Migração"),
+        ];
+        let p = build_prompt(&PromptInput {
+            host_items: &items,
+            ..input(&[], "fechamos a #12", None)
+        });
+        assert!(
+            p.contains(
+                "\nPessoas: João\n\nIssues e PRs:\n\
+                 acme/site#12 [issue, aberta] Migração do banco não é só cópia\n\
+                 acme/site#13 [issue, fechada] Ação de deploy\n\
+                 acme/api-de-notas#3 [pull_request, aberto] Revisão em duas linhas\n\
+                 acme/api-de-notas#4 [pull_request, fechado] Rascunho\n\
+                 acme/api-de-notas#5 [pull_request, entrou] Migração\n\nCandidatas:"
+            ),
+            "{p}"
+        );
+    }
+
+    #[test]
+    fn no_section_without_items() {
+        let p = build_prompt(&input(&[], "fechamos a #12", None));
+        assert!(!p.contains("Issues e PRs:"), "{p}");
+        assert!(p.contains("\nPessoas: João\n\nCandidatas:"), "{p}");
     }
 }

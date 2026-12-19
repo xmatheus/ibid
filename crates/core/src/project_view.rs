@@ -1,9 +1,9 @@
 //! A visão de um projeto: os itens vigentes agrupados por tipo, as issues e PRs abertos dos
 //! repositórios ligados e o aviso "possivelmente vencido".
 
-use crate::host::{HostItem, HostState, ItemRef, stale};
+use crate::host::{HostItem, HostState, ItemRef, item_ref_of, stale};
 use crate::ids::{ClaimId, EntityId};
-use crate::model::{Claim, ClaimKind, EntityKind};
+use crate::model::{Claim, ClaimKind};
 use crate::ports::{Repos, Store, StoreError};
 use crate::state::Standing;
 use crate::usecases::standings;
@@ -117,11 +117,7 @@ pub async fn load_project<S: Store + Repos>(
         let Some(entity) = store.entity(*e).await? else {
             continue;
         };
-        if !matches!(entity.kind, EntityKind::Issue | EntityKind::PullRequest) {
-            continue;
-        }
-        // O nome é "dono/repo#número"; ItemRef compara sem caixa.
-        let Ok(at) = entity.name.parse::<ItemRef>() else {
+        let Some(at) = item_ref_of(&entity) else {
             continue;
         };
         if !refs.values().any(|r| *r == at)

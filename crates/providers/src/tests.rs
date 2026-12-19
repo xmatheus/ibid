@@ -160,7 +160,7 @@ fn claude_text_tolerates_bom_and_keeps_fence_for_the_parser() {
     assert!(claude_text(&fixture("claude-envelope-synthetic-bom.json")).is_ok());
     let fenced = claude_text(&fixture("claude-envelope-synthetic-fenced.json")).unwrap();
     assert!(fenced.starts_with("```json"));
-    assert!(ibid_core::response::parse_response(&fenced, 0, &["notas", "inbox"]).is_ok());
+    assert!(ibid_core::response::parse_response(&fenced, 0, &KNOWN).is_ok());
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn real_claude_structures_a_note() {
         ibid_core::prompt::CONTRACT
     );
     let raw = pollster::block_on(s.complete(&prompt, &[])).unwrap();
-    ibid_core::response::parse_response(&raw, 0, &["notas", "inbox"]).unwrap();
+    ibid_core::response::parse_response(&raw, 0, &KNOWN).unwrap();
 }
 
 #[test]
@@ -417,3 +417,8 @@ fn detect_in_finds_supported_skips_missing_and_unsupported() {
     let empty = tempfile::tempdir().unwrap();
     assert!(detect_in(&[empty.path().to_path_buf()]).is_empty());
 }
+
+const KNOWN: ibid_core::response::Known = ibid_core::response::Known {
+    projects: &["notas", "inbox"],
+    host_items: &[],
+};

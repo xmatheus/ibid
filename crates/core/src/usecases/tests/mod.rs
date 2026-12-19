@@ -60,6 +60,7 @@ fn state(store: &MemStore, id: MessageId) -> MessageState {
 mod capture;
 mod delete;
 mod entities;
+mod host_notes;
 mod move_claim;
 mod question;
 mod repos;
@@ -309,7 +310,7 @@ fn fake_author() -> Author {
 }
 
 /// Organiza a mensagem com QUESTION e devolve (mensagem, pergunta).
-fn asked<S: Store>(
+fn asked<S: Store + Repos>(
     store: &S,
     clock: &FixedClock,
     model: &FakeStructurer,

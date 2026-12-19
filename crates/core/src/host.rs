@@ -1,6 +1,6 @@
 //! Tipos do GitHub (só leitura) e a regra do aviso "possivelmente vencido".
 
-use crate::model::EntityKind;
+use crate::model::{Entity, EntityKind};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -155,6 +155,33 @@ pub fn stale(item: &HostItem, claim_created: DateTime<Utc>) -> bool {
     item.state != HostState::Open && item.closed_at.is_none_or(|c| c > claim_created)
 }
 
+/// O item que a entidade cita: Issue ou PullRequest com nome "dono/repo#número".
+pub fn item_ref_of(e: &Entity) -> Option<ItemRef> {
+    match e.kind {
+        EntityKind::Issue | EntityKind::PullRequest => e.name.parse().ok(),
+        _ => None,
+    }
+}
+
+pub const HOST_ITEM_CAP: usize = 40;
+
+/// Até `cap` itens para o prompt: primeiro os citados no texto (`mentioned`), depois os abertos do
+/// atualizado por último para o primeiro; sem repetição.
+pub fn pick_host_items(cached: Vec<HostItem>, mentioned: &[ItemRef], cap: usize) -> Vec<HostItem> {
+    let (mut first, mut rest): (Vec<HostItem>, Vec<HostItem>) =
+        cached.into_iter().partition(|i| mentioned.contains(&i.at));
+    first.sort_by_key(|i| mentioned.iter().position(|m| *m == i.at));
+    rest.retain(|i| i.state == HostState::Open);
+    rest.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
+    let mut seen = std::collections::HashSet::new();
+    first
+        .into_iter()
+        .chain(rest)
+        .filter(|i| seen.insert(i.at.clone()))
+        .take(cap)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,5 +293,113 @@ mod tests {
             &item(HostState::Closed, Some("2026-12-18T14:00:00Z")),
             claim
         ));
+    }
+
+    fn cached(at: &str, state: HostState, updated: &str) -> HostItem {
+        HostItem {
+            at: at.parse().unwrap(),
+            kind: HostItemKind::Issue,
+            title: "Migração do banco não é só cópia".into(),
+            state,
+            url: String::new(),
+            updated_at: t(updated),
+            closed_at: None,
+        }
+    }
+
+    fn refs(items: &[HostItem]) -> Vec<String> {
+        items.iter().map(|i| i.at.to_string()).collect()
+    }
+
+    #[test]
+    fn mentioned_items_come_first_then_open_by_update() {
+        let items = vec![
+            cached("acme/site#1", HostState::Open, "2026-12-10T10:00:00Z"),
+            cached(
+                "acme/api-de-notas#2",
+                HostState::Open,
+                "2026-12-15T10:00:00Z",
+            ),
+            cached("acme/site#3", HostState::Open, "2026-12-12T10:00:00Z"),
+            cached("acme/site#4", HostState::Open, "2026-12-01T10:00:00Z"),
+        ];
+        let mentioned: Vec<ItemRef> = vec!["acme/site#4".parse().unwrap()];
+        let got = pick_host_items(items, &mentioned, HOST_ITEM_CAP);
+        assert_eq!(
+            refs(&got),
+            [
+                "acme/site#4",
+                "acme/api-de-notas#2",
+                "acme/site#3",
+                "acme/site#1"
+            ]
+        );
+    }
+
+    #[test]
+    fn cap_drops_the_least_recently_updated() {
+        let items: Vec<HostItem> = (1..=45)
+            .map(|n| {
+                let day = format!("2026-12-{:02}T10:00:00Z", (n % 28) + 1);
+                let mut i = cached(&format!("acme/site#{n}"), HostState::Open, &day);
+                i.updated_at += chrono::Duration::seconds(n as i64);
+                i
+            })
+            .collect();
+        let mut expected = items.clone();
+        expected.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
+        expected.truncate(HOST_ITEM_CAP);
+        let got = pick_host_items(items, &[], HOST_ITEM_CAP);
+        assert_eq!(got.len(), HOST_ITEM_CAP);
+        assert_eq!(refs(&got), refs(&expected));
+        // O mencionado entra mesmo sendo o mais antigo; o teto continua valendo.
+        let oldest = expected.last().unwrap().at.clone();
+        let got = pick_host_items(expected.clone(), std::slice::from_ref(&oldest), 3);
+        assert_eq!(refs(&got)[0], oldest.to_string());
+        assert_eq!(got.len(), 3);
+    }
+
+    #[test]
+    fn closed_items_enter_only_when_mentioned() {
+        let items = vec![
+            cached("acme/site#1", HostState::Closed, "2026-12-15T10:00:00Z"),
+            cached("acme/site#2", HostState::Merged, "2026-12-14T10:00:00Z"),
+            cached("acme/site#3", HostState::Open, "2026-12-01T10:00:00Z"),
+        ];
+        assert_eq!(
+            refs(&pick_host_items(items.clone(), &[], HOST_ITEM_CAP)),
+            ["acme/site#3"]
+        );
+        let mentioned: Vec<ItemRef> = vec![
+            "acme/site#2".parse().unwrap(),
+            "acme/site#3".parse().unwrap(),
+            "acme/site#99".parse().unwrap(),
+        ];
+        assert_eq!(
+            refs(&pick_host_items(items, &mentioned, HOST_ITEM_CAP)),
+            ["acme/site#2", "acme/site#3"]
+        );
+    }
+
+    #[test]
+    fn item_ref_of_reads_issue_and_pull_request_names() {
+        let entity = |kind, name: &str| Entity {
+            id: crate::ids::EntityId::new(t("2026-12-18T10:00:00Z")),
+            kind,
+            name: name.into(),
+        };
+        assert_eq!(
+            item_ref_of(&entity(EntityKind::Issue, "acme/site#12")),
+            Some("acme/site#12".parse().unwrap())
+        );
+        assert_eq!(
+            item_ref_of(&entity(EntityKind::PullRequest, "Acme/Site#7")),
+            Some("acme/site#7".parse().unwrap())
+        );
+        assert_eq!(
+            item_ref_of(&entity(EntityKind::Topic, "acme/site#12")),
+            None
+        );
+        assert_eq!(item_ref_of(&entity(EntityKind::Issue, "texto")), None);
     }
 }
