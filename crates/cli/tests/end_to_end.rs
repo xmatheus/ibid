@@ -847,6 +847,12 @@ fn every_help_screen_is_free_of_english_placeholders() {
         &["config", "provider"],
         &["config", "model"],
         &["config", "prompt"],
+        &["github"],
+        &["github", "repos"],
+        &["github", "import"],
+        &["github", "link"],
+        &["github", "unlink"],
+        &["github", "read"],
     ];
     for args in screens {
         let h = help_of(&e, args);
@@ -1266,5 +1272,432 @@ fn two_retries_of_the_same_note_at_once_store_one_set_of_items() {
         }
         let all = e.run(&["search", "postgres", "--all"]).stdout;
         assert_eq!(all.matches(&format!("{wanted} ")).count(), 1, "{all}");
+    }
+}
+
+// ---- GitHub, com um `gh` falso ----
+
+/// Um `gh` falso: grava cada chamada (o argv numa linha) em `argv` e responde pelo último
+/// argumento, com o arquivo `answers/<chave>` (saída 0) ou `answers/<chave>.err` (saída 1).
+/// Sem resposta, faz o que o `gh` faz num 404. O PATH do filho é só a pasta dele: o `gh` de
+/// verdade nunca é achado.
+struct Gh {
+    dir: TempDir,
+}
+
+const OPEN_SITE: &str = "repos/acme/site/issues?state=open&per_page=100";
+const OPEN_API: &str = "repos/acme/api-de-notas/issues?state=open&per_page=100";
+const ISSUE_12: &str = "repos/acme/site/issues/12";
+const USER_REPOS: &str = "user/repos?per_page=100&sort=pushed";
+const CITES_12: &str = r#"{"claims":[{"label":"c1","kind":"task","text":"Revisar a migração antes de fechar","entities":[{"kind":"project","name":"site"},{"kind":"issue","name":"acme/site#12"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+
+fn key(endpoint: &str) -> String {
+    endpoint.replace(['/', '?', '&', '='], "_")
+}
+
+impl Gh {
+    fn new() -> Self {
+        let g = Gh {
+            dir: TempDir::new().unwrap(),
+        };
+        let d = g.dir.path();
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::create_dir_all(d.join("answers")).unwrap();
+        let script = format!(
+            r#"#!/bin/sh
+PATH=/usr/bin:/bin
+d='{}'
+printf '%s\n' "$*" >> "$d/argv"
+for a; do last=$a; done
+k=$(printf '%s' "$last" | tr '/?&=' '____')
+if [ -f "$d/answers/$k.err" ]; then cat "$d/answers/$k.err" >&2; exit 1; fi
+if [ -f "$d/answers/$k" ]; then cat "$d/answers/$k"; exit 0; fi
+if [ -f "$d/answers/default.err" ]; then cat "$d/answers/default.err" >&2; exit 4; fi
+echo 'gh: Not Found (HTTP 404)' >&2
+exit 1
+"#,
+            d.display()
+        );
+        let gh = d.join("bin").join("gh");
+        std::fs::write(&gh, script).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        g.answer("--active", "");
+        g.answer(
+            USER_REPOS,
+            r#"[{"full_name":"acme/site"},{"full_name":"Acme/Api-De-Notas"}]"#,
+        );
+        g
+    }
+
+    fn answer(&self, endpoint: &str, body: &str) {
+        let a = self.dir.path().join("answers");
+        let _ = std::fs::remove_file(a.join(format!("{}.err", key(endpoint))));
+        std::fs::write(a.join(key(endpoint)), body).unwrap();
+    }
+
+    fn fail(&self, endpoint: &str, stderr: &str) {
+        let a = self.dir.path().join("answers");
+        let _ = std::fs::remove_file(a.join(key(endpoint)));
+        std::fs::write(a.join(format!("{}.err", key(endpoint))), stderr).unwrap();
+    }
+
+    /// O `gh` responde como quem nunca fez login.
+    fn log_out(&self) {
+        let a = self.dir.path().join("answers");
+        std::fs::remove_file(a.join("--active")).unwrap();
+        std::fs::write(
+            a.join("default.err"),
+            "To get started with GitHub CLI, please run:  gh auth login",
+        )
+        .unwrap();
+    }
+
+    fn calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.path().join("argv"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+/// Uma issue (ou PR) de acme/site no formato da API REST. `state`: open, closed ou merged.
+fn item_json(n: u64, title: &str, state: &str, pr: bool) -> String {
+    let closed_at = match state {
+        // Fechou depois de qualquer nota do teste.
+        "open" => "null".to_owned(),
+        _ => format!(
+            "\"{}\"",
+            (chrono::Utc::now() + chrono::Duration::hours(1))
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        ),
+    };
+    let pull = if pr {
+        let merged = if state == "merged" {
+            &closed_at
+        } else {
+            "null"
+        };
+        format!(r#","pull_request":{{"merged_at":{merged}}}"#)
+    } else {
+        String::new()
+    };
+    let raw_state = if state == "open" { "open" } else { "closed" };
+    let path = if pr { "pull" } else { "issues" };
+    format!(
+        r#"{{"repository_url":"https://api.github.com/repos/acme/site","html_url":"https://github.com/acme/site/{path}/{n}","number":{n},"title":"{title}","state":"{raw_state}","updated_at":"2026-12-16T12:00:00Z","closed_at":{closed_at}{pull}}}"#
+    )
+}
+
+fn open_site_both() -> String {
+    format!(
+        "[{},{}]",
+        item_json(15, "feat: ação de exportar", "open", true),
+        item_json(12, "Migração do banco", "open", false)
+    )
+}
+
+impl Env {
+    /// Com o PATH só com o `gh` falso.
+    fn gh(&self, gh: &Gh, args: &[&str]) -> Out {
+        let mut c = self.command(args);
+        c.env("PATH", gh.dir.path().join("bin"));
+        out(c)
+    }
+
+    /// Com o PATH sem nenhum `gh`.
+    fn no_gh(&self, args: &[&str]) -> Out {
+        let mut c = self.command(args);
+        c.env("PATH", "");
+        out(c)
+    }
+}
+
+const NO_GH: &str = "Não encontrei o programa gh. O ibid usa o gh para ler issues e PRs do GitHub; sem ele, o resto funciona normalmente.";
+const NO_LOGIN: &str = "O gh está instalado, mas sem login. Rode `gh auth login` e tente de novo.";
+
+#[test]
+fn without_gh_everything_else_works() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let o = e.no_gh(&["note", "banco vai ser postgres #notas"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout.contains("decisão · notas · Banco: Postgres"),
+        "{}",
+        o.stdout
+    );
+    let show = e.no_gh(&["show", "notas"]);
+    assert!(show.stdout.contains("Banco: Postgres"), "{}", show.stdout);
+    assert!(!show.stdout.contains("Issues e PRs"), "{}", show.stdout);
+    assert!(
+        e.no_gh(&["search", "postgres"])
+            .stdout
+            .contains("Banco: Postgres")
+    );
+
+    let status = e.no_gh(&["github"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    assert!(status.stdout.contains(NO_GH), "{}", status.stdout);
+    let read = e.no_gh(&["github", "read"]);
+    assert_eq!(read.code, 1);
+    assert_eq!(read.stderr.trim(), NO_GH);
+    let repos = e.no_gh(&["github", "repos"]);
+    assert_eq!(repos.code, 1);
+    assert_eq!(repos.stderr.trim(), NO_GH);
+    // Ligar não precisa do gh; só a leitura que vem depois.
+    let link = e.no_gh(&["github", "link", "notas", "acme/site"]);
+    assert_eq!(link.code, 1);
+    assert!(
+        link.stdout.contains("Liguei acme/site ao projeto «notas»."),
+        "{}",
+        link.stdout
+    );
+    assert!(link.stderr.contains(NO_GH), "{}", link.stderr);
+}
+
+#[test]
+fn gh_without_login_says_how_to_log_in() {
+    let e = Env::new();
+    let gh = Gh::new();
+    gh.log_out();
+    let status = e.gh(&gh, &["github"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    assert!(
+        status.stdout.contains("não confirmou o login"),
+        "{}",
+        status.stdout
+    );
+    assert!(status.stdout.contains("gh auth login"), "{}", status.stdout);
+    let link = e.gh(&gh, &["github", "link", "notas", "acme/site"]);
+    assert_eq!(link.code, 1);
+    assert!(link.stdout.contains("Liguei acme/site"), "{}", link.stdout);
+    assert!(link.stderr.contains(NO_LOGIN), "{}", link.stderr);
+}
+
+#[test]
+fn import_creates_links_and_reads() {
+    let e = Env::new();
+    let gh = Gh::new();
+    gh.answer(OPEN_SITE, &open_site_both());
+    let o = e.gh(&gh, &["github", "import", "Acme/Site"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout
+            .contains("Projeto «site» criado e ligado a acme/site."),
+        "{}",
+        o.stdout
+    );
+    assert!(
+        o.stdout.contains("Li 1 issue e 1 PR de acme/site."),
+        "{}",
+        o.stdout
+    );
+    let status = e.gh(&gh, &["github"]).stdout;
+    assert!(status.contains("acme/site"), "{status}");
+    assert!(status.contains("lido em"), "{status}");
+    let show = e.gh(&gh, &["show", "site"]).stdout;
+    assert!(show.contains("Issues e PRs abertos"), "{show}");
+    assert!(
+        show.contains("  acme/site#12 · issue · Migração do banco"),
+        "{show}"
+    );
+    assert!(
+        show.contains("  acme/site#15 · PR · feat: ação de exportar"),
+        "{show}"
+    );
+
+    for bad in ["acme", "../x", "acme/site/extra"] {
+        let o = e.gh(&gh, &["github", "import", bad]);
+        assert_eq!(o.code, 2, "{bad}");
+        assert!(o.stderr.contains("dono/repo"), "{}", o.stderr);
+    }
+}
+
+#[test]
+fn import_with_a_taken_name_points_to_link() {
+    let e = Env::new();
+    let gh = Gh::new();
+    assert_eq!(e.run(&["project", "add", "site"]).code, 0);
+    let o = e.gh(&gh, &["github", "import", "acme/site"]);
+    assert_eq!(o.code, 1);
+    assert!(
+        o.stderr.contains("`ibid github link site acme/site`"),
+        "{}",
+        o.stderr
+    );
+}
+
+/// Importa acme/site com a #12 e a #15 abertas e grava uma nota que cita a #12.
+fn site_with_a_note_citing_12(e: &Env, gh: &Gh) {
+    gh.answer(OPEN_SITE, &open_site_both());
+    assert_eq!(e.gh(gh, &["github", "import", "acme/site"]).code, 0);
+    e.model_says(CITES_12);
+    let o = e.gh(gh, &["note", "revisar a migração antes de fechar #site"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+}
+
+#[test]
+fn a_note_citing_an_issue_shows_under_it() {
+    let e = Env::new();
+    let gh = Gh::new();
+    site_with_a_note_citing_12(&e, &gh);
+    let show = e.gh(&gh, &["show", "site"]).stdout;
+    let lines: Vec<&str> = show.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("  acme/site#12 · issue"))
+        .expect(&show);
+    assert!(
+        lines[at + 1].starts_with("    tarefa · site · Revisar a migração antes de fechar"),
+        "{show}"
+    );
+    assert!(!show.contains("possivelmente vencido"), "{show}");
+}
+
+#[test]
+fn closing_an_issue_marks_the_item() {
+    let e = Env::new();
+    let gh = Gh::new();
+    site_with_a_note_citing_12(&e, &gh);
+    gh.answer(
+        OPEN_SITE,
+        &format!(
+            "[{}]",
+            item_json(15, "feat: ação de exportar", "open", true)
+        ),
+    );
+    gh.answer(
+        ISSUE_12,
+        &item_json(12, "Migração do banco", "closed", false),
+    );
+    let o = e.gh(&gh, &["github", "read"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout.contains("Li nenhuma issue e 1 PR de acme/site."),
+        "{}",
+        o.stdout
+    );
+    assert!(
+        o.stdout
+            .contains("Fecharam desde a última leitura: acme/site#12 (Migração do banco)."),
+        "{}",
+        o.stdout
+    );
+    let show = e.gh(&gh, &["show", "site"]).stdout;
+    assert!(
+        show.contains(
+            "tarefa · site · Revisar a migração antes de fechar [possivelmente vencido: acme/site#12 fechou]"
+        ),
+        "{show}"
+    );
+    assert!(!show.contains("acme/site#12 · issue"), "{show}");
+}
+
+#[test]
+fn read_reports_a_repo_it_could_not_read_and_keeps_going() {
+    let e = Env::new();
+    let gh = Gh::new();
+    gh.answer(OPEN_SITE, &open_site_both());
+    assert_eq!(e.gh(&gh, &["github", "import", "acme/site"]).code, 0);
+    // acme/api-de-notas não tem resposta: o gh falso devolve 404.
+    let link = e.gh(&gh, &["github", "link", "notas", "acme/api-de-notas"]);
+    assert_eq!(link.code, 1);
+    let o = e.gh(&gh, &["github", "read"]);
+    assert_eq!(o.code, 1);
+    assert!(
+        o.stdout.contains("Li 1 issue e 1 PR de acme/site."),
+        "{}",
+        o.stdout
+    );
+    assert!(
+        o.stderr.contains(
+            "Não consegui ler acme/api-de-notas: o repositório não existe ou a sua conta não tem acesso."
+        ),
+        "{}",
+        o.stderr
+    );
+    gh.fail(OPEN_API, "gh: API rate limit exceeded for user (HTTP 403)");
+    let o = e.gh(&gh, &["github", "read", "notas"]);
+    assert_eq!(o.code, 1);
+    assert!(o.stderr.contains("limitou"), "{}", o.stderr);
+    assert!(o.stdout.is_empty(), "{}", o.stdout);
+    let o = e.gh(&gh, &["github", "read", "nada"]);
+    assert_eq!(o.code, 1);
+    assert!(
+        o.stderr.contains("Não existe o projeto «nada»"),
+        "{}",
+        o.stderr
+    );
+}
+
+#[test]
+fn unlink_keeps_notes_and_items() {
+    let e = Env::new();
+    let gh = Gh::new();
+    site_with_a_note_citing_12(&e, &gh);
+    let o = e.gh(&gh, &["github", "unlink", "site", "acme/site"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout.contains("Desliguei acme/site do projeto «site»."),
+        "{}",
+        o.stdout
+    );
+    let show = e.gh(&gh, &["show", "site"]).stdout;
+    assert!(
+        show.contains("Revisar a migração antes de fechar"),
+        "{show}"
+    );
+    assert!(!show.contains("Issues e PRs abertos"), "{show}");
+    let again = e.gh(&gh, &["github", "unlink", "site", "acme/site"]);
+    assert_eq!(again.code, 1);
+    assert!(again.stderr.contains("não está ligado"), "{}", again.stderr);
+}
+
+#[test]
+fn no_command_writes_to_github() {
+    let e = Env::new();
+    let gh = Gh::new();
+    gh.answer(OPEN_SITE, &open_site_both());
+    let script: &[&[&str]] = &[
+        &["github"],
+        &["github", "repos"],
+        &["github", "import", "acme/site"],
+        &["github", "link", "notas", "acme/api-de-notas"],
+        &["github", "read"],
+        &["github", "read", "site"],
+        &["github", "unlink", "notas", "acme/api-de-notas"],
+        &["github"],
+        &["show", "site"],
+    ];
+    for args in script {
+        e.gh(&gh, args);
+    }
+    let repos = e.gh(&gh, &["github", "repos"]).stdout;
+    assert!(repos.contains("acme/site (ligado)"), "{repos}");
+    assert!(repos.contains("acme/api-de-notas\n"), "{repos}");
+    gh.answer(OPEN_SITE, "[]");
+    gh.answer(
+        ISSUE_12,
+        &item_json(12, "Migração do banco", "closed", false),
+    );
+    gh.answer(
+        "repos/acme/site/issues/15",
+        &item_json(15, "feat: ação de exportar", "merged", true),
+    );
+    e.gh(&gh, &["github", "read", "site"]);
+    let calls = gh.calls();
+    assert!(calls.len() > 8, "{calls:?}");
+    for c in &calls {
+        let ok = c == "auth status --active"
+            || c == &format!("api --paginate {USER_REPOS}")
+            || (c.starts_with("api --paginate repos/acme/")
+                && c.ends_with("/issues?state=open&per_page=100"))
+            || (c.starts_with("api repos/acme/site/issues/")
+                && c["api repos/acme/site/issues/".len()..]
+                    .bytes()
+                    .all(|b| b.is_ascii_digit()));
+        assert!(ok, "chamada fora das quatro formas: {c}");
     }
 }

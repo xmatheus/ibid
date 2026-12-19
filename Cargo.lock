@@ -366,6 +366,7 @@ dependencies = [
  "clap",
  "dirs",
  "ibid-core",
+ "ibid-github",
  "ibid-providers",
  "ibid-store-sqlite",
  "pollster",

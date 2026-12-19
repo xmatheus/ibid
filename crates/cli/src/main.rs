@@ -5,12 +5,14 @@ mod model;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
-use ibid_core::ids::{EntityId, MessageId, QuestionId};
+use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
+use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState, RelationKind};
-use ibid_core::ports::{Clock, Store, StoreError};
+use ibid_core::ports::{Clock, CodeHost, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::state::{Standing, standing};
-use ibid_core::usecases::{self, StructureOutcome};
+use ibid_core::usecases::{self, RepoError, StructureOutcome};
+use ibid_github::GhHost;
 use ibid_providers::{ProviderKind, detect, models};
 use ibid_store_sqlite::SqliteStore;
 use model::Model;
@@ -115,6 +117,47 @@ enum Command {
     Config {
         #[command(subcommand)]
         what: Option<ConfigKey>,
+    },
+    /// Lê issues e PRs do GitHub pelo programa gh (o ibid nunca escreve no GitHub)
+    Github {
+        #[command(subcommand)]
+        action: Option<GithubAction>,
+    },
+}
+
+#[derive(Subcommand)]
+enum GithubAction {
+    /// Lista os repositórios a que a sua conta tem acesso
+    Repos,
+    /// Cria um projeto com o nome do repositório, liga e lê as issues e os PRs dele
+    Import {
+        /// O repositório, como acme/site
+        #[arg(value_name = "DONO/REPO")]
+        repo: String,
+    },
+    /// Liga um repositório a um projeto que já existe e lê as issues e os PRs dele
+    Link {
+        /// Nome do projeto
+        #[arg(value_name = "PROJETO")]
+        project: String,
+        /// O repositório, como acme/site
+        #[arg(value_name = "DONO/REPO")]
+        repo: String,
+    },
+    /// Desliga um repositório de um projeto; as notas e os itens ficam
+    Unlink {
+        /// Nome do projeto
+        #[arg(value_name = "PROJETO")]
+        project: String,
+        /// O repositório, como acme/site
+        #[arg(value_name = "DONO/REPO")]
+        repo: String,
+    },
+    /// Lê de novo as issues e os PRs dos repositórios ligados
+    Read {
+        /// Lê só os repositórios deste projeto
+        #[arg(value_name = "PROJETO")]
+        project: Option<String>,
     },
 }
 
@@ -375,6 +418,7 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
         Command::Purge { message, yes } => purge(s, &message, yes).await,
         Command::Providers => providers(s).await,
         Command::Config { what } => config(s, what).await,
+        Command::Github { action } => github(s, action).await,
     }
 }
 
@@ -857,14 +901,46 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
         }
         say!("\n{title}");
         for c in claims {
-            say!(
-                "  {}  {}",
-                names.line(s, c).await?,
-                messages::item_note(&mcode(c.message))
-            );
+            say!("  {}", shown_line(s, &mut names, c, &v.stale).await?);
+        }
+    }
+    let repos = s.repos_of_project(entity.id).await.map_err(store_err)?;
+    if repos.is_empty() {
+        return Ok(0);
+    }
+    say!("\n{}", messages::HOST_SECTION);
+    let mut unread = false;
+    for repo in &repos {
+        if s.last_read(repo).await.map_err(store_err)?.is_none() {
+            say!("  {}", messages::never_read(repo, shown));
+            unread = true;
+        }
+    }
+    if v.host_items.is_empty() && !unread {
+        say!("  {}", messages::NO_OPEN_HOST);
+    }
+    for h in &v.host_items {
+        let i = &h.item;
+        say!("  {} · {} · {}", i.at, messages::host_kind(i.kind), i.title);
+        for c in &h.citing {
+            say!("    {}", shown_line(s, &mut names, c, &v.stale).await?);
         }
     }
     Ok(0)
+}
+
+/// A linha de um item na visão do projeto, com as marcas de "possivelmente vencido" e o código da nota.
+async fn shown_line(
+    s: &SqliteStore,
+    names: &mut Names,
+    c: &Claim,
+    stale: &[(ClaimId, HostItem)],
+) -> Res<String> {
+    let mut out = names.line(s, c).await?;
+    for (_, i) in stale.iter().filter(|(id, _)| *id == c.id) {
+        out += &format!(" [{}]", messages::stale_tag(i));
+    }
+    Ok(format!("{out}  {}", messages::item_note(&mcode(c.message))))
 }
 
 const SEARCH_LIMIT: usize = 50;
@@ -1001,6 +1077,191 @@ async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
         .map_err(store_err)?;
     say!("{said}");
     Ok(0)
+}
+
+// ---- GitHub (só leitura, pelo gh) ----
+
+fn find_gh() -> Option<GhHost> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    GhHost::find_in(&std::env::split_paths(&path).collect::<Vec<_>>())
+}
+
+fn need_gh(gh: Option<GhHost>) -> Res<GhHost> {
+    gh.ok_or_else(|| messages::NO_GH.to_owned())
+}
+
+/// `dono/repo` da linha de comando; inválido é erro de uso (frase no stderr, código 2).
+fn repo_arg(given: &str) -> Option<RepoRef> {
+    let repo = given.trim().parse().ok();
+    if repo.is_none() {
+        eprintln!("{}", messages::bad_repo(given));
+    }
+    repo
+}
+
+/// Um projeto que pode ter repositórios ligados (as Notas sem projeto não podem): id e nome.
+async fn repo_project(s: &SqliteStore, given: &str) -> Res<(EntityId, String)> {
+    let name = given.trim();
+    if name.eq_ignore_ascii_case(INBOX_NAME) || name.eq_ignore_ascii_case(messages::INBOX_LABEL) {
+        return Err(messages::INBOX_NO_REPOS.into());
+    }
+    let e = s
+        .entity_by_name(EntityKind::Project, name)
+        .await
+        .map_err(store_err)?
+        .ok_or_else(|| messages::unknown_project(name))?;
+    Ok((e.id, e.name))
+}
+
+fn repo_err(e: RepoError) -> String {
+    match e {
+        RepoError::Store(e) => store_err(e),
+        // O projeto sumiu entre a busca pelo nome e a gravação.
+        RepoError::NotAProject | RepoError::NameTaken => store_err(StoreError::NotFound),
+    }
+}
+
+async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
+    let gh = find_gh();
+    let Some(action) = action else {
+        return github_status(s, gh.as_ref()).await;
+    };
+    match action {
+        GithubAction::Repos => {
+            let list = need_gh(gh)?
+                .repos()
+                .await
+                .map_err(|e| messages::repos_failed(&e))?;
+            let linked = s.linked_repos().await.map_err(store_err)?;
+            if list.is_empty() {
+                say!("{}", messages::NO_REPOS);
+            }
+            for r in list {
+                if linked.contains(&r) {
+                    say!("  {r} {}", messages::LINKED_MARK);
+                } else {
+                    say!("  {r}");
+                }
+            }
+            Ok(0)
+        }
+        GithubAction::Import { repo } => {
+            let Some(repo) = repo_arg(&repo) else {
+                return Ok(2);
+            };
+            let gh = need_gh(gh)?;
+            let id = usecases::import_repo(s, &SystemClock, &repo)
+                .await
+                .map_err(|e| match e {
+                    RepoError::NameTaken => messages::import_taken(repo.name(), &repo),
+                    e => repo_err(e),
+                })?;
+            say!("{}", messages::imported(repo.name(), &repo));
+            read_and_report(s, &gh, Some(id)).await
+        }
+        GithubAction::Link { project, repo } => {
+            let Some(repo) = repo_arg(&repo) else {
+                return Ok(2);
+            };
+            let (id, name) = repo_project(s, &project).await?;
+            usecases::link_repo(s, &SystemClock, id, &repo)
+                .await
+                .map_err(repo_err)?;
+            say!("{}", messages::linked(&repo, &name));
+            read_and_report(s, &need_gh(gh)?, Some(id)).await
+        }
+        GithubAction::Unlink { project, repo } => {
+            let Some(repo) = repo_arg(&repo) else {
+                return Ok(2);
+            };
+            let (id, name) = repo_project(s, &project).await?;
+            if !s
+                .repos_of_project(id)
+                .await
+                .map_err(store_err)?
+                .contains(&repo)
+            {
+                return Err(messages::not_linked(&repo, &name));
+            }
+            usecases::unlink_repo(s, &SystemClock, id, &repo)
+                .await
+                .map_err(repo_err)?;
+            say!("{}", messages::unlinked(&repo, &name));
+            Ok(0)
+        }
+        GithubAction::Read { project } => {
+            // O nome vem antes: read_host com um id que não é projeto devolve um relatório vazio.
+            let project = match project {
+                Some(p) => Some(repo_project(s, &p).await?),
+                None => None,
+            };
+            let gh = need_gh(gh)?;
+            let repos = match &project {
+                Some((id, _)) => s.repos_of_project(*id).await,
+                None => s.linked_repos().await,
+            }
+            .map_err(store_err)?;
+            if repos.is_empty() {
+                match &project {
+                    Some((_, name)) => say!("{}", messages::project_without_repos(name)),
+                    None => say!("{}", messages::NO_LINKED),
+                }
+                return Ok(0);
+            }
+            read_and_report(s, &gh, project.map(|(id, _)| id)).await
+        }
+    }
+}
+
+/// `ibid github`: o gh, o login e os repositórios ligados. Sai com 0 mesmo sem gh: é só um retrato.
+async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
+    match gh.map(GhHost::logged_in) {
+        None => say!("{}", messages::NO_GH),
+        Some(Ok(true)) => say!("{}", messages::GH_READY),
+        Some(Ok(false)) => say!("{}", messages::GH_UNCONFIRMED),
+        Some(Err(e)) => say!("{}", messages::gh_status_failed(&e)),
+    }
+    let repos = s.linked_repos().await.map_err(store_err)?;
+    if repos.is_empty() {
+        say!("{}", messages::NO_LINKED);
+        return Ok(0);
+    }
+    say!("\n{}", messages::LINKED_HEAD);
+    for repo in &repos {
+        let last = s.last_read(repo).await.map_err(store_err)?;
+        let when = last.map(|t| t.with_timezone(&Local).format("%d/%m/%Y %H:%M").to_string());
+        say!("{}", messages::linked_line(repo, when.as_deref()));
+    }
+    Ok(0)
+}
+
+/// Lê e conta o que leu; um repositório que falhou vai para o stderr e o código sai 1.
+async fn read_and_report(s: &SqliteStore, gh: &GhHost, project: Option<EntityId>) -> Res<u8> {
+    let report = usecases::read_host(s, gh, &SystemClock, project)
+        .await
+        .map_err(store_err)?;
+    for (repo, _) in &report.read {
+        // O relatório só tem o total; issues e PRs separados vêm do cache que acabou de ser gravado.
+        let open: Vec<HostItem> = s
+            .host_items(repo)
+            .await
+            .map_err(store_err)?
+            .into_iter()
+            .filter(|i| i.state == HostState::Open)
+            .collect();
+        let prs = open
+            .iter()
+            .filter(|i| i.kind == HostItemKind::PullRequest)
+            .count();
+        say!("{}", messages::read_counts(repo, open.len() - prs, prs));
+    }
+    if !report.closed.is_empty() {
+        say!("{}", messages::closed_since(&report.closed));
+    }
+    for (repo, e) in &report.failed {
+        eprintln!("{}", messages::read_failed(repo, e));
+    }
+    Ok(u8::from(!report.failed.is_empty()))
 }
 
 #[cfg(test)]

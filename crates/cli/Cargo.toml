@@ -12,6 +12,7 @@ chrono = "0.4.46"
 clap = { version = "4", features = ["derive"] }
 dirs = "6"
 ibid-core = { version = "0.1.0", path = "../core" }
+ibid-github = { version = "0.1.0", path = "../github" }
 ibid-providers = { version = "0.1.0", path = "../providers" }
 ibid-store-sqlite = { version = "0.1.0", path = "../store-sqlite" }
 pollster = "1.0.3"

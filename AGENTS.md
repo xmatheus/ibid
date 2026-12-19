@@ -9,7 +9,7 @@ crates/
   core/           tipos, regras puras, portas (traits) e casos de uso. Sem I/O.
   store-sqlite/   adaptador da porta Store
   providers/      adaptadores da porta Structurer: claude, opencode, cursor-agent
-  github/         adaptador da porta CodeHost, via gh
+  github/         adaptador da porta CodeHost: lê o GitHub pelo programa gh
   ui/             app em Rune; fala só com os casos de uso do core
   cli/            programa `ibid` de linha de comando; fala só com os casos de uso do core
 ```
@@ -40,6 +40,10 @@ cargo test --workspace
 ## Invariantes
 
 - Tabelas de mensagens, afirmações, entidades, relações e retratações só recebem INSERT. A única exceção é a exclusão definitiva.
+- As ligações projeto↔repositório (porta `Repos`) também só recebem INSERT: ligar e desligar são linhas, vale a última gravada.
+- Exceção declarada: o cache de issues e PRs (e a data da última leitura de cada repositório) pode ser sobrescrito; é cópia do GitHub, não dado da pessoa.
+- **O ibid só lê o GitHub.** O crate `github` chama apenas `gh auth status --active` e `gh api` em GET, com os parâmetros na URL. Nos argumentos nunca aparecem `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field` nem `--input` (com `-f`/`-F` o `gh` troca para POST), e nunca `gh auth token`. Testes conferem o argv exato de cada chamada, e nenhum teste roda o `gh` de verdade: usam um `gh` falso no PATH.
+- Só os comandos `ibid github …` chamam o `gh`; `note`, `retry`, `answer` e `show` usam o cache.
 - Identificadores são UUIDv7, um tipo por coisa; toda linha guarda `device_id`.
 - Uma mensagem do usuário nunca se perde: é gravada antes de qualquer outra coisa.
 - CLIs de modelo são chamadas com ferramentas desligadas.
@@ -53,8 +57,11 @@ cargo test --workspace
 |---|---|
 | Novo tipo de domínio, id, enum, regra pura | `core` |
 | Nova porta (trait) ou caso de uso | `core` |
+| Regra do aviso "possivelmente vencido", tipos `RepoRef`/`ItemRef`/`HostItem` | `core` |
+| Ligações projeto↔repositório e cache de issues e PRs (porta `Repos`) | `store-sqlite` |
 | Esquema SQL, migração, consultas | `store-sqlite` |
 | Nova CLI de modelo, prompt, leitura da resposta | `providers` (validação da resposta em `core`) |
-| Issues e PRs via `gh` | `github` |
+| Leitura de issues, PRs e repositórios pelo `gh` (só leitura) | `github` |
+| Comandos `ibid github …` e a seção de issues e PRs do `show` | `cli` |
 | Telas, componentes, ligação das peças | `ui` |
 | Comandos, argumentos e textos da linha de comando | `cli` |
