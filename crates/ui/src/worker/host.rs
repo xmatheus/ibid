@@ -5,10 +5,11 @@ use std::sync::mpsc::Receiver;
 
 use chrono::{DateTime, Utc};
 
+use ibid_core::host::RepoRef;
 use ibid_core::model::StructureFailure;
 use ibid_core::ports::{Clock, Repos, StoreError};
 use ibid_core::project_view::stale_notes;
-use ibid_core::usecases::read_host;
+use ibid_core::usecases::{oldest_read, read_host};
 use pollster::block_on;
 
 use super::{Backend, Event, Job, Report, Seq};
@@ -130,18 +131,12 @@ fn read_once<D: Backend>(deps: &D, report: &Report) -> Result<HostHealth, StoreE
     }
     // Os repositórios que falharam têm o cache da última leitura deles: a mais antiga vale, e
     // um nunca lido deixa sem data.
-    let mut last = Some(None);
-    for (repo, _) in &done.failed {
-        let l = block_on(store.last_read(repo))?;
-        last = match (last, l) {
-            (Some(acc), Some(l)) => Some(Some(acc.map_or(l, |a: DateTime<Utc>| a.min(l)))),
-            _ => None,
-        };
-    }
+    let failed: Vec<RepoRef> = done.failed.iter().map(|(r, _)| r.clone()).collect();
+    let last = block_on(oldest_read(store, &failed))?;
     Ok(HostHealth::Failed {
         of: done.read.len() + done.failed.len(),
         failed: done.failed,
-        last: last.flatten(),
+        last,
     })
 }
 

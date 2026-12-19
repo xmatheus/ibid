@@ -20,3 +20,51 @@ mod testing;
 pub mod theme;
 pub mod view;
 pub mod worker;
+
+#[cfg(test)]
+mod tests {
+    /// As regras da Store são casos de uso do core: fora dos testes, a janela não chama estes
+    /// métodos da porta direto.
+    #[test]
+    fn the_window_applies_no_store_rule_of_its_own() {
+        const RULES: &[&str] = &[
+            "set_message_state(",
+            "relations_touching(",
+            "claims_of_message(",
+            ".question(",
+            "last_read(",
+            "message_state(",
+        ];
+        // Módulos que só existem nos testes ou nas cenas.
+        const SKIP: &[&str] = &[
+            "sample.rs",
+            "testing.rs",
+            "boards_test.rs",
+            "worker/tests.rs",
+        ];
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![src.clone()];
+        let mut seen = 0;
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let rel = path
+                    .strip_prefix(&src)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if rel.ends_with(".rs") && !SKIP.contains(&rel.as_str()) {
+                    seen += 1;
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+                    for rule in RULES {
+                        assert!(!code.contains(rule), "{rel} chama «{rule}» fora dos testes");
+                    }
+                }
+            }
+        }
+        assert!(seen > 3, "leu os arquivos de src: {seen}");
+    }
+}

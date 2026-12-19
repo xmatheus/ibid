@@ -6,30 +6,33 @@ use crate::ports::{Clock, Store, StoreError};
 use crate::state::{Standing, standing};
 use chrono::{DateTime, Utc};
 
-/// Resolve a pergunta e devolve a mensagem para Waiting, numa escrita só; a próxima organização recebe (pergunta, resposta) no prompt e só completa os itens pendentes.
+/// Resolve a pergunta e devolve a mensagem para Waiting, numa escrita só; a próxima organização recebe (pergunta, resposta) no prompt e só completa os itens pendentes. Devolve a mensagem da pergunta.
 pub async fn answer<S: Store, C: Clock>(
     store: &S,
     clock: &C,
     q: QuestionId,
     text: &str,
-) -> Result<(), StoreError> {
+) -> Result<MessageId, StoreError> {
+    let message = store.question(q).await?.message;
     store
         .resolve_question(q, Some(text), &[], MessageState::Waiting, clock.now())
-        .await
+        .await?;
+    Ok(message)
 }
 
-/// Descarta a pergunta: os itens pendentes dela são retratados e a mensagem vira Structured, numa escrita só.
+/// Descarta a pergunta: os itens pendentes dela são retratados e a mensagem vira Structured, numa escrita só. Devolve a mensagem da pergunta.
 pub async fn dismiss<S: Store, C: Clock>(
     store: &S,
     clock: &C,
     q: QuestionId,
-) -> Result<(), StoreError> {
+) -> Result<MessageId, StoreError> {
     let question = store.question(q).await?;
     let now = clock.now();
     let pending = pending_retractions(store, q, question.message, Author::User, now).await?;
     store
         .resolve_question(q, None, &pending, MessageState::Structured, now)
-        .await
+        .await?;
+    Ok(question.message)
 }
 
 /// Uma retratação para cada item da mensagem ainda pendente da pergunta `q`.

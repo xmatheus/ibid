@@ -15,15 +15,16 @@ use std::time::{Duration, Instant};
 
 use ibid_core::card::Card;
 use ibid_core::host::HostItem;
-use ibid_core::ids::{ClaimId, MessageId, QuestionId};
+use ibid_core::ids::{MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
-use ibid_core::model::{MessageState, StructureFailure};
+use ibid_core::model::StructureFailure;
 use ibid_core::ports::{Clock, CodeHost, Repos, Store, StoreError, Structurer};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
     NameError, PurgePreview, SidebarRow, StructureOutcome, UndoError, answer, capture, card_of,
-    create_person, create_project, dismiss, mention_source, purge, purge_preview, redo_message,
-    retry, sidebar, structure_message, undo_message,
+    create_person, create_project, dismiss, gone, mark_internal, mention_source, purge,
+    purge_preview, purge_touches, redo_message, retry, sidebar, stalled as upkeep_stalled,
+    structure_message, undo_message,
 };
 use pollster::block_on;
 
@@ -400,19 +401,13 @@ impl<D: Backend> Quick<'_, D> {
                 Ok(())
             }
             Job::Answer(q, text) => {
-                let message = block_on(store.question(q))
-                    .map_err(JobError::Store)?
-                    .message;
-                block_on(answer(store, clock, q, &text)).map_err(JobError::Store)?;
+                let message = block_on(answer(store, clock, q, &text)).map_err(JobError::Store)?;
                 report(Event::Changed(card(message)?));
                 self.organize(Poke::Organize);
                 Ok(())
             }
             Job::Dismiss(q) => {
-                let message = block_on(store.question(q))
-                    .map_err(JobError::Store)?
-                    .message;
-                block_on(dismiss(store, clock, q)).map_err(JobError::Store)?;
+                let message = block_on(dismiss(store, clock, q)).map_err(JobError::Store)?;
                 report(Event::Changed(card(message)?));
                 sidebar_now()
             }
@@ -437,26 +432,14 @@ impl<D: Backend> Quick<'_, D> {
                 sidebar_now()
             }
             Job::Purge(id) => {
-                let back = block_on(purge_preview(store, id)).map_err(JobError::Store)?;
-                // Os cartões que apontam para os itens dela (substituem ou concluem) também
-                // mudam: sem isso, mostrariam o texto apagado até recarregar.
-                let own: Vec<ClaimId> = block_on(store.claims_of_message(id))
-                    .map_err(JobError::Store)?
-                    .iter()
-                    .map(|c| c.id)
-                    .collect();
-                let mut pointing: Vec<MessageId> = block_on(store.relations_touching(&own))
-                    .map_err(JobError::Store)?
-                    .into_iter()
-                    .filter(|r| own.contains(&r.to))
-                    .map(|r| r.message)
-                    .collect();
+                // Os cartões que apontam para os itens dela (substituem ou concluem) e os que
+                // voltam a valer também mudam: sem isso, mostrariam o texto apagado até recarregar.
+                let touched = block_on(purge_touches(store, id)).map_err(JobError::Store)?;
                 block_on(purge(store, clock, id)).map_err(JobError::Store)?;
                 report(Event::Removed(id));
                 // Era a nota que mostrava o modelo fora do ar? Quem organiza confere.
                 self.organize(Poke::Organize);
-                pointing.extend(back.comes_back.iter().map(|c| c.message));
-                self.redraw(pointing, id)?;
+                self.redraw(touched, id)?;
                 self.stale_again()?;
                 sidebar_now()
             }
@@ -657,21 +640,10 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
 /// As recentes que ficaram sem resposta do modelo, da mais antiga para a mais nova, e se a falha
 /// mais recente de cada uma foi demorar demais.
 fn stalled<D: Backend>(deps: &D) -> Result<Vec<(MessageId, bool)>, StoreError> {
-    let store = deps.store();
-    let mut out = Vec::new();
-    for m in block_on(store.messages_before(None, RETRY_SCAN))? {
-        let MessageState::Unstructured(why) = block_on(store.message_state(m.id))? else {
-            continue;
-        };
-        match why {
-            StructureFailure::ProviderUnavailable
-            | StructureFailure::ProviderLoggedOut
-            | StructureFailure::ProviderOffline => out.push((m.id, false)),
-            StructureFailure::Timeout => out.push((m.id, true)),
-            StructureFailure::InvalidResponse | StructureFailure::Internal => {}
-        }
-    }
-    Ok(out)
+    Ok(block_on(upkeep_stalled(deps.store(), RETRY_SCAN))?
+        .into_iter()
+        .map(|(id, why)| (id, why == StructureFailure::Timeout))
+        .collect())
 }
 
 /// Estas voltam para a fila, e os cartões delas dizem isso (na vez da janela, para ela ouvir o
@@ -725,19 +697,16 @@ fn organize_one<D: Backend>(
         block_on(structure_message(store, model, clock, next))
     }));
     let took = began.elapsed();
-    let broke = MessageState::Unstructured(StructureFailure::Internal);
     match done {
         // Apagada enquanto o modelo pensava: não é erro, a fila segue.
-        Ok(Err(StoreError::NotFound))
-            if matches!(block_on(store.message(id)), Err(StoreError::NotFound)) =>
-        {
+        Ok(Err(StoreError::NotFound)) if matches!(block_on(gone(store, id)), Ok(true)) => {
             return Ok(true);
         }
         Ok(Err(e)) => {
             if !give_up(errors, id) {
                 return Err(e);
             }
-            block_on(store.set_message_state(id, broke, clock.now()))?;
+            block_on(mark_internal(store, clock, id))?;
         }
         Ok(Ok(outcome)) => match outcome {
             StructureOutcome::Failed { why, .. } => health.failed(why, clock.now()),
@@ -745,7 +714,7 @@ fn organize_one<D: Backend>(
             StructureOutcome::Nothing => {}
         },
         Err(_) => {
-            block_on(store.set_message_state(id, broke, clock.now()))?;
+            block_on(mark_internal(store, clock, id))?;
         }
     }
     errors.remove(&id);

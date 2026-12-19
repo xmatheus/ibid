@@ -17,6 +17,7 @@ mod structure;
 mod tests;
 mod timeline;
 mod undo;
+mod upkeep;
 
 pub use capture::{CaptureError, capture};
 pub use delete::purge;
@@ -33,3 +34,4 @@ pub use structure::{
 };
 pub use timeline::{PurgePreview, card_of, purge_preview, timeline};
 pub use undo::{UndoError, redo_message, undo_message};
+pub use upkeep::{gone, mark_internal, oldest_read, purge_touches, stalled};

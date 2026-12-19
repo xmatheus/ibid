@@ -653,8 +653,7 @@ async fn retry(s: &SqliteStore, given: &str) -> Res<u8> {
 
 async fn answer(s: &SqliteStore, given: &str, text: &str) -> Res<u8> {
     let q = find_question(s, given).await?;
-    let message = s.question(q).await.map_err(store_err)?.message;
-    usecases::answer(s, &SystemClock, q, text)
+    let message = usecases::answer(s, &SystemClock, q, text)
         .await
         .map_err(store_err)?;
     let code = mcode(message);

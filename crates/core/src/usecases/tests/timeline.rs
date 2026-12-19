@@ -96,7 +96,7 @@ fn the_old_decision_card_reads_superseded_by_the_newer_note() {
 }
 
 /// Grava `text` como item de `message` no projeto `notas`, substituindo `replaces`.
-fn supersede(
+pub(super) fn supersede(
     store: &MemStore,
     clock: &FixedClock,
     message: MessageId,
@@ -132,7 +132,7 @@ fn supersede(
 }
 
 /// Mensagens A e B, cada uma com um item de `notas` (já organizadas).
-fn two_old_claims(store: &MemStore, clock: &FixedClock) -> [(MessageId, ClaimId); 2] {
+pub(super) fn two_old_claims(store: &MemStore, clock: &FixedClock) -> [(MessageId, ClaimId); 2] {
     let model = replying(&[
         Ok(&one_claim("fact", "Banco: Postgres", Some("notas"))),
         Ok(&one_claim("fact", "Prazo: sexta", Some("notas"))),

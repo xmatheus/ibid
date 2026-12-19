@@ -69,6 +69,7 @@ mod sidebar;
 mod structure;
 mod timeline;
 mod undo;
+mod upkeep;
 mod view;
 
 /// Textos dos itens vigentes do projeto `notas`.
