@@ -13,9 +13,9 @@ use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState};
 use ibid_core::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::state::Standing;
-use ibid_core::usecases::{self, RepoError, StructureOutcome, card_of, timeline};
+use ibid_core::usecases::{self, GuidanceError, RepoError, StructureOutcome, card_of, timeline};
 use ibid_github::GhHost;
-use ibid_providers::{ProviderKind, detect, models};
+use ibid_providers::{ChoiceError, ProviderKind, detect, model_choice, provider_choice};
 use ibid_store_sqlite::SqliteStore;
 use model::Model;
 use std::collections::HashMap;
@@ -1020,7 +1020,7 @@ async fn providers(s: &SqliteStore) -> Res<u8> {
             say!("{}", messages::provider_missing(kind.program()));
         }
     }
-    match s.setting("provider").await.map_err(store_err)? {
+    match usecases::provider(s).await.map_err(store_err)? {
         Some(p) => say!(
             "{}",
             messages::configured(&p, &model::configured_model(s).await?)
@@ -1032,64 +1032,66 @@ async fn providers(s: &SqliteStore) -> Res<u8> {
 
 async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
     let Some(what) = what else {
-        let provider = s.setting("provider").await.map_err(store_err)?;
-        let prompt = s.setting("default_prompt").await.map_err(store_err)?;
+        let provider = usecases::provider(s).await.map_err(store_err)?;
+        let custom = usecases::guidance(s).await.map_err(store_err)?.is_some();
         say!("{}", messages::config_provider(provider.as_deref()));
         say!(
             "{}",
             messages::config_model(&model::configured_model(s).await?)
         );
-        // Texto vazio guardado = as orientações do ibid (é assim que `--reset` as restaura).
-        say!(
-            "{}",
-            messages::config_prompt(prompt.is_some_and(|p| !p.trim().is_empty()))
-        );
+        say!("{}", messages::config_prompt(custom));
         return Ok(0);
     };
-    let (key, value, said) = match what {
+    let clock = SystemClock;
+    let said = match what {
         ConfigKey::Provider { value } => {
-            let kind =
-                model::kind_named(&value).ok_or_else(|| messages::unknown_provider(&value))?;
-            if kind.unsupported_reason().is_some() {
-                return Err(messages::refused_provider(kind.program()));
-            }
-            (
-                "provider",
-                kind.name().to_owned(),
-                messages::provider_saved(kind.name()),
-            )
+            let kind = provider_choice(&value).map_err(|e| choice_err(e, &value, None))?;
+            usecases::save_provider(s, &clock, kind.name())
+                .await
+                .map_err(store_err)?;
+            messages::provider_saved(kind.name())
         }
         ConfigKey::Model { value } => {
-            let name = s.setting("provider").await.map_err(store_err)?;
+            let name = usecases::provider(s).await.map_err(store_err)?;
             let kind = name
                 .as_deref()
                 .and_then(model::kind_named)
                 .unwrap_or(ProviderKind::Claude);
-            let valid = models(kind).unwrap_or_default();
-            if !valid.contains(&value) {
-                return Err(messages::unknown_model(&value, kind.name(), &valid));
-            }
-            let said = messages::model_saved(&value);
-            ("model", value, said)
+            model_choice(kind, &value).map_err(|e| choice_err(e, &value, Some(kind)))?;
+            usecases::save_model(s, &clock, &value)
+                .await
+                .map_err(store_err)?;
+            messages::model_saved(&value)
         }
-        ConfigKey::Prompt { reset: true, .. } => (
-            "default_prompt",
-            String::new(),
-            messages::PROMPT_RESET.to_owned(),
-        ),
+        ConfigKey::Prompt { reset: true, .. } => {
+            usecases::reset_guidance(s, &clock)
+                .await
+                .map_err(store_err)?;
+            messages::PROMPT_RESET.to_owned()
+        }
         ConfigKey::Prompt { value: None, .. } => return Err(messages::PROMPT_NEEDS_VALUE.into()),
-        ConfigKey::Prompt { value: Some(v), .. } if v.trim().is_empty() => {
-            return Err(messages::PROMPT_EMPTY.into());
-        }
         ConfigKey::Prompt { value: Some(v), .. } => {
-            ("default_prompt", v, messages::PROMPT_SAVED.to_owned())
+            match usecases::save_guidance(s, &clock, &v).await {
+                Ok(()) => messages::PROMPT_SAVED.to_owned(),
+                Err(GuidanceError::Empty) => return Err(messages::PROMPT_EMPTY.into()),
+                Err(GuidanceError::Store(e)) => return Err(store_err(e)),
+            }
         }
     };
-    s.set_setting(key, &value, SystemClock.now())
-        .await
-        .map_err(store_err)?;
     say!("{said}");
     Ok(0)
+}
+
+/// A frase de uma escolha recusada: `value` é o programa ou, com `of`, o modelo desse programa.
+fn choice_err(e: ChoiceError, value: &str, of: Option<ProviderKind>) -> String {
+    match e {
+        ChoiceError::Unknown => messages::unknown_provider(value),
+        ChoiceError::Unsupported(kind) => messages::refused_provider(kind.program()),
+        ChoiceError::UnknownModel { valid } => {
+            let program = of.map_or("", |k| k.name());
+            messages::unknown_model(value, program, &valid)
+        }
+    }
 }
 
 // ---- GitHub (só leitura, pelo gh) ----

@@ -68,6 +68,7 @@ mod palette;
 mod question;
 mod repos;
 mod search;
+mod settings;
 mod sidebar;
 mod structure;
 mod timeline;

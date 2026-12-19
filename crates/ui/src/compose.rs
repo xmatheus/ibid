@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use ibid_core::ports::{Clock, Store, StoreError};
+use ibid_core::usecases as settings;
 use ibid_github::GhHost;
 use ibid_providers::{CliStructurer, DEFAULT_MODEL, Model, detect_kind_in, kind_named};
 use ibid_store_sqlite::SqliteStore;
@@ -133,7 +134,9 @@ impl Backend for AppBackend {
     }
     fn configured_provider(&self) -> Option<String> {
         let vars = &self.vars;
-        let setting = block_on(self.deps.store.setting("provider")).ok().flatten();
+        let setting = block_on(settings::provider(&*self.deps.store))
+            .ok()
+            .flatten();
         let kind = setting
             .and_then(|p| kind_named(&p))
             .map(|k| k.name().to_owned());
@@ -158,11 +161,13 @@ fn load_model<S: Store>(store: &S, vars: &ModelVars) -> Option<Model> {
     if let Some(p) = &vars.fake_response {
         return Some(Model::File(p.into()));
     }
-    let setting = |k| block_on(store.setting(k)).ok().flatten();
-    let kind = kind_named(&setting("provider")?)?;
+    let kind = kind_named(&block_on(settings::provider(store)).ok().flatten()?)?;
     let dirs: Vec<PathBuf> = std::env::split_paths(vars.path.as_ref()?).collect();
     let found = detect_kind_in(&dirs, kind)?;
-    let model = setting("model").unwrap_or_else(|| DEFAULT_MODEL.into());
+    let model = block_on(settings::model(store))
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| DEFAULT_MODEL.into());
     Some(Model::Cli(CliStructurer::from_detected(&found, &model)))
 }
 
@@ -228,7 +233,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let deps = open(&dir.path().join("ibid de teste.db")).unwrap();
         if let Some(p) = provider {
-            block_on(deps.store.set_setting("provider", p, SystemClock.now())).unwrap();
+            block_on(settings::save_provider(&*deps.store, &SystemClock, p)).unwrap();
         }
         let backend = AppBackend::new(deps, env);
         backend.find_model().map(|m| m.identity())
@@ -282,7 +287,7 @@ mod tests {
         let store = deps.store.clone();
         let backend = AppBackend::new(deps, &env);
         assert!(backend.find_model().is_none(), "sem provedor configurado");
-        block_on(store.set_setting("provider", "claude", SystemClock.now())).unwrap();
+        block_on(settings::save_provider(&*store, &SystemClock, "claude")).unwrap();
         use ibid_core::ports::Structurer;
         assert_eq!(
             backend.find_model().map(|m| m.identity()),

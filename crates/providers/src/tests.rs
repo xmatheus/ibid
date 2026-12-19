@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 static SPAWN: Mutex<()> = Mutex::new(());
 
 /// Serializa os testes que gravam e executam scripts (evita ETXTBSY: fork com o script ainda aberto).
-fn lock() -> MutexGuard<'static, ()> {
+pub(crate) fn lock() -> MutexGuard<'static, ()> {
     SPAWN.lock().unwrap_or_else(|e| e.into_inner())
 }
 

@@ -13,6 +13,7 @@ mod pages;
 mod question;
 mod repos;
 mod search;
+mod settings;
 mod sidebar;
 mod standing;
 mod structure;
@@ -33,6 +34,10 @@ pub use pages::{find, inbox_id, item_page, project_page};
 pub use question::{answer, dismiss};
 pub use repos::{ReadReport, RepoError, import_repo, link_repo, read_host, unlink_repo};
 pub use search::search;
+pub use settings::{
+    GuidanceError, guidance, model, provider, reset_guidance, save_guidance, save_model,
+    save_provider,
+};
 pub(crate) use sidebar::sidebar_row;
 pub use sidebar::{SidebarRow, mention_source, sidebar};
 pub(crate) use standing::standings;

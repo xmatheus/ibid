@@ -2,6 +2,7 @@
 
 use crate::messages;
 use ibid_core::ports::Store;
+use ibid_core::usecases as settings;
 use ibid_providers::{CliStructurer, detect};
 pub use ibid_providers::{DEFAULT_MODEL, Model, kind_named};
 
@@ -15,8 +16,7 @@ pub async fn load<S: Store>(store: &S) -> Result<Model, String> {
     if let Some(p) = std::env::var_os("IBID_FAKE_RESPONSE") {
         return Ok(Model::File(p.into()));
     }
-    let name = store
-        .setting("provider")
+    let name = settings::provider(store)
         .await
         .map_err(|e| messages::store(&e))?;
     let Some(kind) = name.as_deref().and_then(kind_named) else {
@@ -31,8 +31,7 @@ pub async fn load<S: Store>(store: &S) -> Result<Model, String> {
 }
 
 pub async fn configured_model<S: Store>(store: &S) -> Result<String, String> {
-    let m = store
-        .setting("model")
+    let m = settings::model(store)
         .await
         .map_err(|e| messages::store(&e))?;
     Ok(m.unwrap_or_else(|| DEFAULT_MODEL.into()))

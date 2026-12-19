@@ -335,11 +335,8 @@ async fn assemble_prompt<S: Store>(
         projects.push(INBOX_NAME.to_owned());
     }
 
-    let guidance = store
-        .setting("default_prompt")
+    let guidance = super::guidance(store)
         .await?
-        // Vazio ou só espaços vale o embutido.
-        .filter(|p| !p.trim().is_empty())
         .unwrap_or_else(|| DEFAULT_GUIDANCE.to_owned());
     let mut project_prompts: Vec<(String, String)> = Vec::new();
     for e in tagged.iter().filter(|e| e.kind == EntityKind::Project) {

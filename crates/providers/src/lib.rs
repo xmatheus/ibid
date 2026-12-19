@@ -2,6 +2,7 @@
 //!
 //! Só o Claude Code está habilitado (ver `ProviderKind::unsupported_reason`).
 
+mod choice;
 mod claude;
 mod cli;
 mod detect;
@@ -11,6 +12,7 @@ use ibid_core::ports::{Structurer, StructurerError};
 use std::path::PathBuf;
 use std::time::Duration;
 
+pub use choice::{ChoiceError, Installed, installed_in, model_choice, provider_choice};
 pub use detect::{Detected, detect, detect_in, detect_kind_in};
 pub use model::{DEFAULT_MODEL, Model, kind_named};
 
