@@ -159,8 +159,36 @@ pub(crate) fn history(claim: &Claim, parts: &HistoryParts) -> Vec<HistoryStep> {
             });
         }
     }
+    let mut out = one_per_act(out);
     out.sort_by_key(|s| s.at);
     out.reverse();
+    out
+}
+
+/// Desfazer ou refazer uma nota grava, num ato só (mesmo instante, mesmo autor), uma retratação
+/// por item e por relação: o original, a cópia movida e a mudança. Cada ato conta uma vez; se o
+/// item mesmo foi desfeito, o passo diz isso, não que a mudança foi desfeita.
+fn one_per_act(steps: Vec<HistoryStep>) -> Vec<HistoryStep> {
+    let group = |s: &Step| match s {
+        Step::Undone | Step::Reopened => Some(false),
+        Step::Redone => Some(true),
+        _ => None,
+    };
+    let mut out: Vec<HistoryStep> = Vec::with_capacity(steps.len());
+    for s in steps {
+        let Some(g) = group(&s.what) else {
+            out.push(s);
+            continue;
+        };
+        match out
+            .iter_mut()
+            .find(|k| k.at == s.at && k.who == s.who && group(&k.what) == Some(g))
+        {
+            Some(k) if s.what == Step::Undone => k.what = Step::Undone,
+            Some(_) => {}
+            None => out.push(s),
+        }
+    }
     out
 }
 
@@ -859,6 +887,69 @@ mod tests {
         );
         // Visto pelo original: a mesma mudança, não uma substituição.
         assert_eq!(steps(&history(&old, &p))[0], moved);
+    }
+
+    /// Desfazer a nota de um item movido grava, num ato só, uma retratação para o original, uma
+    /// para a cópia e uma para a mudança; refazer, outras tantas. O histórico conta cada ato uma
+    /// vez, visto pela cópia ou pelo original.
+    #[test]
+    fn undoing_and_redoing_the_note_of_a_moved_item_is_one_step_each() {
+        let m = message("2026-11-25T09:00:00Z", "prazo do jurídico: 10/01");
+        let old = claim(
+            &m,
+            ClaimKind::Decision,
+            "Prazo do jurídico: 10/01",
+            "2026-11-25T09:01:00Z",
+            sonnet(),
+        );
+        let copy = Claim {
+            id: ClaimId::new(t("2026-11-29T10:00:00Z")),
+            created_at: t("2026-11-29T10:00:00Z"),
+            author: Author::User,
+            ..old.clone()
+        };
+        let mv = relation(RelationKind::Supersedes, &copy, &old);
+        let undo = "2026-12-01T10:00:00Z";
+        let redo = "2026-12-02T10:00:00Z";
+        let undone: Vec<Retraction> = [
+            RetractionTarget::Claim(old.id),
+            RetractionTarget::Claim(copy.id),
+            RetractionTarget::Relation(mv.id),
+        ]
+        .into_iter()
+        .map(|target| retraction(target, undo))
+        .collect();
+        // Cada retratação com o seu id, no mesmo instante, como `undo_plan` grava.
+        let undone: Vec<Retraction> = undone
+            .into_iter()
+            .enumerate()
+            .map(|(i, r)| Retraction {
+                id: RetractionId::new(t(undo) + Duration::nanoseconds(i as i64)),
+                ..r
+            })
+            .collect();
+        let redone: Vec<Retraction> = undone
+            .iter()
+            .enumerate()
+            .map(|(i, r)| Retraction {
+                id: RetractionId::new(t(redo) + Duration::nanoseconds(i as i64)),
+                ..retraction(RetractionTarget::Retraction(r.id), redo)
+            })
+            .collect();
+        let mut p = parts(&m);
+        p.claims = vec![old.clone(), copy.clone()];
+        p.relations = vec![mv];
+        p.retractions = undone.into_iter().chain(redone).collect();
+        let acts = |c: &Claim| -> Vec<Step> {
+            history(c, &p)
+                .into_iter()
+                .map(|s| s.what)
+                .filter(|w| matches!(w, Step::Undone | Step::Redone | Step::Reopened))
+                .collect()
+        };
+        assert_eq!(acts(&copy), [Step::Redone, Step::Undone], "pela cópia");
+        assert_eq!(acts(&old), [Step::Redone, Step::Undone], "pelo original");
+        assert_eq!(history(&copy, &p).len(), 5, "escrita, guardada, movida, desfeita, refeita");
     }
 
     #[test]
