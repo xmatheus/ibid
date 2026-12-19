@@ -166,6 +166,20 @@ impl Repos for SpyStore {
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError> {
         self.inner.set_last_read(repo, at).await
     }
+    async fn set_project_color(
+        &self,
+        project: EntityId,
+        color: crate::model::ProjectColor,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.set_project_color(project, color, at).await
+    }
+    async fn project_color(
+        &self,
+        project: EntityId,
+    ) -> Result<crate::model::ProjectColor, StoreError> {
+        self.inner.project_color(project).await
+    }
 }
 
 impl Store for SpyStore {

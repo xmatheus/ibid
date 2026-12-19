@@ -181,3 +181,44 @@ fn the_project_name_rule_is_one_pure_function() {
         Err(NameError::Taken)
     );
 }
+
+#[test]
+fn a_project_colour_is_chosen_and_comes_with_its_sidebar_row() {
+    let (store, clock) = setup();
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id;
+    let row = |store: &MemStore| {
+        let (_, rows) = block_on(crate::usecases::sidebar(store)).unwrap();
+        rows.into_iter().find(|r| r.id == notas).unwrap().color
+    };
+    assert_eq!(row(&store), crate::model::ProjectColor::Default);
+    block_on(crate::usecases::set_project_color(
+        &store,
+        &clock,
+        notas,
+        crate::model::ProjectColor::Teal,
+    ))
+    .unwrap();
+    assert_eq!(row(&store), crate::model::ProjectColor::Teal);
+}
+
+#[test]
+fn notas_sem_projeto_has_no_colour() {
+    let (store, clock) = setup();
+    let inbox = block_on(crate::usecases::inbox_or_new(&store, &clock)).unwrap();
+    assert_eq!(
+        block_on(crate::usecases::set_project_color(
+            &store,
+            &clock,
+            inbox,
+            crate::model::ProjectColor::Plum,
+        )),
+        Err(StoreError::NotFound)
+    );
+    assert_eq!(
+        block_on(store.project_color(inbox)).unwrap(),
+        crate::model::ProjectColor::Default
+    );
+}

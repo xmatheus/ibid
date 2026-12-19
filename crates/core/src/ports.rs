@@ -3,7 +3,8 @@
 use crate::host::{HostItem, ItemRef, RepoRef};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
 use crate::model::{
-    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation, Retraction,
+    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
+    Relation, Retraction,
 };
 use crate::state::Standing;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -298,7 +299,7 @@ pub trait CodeHost {
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError>;
 }
 
-/// Project↔repository links and the issues and PRs cache.
+/// Project↔repository links, the colour of each project's icon and the issues and PRs cache.
 ///
 /// Rules:
 /// - Repository names have a single form, lowercase (`RepoRef` normalizes on read): what is written
@@ -315,6 +316,8 @@ pub trait CodeHost {
 ///   the first of those pairs.
 /// - `host_items`: `updated_at` descending; tie, number descending.
 /// - `last_read`: the last write wins, even with an earlier instant.
+/// - `project_color`: like the links, the last row recorded among those of the project and of the
+///   projects merged into it wins; `set_project_color` with a merged id acts on the surviving one.
 pub trait Repos {
     /// Insert-only record; the last row per (project, repository) wins. NotFound if the project
     /// does not exist or is not of kind Project (link or unlink). Linking the already linked (or
@@ -338,4 +341,15 @@ pub trait Repos {
     /// When the repository was last read successfully; None = never.
     async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError>;
+    /// Insert-only record; the last row wins. NotFound if the project does not exist or is not of
+    /// kind Project. Choosing the colour in force is Ok and writes nothing.
+    async fn set_project_color(
+        &self,
+        project: EntityId,
+        color: ProjectColor,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    /// The colour in force (following project merges); `Default` if none was chosen or the project
+    /// does not exist.
+    async fn project_color(&self, project: EntityId) -> Result<ProjectColor, StoreError>;
 }

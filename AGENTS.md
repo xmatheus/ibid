@@ -41,6 +41,7 @@ cargo test --workspace
 
 - The tables of messages, claims, entities, relations and retractions only receive INSERT. The only exception is permanent deletion.
 - The project↔repository links (the `Repos` port) also only receive INSERT: linking and unlinking are rows, and the last one written wins.
+- The colour of a project's icon (also the `Repos` port) only receives INSERT: each choice is a row, and the last one written wins. The kind of icon (repository or folder) is not stored: it follows the links.
 - Declared exception: the cache of issues and PRs (and the date of each repository's last read) may be overwritten; it is a copy of GitHub, not the person's data.
 - **ibid only reads GitHub.** The `github` crate calls only `gh auth status --active` and `gh api` as GET, with the parameters in the URL. The arguments never contain `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field` or `--input` (with `-f`/`-F` `gh` switches to POST), and never `gh auth token`. Tests check the exact argv of each call, and no test runs the real `gh`: they use a fake `gh` on the PATH.
 - On the command line, only the `ibid github …` commands call `gh`; `note`, `retry`, `answer` and `show` use the cache. The window also calls `gh`, through the same adapter and only to read: on open, every 15 minutes and on the footer's «Tentar».
@@ -59,7 +60,7 @@ cargo test --workspace
 | New domain type, id, enum, pure rule | `core` |
 | New port (trait) or use case | `core` |
 | The "possibly outdated" warning rule, the `RepoRef`/`ItemRef`/`HostItem` types | `core` |
-| Project↔repository links and the issue and PR cache (the `Repos` port) | `store-sqlite` |
+| Project↔repository links, project colours and the issue and PR cache (the `Repos` port) | `store-sqlite` |
 | SQL schema, migration, queries | `store-sqlite` |
 | New model CLI, prompt, reading the response | `providers` (response validation in `core`) |
 | `RESPONSE_SCHEMA` (`core/prompt.rs`): changes together with the `CONTRACT` and with the response reading | `core` |

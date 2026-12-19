@@ -4,7 +4,7 @@ use crate::fold::fold;
 use crate::host::{HostItem, HostState, RepoRef};
 use crate::ids::EntityId;
 use crate::mentions::MentionSource;
-use crate::model::{ClaimKind, Entity, EntityKind, INBOX_NAME};
+use crate::model::{ClaimKind, Entity, EntityKind, INBOX_NAME, ProjectColor};
 use crate::ports::{Repos, Store, StoreError};
 use crate::state::Standing;
 use crate::usecases::standings;
@@ -17,6 +17,8 @@ pub struct SidebarRow {
     pub open: usize,
     /// Has at least one linked repository.
     pub from_host: bool,
+    /// The colour of its icon.
+    pub color: ProjectColor,
 }
 
 /// Open items in the notes with no project and the projects by name (ignoring case and accents).
@@ -79,6 +81,7 @@ async fn row_and_repos<S: Store + Repos>(
         from_host: !repos.is_empty(),
         name: e.name.clone(),
         open,
+        color: store.project_color(e.id).await?,
     };
     Ok((row, repos))
 }

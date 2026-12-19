@@ -732,7 +732,19 @@ mod slow_search {
     }
 
     impl Repos for SlowSearch {
+        async fn set_project_color(
+            &self,
+            project: EntityId,
+            color: ibid_core::model::ProjectColor,
+            at: DateTime<Utc>,
+        ) -> Result<(), StoreError> {
+            if self.fail_writes.load(Ordering::SeqCst) {
+                return Err(StoreError::Backend("banco de teste fora do ar".into()));
+            }
+            self.inner.set_project_color(project, color, at).await
+        }
         forward! {
+            project_color(project: EntityId) -> Result<ibid_core::model::ProjectColor, StoreError>;
             set_repo_link(project: EntityId, repo: &RepoRef, linked: bool, at: DateTime<Utc>) -> Result<(), StoreError>;
             repos_of_project(project: EntityId) -> Result<Vec<RepoRef>, StoreError>;
             linked_repos() -> Result<Vec<RepoRef>, StoreError>;

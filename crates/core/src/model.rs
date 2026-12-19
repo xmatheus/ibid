@@ -33,6 +33,60 @@ pub enum EntityKind {
     Topic,
 }
 
+/// The colour of a project's icon, chosen by the person from a closed set. `Default` is the muted
+/// text colour: no colour chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ProjectColor {
+    #[default]
+    Default,
+    Amber,
+    Olive,
+    Moss,
+    Green,
+    Teal,
+    Indigo,
+    Violet,
+    Plum,
+}
+
+impl ProjectColor {
+    /// In the order of the swatches: the default first.
+    pub const ALL: [ProjectColor; 9] = [
+        Self::Default,
+        Self::Amber,
+        Self::Olive,
+        Self::Moss,
+        Self::Green,
+        Self::Teal,
+        Self::Indigo,
+        Self::Violet,
+        Self::Plum,
+    ];
+
+    /// The stable text form, for storage.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Amber => "amber",
+            Self::Olive => "olive",
+            Self::Moss => "moss",
+            Self::Green => "green",
+            Self::Teal => "teal",
+            Self::Indigo => "indigo",
+            Self::Violet => "violet",
+            Self::Plum => "plum",
+        }
+    }
+
+    /// Reads `as_str`; a text this version does not know (written by a newer one) is the default.
+    pub fn from_text(s: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|c| c.as_str() == s)
+            .unwrap_or_default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Author {
     User,
@@ -150,6 +204,29 @@ mod tests {
             RelationKind::Supersedes
         );
         assert!(serde_json::from_str::<ClaimKind>("\"opinion\"").is_err());
+    }
+
+    #[test]
+    fn every_project_color_reads_back_from_its_text() {
+        assert_eq!(ProjectColor::ALL.len(), 9);
+        assert_eq!(ProjectColor::ALL[0], ProjectColor::Default);
+        for c in ProjectColor::ALL {
+            assert_eq!(ProjectColor::from_text(c.as_str()), c, "{c:?}");
+        }
+        let words: Vec<_> = ProjectColor::ALL.iter().map(|c| c.as_str()).collect();
+        assert_eq!(
+            words,
+            [
+                "default", "amber", "olive", "moss", "green", "teal", "indigo", "violet", "plum"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unknown_color_text_is_the_default() {
+        for s in ["", "azul", "Amber", "teal ", "ação"] {
+            assert_eq!(ProjectColor::from_text(s), ProjectColor::Default, "{s:?}");
+        }
     }
 
     #[test]

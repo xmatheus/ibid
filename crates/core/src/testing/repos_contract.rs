@@ -2,7 +2,7 @@
 
 use crate::host::{HostItem, HostItemKind, HostState, ItemRef, RepoRef};
 use crate::ids::EntityId;
-use crate::model::{Entity, EntityKind};
+use crate::model::{Entity, EntityKind, ProjectColor};
 use crate::ports::{Repos, Store, StoreError};
 use chrono::{DateTime, Utc};
 use pollster::block_on;
@@ -25,6 +25,11 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     cache_overwrites_by_repo_and_number(make());
     host_item_is_none_when_absent(make());
     last_read_round_trips(make());
+    color_is_the_default_until_chosen_and_the_last_row_wins(make());
+    choosing_the_color_in_force_changes_nothing(make());
+    color_of_an_unknown_or_non_project_is_not_found(make());
+    colors_follow_project_merges(make());
+    every_color_round_trips(make());
 }
 
 fn t(s: &str) -> DateTime<Utc> {
@@ -397,5 +402,70 @@ mod tests {
     #[test]
     fn mem_store_passes_the_repos_contract() {
         super::run(|| MemStore::new(DeviceId::new(super::at())));
+    }
+}
+
+fn color_is_the_default_until_chosen_and_the_last_row_wins<R: Repos + Store>(s: R) {
+    let p = add(&s, EntityKind::Project, "migração");
+    let q = add(&s, EntityKind::Project, "água viva");
+    assert_eq!(block_on(s.project_color(p)).unwrap(), ProjectColor::Default);
+    block_on(s.set_project_color(p, ProjectColor::Amber, t("2026-12-18T14:00:00Z"))).unwrap();
+    // The last recorded wins, even with an earlier instant.
+    block_on(s.set_project_color(p, ProjectColor::Teal, t("2026-12-18T13:00:00Z"))).unwrap();
+    assert_eq!(block_on(s.project_color(p)).unwrap(), ProjectColor::Teal);
+    assert_eq!(block_on(s.project_color(q)).unwrap(), ProjectColor::Default);
+    block_on(s.set_project_color(p, ProjectColor::Default, at())).unwrap();
+    assert_eq!(block_on(s.project_color(p)).unwrap(), ProjectColor::Default);
+}
+
+fn choosing_the_color_in_force_changes_nothing<R: Repos + Store>(s: R) {
+    let p = add(&s, EntityKind::Project, "ação");
+    block_on(s.set_project_color(p, ProjectColor::Default, at())).unwrap();
+    block_on(s.set_project_color(p, ProjectColor::Plum, at())).unwrap();
+    block_on(s.set_project_color(p, ProjectColor::Plum, at())).unwrap();
+    assert_eq!(block_on(s.project_color(p)).unwrap(), ProjectColor::Plum);
+}
+
+fn color_of_an_unknown_or_non_project_is_not_found<R: Repos + Store>(s: R) {
+    let person = add(&s, EntityKind::Person, "João");
+    for id in [person, EntityId::new(at())] {
+        assert_eq!(
+            block_on(s.set_project_color(id, ProjectColor::Moss, at())),
+            Err(StoreError::NotFound)
+        );
+    }
+    assert_eq!(
+        block_on(s.project_color(EntityId::new(at()))).unwrap(),
+        ProjectColor::Default
+    );
+}
+
+fn colors_follow_project_merges<R: Repos + Store>(s: R) {
+    // The merged project had a colour, the one that stays had none: the colour stays.
+    let a = add(&s, EntityKind::Project, "notas");
+    let b = add(&s, EntityKind::Project, "ibid");
+    block_on(s.set_project_color(a, ProjectColor::Violet, at())).unwrap();
+    block_on(s.merge_entities(a, b, at())).unwrap();
+    assert_eq!(block_on(s.project_color(b)).unwrap(), ProjectColor::Violet);
+    assert_eq!(block_on(s.project_color(a)).unwrap(), ProjectColor::Violet);
+    // Choosing through either id acts on the one that stays.
+    block_on(s.set_project_color(b, ProjectColor::Green, at())).unwrap();
+    assert_eq!(block_on(s.project_color(a)).unwrap(), ProjectColor::Green);
+    block_on(s.set_project_color(a, ProjectColor::Indigo, at())).unwrap();
+    assert_eq!(block_on(s.project_color(b)).unwrap(), ProjectColor::Indigo);
+    // Both had one: the last recorded among the two wins.
+    let c = add(&s, EntityKind::Project, "site");
+    let d = add(&s, EntityKind::Project, "site novo");
+    block_on(s.set_project_color(d, ProjectColor::Olive, at())).unwrap();
+    block_on(s.set_project_color(c, ProjectColor::Amber, at())).unwrap();
+    block_on(s.merge_entities(c, d, at())).unwrap();
+    assert_eq!(block_on(s.project_color(d)).unwrap(), ProjectColor::Amber);
+}
+
+fn every_color_round_trips<R: Repos + Store>(s: R) {
+    let p = add(&s, EntityKind::Project, "migração");
+    for c in ProjectColor::ALL.iter().rev() {
+        block_on(s.set_project_color(p, *c, at())).unwrap();
+        assert_eq!(block_on(s.project_color(p)).unwrap(), *c);
     }
 }
