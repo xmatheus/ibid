@@ -1,5 +1,5 @@
-//! Todo o texto que a pessoa lê, em pt-BR, num lugar só (ponto de partida do i18n).
-//! Regra: uma frase clara, dizendo o que aconteceu e o que a pessoa pode fazer.
+//! All the text the person reads, in pt-BR, in a single place (starting point for i18n).
+//! Rule: one clear sentence, saying what happened and what the person can do.
 
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::model::{ClaimKind, StructureFailure};
@@ -34,7 +34,7 @@ pub const PENDING: &str = "aguarda a sua resposta";
 pub const NOTE_WORD: &str = "nota";
 pub const QUESTION_WORD: &str = "pergunta aberta";
 
-/// O motivo da falha: o detalhe, quando há, diz mais que o estado gravado.
+/// The reason for the failure: the detail, when there is one, says more than the saved state.
 pub fn failure_reason(why: StructureFailure, detail: Option<&FailureDetail>) -> String {
     match detail {
         None => failure(why).into(),
@@ -49,7 +49,7 @@ pub fn failure_reason(why: StructureFailure, detail: Option<&FailureDetail>) -> 
     }
 }
 
-/// Trecho vindo do modelo, curto e numa linha.
+/// A snippet coming from the model, short and on one line.
 fn short(s: &str) -> String {
     let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
     match flat.char_indices().nth(60) {
@@ -92,7 +92,7 @@ pub fn failure(why: StructureFailure) -> &'static str {
     }
 }
 
-// ---- notas ----
+// ---- notes ----
 pub fn note_saved(code: &str) -> String {
     format!("Nota salva (código {code}).")
 }
@@ -156,7 +156,7 @@ pub const STATE_DONE: &str = "organizada";
 pub const STATE_WAITING: &str = "esperando para organizar";
 pub fn state_failed(why: StructureFailure) -> String {
     match why {
-        // Não foi uma falha: a pessoa cancelou.
+        // It was not a failure: the person cancelled.
         StructureFailure::Cancelled => "não organizada: você cancelou na janela".into(),
         _ => format!("não consegui organizar: {}", failure(why)),
     }
@@ -194,7 +194,7 @@ pub fn purged(start: &str, items: usize) -> String {
     }
 }
 
-// ---- configuração e provedores ----
+// ---- settings and providers ----
 pub fn provider_saved(v: &str) -> String {
     format!("Provedor salvo: {v}.")
 }
@@ -258,11 +258,11 @@ pub fn program_missing(program: &str) -> String {
     format!("o programa `{program}` não foi encontrado neste computador")
 }
 
-// ---- uso da linha de comando ----
+// ---- command-line usage ----
 pub const USAGE: &str = "Não entendi o comando. Rode `ibid --help` para ver os comandos.";
 pub const HELP_FLAG: &str = "Mostra esta ajuda";
 
-// ---- erros ----
+// ---- errors ----
 pub fn store(e: &StoreError) -> String {
     match e {
         StoreError::NotFound => "Isso não existe mais no banco; talvez tenha sido apagado. Confira o código e tente de novo.".into(),
@@ -299,8 +299,9 @@ pub fn name(e: &NameError, given: &str) -> String {
 pub fn reserved_name(given: &str) -> String {
     format!("O nome «{given}» é reservado para as notas sem projeto. Escolha outro nome.")
 }
-/// Um nome de projeto como argumento de um comando sugerido: entre aspas simples (o shell não
-/// expande nada dentro delas) quando tem espaço, acento ou outro símbolo que não `-`, `_` ou `.`.
+/// A project name as an argument of a suggested command: in single quotes (the shell does not
+/// expand anything inside them) when it has a space, an accent or any symbol other than `-`, `_`
+/// or `.`.
 pub fn quoted(name: &str) -> String {
     if name
         .chars()
@@ -400,7 +401,7 @@ pub fn zero_items_after(code: &str) -> String {
     )
 }
 
-// ---- GitHub (o ibid só lê) ----
+// ---- GitHub (ibid only reads) ----
 pub const NO_GH: &str = "Não encontrei o programa gh. O ibid usa o gh para ler issues e PRs do GitHub; sem ele, o resto funciona normalmente.";
 pub const NO_LOGIN: &str =
     "O gh está instalado, mas sem login. Rode `gh auth login` e tente de novo.";
@@ -482,7 +483,7 @@ pub fn closed_since(items: &[HostItem]) -> String {
         .collect();
     format!("Fecharam desde a última leitura: {}.", list.join(", "))
 }
-/// O que deu errado e o que fazer, terminando em ponto; sem dica de mudança de nome.
+/// What went wrong and what to do, ending in a period; no rename hint.
 fn host_problem(e: &HostError) -> String {
     const RETRY: &str = "Tente de novo; se continuar, rode `gh auth status`.";
     match e {
@@ -504,7 +505,7 @@ fn host_problem(e: &HostError) -> String {
             "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde.".into()
         }
         HostError::Renamed { now } => format!("o GitHub respondeu com outro repositório ({now})."),
-        // Só a janela corta uma leitura; a linha de comando nunca cancela.
+        // Only the window cuts a read short; the command line never cancels.
         HostError::Cancelled => "a leitura foi interrompida. Tente de novo.".into(),
         HostError::BadResponse => "não entendi a resposta do gh. Tente de novo; se continuar, confira a versão com `gh --version`.".into(),
         HostError::Failed(t) if t.trim().is_empty() => {
@@ -513,17 +514,17 @@ fn host_problem(e: &HostError) -> String {
         HostError::Failed(t) => format!("o gh devolveu um erro (Detalhe do gh: {t}). {RETRY}"),
     }
 }
-/// O comando que levou à leitura, e o projeto quando ele é conhecido.
+/// The command that led to the read, and the project when it is known.
 #[derive(Clone, Copy)]
 pub enum Asked<'a> {
-    /// `ibid github import`, antes de criar o projeto.
+    /// `ibid github import`, before the project is created.
     Import,
-    /// Acabou de ligar `typed` a este projeto (ou de criar o projeto por ele).
+    /// Just linked `typed` to this project (or created the project from it).
     Link {
         project: &'a str,
         typed: &'a RepoRef,
     },
-    /// `ibid github read`, com ou sem projeto.
+    /// `ibid github read`, with or without a project.
     Read(Option<&'a str>),
 }
 pub fn read_failed(repo: &RepoRef, e: &HostError, asked: Asked) -> String {
@@ -531,7 +532,7 @@ pub fn read_failed(repo: &RepoRef, e: &HostError, asked: Asked) -> String {
         (HostError::Unavailable, _) => format!("Não consegui ler {repo}. {NO_LOGIN}"),
         (HostError::NotFound, _) => {
             let next = match asked {
-                // Logo depois de digitar o nome, o suspeito é o nome.
+                // Right after typing the name, the suspect is the name.
                 Asked::Import => " Confira o nome.",
                 Asked::Link { typed, .. } if typed == repo => " Confira o nome.",
                 Asked::Link { .. } | Asked::Read(_) => {
@@ -650,7 +651,8 @@ mod tests {
         assert_eq!(quoted("api-de_notas.v2"), "api-de_notas.v2");
         assert_eq!(quoted("água viva"), "'água viva'");
         assert_eq!(quoted("migração"), "'migração'");
-        // Entre aspas simples o shell não expande nada; a aspa simples fecha, escapa e reabre.
+        // Inside single quotes the shell expands nothing; a single quote closes, escapes and
+        // reopens.
         assert_eq!(quoted("x `id` y"), "'x `id` y'");
         assert_eq!(quoted("custo $HOME"), "'custo $HOME'");
         assert_eq!(quoted("o \"site\""), "'o \"site\"'");

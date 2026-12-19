@@ -1,5 +1,5 @@
-//! Raiz de composição: onde o banco é encontrado e aberto, o relógio do sistema, o modelo que
-//! organiza e o `gh` que lê o GitHub (só lê).
+//! Composition root: where the database is found and opened, the system clock, the model that
+//! organizes and the `gh` that reads GitHub (read only).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -32,31 +32,32 @@ impl Clock for SystemClock {
 pub struct Deps {
     pub store: Arc<SqliteStore>,
     pub clock: SystemClock,
-    /// O arquivo de notas: os ajustes mostram o tamanho dele.
+    /// The notes file: the settings show its size.
     pub path: PathBuf,
 }
 
-/// Por que o banco não abriu. O texto para a pessoa fica em `i18n`.
+/// Why the database did not open. The text for the person lives in `i18n`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
-    /// Sem `IBID_DB` e sem pasta de dados.
+    /// No `IBID_DB` and no data folder.
     NoDataDir,
-    /// Gravado por uma versão mais nova do ibid.
+    /// Written by a newer version of ibid.
     Newer,
-    /// O arquivo existe e não é um banco do ibid; `detail` vazio quando não há linha técnica.
+    /// The file exists and is not an ibid database; `detail` is empty when there is no technical
+    /// line.
     NotADatabase { path: PathBuf, detail: String },
-    /// Qualquer outra falha ao abrir, ou a pasta do banco que não pôde ser criada.
+    /// Any other failure while opening, or the database folder could not be created.
     Other { path: PathBuf, detail: String },
 }
 
-/// Como lê uma variável de ambiente; os testes passam uma que não toca o ambiente real.
+/// How an environment variable is read; tests pass one that does not touch the real environment.
 pub type Env = dyn Fn(&str) -> Option<OsString>;
 
-/// Onde fica a pasta de dados do sistema: `dirs::data_dir` na janela, como na CLI, para as duas
-/// nunca escolherem bancos diferentes; os testes trocam por uma pasta temporária ou nenhuma.
+/// Where the system data folder is: `dirs::data_dir` in the window, as in the CLI, so the two never
+/// pick different databases; tests swap it for a temporary folder or none.
 pub type DataDir = fn() -> Option<PathBuf>;
 
-/// Como a CLI: `IBID_DB` quando não vazio, senão `<pasta de dados>/ibid/ibid.db`.
+/// As in the CLI: `IBID_DB` when not empty, else `<data folder>/ibid/ibid.db`.
 pub fn db_path(env: &Env, data_dir: DataDir) -> Result<PathBuf, OpenError> {
     if let Some(p) = env("IBID_DB").filter(|p| !p.is_empty()) {
         return Ok(p.into());
@@ -72,7 +73,7 @@ pub fn db_path(env: &Env, data_dir: DataDir) -> Result<PathBuf, OpenError> {
 pub fn open(path: &Path) -> Result<Deps, OpenError> {
     let store = SqliteStore::open(path).map_err(|e| match e {
         StoreError::NewerVersion { .. } => OpenError::Newer,
-        // O texto do enum do core não é uma linha técnica para mostrar: sem detalhe.
+        // The core enum's text is not a technical line worth showing: no detail.
         StoreError::NotADatabase => OpenError::NotADatabase {
             path: path.into(),
             detail: String::new(),
@@ -93,17 +94,18 @@ pub fn open(path: &Path) -> Result<Deps, OpenError> {
     })
 }
 
-/// O que o trabalhador usa no app: o banco aberto e o modelo das configurações `provider` e
-/// `model`, procurado no `PATH`, como na CLI.
+/// What the worker uses in the app: the open database and the model from the `provider` and `model`
+/// settings, looked up in `PATH`, as in the CLI.
 pub struct AppBackend {
     deps: Deps,
     vars: ModelVars,
 }
 
-/// O que do ambiente a escolha do modelo lê, copiado na thread da janela (o `Env` não sai dela).
+/// What the model choice reads from the environment, copied on the window thread (`Env` does not
+/// leave it).
 struct ModelVars {
     path: Option<OsString>,
-    /// `IBID_FAKE_RESPONSE` e `IBID_FAKE_ERROR`: só em build de depuração, como na CLI.
+    /// `IBID_FAKE_RESPONSE` and `IBID_FAKE_ERROR`: only in a debug build, as in the CLI.
     fake_response: Option<OsString>,
     fake_error: Option<OsString>,
 }
@@ -133,8 +135,8 @@ impl Backend for AppBackend {
     fn clock(&self) -> &SystemClock {
         &self.deps.clock
     }
-    /// Fora da thread da janela: procurar o programa roda `--version`. Lê a configuração de
-    /// novo a cada procura.
+    /// Off the window thread: looking for the program runs `--version`. Reads the configuration
+    /// again on every lookup.
     fn find_model(&self, cancel: &Cancel) -> Option<Model> {
         load_model(&*self.deps.store, &self.vars, cancel).map(|m| m.with_cancel(cancel.clone()))
     }
@@ -146,12 +148,12 @@ impl Backend for AppBackend {
         let kind = setting
             .and_then(|p| kind_named(&p))
             .map(|k| k.name().to_owned());
-        // O modelo de mentira (depuração) sempre é achado: o nome não aparece.
+        // The fake model (debug) is always found: the name does not show.
         let fake = vars.fake_error.is_some() || vars.fake_response.is_some();
         kind.or_else(|| fake.then(|| "fake".into()))
     }
-    /// O `gh` do `PATH` que a janela recebeu (não o do processo), procurado a cada leitura: instalar
-    /// com a janela aberta vale na próxima.
+    /// The `gh` from the `PATH` the window received (not the process's), looked up on every read:
+    /// installing it with the window open takes effect on the next one.
     fn find_host(&self, cancel: &Cancel) -> Option<GhHost> {
         let dirs: Vec<PathBuf> = std::env::split_paths(self.vars.path.as_ref()?).collect();
         GhHost::find_in(&dirs).map(|h| h.with_cancel(cancel.clone()))
@@ -176,7 +178,7 @@ impl Backend for AppBackend {
     }
 }
 
-/// A primeira linha não vazia do `--version`, sem espaços nas pontas.
+/// The first non-empty line of `--version`, without spaces at the ends.
 fn one_line(text: &str) -> Option<String> {
     text.lines()
         .map(str::trim)
@@ -184,9 +186,9 @@ fn one_line(text: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Como a CLI escolhe: o erro ou a resposta de mentira (depuração), senão o provedor configurado,
-/// se o programa dele está no `PATH`. Sem nada disso, nenhum.
-/// `cancel` corta também o `--version` da procura (a janela fechando).
+/// As the CLI chooses: the error or the fake response (debug), else the configured provider, if its
+/// program is in `PATH`. With none of these, none. `cancel` also cuts the lookup's `--version` (the
+/// window closing).
 fn load_model<S: Store>(store: &S, vars: &ModelVars, cancel: &Cancel) -> Option<Model> {
     if let Some(text) = &vars.fake_error {
         return Some(Model::Failing(text.to_string_lossy().into_owned()));
@@ -259,7 +261,7 @@ mod tests {
         );
     }
 
-    /// O modelo que o app escolheria com este ambiente e esta configuração `provider`.
+    /// The model the app would choose with this environment and this `provider` setting.
     fn model_with(env: &Env, provider: Option<&str>) -> Option<(String, String)> {
         use crate::worker::Backend;
         use ibid_core::ports::Structurer;
@@ -297,11 +299,7 @@ mod tests {
             model_with(&env, Some("claude")),
             Some(("claude".into(), DEFAULT_MODEL.into()))
         );
-        assert_eq!(
-            model_with(&env, None),
-            None,
-            "sem provedor configurado, nenhum"
-        );
+        assert_eq!(model_with(&env, None), None, "no provider configured, none");
     }
 
     #[test]
@@ -323,7 +321,7 @@ mod tests {
         let backend = AppBackend::new(deps, &env);
         assert!(
             backend.find_model(&Default::default()).is_none(),
-            "sem provedor configurado"
+            "no provider configured"
         );
         block_on(settings::save_provider(&*store, &SystemClock, "claude")).unwrap();
         use ibid_core::ports::Structurer;
@@ -332,7 +330,7 @@ mod tests {
                 .find_model(&Default::default())
                 .map(|m| m.identity()),
             Some(("claude".into(), DEFAULT_MODEL.into())),
-            "configurado com o app aberto, achado sem reabrir"
+            "configured with the app open, found without reopening"
         );
     }
 
@@ -379,7 +377,7 @@ mod tests {
             )
             .find_host(&Default::default())
             .is_none(),
-            "sem PATH, nenhum gh"
+            "no PATH, no gh"
         );
         let bin = tempfile::tempdir().unwrap();
         let log = bin.path().join("chamadas do gh.txt");
@@ -413,9 +411,7 @@ mod tests {
         ))
         .unwrap();
         let backend = AppBackend::new(deps, &env);
-        let gh = backend
-            .find_host(&Default::default())
-            .expect("o gh de mentira");
+        let gh = backend.find_host(&Default::default()).expect("the fake gh");
         let report = block_on(ibid_core::usecases::read_host(
             &*store,
             &gh,

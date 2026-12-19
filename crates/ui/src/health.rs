@@ -1,5 +1,5 @@
-//! Como estão quem organiza e a leitura do GitHub, e a faixa de aviso que isso pede. Puro: quem
-//! conta as falhas é o trabalhador; quem mostra é a janela.
+//! How the organizer and the GitHub read are doing, and the warning banner that calls for. Pure:
+//! the worker counts the failures; the window shows them.
 
 use std::collections::HashMap;
 
@@ -9,25 +9,25 @@ use ibid_core::ids::MessageId;
 use ibid_core::model::StructureFailure;
 use ibid_core::ports::HostError;
 
-/// Quem organiza as notas.
+/// Whoever organizes the notes.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ProviderHealth {
     #[default]
     Ready,
-    /// Nenhum provedor nas configurações (`ibid config provider …`).
+    /// No provider in the settings (`ibid config provider …`).
     NotConfigured,
-    /// Configurado, mas o programa dele não está no `PATH`. `provider`: o nome nas configurações.
+    /// Configured, but its program is not on the `PATH`. `provider`: the name in the settings.
     Missing { provider: String },
-    /// O programa respondeu que está sem login, desde `since`.
+    /// The program answered that it is logged out, since `since`.
     LoggedOut { since: DateTime<Utc> },
-    /// O programa não conseguiu falar com o modelo pela rede, desde `since`.
+    /// The program could not reach the model over the network, since `since`.
     Offline { since: DateTime<Utc> },
-    /// O modelo não respondeu, sem causa conhecida, desde `since`.
+    /// The model did not answer, with no known cause, since `since`.
     NoAnswer { since: DateTime<Utc> },
 }
 
 impl ProviderHealth {
-    /// Sem resposta do modelo agora: desde quando.
+    /// No answer from the model now: since when.
     pub fn down_since(&self) -> Option<DateTime<Utc>> {
         match self {
             Self::LoggedOut { since } | Self::Offline { since } | Self::NoAnswer { since } => {
@@ -38,50 +38,50 @@ impl ProviderHealth {
     }
 }
 
-/// A leitura de issues e PRs do GitHub.
+/// The read of GitHub issues and PRs.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum HostHealth {
-    /// Antes da primeira leitura desta sessão.
+    /// Before the first read of this session.
     #[default]
     NotYet,
-    /// Sem o programa `gh`: a linha de estado fica vazia.
+    /// Without the `gh` program: the status line stays empty.
     NoGh,
-    /// Nenhum repositório ligado a um projeto: a linha de estado fica vazia.
+    /// No repository linked to a project: the status line stays empty.
     NoRepos,
     Reading,
     Read {
         at: DateTime<Utc>,
     },
-    /// Algum repositório não deu: cada um com o motivo, na ordem da leitura. `of`: quantos foram
-    /// lidos, contando os que falharam; `last`: quando os que falharam foram lidos pela última
-    /// vez (o mais antigo; algum nunca: `None`).
+    /// Some repository failed: each with its reason, in read order. `of`: how many were read,
+    /// counting the ones that failed; `last`: when the ones that failed were last read (the oldest;
+    /// if any was never read: `None`).
     Failed {
         failed: Vec<(RepoRef, HostError)>,
         of: usize,
         last: Option<DateTime<Utc>>,
     },
-    /// Um erro do ibid (o banco, ou a própria leitura) a interrompeu.
+    /// An ibid error (the database, or the read itself) interrupted it.
     NotRead,
 }
 
-/// O que «Ligar repositórios» leu do projeto dele: entra no rodapé sem apagar o que é de outros
-/// projetos.
+/// What «Ligar repositórios» read of its project: goes into the footer without erasing what belongs
+/// to other projects.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProjectRead {
-    /// Lidos agora.
+    /// Read now.
     pub read: Vec<RepoRef>,
-    /// Desligados agora.
+    /// Unlinked now.
     pub dropped: Vec<RepoRef>,
     pub failed: Vec<(RepoRef, HostError)>,
-    /// Quantos repositórios estão ligados, a todos os projetos, depois de ligar.
+    /// How many repositories are linked, across all projects, after linking.
     pub of: usize,
-    /// A última leitura dos que falharam (o mais antigo; algum nunca: `None`).
+    /// The last read of the ones that failed (the oldest; if any was never read: `None`).
     pub last: Option<DateTime<Utc>>,
 }
 
 impl HostHealth {
-    /// O rodapé depois de ligar: os repositórios do projeto saem dele e entram como esta leitura
-    /// os viu; os outros ficam. `None`: fica como está.
+    /// The footer after linking: the project's repositories leave it and come in as this read saw
+    /// them; the others stay. `None`: stays as it is.
     pub fn with_project(&self, p: &ProjectRead, now: DateTime<Utc>) -> Option<HostHealth> {
         let failed_now = || HostHealth::Failed {
             failed: p.failed.clone(),
@@ -89,7 +89,7 @@ impl HostHealth {
             last: p.last,
         };
         match self {
-            // Uma leitura de todos em curso (ou sem `gh`, ou o ibid quebrou): ela decide.
+            // A read of all in progress (or without `gh`, or the ibid broke): it decides.
             HostHealth::Reading | HostHealth::NoGh | HostHealth::NotRead => None,
             _ if p.of == 0 => Some(HostHealth::NoRepos),
             HostHealth::Failed { failed, last, .. } => {
@@ -109,7 +109,7 @@ impl HostHealth {
                 let last = match (kept.is_empty(), p.failed.is_empty()) {
                     (false, true) => *last,
                     (true, _) => p.last,
-                    // Os dois: o mais antigo; um nunca lido deixa sem data.
+                    // Both: the oldest; one never read leaves it without a date.
                     (false, false) => last.zip(p.last).map(|(a, b)| a.min(b)),
                 };
                 kept.extend(p.failed.iter().cloned());
@@ -126,8 +126,8 @@ impl HostHealth {
     }
 }
 
-/// Tentar de novo pode dar outro resultado: não para o repositório que não existe ou mudou de
-/// nome (só ligando outro).
+/// Trying again may give another result: not for the repository that does not exist or changed its
+/// name (only by linking another).
 pub fn retry_helps(e: &HostError) -> bool {
     match e {
         HostError::NotFound | HostError::Renamed { .. } => false,
@@ -142,7 +142,7 @@ pub fn retry_helps(e: &HostError) -> bool {
     }
 }
 
-/// A faixa do topo: um problema do app inteiro.
+/// The top banner: a problem of the whole app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Banner {
     NotConfigured,
@@ -152,18 +152,19 @@ pub enum Banner {
     NoAnswer,
 }
 
-/// O modelo sem responder: a causa da falha mais recente e desde quando (a primeira seguida).
+/// The model not answering: the cause of the most recent failure and since when (the first of the
+/// run).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Down {
     pub why: StructureFailure,
     pub since: DateTime<Utc>,
 }
 
-/// Depois de uma falha de organizar em `at`: as de quem organiza continuam (ou começam) a queda.
-/// Demorar demais (`Timeout`) continua uma queda; sozinho não começa nenhuma, mas logo depois de
-/// outro (`timeout_before`, sem resposta entre os dois) começa a queda sem causa conhecida, desde
-/// o primeiro: é a rede caída sem o programa do modelo perceber. Qualquer outra falha é uma
-/// resposta, e acaba com ela.
+/// After an organizing failure at `at`: the organizer's failures continue (or start) the outage.
+/// Taking too long (`Timeout`) continues an outage; alone it starts none, but right after another
+/// one (`timeout_before`, with no answer between the two) it starts the outage with no known cause,
+/// since the first one: it is the network down without the model's program noticing. Any other
+/// failure is an answer, and ends it.
 pub fn after_failure(
     down: Option<Down>,
     why: StructureFailure,
@@ -185,7 +186,7 @@ pub fn after_failure(
     })
 }
 
-/// `configured`: o provedor nas configurações; `found`: o programa dele foi achado.
+/// `configured`: the provider in the settings; `found`: its program was found.
 pub fn provider_health(
     down: Option<Down>,
     configured: Option<&str>,
@@ -209,8 +210,8 @@ pub fn provider_health(
     }
 }
 
-/// Quanto esperar desde a última tentativa, sem resposta do modelo, para tentar de novo: 1, 2 e 5
-/// minutos, depois de 15 em 15. `probes`: quantas já houve nesta queda.
+/// How long to wait since the last attempt, with no answer from the model, to try again: 1, 2 and 5
+/// minutes, then every 15. `probes`: how many there have been in this outage.
 pub fn probe_gap(probes: u32) -> Duration {
     Duration::minutes(match probes {
         0 => 1,
@@ -220,39 +221,39 @@ pub fn probe_gap(probes: u32) -> Duration {
     })
 }
 
-/// Quantas vezes por sessão uma mensagem sem resposta do modelo é tentada de novo sozinha.
+/// How many times per session a message with no answer from the model is retried on its own.
 pub const MAX_RETRIES: u32 = 5;
 
-/// O que a thread de organizar faz a cada aviso, antes de organizar a fila.
+/// What the organizing thread does on each warning, before organizing the queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Plan {
-    /// Estas paradas voltam para a fila; depois a fila é organizada.
+    /// These stalled ones go back to the queue; then the queue is organized.
     Requeue(Vec<MessageId>),
-    /// Fora do ar, uma nota vai para ver se voltou: a mais antiga na fila (`None`) ou, sem
-    /// nenhuma esperando, esta parada, que volta para a fila.
+    /// While down, one note goes to see whether it is back: the oldest in the queue (`None`) or,
+    /// with none waiting, this stalled one, which goes back to the queue.
     Probe(Option<MessageId>),
-    /// Fora do ar e sem sondagem: ninguém é chamado.
+    /// Down and with no probe: no one is called.
     Stop,
 }
 
-/// O que a thread de organizar sabe a cada aviso.
+/// What the organizing thread knows on each warning.
 #[derive(Debug, Clone, Copy)]
 pub struct Poked<'a> {
-    /// Sem resposta do modelo agora (qualquer causa).
+    /// No answer from the model now (any cause).
     pub down: bool,
-    /// Há nota na fila.
+    /// There is a note in the queue.
     pub waiting: bool,
-    /// As paradas por falta de resposta do modelo, da mais antiga para a mais nova.
+    /// The ones stalled for lack of a model answer, from oldest to newest.
     pub stalled: &'a [MessageId],
-    /// O aviso pede para tentar as paradas (o de 60 s, ao abrir ou "Tentar agora").
+    /// The warning asks to try the stalled ones (the 60 s one, on opening or "Tentar agora").
     pub retry: bool,
-    /// Fora do ar, a sondagem está na hora ou a pessoa pediu.
+    /// Down, the probe is due or the person asked.
     pub probe: bool,
 }
 
-/// Fora do ar, só a sondagem chama o modelo, e uma nota que espera vai antes de uma parada (a
-/// parada pode ser a que demora, e a nova talvez responda). No ar, o pedido de tentar devolve as
-/// paradas à fila, cada uma até `MAX_RETRIES` vezes.
+/// While down, only the probe calls the model, and a waiting note goes before a stalled one (the
+/// stalled one may be the one that takes long, and the new one may answer). While up, the request
+/// to try returns the stalled ones to the queue, each up to `MAX_RETRIES` times.
 pub fn plan(p: &Poked, tries: &mut HashMap<MessageId, u32>) -> Plan {
     if p.down {
         return match (p.retry && p.probe, p.waiting, p.stalled.last()) {
@@ -268,7 +269,7 @@ pub fn plan(p: &Poked, tries: &mut HashMap<MessageId, u32>) -> Plan {
     Plan::Requeue(count_tries(p.stalled.iter().copied(), tries))
 }
 
-/// As que ainda têm tentativa, contando esta.
+/// The ones that still have an attempt, counting this one.
 fn count_tries(
     ids: impl Iterator<Item = MessageId>,
     tries: &mut HashMap<MessageId, u32>,
@@ -284,9 +285,9 @@ fn count_tries(
     .collect()
 }
 
-/// O modelo voltou: as paradas voltam para a fila. `stalled`: cada uma e se a falha mais recente
-/// foi demorar demais; essas guardam as tentativas, para que uma nota que sempre demora não
-/// recomece a queda a cada volta sem limite. As outras recomeçam a conta.
+/// The model is back: the stalled ones go back to the queue. `stalled`: each one and whether the
+/// most recent failure was taking too long; those keep their attempts, so a note that always takes
+/// long does not restart the outage on every return without limit. The others restart the count.
 pub fn recovered(
     stalled: &[(MessageId, bool)],
     tries: &mut HashMap<MessageId, u32>,
@@ -295,21 +296,21 @@ pub fn recovered(
     count_tries(stalled.iter().map(|(id, _)| *id), tries)
 }
 
-/// Seguir organizando a fila: fora do ar (qualquer causa), só a nota da sondagem vai.
+/// Keep organizing the queue: while down (any cause), only the probe's note goes.
 pub fn keep_draining(down: bool, probing: bool) -> bool {
     probing || !down
 }
 
-/// O banco falhou ao guardar o que o modelo respondeu para `id`: na segunda vez a nota sai da
-/// fila como erro do ibid, para o modelo não ser chamado de novo a cada aviso.
+/// The database failed to save what the model answered for `id`: the second time the note leaves
+/// the queue as an ibid error, so the model is not called again on every warning.
 pub fn give_up(errors: &mut HashMap<MessageId, u32>, id: MessageId) -> bool {
     let n = errors.entry(id).or_default();
     *n += 1;
     *n >= 2
 }
 
-/// No máximo uma faixa; os problemas de quem organiza vêm antes. Os do GitHub ficam na linha de
-/// estado da barra lateral, não numa faixa.
+/// At most one banner; the organizer's problems come first. GitHub's go in the sidebar status line,
+/// not in a banner.
 pub fn banner(p: &ProviderHealth) -> Option<Banner> {
     match p {
         ProviderHealth::Ready => None,
@@ -344,7 +345,8 @@ mod tests {
             of: 5,
             last: Some(old),
         };
-        // Ligou o nome novo e desligou o velho: a falha do outro projeto fica, a deste sai.
+        // Linked the new name and unlinked the old one: the other project's failure stays, this
+        // one's leaves.
         let read = ProjectRead {
             read: vec![r("cooperativa-sul/site-novo")],
             dropped: vec![r("cooperativa-sul/site")],
@@ -360,7 +362,7 @@ mod tests {
                 last: Some(old),
             })
         );
-        // Era a única falha: o rodapé volta a «lido».
+        // It was the only failure: the footer goes back to «lido».
         let only = HostHealth::Failed {
             failed: vec![gone.clone()],
             of: 4,
@@ -370,7 +372,8 @@ mod tests {
             only.with_project(&read, now),
             Some(HostHealth::Read { at: now })
         );
-        // Lido antes e esta leitura falhou num: a falha entra com o total de todos os projetos.
+        // Read before and this read failed on one: the failure comes in with the total of all
+        // projects.
         let fresh = HostHealth::Read { at: old };
         let bad = ProjectRead {
             read: vec![],
@@ -387,7 +390,7 @@ mod tests {
                 last: None,
             })
         );
-        // Lido e nada falhou: fica como estava; desligado o último: nenhum ligado.
+        // Read and nothing failed: stays as it was; the last one unlinked: none linked.
         assert_eq!(fresh.with_project(&read, now), None);
         let none = ProjectRead {
             of: 0,
@@ -483,7 +486,7 @@ mod tests {
 
     #[test]
     fn a_failure_that_is_an_answer_ends_the_outage() {
-        // Uma resposta ilegível foi uma resposta; o erro do ibid não é do modelo.
+        // An unreadable answer was an answer; the ibid's error is not the model's.
         for other in [
             StructureFailure::InvalidResponse,
             StructureFailure::Internal,
@@ -502,14 +505,14 @@ mod tests {
         let first = t("2026-12-18T17:20:00Z");
         let second = t("2026-12-18T17:22:00Z");
         let timeout = StructureFailure::Timeout;
-        assert_eq!(after_failure(None, timeout, first, None), None, "uma só");
+        assert_eq!(after_failure(None, timeout, first, None), None, "just one");
         let d = after_failure(None, timeout, second, Some(first));
         assert_eq!(
             provider_health(d, CLAUDE, true),
             ProviderHealth::NoAnswer { since: first },
-            "duas seguidas: desde a primeira"
+            "two in a row: since the first"
         );
-        // Fora do ar, demorar não é resposta: a queda continua, com a causa que tinha.
+        // While down, taking long is not an answer: the outage continues, with the cause it had.
         let offline = down(StructureFailure::ProviderOffline, "2026-12-18T17:10:00Z");
         assert_eq!(after_failure(offline, timeout, second, None), offline);
     }
@@ -518,15 +521,15 @@ mod tests {
         MessageId::new(t("2026-12-18T17:00:00Z") + Duration::seconds(n))
     }
 
-    /// Cada linha: fora do ar, nota esperando, paradas, pedido de tentar as paradas, sondagem
-    /// (devida ou pedida) e o que fazer.
+    /// Each row: down, note waiting, stalled, request to try the stalled, probe (due or asked) and
+    /// what to do.
     #[test]
     fn each_poke_decides_what_goes_to_the_model() {
         let (a, b) = (id(1), id(2));
         let none = HashMap::new();
         type Row<'a> = (bool, bool, &'a [MessageId], bool, bool, Plan);
         let rows: &[Row] = &[
-            // No ar: a fila segue; com o pedido, as paradas voltam.
+            // Up: the queue goes on; with the request, the stalled ones go back.
             (false, false, &[], false, false, Plan::Requeue(vec![])),
             (false, true, &[a, b], false, false, Plan::Requeue(vec![])),
             (
@@ -537,12 +540,12 @@ mod tests {
                 false,
                 Plan::Requeue(vec![a, b]),
             ),
-            // Fora do ar, sem sondagem: ninguém é chamado, nem a nota nova.
+            // Down, with no probe: no one is called, not even the new note.
             (true, true, &[a, b], false, false, Plan::Stop),
             (true, true, &[a, b], true, false, Plan::Stop),
-            // Sondagem: a que espera vai antes de qualquer parada.
+            // Probe: the waiting one goes before any stalled one.
             (true, true, &[a, b], true, true, Plan::Probe(None)),
-            // Sem nenhuma esperando, a parada mais nova volta para a fila.
+            // With none waiting, the newest stalled one goes back to the queue.
             (true, false, &[a, b], true, true, Plan::Probe(Some(b))),
             (true, false, &[], true, true, Plan::Stop),
         ];
@@ -585,7 +588,11 @@ mod tests {
         let (slow, offline) = (id(1), id(2));
         let mut tries = HashMap::from([(slow, MAX_RETRIES), (offline, MAX_RETRIES)]);
         let back = recovered(&[(slow, true), (offline, false)], &mut tries);
-        assert_eq!(back, [offline], "a que demorou já usou as tentativas");
+        assert_eq!(
+            back,
+            [offline],
+            "the one that took long already used its attempts"
+        );
         assert_eq!(tries[&slow], MAX_RETRIES);
         assert_eq!(tries[&offline], 1);
     }
@@ -594,10 +601,7 @@ mod tests {
     fn the_queue_drains_only_while_up_or_for_the_probe() {
         assert!(keep_draining(false, false));
         assert!(keep_draining(true, true));
-        assert!(
-            !keep_draining(true, false),
-            "fora do ar (qualquer causa), para"
-        );
+        assert!(!keep_draining(true, false), "down (any cause), stop");
     }
 
     #[test]
@@ -606,11 +610,11 @@ mod tests {
         let mut errors = HashMap::new();
         assert!(
             !give_up(&mut errors, a),
-            "a primeira: tenta no próximo aviso"
+            "the first one: tries on the next warning"
         );
         assert!(
             give_up(&mut errors, a),
-            "a segunda: erro do ibid, segue a fila"
+            "the second one: ibid error, the queue goes on"
         );
     }
 

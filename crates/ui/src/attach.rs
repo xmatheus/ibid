@@ -1,6 +1,6 @@
-//! Imagens no campo de escrever: coladas, soltas na janela ou escolhidas em "Anexar". O core diz
-//! se o arquivo é imagem; ler o arquivo e fazer a miniatura acontece fora da thread da janela,
-//! uma tarefa por arquivo, e o resultado entra no campo na ordem em que a pessoa pediu.
+//! Images in the compose field: pasted, dropped on the window or picked with "Anexar". The core
+//! says whether the file is an image; reading the file and making the thumbnail happen off the
+//! window thread, one task per file, and the result enters the field in the order the person asked.
 
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -14,25 +14,25 @@ use rune::{AppHandle, ClipboardContent, FileDialogOptions, Pixels, Tx};
 use crate::i18n::T;
 use crate::state::{Chat, State};
 
-/// Quantas imagens se anexam a uma nota. Com 20 MB cada, o campo segura no máximo 200 MB.
-/// A regra vale ao anexar: as de uma nota que não foi guardada sempre voltam ao campo, mesmo
-/// passando de 10 (não perder a nota vale mais).
+/// How many images can be attached to one note. At 20 MB each, the field holds 200 MB at most. The
+/// rule applies when attaching: the images of a note that was not saved always come back to the
+/// field, even beyond 10 (not losing the note matters more).
 pub const MAX_IMAGES: usize = 10;
-/// A miniatura cabe em 256×256: cobre os 96×64 do quadro com folga para a escala 2.
+/// The thumbnail fits in 256×256: it covers the board's 96×64 with room for scale 2.
 const THUMB_PX: u32 = 256;
 
-/// Uma imagem pronta para ir com a nota.
+/// An image ready to go with the note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pending {
     pub mime: &'static str,
-    /// Os bytes do arquivo, uma vez só: o campo, o pedido e a nota que volta dividem os mesmos.
+    /// The file's bytes, once only: the field, the request and the note that comes back share them.
     pub bytes: Arc<Vec<u8>>,
-    /// O nome do arquivo; `None` para a imagem colada.
+    /// The file name; `None` for the pasted image.
     pub name: Option<String>,
 }
 
-/// Uma imagem no campo, com a miniatura (`None`: não deu para desenhar, fica o ícone). `id` é a
-/// ordem em que a pessoa pediu: o campo fica ordenado por ele.
+/// An image in the field, with its thumbnail (`None`: it could not be drawn, the icon stays). `id`
+/// is the order the person asked for: the field is sorted by it.
 #[derive(Clone)]
 pub struct Attached {
     pub id: u64,
@@ -40,33 +40,33 @@ pub struct Attached {
     pub thumb: Option<Pixels>,
 }
 
-/// Por que um arquivo não foi anexado. O texto fica em `i18n`.
+/// Why a file was not attached. The text lives in `i18n`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
     Image(ImageError),
-    /// A nota já tem `MAX_IMAGES`.
+    /// The note already has `MAX_IMAGES`.
     TooMany,
-    /// O arquivo não pôde ser lido.
+    /// The file could not be read.
     Unreadable,
-    /// O seletor de arquivos não abriu.
+    /// The file picker did not open.
     NoDialog,
 }
 
-/// O que não entrou da última vez que se colou, soltou ou escolheu, no lugar da dica, como "Não
-/// anexado" do board 07: o primeiro recusado e quantos foram.
+/// What was left out the last time something was pasted, dropped or picked, shown in place of the
+/// hint, like "Não anexado" in board 07: the first one refused and how many there were.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
-    /// `None`: a imagem colada, ou nenhum arquivo (o seletor não abriu).
+    /// `None`: the pasted image, or no file (the picker did not open).
     pub name: Option<String>,
     pub why: Why,
     pub count: usize,
-    /// De qual vez (`Chat::batch`) veio.
+    /// Which round (`Chat::batch`) it came from.
     pub batch: u64,
-    /// Nessa vez houve motivos diferentes: a frase diz só quantos.
+    /// In that round there were different reasons: the sentence says only how many.
     pub mixed: bool,
 }
 
-/// O que se pediu para anexar: bytes colados ou um arquivo a ler.
+/// What was asked to attach: pasted bytes or a file to read.
 enum Source {
     Pasted(Vec<u8>),
     File(PathBuf),
@@ -74,7 +74,8 @@ enum Source {
 
 type Got = Result<(Pending, Option<Pixels>), (Option<String>, Why)>;
 
-/// Colar no campo: uma imagem ou arquivos copiados viram anexos, e nada vai para o texto.
+/// Pasting into the field: an image or copied files become attachments, and nothing goes to the
+/// text.
 pub(crate) fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
     let mut sources: Vec<Source> = Vec::new();
     if let Some(image) = content.image() {
@@ -88,7 +89,7 @@ pub(crate) fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bo
     took
 }
 
-/// Arquivos soltos na janela.
+/// Files dropped on the window.
 pub(crate) fn dropped(s: &mut State, paths: &[PathBuf], _: &mut Tx) {
     if let (true, c) = (s.screen.live(), &mut s.chat) {
         c.composer.dropping = false;
@@ -96,15 +97,15 @@ pub(crate) fn dropped(s: &mut State, paths: &[PathBuf], _: &mut Tx) {
     load(s, paths.iter().cloned().map(Source::File).collect());
 }
 
-/// Um arquivo arrastado sobre a janela: o campo vira o lugar de soltar.
+/// A file dragged over the window: the field becomes the drop target.
 pub(crate) fn hover(s: &mut State, over: bool, _: &mut Tx) {
     if let (true, c) = (s.screen.live(), &mut s.chat) {
         c.composer.dropping = over;
     }
 }
 
-/// "Anexar": o seletor de arquivos do sistema, só com imagens à mostra. Com ele aberto, outro
-/// clique não faz nada.
+/// "Anexar": the system file picker, showing only images. While it is open, another click does
+/// nothing.
 pub(crate) fn choose(s: &mut State, tx: &mut Tx) {
     let tr = T(s.lang);
     let (true, c) = (s.screen.live(), &mut s.chat) else {
@@ -136,21 +137,21 @@ pub(crate) fn choose(s: &mut State, tx: &mut Tx) {
     });
 }
 
-/// Tira uma imagem do campo.
+/// Takes an image out of the field.
 pub(crate) fn remove(c: &mut Chat, id: u64) {
     c.composer.attached.retain(|a| a.id != id);
     c.composer.refused = None;
 }
 
-/// Põe a imagem no lugar da ordem dela (`id`): as que voltam de uma nota não guardada ficam antes
-/// das anexadas depois.
+/// Puts the image at the place of its order (`id`): the ones that come back from an unsaved note go
+/// before the ones attached later.
 pub(crate) fn insert(c: &mut Chat, a: Attached) {
     let at = c.composer.attached.partition_point(|b| b.id < a.id);
     c.composer.attached.insert(at, a);
 }
 
-/// Cada arquivo é lido e conferido na sua tarefa: um que trava não segura os outros. Enquanto
-/// houver leitura, Enviar espera (`reading`).
+/// Each file is read and checked in its own task: one that hangs does not hold up the others. While
+/// any read is running, Enviar waits (`reading`).
 fn load(s: &mut State, sources: Vec<Source>) {
     let Some(handle) = s.handle.clone() else {
         return;
@@ -168,11 +169,11 @@ fn load(s: &mut State, sources: Vec<Source>) {
             batch: c.composer.batch,
             got: None,
         };
-        // Conta antes: a `Landing` desconta ao sair de cena, também se a tarefa nem começar.
+        // Count first: `Landing` takes it off when it leaves scope, even if the task never starts.
         c.composer.reading += 1;
         c.composer.reading_since.get_or_insert(c.shell.clock);
-        // shortcut: sem thread livre no sistema, esse arquivo não entra e nada é dito; um aviso
-        // "Não anexado" pediria mais um motivo.
+        // shortcut: with no free system thread, this file is not added and nothing is said; a "Não
+        // anexado" notice would need one more reason.
         let _ = rune::task::spawn("ibid-anexar", move || {
             let mut landing = landing;
             landing.got = Some(open(source));
@@ -180,8 +181,8 @@ fn load(s: &mut State, sources: Vec<Source>) {
     }
 }
 
-/// O resultado de uma leitura, entregue à janela ao sair de cena: também se a leitura entrou em
-/// pânico, a conta de `reading` desce.
+/// The result of a read, handed to the window when it leaves scope: even if the read panicked, the
+/// `reading` count goes down.
 struct Landing {
     handle: AppHandle<State>,
     id: u64,
@@ -202,7 +203,7 @@ impl Drop for Landing {
                         done_reading(c, id);
                     }
                 }
-                // «Não anexado» interrompe o leitor de tela, como no campo.
+                // «Não anexado» interrupts the screen reader, as in the field.
                 if let Some((text, how)) = before.news(c, None, &tr) {
                     tx.announce(text, how);
                 }
@@ -211,7 +212,8 @@ impl Drop for Landing {
     }
 }
 
-/// Uma leitura acabou (sem resultado: quebrou ou nem começou). A cancelada já saiu da conta.
+/// A read finished (without a result: it broke or never started). A cancelled one already left the
+/// count.
 fn done_reading(c: &mut Chat, id: u64) -> bool {
     if id <= c.composer.dropped_reads {
         return false;
@@ -223,24 +225,24 @@ fn done_reading(c: &mut Chat, id: u64) -> bool {
     true
 }
 
-/// O resultado de uma leitura chega à janela; o de uma cancelada não entra.
+/// A read's result reaches the window; that of a cancelled one is not added.
 pub(crate) fn land(c: &mut Chat, id: u64, batch: u64, got: Got) {
     if done_reading(c, id) {
         landed(c, id, batch, got);
     }
 }
 
-/// "Cancelar leitura": as leituras em curso saem da conta e, se chegarem, não entram.
+/// "Cancelar leitura": the reads in progress leave the count and, if they arrive, are not added.
 pub(crate) fn cancel_reading(c: &mut Chat) {
     c.composer.reading = 0;
     c.composer.reading_since = None;
     c.composer.dropped_reads = c.composer.next_attached;
 }
 
-/// Depois de tanto tempo lendo, a dica oferece cancelar.
+/// After this long reading, the hint offers to cancel.
 pub const CANCEL_AFTER: f64 = 20.0;
 
-/// Lê (se é arquivo), confere pelo core e faz a miniatura.
+/// Reads (if it is a file), checks with the core and makes the thumbnail.
 fn open(source: Source) -> Got {
     let (name, bytes) = match source {
         Source::Pasted(bytes) => (None, bytes),
@@ -248,11 +250,11 @@ fn open(source: Source) -> Got {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
             let read = || -> Result<Vec<u8>, Why> {
                 let meta = std::fs::metadata(&path).map_err(|_| Why::Unreadable)?;
-                // Pasta, cano, dispositivo: só arquivo comum, que não trava a leitura.
+                // Folder, pipe, device: only a regular file, which does not hang the read.
                 if !meta.is_file() {
                     return Err(Why::Image(ImageError::NotAnImage));
                 }
-                // Um arquivo grande demais nem é lido.
+                // A file that is too big is not even read.
                 if meta.len() > MAX_IMAGE as u64 {
                     return Err(Why::Image(ImageError::TooBig));
                 }
@@ -274,7 +276,7 @@ fn open(source: Source) -> Got {
     Ok((image, thumb))
 }
 
-/// Lê no máximo um byte além do limite: um arquivo que cresce enquanto é lido não passa dele.
+/// Reads at most one byte past the limit: a file that grows while being read does not exceed it.
 fn read_capped(r: impl Read) -> Result<Vec<u8>, Why> {
     let mut bytes = Vec::new();
     r.take(MAX_IMAGE as u64 + 1)
@@ -286,7 +288,7 @@ fn read_capped(r: impl Read) -> Result<Vec<u8>, Why> {
     Ok(bytes)
 }
 
-/// A miniatura, reduzida; `None` se o Rune não consegue desenhar a imagem (ou quebra tentando).
+/// The thumbnail, scaled down; `None` if Rune cannot draw the image (or breaks trying).
 pub(crate) fn thumb(bytes: &[u8]) -> Option<Pixels> {
     let made = catch_unwind(AssertUnwindSafe(|| {
         raster_rgba_contain(bytes, THUMB_PX, THUMB_PX, ImageLimits::default())
@@ -295,8 +297,8 @@ pub(crate) fn thumb(bytes: &[u8]) -> Option<Pixels> {
     Some(Pixels::from_rgba(w, h, rgba))
 }
 
-/// Uma leitura chegou: entra no lugar da ordem dela. Passando de `MAX_IMAGES`, sai a última
-/// pedida, seja qual for a leitura que terminou antes: a recusa não depende de quem chega primeiro.
+/// A read arrived: it enters at the place of its order. Past `MAX_IMAGES`, the last one asked for
+/// leaves, whichever read finished earlier: the refusal does not depend on who arrives first.
 fn landed(c: &mut Chat, id: u64, batch: u64, got: Got) {
     match got {
         Ok((image, thumb)) => {
@@ -310,7 +312,7 @@ fn landed(c: &mut Chat, id: u64, batch: u64, got: Got) {
     }
 }
 
-/// Da mesma vez, a primeira recusa dá o nome e o motivo, e as outras só contam.
+/// In the same round, the first refusal gives the name and the reason, and the others only count.
 fn refuse(c: &mut Chat, batch: u64, name: Option<String>, why: Why) {
     match &mut c.composer.refused {
         Some(r) if r.batch == batch => {
@@ -329,7 +331,7 @@ fn refuse(c: &mut Chat, batch: u64, name: Option<String>, why: Why) {
     }
 }
 
-/// Os bytes das imagens do campo.
+/// The bytes of the field's images.
 pub(crate) fn total_bytes(attached: &[Attached]) -> usize {
     attached.iter().map(|a| a.image.bytes.len()).sum()
 }
@@ -373,7 +375,7 @@ mod tests {
         );
         assert!(
             !c.composer.refused.as_ref().unwrap().mixed,
-            "o mesmo motivo"
+            "the same reason"
         );
         refuse(
             &mut c,
@@ -385,8 +387,8 @@ mod tests {
         assert!(r.mixed && r.count == 3);
     }
 
-    /// Uma leitura que trava: depois de 20 s a dica oferece cancelar; cancelada, Enviar volta a
-    /// valer e o resultado que chegar depois não entra.
+    /// A read that hangs: after 20 s the hint offers to cancel; once cancelled, Enviar works again
+    /// and the result that arrives afterwards is not added.
     #[test]
     fn a_read_that_hangs_can_be_cancelled_after_twenty_seconds() {
         let chat = Chat {
@@ -401,12 +403,15 @@ mod tests {
         };
         let mut rt = chat_rt(chat);
         frames(&mut rt);
-        assert!(rt.find("cancel-read").is_none(), "antes de 20 s, só a dica");
+        assert!(
+            rt.find("cancel-read").is_none(),
+            "before 20 s, only the hint"
+        );
         rt.frame(21.0);
         frames(&mut rt);
         assert_eq!(text_of(&rt, "cancel-read"), "Cancelar leitura");
         crate::testing::click(&mut rt, "cancel-read");
-        assert_eq!(chat_of(&rt).composer.reading, 0, "Enviar volta a valer");
+        assert_eq!(chat_of(&rt).composer.reading, 0, "Enviar works again");
         rt.update(|s, _| {
             if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
                 let png = print_png(8, 8);
@@ -421,7 +426,7 @@ mod tests {
         assert_eq!(chat_of(&rt).composer.reading, 0);
         assert!(
             chat_of(&rt).composer.attached.is_empty(),
-            "a cancelada não entra"
+            "the cancelled one is not added"
         );
     }
 
@@ -430,7 +435,7 @@ mod tests {
         rt.frame(0.016);
     }
 
-    /// Cola uma imagem de 2×2; o quadro de colar fica vivo enquanto o teste o segurar.
+    /// Pastes a 2×2 image; the paste frame stays alive as long as the test holds it.
     fn paste_image(rt: &mut Runtime<State>) -> clipboard::MemoryClipboard {
         let board = clipboard::memory();
         rt.use_clipboard(&board);
@@ -444,7 +449,7 @@ mod tests {
         board
     }
 
-    /// Arquivos numa pasta temporária, com estes nomes e bytes.
+    /// Files in a temporary folder, with these names and bytes.
     fn files(dir: &tempfile::TempDir, list: &[(&str, &[u8])]) -> Vec<PathBuf> {
         list.iter()
             .map(|(name, bytes)| {
@@ -466,24 +471,24 @@ mod tests {
     fn pasting_an_image_adds_one_thumbnail_and_the_hint_and_no_text() {
         let mut rt = chat_rt(Chat::default());
         let _board = paste_image(&mut rt);
-        settle(&mut rt, "a imagem no campo", |rt| attached(rt) == 1);
+        settle(&mut rt, "the image in the field", |rt| attached(rt) == 1);
         assert_eq!(
             chat_of(&rt).composer.field.text,
             "",
-            "colar a imagem não escreve"
+            "pasting the image writes nothing"
         );
         assert!(rt.find("thumb-1").is_some());
         assert!(
             chat_of(&rt).composer.attached[0].thumb.is_some(),
-            "a miniatura feita"
+            "the thumbnail was made"
         );
         assert_eq!(chat_of(&rt).composer.attached[0].image.mime, "image/png");
         assert_eq!(text_of(&rt, "attach-hint"), "1 imagem · 1 KB");
         assert!(
             rt.find("composer-hint").is_none(),
-            "no lugar da dica de teclas"
+            "in place of the key hint"
         );
-        assert!(!el(&rt, "send").disabled, "só a imagem já pode ir");
+        assert!(!el(&rt, "send").disabled, "the image alone can already go");
     }
 
     #[test]
@@ -499,14 +504,14 @@ mod tests {
         );
         let mut rt = chat_rt(Chat::default());
         rt.drop_files(paths, MIDDLE);
-        settle(&mut rt, "o que foi solto", |rt| {
+        settle(&mut rt, "what was dropped", |rt| {
             attached(rt) == 1 && chat_of(rt).composer.refused.is_some()
         });
         let a = &chat_of(&rt).composer.attached[0];
         assert_eq!(a.image.name.as_deref(), Some("print do erro às 14h.png"));
         assert_eq!(a.image.bytes.as_slice(), png.as_slice());
         let (w, h) = a.thumb.as_ref().expect("miniatura").size();
-        assert!(w <= 256 && h <= 256 && w > h, "reduzida: {w}×{h}");
+        assert!(w <= 256 && h <= 256 && w > h, "scaled down: {w}×{h}");
         assert!(rt.find("thumb-1").is_some());
         assert_eq!(text_of(&rt, "attach-error-tag"), "Não anexado");
         assert_eq!(
@@ -518,7 +523,7 @@ mod tests {
                 "Não anexado: relatório-trimestral.pdf: só imagens por enquanto".to_owned(),
                 rune::LiveRegion::Assertive
             )),
-            "o leitor de tela ouve"
+            "the screen reader hears it"
         );
     }
 
@@ -537,7 +542,7 @@ mod tests {
         frames(&mut rt);
         assert!(
             rt.find("drop-here").is_none(),
-            "fora da janela, volta o campo"
+            "outside the window, the field comes back"
         );
         assert!(!chat_of(&rt).composer.dropping);
     }
@@ -546,12 +551,15 @@ mod tests {
     fn the_remove_button_takes_the_image_out() {
         let mut rt = chat_rt(Chat::default());
         let _board = paste_image(&mut rt);
-        settle(&mut rt, "a imagem no campo", |rt| attached(rt) == 1);
+        settle(&mut rt, "the image in the field", |rt| attached(rt) == 1);
         rt.click("thumb-x-1");
         frames(&mut rt);
         assert_eq!(attached(&rt), 0);
         assert!(rt.find("thumb-1").is_none());
-        assert!(rt.find("composer-hint").is_some(), "a dica de teclas volta");
+        assert!(
+            rt.find("composer-hint").is_some(),
+            "the key hint comes back"
+        );
         assert!(el(&rt, "send").disabled);
     }
 
@@ -565,7 +573,7 @@ mod tests {
             .unwrap();
         let mut rt = chat_rt(Chat::default());
         rt.drop_files(vec![big], MIDDLE);
-        settle(&mut rt, "a recusa", |rt| {
+        settle(&mut rt, "the refusal", |rt| {
             chat_of(rt).composer.refused.is_some()
         });
         assert_eq!(
@@ -580,7 +588,7 @@ mod tests {
             .collect();
         let list: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &png[..])).collect();
         rt.drop_files(files(&dir, &list), MIDDLE);
-        settle(&mut rt, "as onze lidas", |rt| {
+        settle(&mut rt, "the eleven read", |rt| {
             chat_of(rt).composer.reading == 0 && attached(rt) == MAX_IMAGES
         });
         assert_eq!(
@@ -599,10 +607,12 @@ mod tests {
         frames(&mut rt);
         assert!(
             rt.file_dialog_multiple(),
-            "o seletor aberto, várias de uma vez"
+            "the picker is open, several at once"
         );
         rt.resolve_file_dialog_files(Some(paths)).unwrap();
-        settle(&mut rt, "a escolhida no campo", |rt| attached(rt) == 1);
+        settle(&mut rt, "the picked one in the field", |rt| {
+            attached(rt) == 1
+        });
     }
 
     fn typ(rt: &mut Runtime<State>, s: &str) {
@@ -633,32 +643,32 @@ mod tests {
         let store = notes.shared();
         let (mut rt, _replies) = window(&notes);
         typ(&mut rt, "migração do banco");
-        // Solta e aperta Enter no mesmo quadro: a leitura ainda não terminou.
+        // Drops and presses Enter in the same frame: the read has not finished yet.
         rt.drop_files(paths, MIDDLE);
         enter(&mut rt);
         rt.frame(0.016);
         assert_eq!(
             chat_of(&rt).composer.field.text,
             "migração do banco",
-            "nada saiu do campo"
+            "nothing left the field"
         );
-        assert!(chat_of(&rt).composer.sending.is_empty(), "nada enviado");
+        assert!(chat_of(&rt).composer.sending.is_empty(), "nothing sent");
         assert_eq!(text_of(&rt, "attach-hint"), "Lendo 1 imagem");
-        assert!(el(&rt, "send").disabled, "Enviar espera a leitura");
-        settle(&mut rt, "a imagem lida", |rt| attached(rt) == 1);
+        assert!(el(&rt, "send").disabled, "Enviar waits for the read");
+        settle(&mut rt, "the image read", |rt| attached(rt) == 1);
         assert!(
             pollster::block_on(store.messages_before(None, 10))
                 .unwrap()
                 .is_empty(),
-            "nada guardado antes da leitura"
+            "nothing saved before the read"
         );
         enter(&mut rt);
-        settle(&mut rt, "a nota guardada", |rt| {
+        settle(&mut rt, "the note saved", |rt| {
             chat_of(rt).stream.cards.len() == 1
         });
         let card = &chat_of(&rt).stream.cards[0];
         assert_eq!(card.message.text, "migração do banco");
-        assert_eq!(card.message.attachments.len(), 1, "com a imagem");
+        assert_eq!(card.message.attachments.len(), 1, "with the image");
     }
 
     #[test]
@@ -673,7 +683,7 @@ mod tests {
         assert!(made.success(), "mkfifo");
         let mut rt = chat_rt(Chat::default());
         rt.drop_files(vec![fifo, png[0].clone()], MIDDLE);
-        settle(&mut rt, "o PNG, sem esperar o cano", |rt| {
+        settle(&mut rt, "the PNG, without waiting for the pipe", |rt| {
             attached(rt) == 1 && chat_of(rt).composer.refused.is_some()
         });
         assert_eq!(
@@ -686,7 +696,7 @@ mod tests {
     #[test]
     fn reading_stops_one_byte_past_the_limit() {
         use std::io::Read;
-        // Um leitor sem fim (como um arquivo que cresce): para logo depois dos 20 MB.
+        // An endless reader (like a file that grows): stops right after 20 MB.
         let mut endless = std::io::repeat(7);
         assert_eq!(
             super::read_capped(Read::by_ref(&mut endless)),
@@ -710,7 +720,7 @@ mod tests {
         );
         let mut rt = chat_rt(Chat::default());
         rt.drop_files(paths, MIDDLE);
-        settle(&mut rt, "as quatro lidas", |rt| {
+        settle(&mut rt, "the four read", |rt| {
             chat_of(rt).composer.reading == 0 && attached(rt) == 1
         });
         assert_eq!(
@@ -728,17 +738,14 @@ mod tests {
         frames(&mut rt);
         rt.resolve_file_dialog_files(None).unwrap();
         frames(&mut rt);
-        assert_eq!(chat_of(&rt).composer.refused, None, "nenhum erro falso");
+        assert_eq!(chat_of(&rt).composer.refused, None, "no false error");
         assert!(!chat_of(&rt).composer.choosing);
         rt.click("attach");
         frames(&mut rt);
-        assert!(
-            rt.file_dialog_multiple(),
-            "abre de novo depois de responder"
-        );
+        assert!(rt.file_dialog_multiple(), "opens again after answering");
     }
 
-    /// O chat das notas com um trabalhador e o modelo de mentira (que não lê imagens).
+    /// The notes chat with a worker and the fake model (which does not read images).
     fn window(
         notes: &Notes,
     ) -> (
@@ -765,14 +772,14 @@ mod tests {
         let store = notes.shared();
         let (mut rt, _replies) = window(&notes);
         let board = paste_image(&mut rt);
-        settle(&mut rt, "a imagem no campo", |rt| attached(rt) == 1);
+        settle(&mut rt, "the image in the field", |rt| attached(rt) == 1);
         rt.key(KeyEvent {
             key: Key::Enter,
             mods: Mods::default(),
         });
         frames(&mut rt);
-        assert_eq!(attached(&rt), 0, "o campo limpa na hora");
-        settle(&mut rt, "a nota guardada", |rt| {
+        assert_eq!(attached(&rt), 0, "the field clears at once");
+        settle(&mut rt, "the note saved", |rt| {
             chat_of(rt).stream.cards.len() == 1
         });
         let card = chat_of(&rt).stream.cards[0].clone();
@@ -782,7 +789,7 @@ mod tests {
         let sha = card.message.attachments[0].sha256.clone();
         let stored = pollster::block_on(store.attachment(&sha)).unwrap();
         let pasted = board.content().unwrap().image().unwrap().png().to_vec();
-        assert_eq!(stored, pasted, "os bytes colados, guardados");
+        assert_eq!(stored, pasted, "the pasted bytes, saved");
         assert!(rt.find(&format!("{}-0", key("msg-thumb", id))).is_some());
         settle(&mut rt, "a miniatura da mensagem", |rt| {
             chat_of(rt)
@@ -814,19 +821,16 @@ mod tests {
             vec![png(), png()],
             Some(Ok(crate::sample::reply(&[], &[], None))),
         );
-        // Por último: a sample organiza a mais antiga que espera.
+        // Last: the sample organizes the oldest one that is waiting.
         let waiting = notes.note_with("print da fila", vec![png()], None);
         let mut chat = notes.chat();
         chat.stream.images_not_read.extend([waiting, failed, two]);
         let rt = chat_rt(chat);
         assert!(
             rt.find(&key("not-read", waiting)).is_none(),
-            "ainda esperando"
+            "still waiting"
         );
-        assert!(
-            rt.find(&key("not-read", failed)).is_none(),
-            "não organizada"
-        );
+        assert!(rt.find(&key("not-read", failed)).is_none(), "not organized");
         assert_eq!(
             text_of(&rt, &key("not-read", two)),
             "As imagens ficaram guardadas; o modelo não as leu."
@@ -843,7 +847,7 @@ mod tests {
         );
         let (mut rt, _replies) = window(&notes);
         let thumb = format!("{}-0", key("msg-thumb", id));
-        assert!(rt.find(&thumb).is_some(), "o lugar da miniatura");
+        assert!(rt.find(&thumb).is_some(), "the thumbnail's place");
         settle(&mut rt, "a miniatura lida do banco", |rt| {
             chat_of(rt).stream.thumbs.values().any(Option::is_some)
         });

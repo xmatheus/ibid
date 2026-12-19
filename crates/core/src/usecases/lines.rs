@@ -1,5 +1,5 @@
-//! As linhas de itens como o cartão as monta, para quaisquer itens: uma regra só para o chat,
-//! a página do projeto, o painel do item e a busca.
+//! Item lines as the card builds them, for any items: one rule for the chat, the project page, the
+//! item panel and the search.
 
 use crate::card::{CardLine, CardParts, card_lines};
 use crate::ids::ClaimId;
@@ -7,7 +7,7 @@ use crate::model::{Claim, EntityKind, Retraction};
 use crate::ports::{Store, StoreError};
 use std::collections::HashSet;
 
-/// As linhas que `card_of` monta, para os itens dados, na mesma ordem.
+/// The lines `card_of` builds, for the given items, in the same order.
 pub async fn item_lines<S: Store>(
     store: &S,
     claims: &[Claim],
@@ -18,7 +18,7 @@ pub async fn item_lines<S: Store>(
     ))
 }
 
-/// O que `card_lines` precisa para julgar os itens dados (sem as perguntas).
+/// What `card_lines` needs to judge the given items (without the questions).
 pub(super) async fn parts_of<S: Store>(
     store: &S,
     claims: Vec<Claim>,
@@ -35,7 +35,7 @@ pub(super) async fn parts_of<S: Store>(
             entities.extend(store.entity(*id).await?);
         }
     }
-    // O nome de um projeto fundido leva ao que sobrou (como em `move_claim`).
+    // The name of a merged project leads to what remains (as in `move_claim`).
     let mut survivors = Vec::new();
     for e in entities.iter().filter(|e| e.kind == EntityKind::Project) {
         if let Some(alive) = store.entity_by_name(EntityKind::Project, &e.name).await?
@@ -51,7 +51,8 @@ pub(super) async fn parts_of<S: Store>(
             targets.extend(store.claim(r.to).await?);
         }
     }
-    // Quem substitui ou conclui vem de outras mensagens: `standing` ignora relação de origem desconhecida.
+    // Whoever supersedes or completes comes from other messages: `standing` ignores a relation of
+    // unknown origin.
     let mut sources: Vec<Claim> = Vec::new();
     let mut loaded = HashSet::new();
     for r in relations.iter().filter(|r| !ids.contains(&r.from)) {

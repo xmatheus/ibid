@@ -1,5 +1,5 @@
-//! A visão de um projeto: os itens vigentes agrupados por tipo, as issues e PRs abertos dos
-//! repositórios ligados e o aviso "possivelmente vencido".
+//! The view of a project: the current items grouped by kind, the open issues and PRs of the linked
+//! repositories and the "possivelmente vencido" warning.
 
 use crate::host::{HostItem, HostState, ItemRef, item_ref_of, stale};
 use crate::ids::{ClaimId, EntityId, MessageId};
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostItemView {
     pub item: HostItem,
-    /// Itens vigentes que o citam.
+    /// Current items that mention it.
     pub citing: Vec<Claim>,
 }
 
@@ -23,14 +23,14 @@ pub struct ProjectView {
     pub open_questions: Vec<Claim>,
     pub facts: Vec<Claim>,
     pub ideas: Vec<Claim>,
-    /// Issues e PRs abertos dos repositórios ligados, do atualizado por último para o primeiro.
+    /// Open issues and PRs of the linked repositories, from the last updated to the first.
     pub host_items: Vec<HostItemView>,
-    /// Itens vigentes do projeto com aviso: (id do item, issue ou PR que fechou depois dele).
+    /// Current items of the project with a warning: (item id, issue or PR that closed after it).
     pub stale: Vec<(ClaimId, HostItem)>,
 }
 
-/// Agrupa itens vigentes. Tarefas por prazo (sem prazo no fim); o resto por data de criação.
-/// Ordenação estável: empate mantém a ordem de criação, depois a de entrada.
+/// Groups current items. Tasks by due date (no due date last); the rest by creation date. Stable
+/// sort: a tie keeps creation order, then input order.
 pub fn project_view(mut current: Vec<Claim>) -> ProjectView {
     current.sort_by_key(|c| c.created_at);
     let mut v = ProjectView::default();
@@ -47,10 +47,10 @@ pub fn project_view(mut current: Vec<Claim>) -> ProjectView {
     v
 }
 
-/// Junta à visão os itens do GitHub. `open`: itens abertos dos repositórios ligados; `refs`: as
-/// entidades Issue/PullRequest pelo item que nomeiam; `cached`: os itens do cache que os itens
-/// vigentes citam, em qualquer estado. Um item vigente cita um do GitHub quando uma das suas
-/// entidades o nomeia. `stale`: itens vigentes na ordem da visão; os citados, por referência.
+/// Adds the GitHub items to the view. `open`: open items of the linked repositories; `refs`: the
+/// Issue/PullRequest entities by the item they name; `cached`: the cache items that the current
+/// items mention, in any state. A current item mentions a GitHub one when one of its entities names
+/// it. `stale`: current items in the view's order; the mentioned ones, by reference.
 pub fn with_host(
     mut v: ProjectView,
     mut open: Vec<HostItem>,
@@ -68,7 +68,7 @@ pub fn with_host(
     .into_iter()
     .flatten()
     .collect();
-    // Vários repositórios: a ordem do cache vale só dentro de cada um.
+    // Several repositories: the cache order only holds within each one.
     open.sort_by_key(|i| std::cmp::Reverse((i.updated_at, i.at.number)));
     let host_items = open
         .into_iter()
@@ -97,7 +97,8 @@ pub fn with_host(
     v
 }
 
-/// Itens vigentes do projeto (já com as fusões), agrupados, com as issues e PRs do cache.
+/// Current items of the project (already with the merges), grouped, with the cache's issues and
+/// PRs.
 pub async fn load_project<S: Store + Repos>(
     store: &S,
     project: EntityId,
@@ -121,8 +122,8 @@ pub async fn load_project<S: Store + Repos>(
     view_with_cache(store, current, open).await
 }
 
-/// A visão dos itens vigentes dados, com `open` (os itens abertos dos repositórios ligados) e os
-/// itens do cache que eles citam.
+/// The view of the given current items, with `open` (the open items of the linked repositories) and
+/// the cache items they mention.
 pub(crate) async fn view_with_cache<S: Store + Repos>(
     store: &S,
     current: Vec<Claim>,
@@ -150,10 +151,10 @@ pub(crate) async fn view_with_cache<S: Store + Repos>(
     Ok(with_host(project_view(current), open, &refs, &cached))
 }
 
-/// O aviso "possivelmente vencido" pelo cache, para a conversa inteira: cada issue ou PR que
-/// fechou, com as mensagens que têm um item vigente que o cita, escrito antes de ele fechar (na
-/// ordem das mensagens). Vale depois de reiniciar, de uma leitura pela CLI, de reabrir, desfazer
-/// ou apagar, porque é refeito a cada vez.
+/// The "possivelmente vencido" warning from the cache, for the whole conversation: each issue or PR
+/// that closed, with the messages that have a current item that mentions it, written before it
+/// closed (in message order). It holds after a restart, a CLI read, reopening, undoing or deleting,
+/// because it is rebuilt every time.
 pub async fn stale_notes<S: Store + Repos>(
     store: &S,
 ) -> Result<Vec<(HostItem, Vec<MessageId>)>, StoreError> {
@@ -252,7 +253,7 @@ mod tests {
             claim(ClaimKind::Fact, "primeiro", 1, None),
             claim(ClaimKind::Fact, "segundo", 2, None),
         );
-        // O mais novo tem o id menor: ordenar por id daria o contrário.
+        // The newest has the smaller id: sorting by id would give the opposite.
         b.id = ClaimId::new(t0() - Duration::days(1));
         assert_eq!(
             texts(&project_view(vec![b, a]).facts),
@@ -302,7 +303,7 @@ mod tests {
             .iter()
             .map(|h| (h.item.at.to_string(), texts(&h.citing)))
             .collect();
-        // Do atualizado por último para o primeiro; empate, número maior antes.
+        // From the last updated to the first; tie, larger number first.
         assert_eq!(
             shown,
             [
@@ -321,7 +322,7 @@ mod tests {
     fn stale_only_when_closed_after_the_item() {
         let pr = EntityId::new(t0());
         let refs = HashMap::from([(pr, "acme/site#12".parse().unwrap())]);
-        // Item das 14h citando a #12.
+        // Item from 14h mentioning #12.
         let c = citing(claim(ClaimKind::Decision, "Banco: SQLite", 0, None), pr);
         let stale_with = |cached: HostItem| {
             with_host(project_view(vec![c.clone()]), vec![], &refs, &[cached]).stale
@@ -342,7 +343,7 @@ mod tests {
         assert!(stale_with(early).is_empty());
         let reopened = item("acme/site#12", HostState::Open, None, 90);
         assert!(stale_with(reopened).is_empty());
-        // Item do cache que nenhum item vigente cita não conta.
+        // A cache item that no current item mentions does not count.
         let other = item(
             "acme/site#13",
             HostState::Closed,

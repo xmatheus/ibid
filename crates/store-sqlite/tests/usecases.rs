@@ -1,5 +1,5 @@
-//! Um cenário inteiro pelos casos de uso, sobre um SqliteStore em disco e sobre o MemStore:
-//! fusão, mover item, desfazer e refazer, pergunta respondida com complemento, busca e purge.
+//! A whole scenario through the use cases, over an on-disk SqliteStore and over the MemStore:
+//! merge, move an item, undo and redo, an answered question with a complement, search and purge.
 
 use ibid_core::ids::DeviceId;
 use ibid_core::model::{EntityKind, MessageState};
@@ -29,12 +29,12 @@ fn scenario<S: Store + Repos>(s: &S) {
         let ibid = create_project(s, &clock, "ibid").await.unwrap();
         let api = create_project(s, &clock, "api").await.unwrap();
 
-        // Fusão: "ibid" passa a ser "notas".
+        // Merge: "ibid" becomes "notas".
         merge(s, &clock, ibid, notas).await.unwrap();
         let found = s.entity_by_name(EntityKind::Project, "IBID").await.unwrap();
         assert_eq!(found.map(|e| e.id), Some(notas));
 
-        // Uma decisão em #ibid cai em notas.
+        // A decision in #ibid lands in notas.
         clock.advance(60);
         let m1 = capture(s, &clock, "banco do #ibid: postgres", vec![])
             .await
@@ -42,7 +42,7 @@ fn scenario<S: Store + Repos>(s: &S) {
         let StructureOutcome::Stored { claims, .. } =
             structure_next(s, &model, &clock).await.unwrap()
         else {
-            panic!("esperava itens");
+            panic!("expected items");
         };
         assert_eq!(s.message_state(m1).await, Ok(MessageState::Structured));
         assert_eq!(
@@ -50,7 +50,7 @@ fn scenario<S: Store + Repos>(s: &S) {
             ["Banco: Postgres"]
         );
 
-        // Mover para api.
+        // Move to api.
         clock.advance(60);
         move_claim(s, &clock, claims[0], ibid, api).await.unwrap();
         assert!(load_project(s, notas).await.unwrap().decisions.is_empty());
@@ -59,7 +59,7 @@ fn scenario<S: Store + Repos>(s: &S) {
             ["Banco: Postgres"]
         );
 
-        // Pergunta, resposta e complemento.
+        // Question, answer and complement.
         clock.advance(60);
         let m2 = capture(
             s,
@@ -73,7 +73,7 @@ fn scenario<S: Store + Repos>(s: &S) {
             question: Some(q), ..
         } = structure_next(s, &model, &clock).await.unwrap()
         else {
-            panic!("esperava pergunta");
+            panic!("expected a question");
         };
         assert_eq!(s.message_state(m2).await, Ok(MessageState::AwaitingAnswer));
         clock.advance(60);
@@ -97,7 +97,7 @@ fn scenario<S: Store + Repos>(s: &S) {
         );
         assert_eq!(s.message_state(m2).await, Ok(MessageState::Structured));
 
-        // Desfazer e refazer a nota inteira.
+        // Undo and redo the whole note.
         clock.advance(60);
         undo_message(s, &clock, m2).await.unwrap();
         let view = load_project(s, notas).await.unwrap();
@@ -108,7 +108,7 @@ fn scenario<S: Store + Repos>(s: &S) {
         assert_eq!(texts(&view.open_tasks), [done]);
         assert_eq!(texts(&view.facts), ["A reunião mudou de dia"]);
 
-        // Busca: todas as palavras; o pendente substituído só aparece com `all`.
+        // Search: all the words; the replaced pending item only shows up with `all`.
         let hit = |q, all| {
             let found = block_on(search(s, q, all, 10)).unwrap();
             found.into_iter().map(|h| h.claim.text).collect::<Vec<_>>()
@@ -117,7 +117,7 @@ fn scenario<S: Store + Repos>(s: &S) {
         assert_eq!(hit("postgres", false), ["Banco: Postgres"]);
         assert_eq!(hit("apresentação", true).len(), 2);
 
-        // Purge: some de vez, inclusive da busca.
+        // Purge: gone for good, including from search.
         purge(s, &clock, m2).await.unwrap();
         assert_eq!(s.message(m2).await, Err(StoreError::NotFound));
         assert!(hit("apresentação", true).is_empty());
@@ -132,7 +132,7 @@ fn the_scenario_runs_on_sqlite_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");
     scenario(&SqliteStore::open(&path).unwrap());
-    // Reaberto: o que ficou continua lá.
+    // Reopened: what was left is still there.
     let s = SqliteStore::open(&path).unwrap();
     let found = block_on(search(&s, "postgres", false, 10)).unwrap();
     assert_eq!(found.len(), 1);
@@ -144,8 +144,8 @@ fn the_scenario_runs_on_the_mem_store() {
     scenario(&MemStore::new(DeviceId::new(clock.now())));
 }
 
-/// Mover para «Notas sem projeto» antes de alguma nota cair lá: o projeto reservado nasce uma
-/// vez, com o nome reservado, e a próxima nota sem projeto cai nele.
+/// Move to «Notas sem projeto» before any note lands there: the reserved project is born once,
+/// with the reserved name, and the next note without a project lands in it.
 fn into_the_inbox_before_it_exists<S: Store + Repos>(s: &S) {
     block_on(async {
         let clock = FixedClock::at("2026-12-18T14:00:00Z");
@@ -158,7 +158,7 @@ fn into_the_inbox_before_it_exists<S: Store + Repos>(s: &S) {
         assert_eq!(
             inbox_id(s).await.unwrap(),
             None,
-            "nenhuma nota sem projeto ainda"
+            "no note without a project yet"
         );
         let notas = s
             .entity_by_name(EntityKind::Project, "notas")
@@ -168,7 +168,7 @@ fn into_the_inbox_before_it_exists<S: Store + Repos>(s: &S) {
             .id;
         let item = s.claims_of_entity(notas).await.unwrap().remove(0);
         let inbox = inbox_or_new(s, &clock).await.unwrap();
-        assert_eq!(inbox_or_new(s, &clock).await.unwrap(), inbox, "uma vez só");
+        assert_eq!(inbox_or_new(s, &clock).await.unwrap(), inbox, "only once");
         let e = s.entity(inbox).await.unwrap().unwrap();
         assert_eq!(
             (e.kind, e.name.as_str()),
@@ -182,7 +182,7 @@ fn into_the_inbox_before_it_exists<S: Store + Repos>(s: &S) {
         assert_eq!(
             s.claims_of_entity(inbox).await.unwrap().len(),
             2,
-            "a nota cai no mesmo"
+            "the note lands in the same one"
         );
         assert_eq!(s.entities(EntityKind::Project).await.unwrap().len(), 2);
     })
@@ -202,7 +202,8 @@ fn into_the_inbox_before_it_exists_on_the_mem_store() {
     into_the_inbox_before_it_exists(&MemStore::new(DeviceId::new(clock.now())));
 }
 
-/// A lista de repositórios diz a qual projeto cada já ligado está ligado, nos dois bancos.
+/// The repository list says which project each already-linked repository is linked to, on both
+/// stores.
 fn importable_names_the_project<S: Store + Repos>(s: &S) {
     use ibid_core::testing::FakeHost;
     use ibid_core::usecases::{RepoRow, Taken, importable, link_repo};
@@ -224,7 +225,7 @@ fn importable_names_the_project<S: Store + Repos>(s: &S) {
                 gone: false,
             }]
         );
-        // Ligado a dois projetos: a linha nomeia os dois.
+        // Linked to two projects: the row names both.
         let obra = create_project(s, &clock, "obra da sede").await.unwrap();
         link_repo(s, &clock, obra, &site).await.unwrap();
         let rows = importable(s, &host, None).await.unwrap();
@@ -236,8 +237,8 @@ fn importable_names_the_project<S: Store + Repos>(s: &S) {
             .collect();
         all.sort();
         assert_eq!(all, ["migração", "obra da sede"]);
-        // Para ligar a «migração»: o ligado que o GitHub não lista mais (mudou de nome, de lugar,
-        // ou foi apagado) vem no fim, para poder ser desmarcado.
+        // To link to «migração»: a linked repository that GitHub no longer lists (renamed, moved
+        // or deleted) comes at the end, so it can be unchecked.
         let novo: ibid_core::host::RepoRef = "acme/site-novo".parse().unwrap();
         let host = FakeHost::new().with_repos(vec![novo.clone()]);
         assert_eq!(

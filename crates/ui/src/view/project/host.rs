@@ -1,6 +1,6 @@
-//! «Issues e PRs abertos»: a última seção, só com um repositório ligado. A lista lida por último
-//! fica na tela enquanto lê de novo ou quando a leitura não deu; o que a página diz sobre a
-//! leitura vem da última leitura de cada repositório e do relógio de parede.
+//! «Issues e PRs abertos»: the last section, only with a repository linked. The list read last
+//! stays on screen while it reads again or when the read did not work; what the page says about the
+//! read comes from the last read of each repository and from the wall clock.
 
 use chrono::{DateTime, Utc};
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
@@ -17,15 +17,15 @@ use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
 use crate::view::parts::{Button, command_copies, link, outside_tab, with_commands};
 
-/// O que a página sabe da leitura dos repositórios dela.
+/// What the page knows about the read of its repositories.
 pub(super) struct Reading<'a> {
-    /// Uma leitura pedida ou em andamento.
+    /// A read requested or in progress.
     pub busy: bool,
-    /// A leitura mais antiga entre os repositórios já lidos.
+    /// The oldest read among the repositories already read.
     pub oldest: Option<DateTime<Utc>>,
-    /// Os repositórios nunca lidos.
+    /// The repositories never read.
     pub never: Vec<&'a RepoRef>,
-    /// Os repositórios da página que não deram na última leitura, com o motivo.
+    /// The page's repositories that did not work on the last read, with the reason.
     pub failed: Vec<(RepoRef, HostError)>,
 }
 
@@ -53,7 +53,7 @@ impl<'a> Reading<'a> {
         }
     }
 
-    /// «lidos há 12 min», do relógio de parede; nunca lido, «ainda não lidos».
+    /// «lidos há 12 min», from the wall clock; never read, «ainda não lidos».
     pub fn said(&self, s: &State, tr: &T) -> String {
         let sh = &s.chat.shell;
         match self.oldest {
@@ -67,14 +67,14 @@ impl<'a> Reading<'a> {
     }
 }
 
-/// «Ler agora» e «Tentar de novo»: uma leitura do GitHub, se nenhuma está em andamento.
+/// «Ler agora» and «Tentar de novo»: one read of GitHub, if none is in progress.
 fn read(s: &mut State) {
     if let (true, Some(w)) = (s.screen.live(), &s.worker) {
         crate::events::read_host(&mut s.chat, w);
     }
 }
 
-/// Uma linha com o ícone de aviso e o que dizer.
+/// A row with the warning icon and what to say.
 fn warn(t: &Theme, key: &str, says: El) -> El {
     row()
         .key(key)
@@ -90,7 +90,7 @@ fn warn(t: &Theme, key: &str, says: El) -> El {
         .child(says.grow(1.0).min_w(0.0))
 }
 
-/// A seção inteira; nenhuma sem repositório ligado.
+/// The whole section; none without a linked repository.
 pub(super) fn section(
     s: &State,
     p: &ProjectScreen,
@@ -108,7 +108,7 @@ pub(super) fn section(
     let no_gh = sh.host == HostHealth::NoGh;
     let no_account = crate::view::settings::github::no_account(&sh.host) && !r.failed.is_empty();
     let read_once = r.oldest.is_some();
-    // O fim do título: o que a leitura diz e o botão de ler.
+    // The end of the title: what the read says and the read button.
     let mut end: Vec<El> = Vec::new();
     if r.busy {
         end.push(
@@ -127,7 +127,8 @@ pub(super) fn section(
     }
     let retry = !r.failed.is_empty() && r.failed.iter().any(|(_, e)| retry_helps(e))
         || sh.host == HostHealth::NotRead;
-    // Sem gh ou sem conta, ler de novo não muda nada: o caminho é pelos ajustes.
+    // Without gh or without an account, reading again changes nothing: the way is through
+    // settings.
     if !no_gh && !no_account {
         let label = if retry && !r.busy {
             tr.try_again()
@@ -145,7 +146,7 @@ pub(super) fn section(
         t,
         "section-host-head",
         tr.host_title(),
-        // Antes de qualquer leitura, nenhum número: «0» diria que não há nenhuma aberta.
+        // Before any read, no number: «0» would say there is none open.
         read_once.then_some(page.host_items.len()),
         end,
     ));
@@ -220,7 +221,8 @@ pub(super) fn section(
         }
         return Some(group);
     }
-    // Lido uma vez e um repositório novo ainda não: a lista é dos outros, e a página diz.
+    // Read once and a new repository not yet: the list is from the others, and the page says
+    // so.
     if !r.never.is_empty() && !r.busy && r.failed.is_empty() {
         let names: Vec<String> = r.never.iter().map(|r| r.to_string()).collect();
         group = group.child(body(
@@ -284,9 +286,9 @@ pub(super) fn section(
     Some(group)
 }
 
-/// `.item` de uma issue ou PR: o ícone, o título, quantos itens o citam, o repositório (com
-/// mais de um) e o número em mono. Fechado (`closed`): apagado, com o que aconteceu no lugar da
-/// contagem.
+/// `.item` of an issue or PR: the icon, the title, how many items cite it, the repository (with
+/// more than one) and the number in mono. Closed (`closed`): struck through, with what happened in
+/// place of the count.
 fn host_row(
     t: &Theme,
     tr: &T,

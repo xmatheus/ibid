@@ -1,9 +1,9 @@
-//! Os ícones de contorno de 16 px de `design/telas/shell.js` (traço 1.5, pontas redondas), como SVG.
-//! A cor vem do elemento (`.color(..)`), como `currentColor` no HTML.
+//! The 16 px outline icons of `design/telas/shell.js` (stroke 1.5, round caps), as SVG. The color
+//! comes from the element (`.color(..)`), like `currentColor` in HTML.
 
 use rune::Icon;
 
-/// Um elemento SVG com o traço de `.ibid svg.ic` de `components.css`.
+/// An SVG element with the stroke of `.ibid svg.ic` from `components.css`.
 macro_rules! line {
     ($open:literal) => {
         concat!(
@@ -36,13 +36,13 @@ icon16!(
     r#"<path d="M2.5 9.5 4.5 3.5h7l2 6v3h-11zM2.5 9.5H6l.5 1.5h3l.5-1.5h3.5""#
 );
 icon16!(PLUS, "ibid-plus", r#"<path d="M8 3.5v9M3.5 8h9""#);
-// O botão "mais" de cada mensagem: três pontos.
+// The "more" button of each message: three dots.
 icon16!(
     MORE,
     "ibid-more",
     r#"<path d="M3.5 8h.01M8 8h.01M12.5 8h.01""#
 );
-// «Ajustes»: uma engrenagem de seis dentes com o furo no meio.
+// «Ajustes»: a six-toothed gear with the hole in the middle.
 icon16!(
     GEAR,
     "ibid-gear",
@@ -54,14 +54,14 @@ icon16!(
     "ibid-clip",
     r#"<path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.5 5""#
 );
-// A imagem anexada sem miniatura, e o lugar de soltar (board 07).
+// The attached image without a thumbnail, and the drop target (board 07).
 icon16!(
     IMAGE,
     "ibid-image",
     r#"<rect x="2" y="3" width="12" height="10" rx="1.5""#,
     r#"<path d="m2.5 11 3.5-3.5 3 3 2-2 2.5 2.5""#
 );
-// O botão que abre e fecha a barra lateral na janela estreita (boards 05 e 10).
+// The button that opens and closes the sidebar in the narrow window (boards 05 and 10).
 icon16!(
     PANEL,
     "ibid-panel",
@@ -84,7 +84,7 @@ icon16!(
     r#"<path d="M8 3v10M4 9l4 4 4-4""#
 );
 
-// As faixas e a linha de estado (boards 04 e 07): aviso e sem rede.
+// The bands and the status line (boards 04 and 07): warning and offline.
 icon16!(
     WARN,
     "ibid-warn",
@@ -97,8 +97,8 @@ icon16!(
     r#"<path d="M2 6.5a9 9 0 0 1 12 0M4.5 9.2a5.2 5.2 0 0 1 7 0M8 12.2v.1M2.5 2.5l11 11""#
 );
 
-// A lista de `#` e `@` (board 07): livro é projeto com repositório do GitHub, pasta é projeto
-// criado à mão.
+// The `#` and `@` list (board 07): book is a project with a GitHub repository, folder is a project
+// created by hand.
 icon16!(
     BOOK,
     "ibid-book",
@@ -119,7 +119,7 @@ icon16!(
     r#"<circle cx="11.5" cy="12" r="1.5""#,
     r#"<path d="M4.5 5.5v5M11.5 10.5V7a2 2 0 0 0-2-2H8""#
 );
-/// A issue aberta: o círculo e o ponto cheio no meio.
+/// The open issue: the circle and the filled dot in the middle.
 pub static ISSUE: Icon = Icon {
     name: "ibid-issue",
     view: 16.0,
@@ -129,14 +129,15 @@ pub static ISSUE: Icon = Icon {
     ),
 };
 
-/// `.spin` de `components.css`: anel de 12 com traço 2 e um quarto aberto, girado pela tela.
+/// `.spin` from `components.css`: ring of 12 with stroke 2 and a quarter open, turned by the
+/// screen.
 pub static SPIN: Icon = Icon {
     name: "ibid-spin",
     view: 12.0,
     body: r#"<path d="M6 1a5 5 0 1 0 5 5" fill="none" stroke="currentColor" stroke-width="2"/>"#,
 };
 
-/// A marca, sem o ponto: haste e anel na cor do texto.
+/// The mark, without the dot: stem and ring in the text color.
 pub static BRAND: Icon = Icon {
     name: "ibid-brand",
     view: 89.0,
@@ -151,7 +152,7 @@ pub static BRAND_DOT: Icon = Icon {
 };
 // O ok de «Guardado agora» e o «atual» dos menus.
 icon16!(CHECK, "ibid-check", r#"<path d="m3.5 8.5 3 3 6-7""#);
-// A linha «Abrir ajustes» do menu de modelo.
+// The «Abrir ajustes» row of the model menu.
 icon16!(ARROW, "ibid-arrow", r#"<path d="M4 8h8M9 5l3 3-3 3""#);
 // «Copiar» de um bloco de comando: duas folhas.
 icon16!(

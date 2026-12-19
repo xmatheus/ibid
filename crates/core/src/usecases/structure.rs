@@ -26,30 +26,31 @@ pub enum StructureOutcome {
     Failed {
         message: MessageId,
         why: StructureFailure,
-        /// O motivo, quando há um; não é gravado.
+        /// The reason, when there is one; it is not stored.
         detail: Option<FailureDetail>,
     },
-    /// A chamada ao modelo foi cancelada: nada foi gravado, a nota continua Waiting.
+    /// The model call was cancelled: nothing was stored, the note stays Waiting.
     Cancelled {
         message: MessageId,
     },
 }
 
-/// Por que a organização falhou, para quem mostra o erro. Sem texto de interface: o
-/// `ResponseError` diz qual regra a resposta quebrou; o texto do provedor vem como ele mandou.
+/// Why the organization failed, for whoever shows the error. No interface text: `ResponseError`
+/// says which rule the response broke; the provider's text comes as it sent it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FailureDetail {
-    /// O texto de `StructurerError::Failed`, com no máximo `DETAIL_CAP` caracteres; pode ser vazio.
+    /// The text of `StructurerError::Failed`, with at most `DETAIL_CAP` characters; may be empty.
     Provider(String),
-    /// A resposta chegou, mas não passou na validação.
+    /// The response arrived, but did not pass validation.
     Response(ResponseError),
 }
 
 pub const DETAIL_CAP: usize = 500;
 
-/// Pega a mensagem Waiting mais antiga e a organiza. Chamado em laço por quem tem a thread de fundo.
-/// Se a mensagem tem pergunta respondida e ainda não completada, manda (pergunta, resposta) ao
-/// modelo e grava o lote como complemento: os itens pendentes dela são retratados junto.
+/// Takes the oldest Waiting message and organizes it. Called in a loop by whoever holds the
+/// background thread. If the message has an answered question not yet completed, sends (question,
+/// answer) to the model and stores the batch as a complement: its pending items are retracted along
+/// with it.
 pub async fn structure_next<S: Store + Repos, M: Structurer, C: Clock>(
     store: &S,
     model: &M,
@@ -61,7 +62,7 @@ pub async fn structure_next<S: Store + Repos, M: Structurer, C: Clock>(
     structure_message(store, model, clock, message).await
 }
 
-/// Organiza esta mensagem, escolhida antes por quem chama (a mais antiga na fila).
+/// Organizes this message, chosen beforehand by the caller (the oldest in the queue).
 pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
     store: &S,
     model: &M,
@@ -80,7 +81,7 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
     }
     let mentioned = mentioned_items(store, &message.text, &tagged).await?;
     let host_items = listed_host_items(store, &tagged, &mentioned).await?;
-    // A issue ou PR citado entra como marcação: os itens que o citam viram candidatas.
+    // The cited issue or PR enters as a tag: items that cite it become candidates.
     for at in &mentioned {
         for kind in [EntityKind::Issue, EntityKind::PullRequest] {
             if let Some(e) = store.entity_by_name(kind, &at.to_string()).await?
@@ -102,7 +103,7 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
     });
     let today = clock.local_date(message.sent_at);
     let qa = answered.map(|(q, text)| (q.text.as_str(), text));
-    // Num complemento, o modelo vê o que a mensagem já gravou e o que espera a resposta.
+    // In a complement, the model sees what the message already stored and what awaits the answer.
     let mut stored = Vec::new();
     let mut pending = Vec::new();
     if let Some((q, _)) = answered {
@@ -129,14 +130,15 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
         for a in &message.attachments {
             match store.attachment(&a.sha256).await {
                 Ok(bytes) => images.push(bytes),
-                // Anexo sumido não trava a fila: organiza sem ele.
+                // A missing attachment does not block the queue: organizes without it.
                 Err(StoreError::NotFound) => {}
                 Err(e) => return Err(e),
             }
         }
     }
 
-    // Nada a mandar (só imagem, e o modelo não vê imagens): organizada sem itens, sem chamada.
+    // Nothing to send (only an image, and the model does not see images): organized with no items,
+    // no call.
     let draft = if answered.is_none() && message.text.trim().is_empty() && images.is_empty() {
         Draft {
             claims: vec![],
@@ -152,7 +154,7 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
                     StructurerError::Offline => (StructureFailure::ProviderOffline, None),
                     StructurerError::Unavailable => (StructureFailure::ProviderUnavailable, None),
                     StructurerError::Timeout => (StructureFailure::Timeout, None),
-                    // Cancelada: nada é gravado; quem cancelou decide o estado da nota.
+                    // Cancelled: nothing is stored; whoever cancelled decides the note's state.
                     StructurerError::Cancelled => {
                         return Ok(StructureOutcome::Cancelled { message: id });
                     }
@@ -180,8 +182,9 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
             }
         }
     };
-    // Depois de uma resposta, lista vazia retrataria o item pendente sem pôr nada no lugar,
-    // mesmo trazendo uma pergunta nova. Sem item pendente, zero itens é a resposta certa.
+    // After an answer, an empty list would retract the pending item without putting anything in its
+    // place, even when bringing a new question. With no pending item, zero items is the right
+    // answer.
     if answered.is_some() && draft.claims.is_empty() && !pending.is_empty() {
         return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
     }
@@ -198,12 +201,12 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
     };
     if let Some((q, _)) = answered {
         batch.answers = Some(q.id);
-        // Quem completa a resposta retrata o que ela substitui.
+        // Whoever completes the answer retracts what it supersedes.
         batch.retractions = pending_retractions(store, q.id, id, author, now).await?;
     }
     let question_id = batch.question.as_ref().map(|q| q.id);
     let claim_ids = batch.claims.iter().map(|c| c.id).collect();
-    // O lote grava o próximo estado na mesma transação.
+    // The batch stores the next state in the same transaction.
     match store.commit_batch(&batch).await {
         Ok(()) => Ok(StructureOutcome::Stored {
             message: id,
@@ -213,7 +216,7 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
         Err(StoreError::Conflict) => {
             let asked = store.questions_of_message(id).await?;
             let open = asked.iter().any(|a| a.resolution.is_none());
-            // Conta toda pergunta, resolvida ou não: mensagem que só perguntou também foi gravada.
+            // Counts every question, resolved or not: a message that only asked was stored too.
             let stored = match answered {
                 Some((q, _)) => asked.iter().any(|a| {
                     a.question.id == q.id
@@ -228,10 +231,10 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
                 None => !asked.is_empty() || !store.claims_of_message(id).await?.is_empty(),
             };
             if !stored {
-                // Conflito por outro motivo (ex.: nome de entidade tomado): segue tentável.
+                // Conflict for another reason (e.g. entity name taken): stays retryable.
                 return fail(store, id, StructureFailure::InvalidResponse, now).await;
             }
-            // Outra execução já gravou este lote: só acerta o estado.
+            // Another run already stored this batch: only fixes the state.
             let state = if open {
                 MessageState::AwaitingAnswer
             } else {
@@ -244,8 +247,9 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
     }
 }
 
-/// Se `retry` aceitaria a mensagem: Unstructured, ou Structured sem nenhum item nem pergunta
-/// (organizada com zero itens). Com itens ou pergunta, um lote novo seria recusado pela Store.
+/// Whether `retry` would accept the message: Unstructured, or Structured with no items or question
+/// (organized with zero items). With items or a question, a new batch would be refused by the
+/// Store.
 pub async fn retryable<S: Store>(store: &S, id: MessageId) -> Result<bool, StoreError> {
     Ok(match store.message_state(id).await? {
         MessageState::Unstructured(_) => true,
@@ -257,7 +261,7 @@ pub async fn retryable<S: Store>(store: &S, id: MessageId) -> Result<bool, Store
     })
 }
 
-/// Volta para Waiting uma mensagem que `retryable` aceita; outra é `Conflict`.
+/// Returns to Waiting a message that `retryable` accepts; any other is `Conflict`.
 pub async fn retry<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -297,7 +301,7 @@ async fn fail_with<S: Store>(
     })
 }
 
-/// O que a nota traz para o prompt: ela, o que marca, os itens do GitHub e as candidatas.
+/// What the note brings to the prompt: itself, what it tags, the GitHub items and the candidates.
 struct Note<'a> {
     message: &'a Message,
     tagged: &'a [Entity],
@@ -305,7 +309,7 @@ struct Note<'a> {
     candidates: &'a [Claim],
 }
 
-/// O prompt e a lista de projetos que o modelo pode usar (sempre com o inbox).
+/// The prompt and the list of projects the model may use (always with the inbox).
 async fn assemble_prompt<S: Store>(
     store: &S,
     &Note {
@@ -321,7 +325,8 @@ async fn assemble_prompt<S: Store>(
     let mut names: HashMap<EntityId, String> = HashMap::new();
     let mut projects: Vec<String> = Vec::new();
     let mut people: Vec<String> = Vec::new();
-    // Issues e PRs aparecem nas candidatas pelo nome: o modelo liga "fechamos a #12" à tarefa.
+    // Issues and PRs appear among the candidates by name: the model links "fechamos a #12" to the
+    // task.
     for kind in [
         EntityKind::Project,
         EntityKind::Person,
@@ -338,7 +343,7 @@ async fn assemble_prompt<S: Store>(
             names.insert(e.id, e.name);
         }
     }
-    // O prompt manda usar `inbox` quando nenhum projeto serve: ele sempre é conhecido.
+    // The prompt says to use `inbox` when no project fits: it is always known.
     if !projects.iter().any(|p| p.eq_ignore_ascii_case(INBOX_NAME)) {
         projects.push(INBOX_NAME.to_owned());
     }
@@ -386,16 +391,16 @@ async fn assemble_prompt<S: Store>(
     Ok((prompt, projects))
 }
 
-/// Citação de issue ou PR no texto.
+/// Citation of an issue or PR in the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ItemTag {
-    /// `dono/repo#12`.
+    /// `owner/repo#12`.
     Full(ItemRef),
-    /// `#12`: precisa de um repositório só no contexto da nota.
+    /// `#12`: needs a single repository from the note's context.
     Bare(u64),
 }
 
-/// `dono/repo#12` e `#12` sozinho, como `tag_spans` os acha.
+/// `owner/repo#12` and a bare `#12`, as `tag_spans` finds them.
 pub(super) fn item_tags(text: &str) -> Vec<ItemTag> {
     tag_spans(text)
         .into_iter()
@@ -407,8 +412,8 @@ pub(super) fn item_tags(text: &str) -> Vec<ItemTag> {
         .collect()
 }
 
-/// Os itens que a nota cita, sem repetir. `#12` vale quando a nota marca um projeto só e ele tem
-/// um repositório ligado só.
+/// The items the note cites, without repeats. `#12` counts when the note tags a single project and
+/// it has a single linked repository.
 async fn mentioned_items<S: Store + Repos>(
     store: &S,
     text: &str,
@@ -442,8 +447,9 @@ async fn mentioned_items<S: Store + Repos>(
     Ok(out)
 }
 
-/// O que o modelo vê do cache: os itens dos repositórios dos projetos marcados (sem projeto
-/// marcado, de todos os ligados) e os citados no texto, passados por `pick_host_items`.
+/// What the model sees of the cache: the items of the repositories of the tagged projects (with no
+/// tagged project, of all linked ones) and those cited in the text, passed through
+/// `pick_host_items`.
 async fn listed_host_items<S: Store + Repos>(
     store: &S,
     tagged: &[Entity],
@@ -458,8 +464,9 @@ async fn listed_host_items<S: Store + Repos>(
         }
     }
     if !tagged.iter().any(|e| e.kind == EntityKind::Project) {
-        // shortcut: sem projeto marcado, lê do cache todos os itens de todos os repositórios
-        // ligados antes do teto; trocar por uma consulta com limite na porta se o cache crescer.
+        // shortcut: with no tagged project, reads from the cache all items of all linked
+        // repositories before the cap; swap for a query with a limit on the port if the cache
+        // grows.
         repos = store.linked_repos().await?;
     }
     let mut cached = Vec::new();
@@ -472,8 +479,8 @@ async fn listed_host_items<S: Store + Repos>(
     Ok(pick_host_items(cached, mentioned, HOST_ITEM_CAP))
 }
 
-/// Marcações `#projeto` e `@pessoa`, como `tag_spans` as acha, com o nome sem o sinal e sem
-/// as aspas.
+/// `#project` and `@person` tags, as `tag_spans` finds them, with the name without the sign and
+/// without the quotes.
 pub(super) fn tags(text: &str) -> Vec<(EntityKind, String)> {
     tag_spans(text)
         .into_iter()

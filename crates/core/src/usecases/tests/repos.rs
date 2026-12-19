@@ -14,7 +14,7 @@ fn repo(s: &str) -> RepoRef {
     s.parse().unwrap()
 }
 
-/// `at` = "acme/site#12"; fechado ou mesclado quando `closed` é Some.
+/// `at` = "acme/site#12"; closed or merged when `closed` is Some.
 fn item(at: &str, state: HostState, closed: Option<&str>) -> HostItem {
     let at: ItemRef = at.parse().unwrap();
     HostItem {
@@ -66,7 +66,7 @@ fn import_with_a_taken_name_is_name_taken() {
         block_on(import_repo(&store, &clock, &repo("acme/site"))),
         Err(RepoError::NameTaken)
     );
-    // O nome reservado também não vira projeto.
+    // The reserved name does not become a project either.
     assert_eq!(
         block_on(import_repo(&store, &clock, &repo("acme/inbox"))),
         Err(RepoError::NameTaken)
@@ -145,7 +145,7 @@ fn read_stores_open_items_and_reports_counts() {
         block_on(store.last_read(&repo("acme/api-de-notas"))).unwrap(),
         Some(clock.now())
     );
-    // Só leitura de itens abertos: nada foi lido um a um.
+    // Only a read of open items: nothing was read one by one.
     assert_eq!(
         host.calls(),
         ["open_items acme/site", "open_items acme/api-de-notas"]
@@ -178,7 +178,7 @@ fn an_item_gone_from_the_repo_is_closed_now() {
     let (store, clock) = setup();
     link(&store, &clock, notas(&store), "acme/site");
     block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
-    // Transferida ou apagada: `item` devolve NotFound.
+    // Transferred or deleted: `item` returns NotFound.
     let host = FakeHost::new();
     let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
     let gone = HostItem {
@@ -190,10 +190,10 @@ fn an_item_gone_from_the_repo_is_closed_now() {
     assert_eq!(block_on(store.host_item(&gone.at)).unwrap(), Some(gone));
 }
 
-/// Lista os abertos, mas falha ao ler um item sozinho.
+/// Lists the open ones, but fails when reading a single item.
 struct ItemTimesOut(FakeHost);
 
-/// Lista os abertos, mas o item sozinho vem de outro repositório (renomeado).
+/// Lists the open ones, but the single item comes from another repository (renamed).
 struct ItemRenamed(FakeHost);
 
 impl CodeHost for ItemRenamed {
@@ -337,7 +337,7 @@ fn read_of_one_project_touches_only_its_repos() {
     );
 }
 
-/// Grava uma mensagem com um item do projeto citando as entidades dadas, criado em `at`.
+/// Saves a message with a project item citing the given entities, created at `at`.
 fn claim_at(
     store: &MemStore,
     project: EntityId,
@@ -392,7 +392,7 @@ fn a_superseded_claim_is_never_stale() {
         name: "Acme/Site#12".into(),
     };
     block_on(store.add_entity(&issue)).unwrap();
-    // #12 fechou às 15h; #13 segue aberta.
+    // #12 closed at 3 pm; #13 is still open.
     let closed = item(
         "acme/site#12",
         HostState::Closed,
@@ -414,7 +414,7 @@ fn a_superseded_claim_is_never_stale() {
         "Ação: revisar a #12",
         "2026-12-18T14:10:00Z",
     );
-    // `old` é substituído por um item criado depois do fechamento.
+    // `old` is replaced by an item created after the closing.
     let at = t("2026-12-18T15:30:00Z");
     let msg = Message {
         id: MessageId::new(at),
@@ -486,7 +486,7 @@ fn a_reopened_item_loses_the_warning() {
     let view = block_on(load_project(&store, notas)).unwrap();
     assert_eq!(view.stale, [(claim.id, closed)]);
 
-    // Reaberta: volta à lista dos abertos e o aviso some.
+    // Reopened: goes back to the list of open ones and the warning goes away.
     let host = FakeHost::new().with_items(vec![open("acme/site#12")]);
     let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
     assert!(report.closed.is_empty());
@@ -535,8 +535,9 @@ fn importable_says_why_each_row_is_taken() {
             row("acme/inbox", Some(Taken::Reserved)),
         ]
     );
-    // Para ligar a «notas»: o já ligado a ele é `Here`; o de mesmo nome continua dizendo qual.
-    // Ligado a outro projeto: diz qual.
+    // For linking to «notas»: the one already linked to it is `Here`; the one with the same name
+    // still says which.
+    // Linked to another project: says which.
     let rows = block_on(importable(&store, &host, Some(notas))).unwrap();
     assert_eq!(rows[0], row("acme/site", Some(Taken::Here)));
     assert_eq!(rows[1], row("cooperativa/Notas", Some(named)));
@@ -603,7 +604,7 @@ fn import_and_read_returns_the_report_of_the_second_read() {
     assert_eq!(
         host.calls(),
         ["open_items acme/site", "open_items acme/site"],
-        "uma leitura antes de criar, outra depois"
+        "one read before creating, another after"
     );
     assert_eq!(
         block_on(store.repos_of_project(id)),
@@ -662,7 +663,7 @@ fn a_read_cut_at_the_first_repository_calls_nothing_more() {
     assert_eq!(block_on(store.last_read(&repo("acme/site"))).unwrap(), None);
 }
 
-/// Lista os abertos, mas a leitura de um item sozinho é cortada (a janela fechando).
+/// Lists the open ones, but the read of a single item is cut off (the window closing).
 struct ItemCancelled(FakeHost);
 
 impl CodeHost for ItemCancelled {
@@ -710,8 +711,8 @@ fn unlinking_keeps_the_cache_and_linking_again_shows_it_at_once() {
     };
     assert_eq!(items(&store), 1);
     block_on(unlink_repo(&store, &clock, notas, &repo("acme/site"))).unwrap();
-    assert_eq!(items(&store), 0, "desligado: a página não mostra");
-    // Ligado de novo, sem nenhuma leitura: o que já foi lido volta.
+    assert_eq!(items(&store), 0, "unlinked: the page does not show it");
+    // Linked again, with no read at all: what was already read comes back.
     link(&store, &clock, notas, "acme/site");
     assert_eq!(items(&store), 1);
 }

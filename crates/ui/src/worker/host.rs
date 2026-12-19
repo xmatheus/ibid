@@ -1,4 +1,4 @@
-//! A leitura do GitHub (a terceira thread) e o que a thread de organizar sabe de quem organiza.
+//! Reading GitHub (the third thread) and what the organizer thread knows about the organizer.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::Receiver;
@@ -18,16 +18,16 @@ use pollster::block_on;
 use super::{Backend, Event, Job, JobError, Report, ReposError, Seq};
 use crate::health::{Down, HostHealth, ProviderHealth, after_failure, probe_gap, provider_health};
 
-/// O que a thread de organizar sabe de quem organiza: a queda em curso (se há) e as tentativas
-/// feitas nela. Não guarda uma lista: o tamanho não cresce com o tempo fora do ar.
+/// What the organizer thread knows about the organizer: the outage in progress (if any) and the
+/// attempts made during it. It keeps no list: the size does not grow with the time spent down.
 #[derive(Default)]
 pub(super) struct Health {
     down: Option<Down>,
     probes: u32,
     probed_at: Option<DateTime<Utc>>,
-    /// Quando o modelo demorou demais, se a falha mais recente foi essa (a primeira de seguida).
+    /// When the model took too long, if the most recent failure was that (the first in a row).
     timed_out: Option<DateTime<Utc>>,
-    /// O provedor nas configurações (o do modelo achado, quando há).
+    /// The provider in the settings (that of the model found, when there is one).
     pub(super) configured: Option<String>,
     told: Option<ProviderHealth>,
 }
@@ -37,25 +37,26 @@ impl Health {
         provider_health(self.down, self.configured.as_deref(), found)
     }
 
-    /// Sem resposta do modelo agora (sem login, sem rede ou sem causa conhecida).
+    /// No answer from the model now (no login, no network or no known cause).
     pub(super) fn down(&self) -> bool {
         self.down.is_some()
     }
 
-    /// Fora do ar porque o modelo demora demais: cada chamada leva o tempo todo, então só a
-    /// sondagem chama, e as que demoraram contam como paradas pela queda.
+    /// Down because the model takes too long: each call takes the whole time, so only the probe
+    /// calls, and the ones that took too long count as stalled by the outage.
     pub(super) fn slow(&self) -> bool {
         self.down
             .is_some_and(|d| d.why == StructureFailure::Timeout)
     }
 
-    /// A falha mais recente da queda foi "indisponível": o programa pode ter saído do `PATH`.
+    /// The most recent failure of the outage was "unavailable": the program may have left the
+    /// `PATH`.
     pub(super) fn unavailable(&self) -> bool {
         self.down
             .is_some_and(|d| d.why == StructureFailure::ProviderUnavailable)
     }
 
-    /// Uma falha de organizar em `at`.
+    /// An organizing failure at `at`.
     pub(super) fn failed(&mut self, why: StructureFailure, at: DateTime<Utc>) {
         let was = self.down.is_some();
         let before = self.timed_out;
@@ -67,7 +68,7 @@ impl Health {
         }
     }
 
-    /// O modelo respondeu, ou não há mais nota que mostre que ele não responde.
+    /// The model answered, or there is no longer a note that shows it does not answer.
     pub(super) fn answered(&mut self) {
         self.down = None;
         self.timed_out = None;
@@ -75,14 +76,15 @@ impl Health {
         self.probed_at = None;
     }
 
-    /// Fora do ar há tempo bastante desde a última tentativa (ou desde o começo da queda).
+    /// Down for long enough since the last attempt (or since the start of the outage).
     pub(super) fn probe_due(&self, now: DateTime<Utc>) -> bool {
         self.down
             .is_some_and(|d| now - self.probed_at.unwrap_or(d.since) >= probe_gap(self.probes))
     }
 
-    /// Uma nota vai agora, para ver se voltou: quando a pessoa pede (`asked`) ou quando é hora
-    /// da sondagem. Só a sondagem conta no espaçamento: "Tentar agora" não adia a próxima.
+    /// A note goes now, to see if it is back: when the person asks (`asked`) or when it is time for
+    /// the probe. Only the probe counts in the spacing: "Tentar agora" does not postpone the next
+    /// one.
     pub(super) fn try_one(&mut self, asked: bool, now: DateTime<Utc>) -> bool {
         if self.probe_due(now) {
             self.probes += 1;
@@ -92,7 +94,7 @@ impl Health {
         asked
     }
 
-    /// Conta à janela, se mudou.
+    /// Tells the window, if it changed.
     pub(super) fn tell(&mut self, report: &Report, found: bool) {
         let now = self.now(found);
         if self.told.as_ref() != Some(&now) {
@@ -102,10 +104,10 @@ impl Health {
     }
 }
 
-/// A thread de ler o GitHub: um pedido de cada vez, na ordem em que chegaram; os `ReadHost` que
-/// chegam durante uma leitura viram um só. Nunca escreve no GitHub (`read_host`, `importable`,
-/// `import_and_read` e `link_and_read` só leem lá).
-/// Cortada (`cancel`, a janela fechando), não lê mais nada.
+/// The GitHub reading thread: one request at a time, in the order they arrived; the `ReadHost` that
+/// arrive during a read become one. It never writes to GitHub (`read_host`, `importable`,
+/// `import_and_read` and `link_and_read` only read there). Cut (`cancel`, the window closing), it
+/// reads nothing more.
 pub(super) fn reader<D: Backend>(
     deps: &D,
     report: &Report,
@@ -124,8 +126,8 @@ pub(super) fn reader<D: Backend>(
                 Job::ReadHost => {
                     read = true;
                     let done = catch_unwind(AssertUnwindSafe(|| read_once(deps, report, cancel)));
-                    // Sem resposta do banco, ou um erro do ibid: a linha diz que não leu (nunca
-                    // fica vazia).
+                    // No answer from the database, or an ibid error: the line says it did not read
+                    // (it is never empty).
                     report(Event::Host(match done {
                         Ok(Ok(now)) => now,
                         Ok(Err(_)) | Err(_) => HostHealth::NotRead,
@@ -136,7 +138,7 @@ pub(super) fn reader<D: Backend>(
                         repos_job(deps, report, seq, job, cancel)
                     }));
                     if done.is_err() {
-                        // Os projetos criados (ou ligados) antes do erro chegam à barra lateral.
+                        // The projects created (or linked) before the error reach the sidebar.
                         if let Ok((inbox, rows)) = block_on(sidebar(deps.store())) {
                             report(Event::Sidebar(inbox, rows));
                         }
@@ -148,15 +150,15 @@ pub(super) fn reader<D: Backend>(
     }
 }
 
-/// «Novo projeto» e «Ligar repositórios»: a lista, criar a partir dela ou ligar. Sem `gh`, nada é
-/// criado nem ligado, e a resposta diz que ele falta.
+/// «Novo projeto» and «Ligar repositórios»: the list, create from it or link. Without `gh`, nothing
+/// is created or linked, and the answer says it is missing.
 fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: &Cancel) {
     let (store, clock) = (deps.store(), deps.clock());
     let Some(host) = deps.find_host(cancel) else {
         report(Event::Repos(seq, Err(ReposError::NoGh)));
         return;
     };
-    // Os projetos novos (ou o ícone do ligado) na barra lateral e o que vence com a leitura.
+    // The new projects (or the linked one's icon) in the sidebar and what wins with the read.
     let tell = || {
         if let Ok((inbox, rows)) = block_on(sidebar(store)) {
             report(Event::Sidebar(inbox, rows));
@@ -198,7 +200,7 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
             let mut not_linked = Vec::new();
             let mut done = crate::health::ProjectRead::default();
             let total = repos.len() + unlink.len();
-            // Desligar primeiro: uma linha no banco do ibid; o `gh` não é chamado para isso.
+            // Unlink first: a row in ibid's database; `gh` is not called for that.
             for repo in unlink {
                 match block_on(unlink_repo(store, clock, project, &repo)) {
                     Ok(()) => done.dropped.push(repo),
@@ -207,7 +209,8 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
             }
             for repo in repos {
                 match block_on(link_and_read(store, &host, clock, project, &repo)) {
-                    // A ligação fica; o que a leitura não leu é dito (aqui e na linha do GitHub).
+                    // The link stays; what the read did not read is said (here and on the GitHub
+                    // line).
                     Ok(r) => {
                         done.read = r.read.into_iter().map(|(r, _)| r).collect();
                         done.failed = r.failed;
@@ -233,7 +236,7 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
     }
 }
 
-/// Uma leitura: sem `gh` ou sem repositório ligado, não chama nada.
+/// A read: without `gh` or without a linked repository, it calls nothing.
 fn read_once<D: Backend>(
     deps: &D,
     report: &Report,
@@ -248,13 +251,13 @@ fn read_once<D: Backend>(
     }
     report(Event::Host(HostHealth::Reading));
     let done = block_on(read_host(store, &host, clock, None))?;
-    // Refeito pelo cache inteiro: o que fechou agora entra, o que reabriu sai.
+    // Rebuilt from the whole cache: what closed now enters, what reopened leaves.
     report(Event::Stale(block_on(stale_notes(store))?));
     if done.failed.is_empty() {
         return Ok(HostHealth::Read { at: clock.now() });
     }
-    // Os repositórios que falharam têm o cache da última leitura deles: a mais antiga vale, e
-    // um nunca lido deixa sem data.
+    // The repositories that failed have the cache of their last read: the oldest wins, and one
+    // never read leaves it without a date.
     let failed: Vec<RepoRef> = done.failed.iter().map(|(r, _)| r.clone()).collect();
     let last = block_on(oldest_read(store, &failed))?;
     Ok(HostHealth::Failed {
@@ -281,7 +284,7 @@ mod tests {
     use crate::health::{HostHealth, ProviderHealth};
     use crate::testing::{Reply, TestBackend, TestHost};
 
-    // ---- GitHub e quem organiza ----
+    // ---- GitHub and the organizer ----
 
     const REPO: &str = "cooperativa-sul/site-institucional-da-cooperativa-2027";
 
@@ -289,7 +292,7 @@ mod tests {
         REPO.parse().unwrap()
     }
 
-    /// O primeiro evento que `pick` aceita, em até 5 s.
+    /// The first event that `pick` accepts, within 5 s.
     fn wait<T>(events: &Receiver<Event>, what: &str, pick: impl Fn(Event) -> Option<T>) -> T {
         let until = std::time::Instant::now() + Duration::from_secs(5);
         while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
@@ -299,10 +302,10 @@ mod tests {
                 return t;
             }
         }
-        panic!("sem {what} em 5 s");
+        panic!("no {what} within 5 s");
     }
 
-    /// O próximo estado da leitura que não seja "Lendo".
+    /// The next read state that is not "Lendo".
     fn read_result(events: &Receiver<Event>) -> HostHealth {
         wait(events, "o fim da leitura", |e| match e {
             Event::Host(HostHealth::Reading) => None,
@@ -311,7 +314,7 @@ mod tests {
         })
     }
 
-    /// O projeto do site com o repositório ligado.
+    /// The site's project with the repository linked.
     fn linked(store: &MemStore) {
         let clock = FixedClock::at(AT);
         let id = block_on(ibid_core::usecases::create_project(
@@ -418,7 +421,7 @@ mod tests {
             }
         );
         worker.close();
-        // Um terceiro, nunca lido, também falha: a última leitura dos que falharam não existe.
+        // A third one, never read, also fails: the last read of those that failed does not exist.
         let app: ibid_core::host::RepoRef = "cooperativa-sul/app".parse().unwrap();
         block_on(ibid_core::usecases::link_repo(
             &*store, &clock, project, &app,
@@ -441,7 +444,7 @@ mod tests {
             }
         );
         worker.close();
-        // O app é lido às 15h; depois os dois falham: vale a leitura mais antiga, a da api.
+        // The app is read at 3 pm; then both fail: the oldest read wins, the api's.
         let failing = FakeHost::new().failing(api.clone(), HostError::RateLimited);
         let (worker, events, _) = with_host(store.clone(), failing, "2026-12-18T15:00:00Z");
         worker.send(Job::ReadHost).unwrap();
@@ -484,7 +487,7 @@ mod tests {
         send(&worker, "nota da migração: ação");
         let id = match next(&events) {
             Event::Captured(_, c) => c.message.id,
-            ev => panic!("esperava Captured, veio {}", name(&ev)),
+            ev => panic!("expected Captured, got {}", name(&ev)),
         };
         let q = ibid_core::ids::QuestionId::new(FixedClock::at(AT).now());
         for job in [
@@ -521,7 +524,7 @@ mod tests {
         worker.send(Job::ReadHost).unwrap();
         worker.send(Job::ReadHost).unwrap();
         std::thread::sleep(Duration::from_millis(50));
-        assert_eq!(host.fake.calls().len(), 1, "uma leitura de cada vez");
+        assert_eq!(host.fake.calls().len(), 1, "one read at a time");
         release.send(()).unwrap();
         read_result(&events);
         release.send(()).unwrap();
@@ -531,7 +534,7 @@ mod tests {
         assert_eq!(
             host.fake.calls().len(),
             2,
-            "as duas que esperavam viram uma"
+            "the two that were waiting become one"
         );
     }
 
@@ -582,7 +585,7 @@ mod tests {
             closed_at: Some(clock.now() + chrono::Duration::hours(2)),
             ..open
         };
-        // Escrita depois de a issue fechar: já sabia, não venceu.
+        // Written after the issue closed: it already knew, it did not win.
         notes.at(&(clock.now() + chrono::Duration::hours(3)).to_rfc3339());
         notes.note(
             &format!(
@@ -605,18 +608,18 @@ mod tests {
             })
         };
         assert_eq!(stale(&events), [(closed.clone(), vec![id])]);
-        // Desfeita: o aviso sai; refeita, volta.
+        // Undone: the notice leaves; redone, it returns.
         worker.send(Job::Undo(id)).unwrap();
         assert_eq!(stale(&events), []);
         worker.send(Job::Redo(id)).unwrap();
         assert_eq!(stale(&events), [(closed.clone(), vec![id])]);
-        // Depois de reiniciar, sem ler o GitHub: o aviso vem do cache.
+        // After restarting, without reading GitHub: the notice comes from the cache.
         worker.close();
         let chat = crate::load::load_chat(notes.store(), notes.clock(), crate::load::PAGE).unwrap();
         assert_eq!(chat.shell.stale, [(closed, vec![id])]);
     }
 
-    /// O próximo estado de quem organiza.
+    /// The next state of the organizer.
     fn provider(r: &Rig) -> ProviderHealth {
         wait(&r.events, "Provider", |e| match e {
             Event::Provider(p) => Some(p),
@@ -644,13 +647,13 @@ mod tests {
             r.started();
             r.answer(Reply::Err(err.clone()));
             r.finished();
-            // O primeiro é o de quando o modelo foi achado.
+            // The first is the one from when the model was found.
             let mut seen = provider(&r);
             if seen == ProviderHealth::Ready {
                 seen = provider(&r);
             }
             assert_eq!(seen, want, "{err:?}");
-            // Fora do ar, a nota nova espera; "Tentar agora" a leva.
+            // Down, the new note waits; "Tentar agora" takes it.
             r.send("o healthcheck da Fly tava com timeout");
             r.captured();
             r.worker.send(Job::RetryNow).unwrap();
@@ -673,8 +676,8 @@ mod tests {
             block_on(store.set_message_state(id, unavailable, clock.now())).unwrap();
         }
         let r = rig_on(store);
-        // Ao abrir as duas voltam para a fila; a primeira chamada começa a queda, às 14h02, e a
-        // outra espera a sondagem.
+        // On start both go back to the queue; the first call begins the outage, at 2:02 pm, and the
+        // other waits for the probe.
         for _ in 0..2 {
             r.changed();
         }
@@ -686,8 +689,9 @@ mod tests {
             r.clock.advance(secs);
             r.worker.send(Job::RetryStalled).unwrap();
         };
-        // A cada pedido de 60 s; tentativa só aos 1, 3 (1 + 2), 8 (+ 5) e 23 (+ 15) minutos. A
-        // primeira leva a que esperava na fila; depois, a parada mais nova volta para a fila.
+        // On each 60 s request; an attempt only at 1, 3 (1 + 2), 8 (+ 5) and 23 (+ 15) minutes. The
+        // first takes the one that was waiting in the queue; after that, the newest stalled one
+        // goes back to the queue.
         let mut minute = 0;
         for probe_at in [1, 3, 8, 23] {
             while minute + 1 < probe_at {
@@ -695,7 +699,7 @@ mod tests {
                 minute += 1;
                 let before = calls(&r);
                 r.quiet(80);
-                assert_eq!(calls(&r), before, "aos {minute} min, nada");
+                assert_eq!(calls(&r), before, "at {minute} min, nothing");
             }
             tick(&r, 60);
             minute += 1;
@@ -703,7 +707,7 @@ mod tests {
                 assert_eq!(
                     r.changed().message.id,
                     new,
-                    "aos {minute} min, só a mais nova"
+                    "at {minute} min, only the newest"
                 );
             }
             assert_eq!(r.started(), new);
@@ -715,16 +719,16 @@ mod tests {
         assert_eq!(r.started(), new);
         r.answer(task("Segunda"));
         r.finished();
-        // Voltou: a outra é organizada em seguida, sem esperar o próximo pedido.
+        // Back: the other is organized right after, without waiting for the next request.
         assert_eq!(r.changed().message.id, old);
         assert_eq!(r.started(), old);
         r.answer(task("Primeira"));
         assert_eq!(r.finished().state, MessageState::Structured);
     }
 
-    /// A rede caída sem o Claude Code saber: cada nota leva 90 s e acaba em "demorou". Duas
-    /// seguidas começam a queda; depois disso só a sondagem chama o modelo, e quando ele responde
-    /// as três são organizadas sem clique.
+    /// The network down without Claude Code knowing: each note takes 90 s and ends in "demorou".
+    /// Two in a row begin the outage; after that only the probe calls the model, and when it
+    /// answers all three are organized without a click.
     #[test]
     fn two_timeouts_in_a_row_stop_the_full_calls_until_a_probe_gets_an_answer() {
         let store = store();
@@ -753,25 +757,25 @@ mod tests {
                 }),
                 ProviderHealth::NoAnswer { .. }
             ),
-            "sem resposta, sem causa conhecida"
+            "no answer, no known cause"
         );
         r.quiet(150);
-        assert_eq!(calls(&r), 2, "a terceira não vai: 90 s cada");
-        // O pedido de 60 s antes de 1 minuto não chama nada.
+        assert_eq!(calls(&r), 2, "the third does not go: 90 s each");
+        // The 60 s request before 1 minute calls nothing.
         r.clock.advance(30);
         r.worker.send(Job::RetryStalled).unwrap();
         r.quiet(150);
-        assert_eq!(calls(&r), 2, "aos 30 s, nada");
-        // Ao 1 minuto, uma sondagem leva a que esperava na fila; sem resposta de novo, continua
-        // a queda.
+        assert_eq!(calls(&r), 2, "at 30 s, nothing");
+        // At 1 minute, a probe takes the one that was waiting in the queue; with no answer again,
+        // the outage continues.
         r.clock.advance(30);
         r.worker.send(Job::RetryStalled).unwrap();
         assert_eq!(r.started(), ids[2]);
         r.answer(Reply::Err(StructurerError::Timeout));
         r.finished();
         r.quiet(150);
-        assert_eq!(calls(&r), 3, "uma sondagem só");
-        // Aos 3 minutos, a sondagem recebe resposta: tudo é organizado, sem clique.
+        assert_eq!(calls(&r), 3, "a single probe");
+        // At 3 minutes, the probe gets an answer: everything is organized, without a click.
         r.clock.advance(120);
         r.worker.send(Job::RetryStalled).unwrap();
         let mut organized = std::collections::HashSet::new();
@@ -792,11 +796,11 @@ mod tests {
             }
         }
         assert_eq!(organized, ids.into_iter().collect());
-        assert_eq!(calls(&r), 6, "a sondagem que respondeu e as outras duas");
+        assert_eq!(calls(&r), 6, "the probe that answered and the other two");
     }
 
-    /// Ao abrir sem rede, as paradas voltam para a fila, mas só a primeira chama o modelo: a
-    /// queda começa nela e as outras esperam a sondagem.
+    /// On start without network, the stalled ones go back to the queue, but only the first calls
+    /// the model: the outage begins there and the others wait for the probe.
     #[test]
     fn at_start_during_an_outage_only_one_stalled_note_calls_the_model() {
         let store = store();
@@ -824,12 +828,12 @@ mod tests {
         assert_eq!(
             r.calls.load(std::sync::atomic::Ordering::SeqCst),
             1,
-            "1, não 8"
+            "1, not 8"
         );
     }
 
-    /// Duas notas lentas começam a queda; uma nota curta enviada depois vai na próxima
-    /// sondagem, antes de qualquer lenta.
+    /// Two slow notes begin the outage; a short note sent afterwards goes on the next probe, before
+    /// any slow one.
     #[test]
     fn during_a_slow_outage_the_probe_tries_a_waiting_note_before_a_timed_out_one() {
         let store = store();
@@ -851,24 +855,29 @@ mod tests {
         assert_eq!(calls(&r), 2, "fora do ar, a nota nova espera a sondagem");
         r.clock.advance(60);
         r.worker.send(Job::RetryStalled).unwrap();
-        assert_eq!(r.started(), short, "a sondagem leva a que espera");
+        assert_eq!(r.started(), short, "the probe takes the one that waits");
         r.answer(task("Conferir a rede"));
         let done = r.finished();
         assert_eq!(done.message.id, short);
         assert_eq!(done.state, MessageState::Structured);
-        // De volta: as que demoraram voltam à fila, com as tentativas que já gastaram.
+        // Back: the ones that took too long return to the queue, with the attempts they already
+        // spent.
         let next = loop {
             match r.next() {
                 Event::Started(id) => break id,
-                // Os cartões das que voltam à fila mudam de estado antes.
+                // The cards of the ones going back to the queue change state first.
                 Event::Changed(_) => {}
-                ev => panic!("esperava Started, veio {}", crate::worker::tests::name(&ev)),
+                ev => panic!("expected Started, got {}", crate::worker::tests::name(&ev)),
             }
         };
-        assert_ne!(next, short, "depois da sondagem, uma das que demoraram");
+        assert_ne!(
+            next, short,
+            "after the probe, one of the ones that took too long"
+        );
     }
 
-    /// Indisponível: o modelo é procurado de novo; desinstalado, a faixa diz que falta o programa.
+    /// Unavailable: the model is searched for again; uninstalled, the banner says the program is
+    /// missing.
     #[test]
     fn after_an_unavailable_call_the_model_is_looked_for_again() {
         let store = store();
@@ -882,7 +891,7 @@ mod tests {
         while !started {
             started = matches!(next(&events), Event::Started(_));
         }
-        // Desinstalado enquanto pensava.
+        // Uninstalled while it was thinking.
         *found.lock().unwrap() = None;
         replies
             .send(Reply::Err(StructurerError::Unavailable))
@@ -914,7 +923,7 @@ mod tests {
         }
         assert!(matches!(seen, ProviderHealth::Offline { .. }));
         r.worker.send(Job::Purge(id)).unwrap();
-        assert_eq!(provider(&r), ProviderHealth::Ready, "nada mais a mostrar");
+        assert_eq!(provider(&r), ProviderHealth::Ready, "nothing more to show");
     }
 
     #[test]
@@ -943,7 +952,7 @@ mod tests {
             seen = provider(&r);
         }
         assert!(matches!(seen, ProviderHealth::Offline { .. }));
-        // Organizada por outro caminho (a CLI): não sobra nota parada.
+        // Organized by another path (the CLI): no stalled note is left.
         block_on(
             r.store
                 .set_message_state(id, MessageState::Structured, FixedClock::at(AT).now()),
@@ -962,12 +971,12 @@ mod tests {
         assert_eq!(
             order.into_inner(),
             ["Ready"],
-            "pronto antes do fim do pedido"
+            "ready before the end of the request"
         );
         assert_eq!(
             r.calls.load(std::sync::atomic::Ordering::SeqCst),
             1,
-            "não chamou de novo"
+            "did not call again"
         );
     }
 
@@ -983,7 +992,7 @@ mod tests {
         r.started();
         r.answer(Reply::Err(StructurerError::Unavailable));
         r.finished();
-        // Fora do ar há menos de um minuto: o pedido de 60 s não tentaria; a pessoa pede.
+        // Down for less than a minute: the 60 s request would not try; the person asks.
         let asked = r.worker.send(Job::RetryNow).unwrap();
         assert_eq!(r.changed().message.id, id, "a pessoa pediu: tenta de novo");
         r.started();
@@ -999,11 +1008,11 @@ mod tests {
         let at = |m: i64| FixedClock::at(AT).now() + chrono::Duration::minutes(m);
         let mut h = super::Health::default();
         h.failed(StructureFailure::ProviderOffline, at(0));
-        // Três "Tentar agora" no primeiro minuto: cada um tenta, nenhum conta como sondagem.
+        // Three "Tentar agora" in the first minute: each one tries, none counts as a probe.
         for _ in 0..3 {
             assert!(h.try_one(true, at(0)), "a pessoa pediu: tenta");
         }
-        assert!(!h.try_one(false, at(0)), "ainda não deu 1 minuto");
+        assert!(!h.try_one(false, at(0)), "1 minute has not passed yet");
         assert!(
             h.try_one(false, at(1)),
             "a primeira sondagem continua em 1 minuto"
@@ -1012,7 +1021,7 @@ mod tests {
         assert!(h.try_one(false, at(3)));
     }
 
-    /// O `gh` falso: anota o próprio pid (um por chamada) e dorme 30 s, ignorando o SIGTERM.
+    /// The fake `gh`: records its own pid (one per call) and sleeps 30 s, ignoring SIGTERM.
     fn sleeping_gh(dir: &std::path::Path) -> ibid_github::GhHost {
         use std::os::unix::fs::PermissionsExt;
         let p = dir.join("gh");
@@ -1028,7 +1037,7 @@ mod tests {
         ibid_github::GhHost::find_in(&[dir.to_path_buf()]).expect("o gh falso")
     }
 
-    /// Vivo e não zumbi.
+    /// Alive and not a zombie.
     fn alive(pid: &str) -> bool {
         std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
             s.rsplit_once(')')
@@ -1054,10 +1063,13 @@ mod tests {
         let pids = dir.path().join("pids");
         let until = std::time::Instant::now() + Duration::from_secs(5);
         while !std::fs::read_to_string(&pids).is_ok_and(|s| s.ends_with('\n')) {
-            assert!(std::time::Instant::now() < until, "o gh falso não começou");
+            assert!(
+                std::time::Instant::now() < until,
+                "the fake gh did not start"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
-        // Pedida durante a leitura: fica na fila da thread de ler.
+        // Requested during the read: it stays in the read thread's queue.
         worker.send(Job::ReadHost).unwrap();
         let t = std::time::Instant::now();
         worker.close();
@@ -1074,7 +1086,7 @@ mod tests {
         }
         let left = alive(&pid);
         if left {
-            // Não deixa o `sleep` do mutante para trás.
+            // Does not leave the mutant's `sleep` behind.
             let _ = std::process::Command::new("kill")
                 .args(["-KILL", &pid])
                 .status();
@@ -1084,7 +1096,7 @@ mod tests {
         assert_eq!(
             host.fake.calls(),
             [format!("open_items {REPO}")],
-            "a leitura pedida depois do corte não roda"
+            "a read requested after the cut does not run"
         );
         assert_eq!(
             block_on(ibid_core::ports::Repos::last_read(&*store, &repo())).unwrap(),

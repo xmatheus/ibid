@@ -1,6 +1,7 @@
-//! A busca (`Ctrl K`, board `busca/01`): `.popup.is-palette` sobre o véu, 640 de largura a 96 do
-//! alto, com o campo, a lista em seções e o pé com as teclas e o total. E o controle «Buscar ou
-//! ir para» que a abre, no alto da barra lateral e na faixa da janela estreita.
+//! Search (`Ctrl K`, board `busca/01`): `.popup.is-palette` over the scrim, 640 wide at 96 from the
+//! top, with the field, the list in sections and the foot with the keys and the total. And the
+//! «Buscar ou ir para» control that opens it, at the top of the sidebar and in the narrow window's
+//! strip.
 
 use ibid_core::card::CardLine;
 use ibid_core::model::INBOX_NAME;
@@ -16,7 +17,7 @@ use crate::screens::palette::{self, FIELD, Palette, Row, row_key, rows};
 use crate::state::{Recent, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 
-/// A busca aberta, sobre o véu. Um clique fora ou `Esc` fecha e devolve o foco.
+/// Search open, over the scrim. A click outside or `Esc` closes it and returns focus.
 pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T, narrow: bool) -> El {
     let all = rows(p, s, tr);
     let selected = p.selected.min(all.len().saturating_sub(1));
@@ -29,13 +30,14 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T, narrow: bool) -> E
         .min_w(size::KIND_W)
         .on_edit_opt(|s: &mut State| s.palette.as_mut().map(|p| &mut p.field))
         .on_input_change(|s: &mut State, _: &mut Tx| palette::changed(s))
-        // O campo guarda o foco; a linha escolhida é a ativa para o leitor de tela.
+        // The field keeps focus; the chosen row is the active one for the screen reader.
         .active_descendant(if all.is_empty() {
             String::new()
         } else {
             row_key(selected)
         });
-    // Com a pessoa no filtro, o campo sem a dica: o chip já diz o que se busca.
+    // With the person in the filter, the field without the hint: the chip already says what is
+    // searched.
     let field = if p.person.is_none() {
         field.placeholder(tr.find_placeholder(), t.text_placeholder)
     } else {
@@ -83,7 +85,7 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T, narrow: bool) -> E
         )
     } else if nothing {
         let q = palette::searched(p);
-        // `.popup .note`: 8 dentro dos 4 da lista, como as linhas.
+        // `.popup .note`: 8 inside the list's 4, like the rows.
         col().key("palette-nothing").padding(space::S4).child(
             col()
                 .padding(space::S8)
@@ -161,7 +163,7 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T, narrow: bool) -> E
         .role("dialog")
         .label(tr.find_control())
         .modal_tx(true, |s: &mut State, tx: &mut Tx| palette::close(s, tx))
-        // Clicar numa linha não tira o foco do campo.
+        // Clicking a row does not take focus from the field.
         .preserve_focus_on_press(true)
         .w(size::CONTENT)
         .max_w_frac(1.0)
@@ -174,12 +176,12 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T, narrow: bool) -> E
         .child(filter)
         .child(body)
         .child(foot);
-    // `.scrim.is-top`: 96 do alto; na janela estreita, 48 (`padding-top: var(--space-6)`).
+    // `.scrim.is-top`: 96 from the top; in the narrow window, 48 (`padding-top: var(--space-6)`).
     let top = if narrow { space::S48 } else { size::SCRIM_TOP };
     scrim(t, "palette-scrim", Some(top), panel)
 }
 
-/// `.popup .sec`: 11/16, caixa alta, cinza.
+/// `.popup .sec`: 11/16, uppercase, gray.
 fn section(t: &Theme, i: usize, title: &str) -> El {
     text(title.to_owned())
         .key(format!("palette-sec-{i}"))
@@ -193,8 +195,8 @@ fn section(t: &Theme, i: usize, title: &str) -> El {
         .truncate()
 }
 
-/// O nome ou o texto, numa linha com "…", com os trechos que a consulta casa em negrito. Um
-/// trecho que não cai em fronteira de letra (não acontece com `hits`) fica sem negrito.
+/// The name or the text, on one line with "…", with the spans the query matches in bold. A
+/// span that does not fall on a letter boundary (does not happen with `hits`) stays without bold.
 fn label(t: &Theme, i: usize, shown: &str, query: &str, muted: bool) -> El {
     let spans = bold(shown, query);
     #[cfg(test)]
@@ -206,13 +208,13 @@ fn label(t: &Theme, i: usize, shown: &str, query: &str, muted: bool) -> El {
         .grow(1.0)
         .min_w(0.0)
         .truncate();
-    // Os testes conferem os trechos em negrito pelo que a vista pediu.
+    // The tests check the bold spans by what the view asked for.
     #[cfg(test)]
     let l = l.test_id(format!("{ranges:?}"));
     l
 }
 
-/// Os trechos de `shown` que a consulta casa, em negrito.
+/// The spans of `shown` that the query matches, in bold.
 fn bold(shown: &str, query: &str) -> Vec<Span> {
     if query.is_empty() {
         return Vec::new();
@@ -226,7 +228,7 @@ fn bold(shown: &str, query: &str) -> Vec<Span> {
         .collect()
 }
 
-/// `.popup .opt .meta`: cinza, 12, à direita.
+/// `.popup .opt .meta`: gray, 12, on the right.
 fn meta(t: &Theme, i: usize, shown: String) -> El {
     text(shown)
         .key(format!("{}-meta", row_key(i)))
@@ -234,8 +236,8 @@ fn meta(t: &Theme, i: usize, shown: String) -> El {
         .color(t.text_muted)
 }
 
-/// Uma linha (`.popup .opt`): a escolhida só com o fundo, sem barra e sem mudar o peso; ao
-/// passar, um fundo mais fraco.
+/// A row (`.popup .opt`): the chosen one with only the background, no bar and no weight change; on
+/// hover, a weaker background.
 fn opt(s: &State, p: &Palette, r: &Row, i: usize, selected: bool, (t, tr): (&Theme, &T)) -> El {
     let mut o = row()
         .key(row_key(i))
@@ -310,7 +312,7 @@ fn opt(s: &State, p: &Palette, r: &Row, i: usize, selected: bool, (t, tr): (&The
     }
 }
 
-/// `.kindw`: o tipo do item numa coluna de 64, cinza (cresce se a palavra não cabe).
+/// `.kindw`: the item's kind in a 64 column, gray (grows if the word does not fit).
 fn kind_word(t: &Theme, tr: &T, kind: ibid_core::model::ClaimKind) -> El {
     text(kind_name(tr.0, kind))
         .font(type_::SMALL)
@@ -318,7 +320,7 @@ fn kind_word(t: &Theme, tr: &T, kind: ibid_core::model::ClaimKind) -> El {
         .min_w(size::KIND_W)
 }
 
-/// Os projetos do item, cinza, no máximo 200, cortados com "…".
+/// The item's projects, gray, at most 200, cut with "…".
 fn places(t: &Theme, tr: &T, i: usize, projects: &[String]) -> El {
     let names: Vec<&str> = projects
         .iter()
@@ -336,8 +338,8 @@ fn places(t: &Theme, tr: &T, i: usize, projects: &[String]) -> El {
         .truncate()
 }
 
-/// Uma linha de item: o tipo, o texto, a etiqueta quando ele não vale simplesmente (cinza e
-/// depois dos que valem) e os projetos.
+/// An item row: the kind, the text, the label when it is simply no longer valid (gray and
+/// after the valid ones) and the projects.
 fn item(s: &State, o: El, line: &CardLine, i: usize, q: &str, (t, tr): (&Theme, &T)) -> El {
     let c = &line.claim;
     let stale = line.standing == Standing::Current
@@ -391,13 +393,13 @@ mod tests {
         rt_sized(s, size, dark)
     }
 
-    /// A linha `i` da busca aberta.
+    /// Row `i` of the open search.
     fn row(s: &State, i: usize) -> Row {
-        let p = s.palette.as_ref().expect("a busca aberta");
+        let p = s.palette.as_ref().expect("the open search");
         crate::screens::palette::rows(p, s, &crate::i18n::T(s.lang))
             .into_iter()
             .nth(i)
-            .expect("a linha")
+            .expect("the row")
             .1
     }
 
@@ -413,10 +415,10 @@ mod tests {
     }
 
     fn palette(rt: &Runtime<State>) -> &crate::screens::palette::Palette {
-        rt.state.palette.as_ref().expect("a busca aberta")
+        rt.state.palette.as_ref().expect("the open search")
     }
 
-    /// O texto de cada linha da lista, na ordem.
+    /// The text of each row of the list, in order.
     fn labels(rt: &Runtime<State>) -> Vec<String> {
         (0..)
             .map_while(|i| rt.find(&format!("palette-row-{i}-label")).map(|_| i))
@@ -432,17 +434,17 @@ mod tests {
             assert_eq!(text_of(&rt, "palette-sec-0"), "Projetos");
             assert_eq!(text_of(&rt, "palette-sec-1"), "Pessoas");
             assert_eq!(text_of(&rt, "palette-sec-3"), "Itens");
-            assert!(rt.find("palette-sec-2").is_none(), "três seções");
-            // O trecho «mar» de «março» em negrito: o que a vista pediu ao texto.
+            assert!(rt.find("palette-sec-2").is_none(), "three sections");
+            // The span «mar» of «março» in bold: what the view asked of the text.
             let all = labels(&rt);
             let i = all
                 .iter()
                 .position(|l| l == "Lançamento passa para março de 2027")
-                .expect("o item de março");
+                .expect("the March item");
             let at = all[i].find("março").unwrap();
             let label = el(&rt, &format!("palette-row-{i}-label"));
             assert_eq!(label.test_id, Some(format!("[{:?}]", at..at + 3)));
-            // Os que não valem mais: os dois últimos, cinza, com a etiqueta.
+            // The ones no longer valid: the last two, gray, with the label.
             let n = all.len();
             for (row, word) in [(n - 2, "Concluída"), (n - 1, "Substituída")] {
                 let label = el(&rt, &format!("palette-row-{row}-label"));
@@ -452,7 +454,8 @@ mod tests {
             for row in 0..n - 2 {
                 assert!(rt.find(&format!("palette-row-{row}-tag")).is_none());
             }
-            // A escolhida é só o fundo: sem borda, o peso do texto igual ao das outras.
+            // The chosen one is only the background: no border, the text weight the same as the
+            // others'.
             let (first, second) = (el(&rt, "palette-row-0"), el(&rt, "palette-row-1"));
             assert_eq!(first.fill.hex(), t.tint_selected.hex());
             assert_eq!(second.effective_fill, None);
@@ -462,10 +465,13 @@ mod tests {
             assert_eq!(weight("palette-row-0-label"), weight("palette-row-1-label"));
             assert_eq!(text_of(&rt, "palette-count"), format!("{n} resultados"));
             assert_eq!(text_of(&rt, "palette-hints-2"), "próximo grupo");
-            // 640 de largura, 96 do alto.
+            // 640 wide, 96 from the top.
             let r = el(&rt, "palette").rect;
             assert_eq!((r[1], r[2]), (96.0, 640.0));
-            assert!(el(&rt, "composer").inert, "a tela atrás não recebe nada");
+            assert!(
+                el(&rt, "composer").inert,
+                "the screen behind receives nothing"
+            );
         }
     }
 
@@ -488,21 +494,27 @@ mod tests {
             el(&rt, FIELD).label.as_deref(),
             Some("Buscar itens, ir para um projeto ou pessoa")
         );
-        assert!(rt.find("palette-count").is_none(), "sem busca, sem total");
-        assert!(rt.find("palette-row-5-meta").is_none(), "o chat sem número");
+        assert!(rt.find("palette-count").is_none(), "no search, no total");
+        assert!(
+            rt.find("palette-row-5-meta").is_none(),
+            "the chat with no number"
+        );
     }
 
     #[test]
     fn board_busca_01_narrow() {
         let rt = scene(busca, (720.0, 480.0), false);
         let r = el(&rt, "palette").rect;
-        // 640 cabem em 720 - 32: centrada, com mais de 16 de cada lado.
+        // 640 fit in 720 - 32: centered, with more than 16 on each side.
         assert_eq!(r[2], 640.0);
         assert_eq!(r[0], (720.0 - 640.0) / 2.0);
         assert!(r[0] >= 16.0 && r[0] + r[2] <= 720.0 - 16.0);
-        assert!(r[1] + r[3] <= 480.0 - 16.0 + 0.5, "dentro da janela: {r:?}");
-        assert!(el(&rt, "palette-list").scroll_axes[1], "a lista rola");
-        assert!(rt.find("find-control-top").is_some(), "na faixa de cima");
+        assert!(
+            r[1] + r[3] <= 480.0 - 16.0 + 0.5,
+            "inside the window: {r:?}"
+        );
+        assert!(el(&rt, "palette-list").scroll_axes[1], "the list scrolls");
+        assert!(rt.find("find-control-top").is_some(), "in the top strip");
     }
 
     #[test]
@@ -527,7 +539,7 @@ mod tests {
         let mut rt = scene(busca_muitos, crate::app::SIZE, false);
         let f = palette(&rt).found.clone().unwrap();
         assert!(f.capped);
-        assert_eq!(f.items.len(), PALETTE_ROWS, "no máximo 50 itens na lista");
+        assert_eq!(f.items.len(), PALETTE_ROWS, "at most 50 items in the list");
         assert_eq!(text_of(&rt, "palette-count"), "mais de 200 resultados");
         let items_title = (0..5)
             .find_map(|i| rt.find(&format!("palette-sec-{i}")).map(|_| i))
@@ -535,15 +547,15 @@ mod tests {
         assert!(items_title.is_some());
         let list = el(&rt, "palette-list");
         assert!(list.scroll_axes[1]);
-        assert!(list.rect[3] <= 416.0, "rola dentro de 416: {:?}", list.rect);
-        // ↑ dá a volta até a última linha, e a lista rola até ela.
+        assert!(list.rect[3] <= 416.0, "scrolls inside 416: {:?}", list.rect);
+        // ↑ wraps around to the last row, and the list scrolls to it.
         press(&mut rt, Key::Up, Mods::default());
         rt.frame(0.5);
         let last = labels(&rt).len() - 1;
         assert_eq!(palette(&rt).selected, last);
         let row = el(&rt, &format!("palette-row-{last}"));
-        assert!(row.visible[3] > 0.0, "a escolhida à mostra");
-        // O tempo de montar a lista de 50 itens, a cada tecla.
+        assert!(row.visible[3] > 0.0, "the chosen one in view");
+        // The time to mount the 50-item list, on every key.
         let started = Instant::now();
         for _ in 0..10 {
             press(&mut rt, Key::Down, Mods::default());
@@ -574,7 +586,7 @@ mod tests {
         );
     }
 
-    /// As notas da busca com um trabalhador de verdade (sem modelo).
+    /// The search notes with a real worker (no model).
     fn live() -> Runtime<State> {
         let (n, _) = notes();
         let backend = crate::testing::TestBackend::new(
@@ -602,7 +614,7 @@ mod tests {
         ctrl_k(&mut rt);
         typ(&mut rt, "mar");
         landed(&mut rt);
-        // Tab vai às pessoas; ↓ escolhe a Maria.
+        // Tab goes to the people; ↓ chooses Maria.
         press(&mut rt, Key::Tab, Mods::default());
         press(&mut rt, Key::Down, Mods::default());
         assert!(matches!(
@@ -611,7 +623,11 @@ mod tests {
         ));
         press(&mut rt, Key::Enter, Mods::default());
         assert_eq!(text_of(&rt, "palette-chip"), format!("@{MARIA}"));
-        assert_eq!(palette(&rt).field.text, "", "o texto sai, a pessoa fica");
+        assert_eq!(
+            palette(&rt).field.text,
+            "",
+            "the text goes, the person stays"
+        );
         landed(&mut rt);
         let total = palette(&rt).found.as_ref().unwrap().total;
         assert_eq!(
@@ -620,7 +636,7 @@ mod tests {
         );
         assert_eq!(text_of(&rt, "palette-hints-1"), "tira a pessoa do filtro");
         assert_eq!(focused(&rt).as_deref(), Some(FIELD));
-        // O texto estreita a lista.
+        // The text narrows the list.
         typ(&mut rt, "reuni");
         landed(&mut rt);
         assert_eq!(
@@ -630,16 +646,16 @@ mod tests {
         for _ in 0.."reuni".len() {
             press(&mut rt, Key::Backspace, Mods::default());
         }
-        assert!(rt.find("palette-chip").is_some(), "só o texto saiu");
+        assert!(rt.find("palette-chip").is_some(), "only the text went");
         press(&mut rt, Key::Backspace, Mods::default());
         assert!(
             rt.find("palette-chip").is_none(),
-            "⌫ no vazio tira a pessoa"
+            "⌫ on empty removes the person"
         );
         assert_eq!(
             text_of(&rt, "palette-sec-0"),
             "Recentes",
-            "a pessoa nos recentes"
+            "the person in the recents"
         );
         assert_eq!(text_of(&rt, "palette-row-0-label"), MARIA);
     }
@@ -652,8 +668,8 @@ mod tests {
         landed(&mut rt);
         assert_eq!(labels(&rt)[0], "Lançamento passa para março de 2027");
         press(&mut rt, Key::Enter, Mods::default());
-        assert!(rt.state.palette.is_none(), "a busca fecha");
-        assert!(matches!(rt.state.screen, Screen::Chat), "a tela fica");
+        assert!(rt.state.palette.is_none(), "the search closes");
+        assert!(matches!(rt.state.screen, Screen::Chat), "the screen stays");
         settle(&mut rt, "o painel leu o item", |rt| {
             rt.state.panel.as_ref().is_some_and(|p| p.page.is_some())
         });
@@ -667,11 +683,11 @@ mod tests {
             [crate::state::Recent::Item(l)] if l.claim.text == "Lançamento passa para março de 2027"
         ));
         press(&mut rt, Key::Escape, Mods::default());
-        assert!(rt.state.panel.is_none(), "Esc fecha o painel");
+        assert!(rt.state.panel.is_none(), "Esc closes the panel");
         assert_eq!(
             focused(&rt).as_deref(),
             Some("field"),
-            "o foco volta ao campo"
+            "focus goes back to the field"
         );
     }
 
@@ -687,7 +703,7 @@ mod tests {
         let mut rt = worker_rt(n.chat(), backend);
         settle(&mut rt, "o chat lido", |rt| chat_of(rt).shell.loaded);
         ctrl_k(&mut rt);
-        // Três consultas enquanto a primeira espera: a janela não espera nenhuma.
+        // Three queries while the first waits: the window waits for none.
         typ(&mut rt, "m");
         settle(&mut rt, "a primeira busca começou", |_| {
             slow.calls.load(Ordering::SeqCst) == 1
@@ -695,31 +711,34 @@ mod tests {
         typ(&mut rt, "ar");
         let first = *rt.state.finds.first().unwrap();
         assert_eq!(rt.state.finds.len(), 3);
-        // Solta só a primeira: a resposta dela chega e não entra.
+        // Release only the first: its answer arrives and does not get in.
         release.send(()).unwrap();
         settle(&mut rt, "a resposta da primeira", |rt| {
             !rt.state.finds.contains(&first)
         });
-        assert!(palette(&rt).found.is_none(), "a resposta velha não entra");
-        assert_eq!(rt.state.finds.len(), 2, "a do meio e a última");
+        assert!(
+            palette(&rt).found.is_none(),
+            "the old answer does not get in"
+        );
+        assert_eq!(rt.state.finds.len(), 2, "the middle one and the last");
         release.send(()).unwrap();
         landed(&mut rt);
         assert!(
             rt.state.finds.is_empty(),
-            "a do meio, pulada, não fica esperando"
+            "the middle one, skipped, does not stay waiting"
         );
         assert_eq!(palette(&rt).found_for, "mar");
         assert_eq!(
             *slow.asked.lock().unwrap(),
             ["m", "mar"],
-            "a do meio nunca rodou"
+            "the middle one never ran"
         );
         let shown = labels(&rt);
         assert!(!shown.is_empty());
-        // Digitando de novo, a lista fica com a resposta de «mar» até a nova chegar.
+        // Typing again, the list keeps the answer of «mar» until the new one arrives.
         typ(&mut rt, "c");
         rt.frame(0.1);
-        assert_eq!(labels(&rt), shown, "a lista não pisca vazia");
+        assert_eq!(labels(&rt), shown, "the list does not flash empty");
         drop(release);
         landed(&mut rt);
         assert_eq!(palette(&rt).found_for, "marc");
@@ -744,7 +763,7 @@ mod tests {
         settle(&mut rt, "a busca falhou", |rt| rt.state.finds.is_empty());
         assert!(chat_of(&rt).composer.send_error.is_none());
         assert!(palette(&rt).asked.is_none());
-        // Fechada, a falha de uma busca ainda em andamento também some.
+        // Closed, the failure of a search still in progress also goes away.
         slow.panic_next.store(true, Ordering::SeqCst);
         typ(&mut rt, "a");
         press(&mut rt, Key::Escape, Mods::default());
@@ -752,7 +771,7 @@ mod tests {
         assert!(chat_of(&rt).composer.send_error.is_none());
     }
 
-    /// Uma página de projeto sem trabalhador, com o foco no campo de escrever.
+    /// A project page without a worker, with focus in the compose field.
     fn project_page() -> Runtime<State> {
         let (n, _) = notes();
         let mut s = chat_state(n.chat());
@@ -774,29 +793,29 @@ mod tests {
         assert_eq!(
             focused(&rt).as_deref(),
             Some(FIELD),
-            "o foco no campo da busca"
+            "focus in the search field"
         );
-        // Tab nunca sai da busca.
+        // Tab never leaves the search.
         for _ in 0..6 {
             press(&mut rt, Key::Tab, Mods::default());
             assert_eq!(focused(&rt).as_deref(), Some(FIELD));
         }
         press(&mut rt, Key::Escape, Mods::default());
         assert!(rt.find("palette").is_none());
-        assert_eq!(focused(&rt).as_deref(), Some("field"), "o foco volta");
-        // Ctrl K de novo abre; outra vez fecha.
+        assert_eq!(focused(&rt).as_deref(), Some("field"), "focus comes back");
+        // Ctrl K again opens; once more closes.
         ctrl_k(&mut rt);
         assert!(rt.find("palette").is_some());
         ctrl_k(&mut rt);
         assert!(rt.find("palette").is_none());
         assert_eq!(focused(&rt).as_deref(), Some("field"));
-        // O controle da barra lateral abre; um clique no véu fecha.
+        // The sidebar control opens; a click on the scrim closes.
         click(&mut rt, "find-control");
         assert!(rt.find("palette").is_some());
         rt.pointer_down(100.0, 700.0);
         rt.pointer_up(100.0, 700.0);
         rt.frame(0.016);
-        assert!(rt.find("palette").is_none(), "um clique fora fecha");
+        assert!(rt.find("palette").is_none(), "a click outside closes");
         assert_eq!(focused(&rt).as_deref(), Some("find-control"));
     }
 
@@ -806,30 +825,30 @@ mod tests {
         click(&mut rt, "drawer-open");
         click(&mut rt, "find-control");
         assert!(rt.find("palette").is_some());
-        assert!(rt.find("drawer-scrim").is_none(), "a barra fecha");
+        assert!(rt.find("drawer-scrim").is_none(), "the bar closes");
         press(&mut rt, Key::Escape, Mods::default());
         assert!(rt.find("palette").is_none());
         assert_eq!(focused(&rt).as_deref(), Some("drawer-open"));
     }
 
-    /// A linha escolhida da página do projeto embaixo da busca.
+    /// The chosen row of the project page below the search.
     fn page_selected(rt: &Runtime<State>) -> Option<crate::screens::project::RowKey> {
         match &rt.state.screen {
             Screen::Project(p) => p.selected.clone(),
-            _ => panic!("a página do projeto"),
+            _ => panic!("the project page"),
         }
     }
 
     #[test]
     fn with_the_palette_open_the_project_page_underneath_gets_no_arrows_nor_enter() {
-        // Com resultados: ↑ ↓ andam na busca, não nas linhas da página.
+        // With results: ↑ ↓ move in the search, not in the page's rows.
         let mut rt = scene(busca, crate::app::SIZE, false);
         press(&mut rt, Key::Down, Mods::default());
         press(&mut rt, Key::Up, Mods::default());
         press(&mut rt, Key::Down, Mods::default());
         assert_eq!(palette(&rt).selected, 1);
         assert_eq!(page_selected(&rt), None);
-        // Sem nada encontrado: as teclas morrem na busca, que fica aberta.
+        // Nothing found: the keys die in the search, which stays open.
         let mut rt = scene(busca_nada, crate::app::SIZE, false);
         for key in [Key::Down, Key::Up, Key::Enter] {
             press(&mut rt, key, Mods::default());
@@ -842,13 +861,16 @@ mod tests {
     fn enter_on_go_to_rows_goes_there() {
         let mut rt = project_page();
         ctrl_k(&mut rt);
-        // Chat, Notas sem projeto, Ajustes, Novo projeto: ↑ dá a volta até Novo projeto, que
-        // abre o diálogo por cima da página.
+        // Chat, Notas sem projeto, Ajustes, Novo projeto: ↑ wraps around to Novo projeto, which
+        // opens the dialog on top of the page.
         press(&mut rt, Key::Up, Mods::default());
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.palette.is_none());
         assert!(rt.state.new_project.is_some());
-        assert!(matches!(rt.state.screen, Screen::Project(_)), "a tela fica");
+        assert!(
+            matches!(rt.state.screen, Screen::Project(_)),
+            "the screen stays"
+        );
         press(&mut rt, Key::Escape, Mods::default());
         ctrl_k(&mut rt);
         press(&mut rt, Key::Up, Mods::default());
@@ -856,8 +878,11 @@ mod tests {
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.palette.is_none());
         assert!(matches!(rt.state.screen, Screen::Settings(_)));
-        assert!(rt.state.recent.is_empty(), "ir para não entra nos recentes");
-        // Dos ajustes, Ctrl K também abre.
+        assert!(
+            rt.state.recent.is_empty(),
+            "going to does not enter the recents"
+        );
+        // From settings, Ctrl K also opens.
         ctrl_k(&mut rt);
         press(&mut rt, Key::Enter, Mods::default());
         assert!(matches!(rt.state.screen, Screen::Chat));
@@ -876,7 +901,7 @@ mod tests {
         assert_eq!(chat_of(&rt).composer.field.text, "rascunho da migração");
         assert_eq!(focused(&rt).as_deref(), Some("field"));
 
-        // A resposta de uma pergunta também fica, e o foco volta a ela.
+        // The answer to a question also stays, and focus goes back to it.
         let (n, id) = crate::sample::asking();
         let mut rt = crate::testing::chat_rt(n.chat());
         click(&mut rt, &format!("answer-text-{}", id.0));
@@ -897,7 +922,10 @@ mod tests {
         rt.ime(rune::Ime::Preedit("か".into(), Some((3, 3)), Vec::new()));
         rt.frame(0.016);
         ctrl_k(&mut rt);
-        assert!(rt.state.palette.is_none(), "a tecla é do método de entrada");
+        assert!(
+            rt.state.palette.is_none(),
+            "the key belongs to the input method"
+        );
         rt.finish_composition();
         rt.frame(0.016);
         ctrl_k(&mut rt);
@@ -910,7 +938,7 @@ mod tests {
 
     // ---- Fix round 1 ----
 
-    /// As notas da busca com a busca lenta: cada consulta espera um sinal em `release`.
+    /// The search notes with the search slowed: each query waits for a signal in `release`.
     fn slow_live() -> (
         Runtime<State>,
         std::sync::Arc<SlowSearch>,
@@ -938,7 +966,7 @@ mod tests {
         let (mut rt, _slow, release) = slow_live();
         ctrl_k(&mut rt);
         typ(&mut rt, "mar");
-        // «m» e depois «mar» (a do meio é pulada): dois sinais.
+        // «m» and then «mar» (the middle one is skipped): two signals.
         release.send(()).unwrap();
         release.send(()).unwrap();
         landed(&mut rt);
@@ -949,9 +977,9 @@ mod tests {
             Row::Person(_, ref name, _) if name == MARIA
         ));
         press(&mut rt, Key::Enter, Mods::default());
-        // A resposta da pessoa ainda não veio: nada da busca «mar» sob o título dela.
-        assert!(palette(&rt).found.is_none(), "a resposta de «mar» saiu");
-        assert!(labels(&rt).is_empty(), "nenhuma linha: {:?}", labels(&rt));
+        // The person's answer has not come yet: nothing from the «mar» search under its title.
+        assert!(palette(&rt).found.is_none(), "the answer of «mar» left");
+        assert!(labels(&rt).is_empty(), "no row: {:?}", labels(&rt));
         assert!(rt.find("palette-sec-0").is_none());
         release.send(()).unwrap();
         landed(&mut rt);
@@ -974,21 +1002,24 @@ mod tests {
         slow.panic_next.store(true, Ordering::SeqCst);
         typ(&mut rt, "x");
         settle(&mut rt, "a busca falhou", |rt| rt.state.finds.is_empty());
-        assert!(palette(&rt).found.is_none(), "a lista de «mar» saiu");
+        assert!(palette(&rt).found.is_none(), "the list of «mar» left");
         assert!(labels(&rt).is_empty());
         assert!(
             rt.find("palette-count").is_none(),
-            "sem o total de outra busca"
+            "without another search's total"
         );
         assert_eq!(
             text_of(&rt, "palette-failed-text"),
             "A busca falhou. Digite de novo para tentar."
         );
-        assert!(chat_of(&rt).composer.send_error.is_none(), "nunca no campo");
-        // Enter não abre nada de outra busca.
+        assert!(
+            chat_of(&rt).composer.send_error.is_none(),
+            "never in the field"
+        );
+        // Enter opens nothing from another search.
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.palette.is_some());
-        // Digitar de novo tenta de novo.
+        // Typing again tries again.
         press(&mut rt, Key::Backspace, Mods::default());
         landed(&mut rt);
         assert!(rt.find("palette-failed").is_none());
@@ -1011,7 +1042,7 @@ mod tests {
         );
     }
 
-    /// As chaves dos recentes, na ordem.
+    /// The keys of the recents, in order.
     fn recent_names(s: &State) -> Vec<String> {
         s.recent
             .iter()
@@ -1048,7 +1079,7 @@ mod tests {
                 crate::sample::RELATORIOS,
             ]
         );
-        // O projeto que sai da barra lateral sai dos recentes.
+        // The project that leaves the sidebar leaves the recents.
         let inbox = chat_of(&rt).shell.inbox_open;
         let rows: Vec<_> = chat_of(&rt)
             .shell
@@ -1066,14 +1097,14 @@ mod tests {
                 MARIA,
             ]
         );
-        assert_eq!(labels(&rt).len(), 3 + 4, "a lista desenha o que sobrou");
+        assert_eq!(labels(&rt).len(), 3 + 4, "the list draws what is left");
     }
 
     #[test]
     fn a_recent_item_whose_project_is_gone_still_opens_in_the_panel() {
         let mut s = chat_state(Default::default());
         busca_vazia(&mut s);
-        // O item de RELATORIOS, e a barra lateral sem esse projeto.
+        // The RELATORIOS item, and the sidebar without that project.
         s.chat
             .shell
             .projects
@@ -1087,11 +1118,11 @@ mod tests {
         );
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.palette.is_none());
-        assert!(rt.state.panel.is_some(), "o painel abre sobre a tela");
+        assert!(rt.state.panel.is_some(), "the panel opens over the screen");
         assert_eq!(
             format!("{:?}", project_of(&rt.state)),
             before,
-            "a tela fica"
+            "the screen stays"
         );
     }
 
@@ -1111,7 +1142,7 @@ mod tests {
                 l.projects = vec![ibid_core::model::INBOX_NAME.to_owned()];
                 l.claim.id
             }
-            _ => panic!("um item nos recentes"),
+            _ => panic!("an item in the recents"),
         };
         let before = format!("{:?}", project_of(&s));
         let mut rt = rt(s);
@@ -1122,7 +1153,7 @@ mod tests {
         assert_eq!(
             format!("{:?}", project_of(&rt.state)),
             before,
-            "a tela fica"
+            "the screen stays"
         );
     }
 
@@ -1138,12 +1169,12 @@ mod tests {
             [("8 resultados".to_owned(), rune::LiveRegion::Polite)]
         );
         assert_eq!(el(&rt, "palette-list").label.as_deref(), Some("Resultados"));
-        // A linha escolhida é a ativa do campo, que guarda o foco.
+        // The chosen row is the field's active one, which keeps focus.
         press(&mut rt, Key::Down, Mods::default());
         let field = field_node(&rt);
         assert!(
             field.contains(r#""activeDescendant":"palette-row-1""#),
-            "o campo aponta a linha escolhida: {field}"
+            "the field points to the chosen row: {field}"
         );
         typ(&mut rt, "zzq");
         landed(&mut rt);
@@ -1153,7 +1184,7 @@ mod tests {
         );
     }
 
-    /// O nó do campo da busca na árvore de acessibilidade, como texto.
+    /// The field's node in the accessibility tree, as text.
     fn field_node(rt: &Runtime<State>) -> String {
         fn find(v: &rune::rune_json::Value) -> Option<String> {
             if v.get("key").and_then(|k| k.as_str()) == Some(FIELD) {
@@ -1161,7 +1192,7 @@ mod tests {
             }
             v.get("children")?.as_array()?.iter().find_map(find)
         }
-        find(&rt.accessibility_json()).expect("o campo na árvore")
+        find(&rt.accessibility_json()).expect("the field in the tree")
     }
 
     #[test]
@@ -1211,10 +1242,10 @@ mod tests {
             let rt = rt_sized(s, (720.0, 480.0), false);
             assert_eq!(el(&rt, "palette").rect[1], 48.0);
             let last = el(&rt, "palette-row-7");
-            assert_eq!(last.visible[3], last.rect[3], "«Ajustes» inteira à mostra");
+            assert_eq!(last.visible[3], last.rect[3], "«Ajustes» whole in view");
         }
         let rt = scene(busca_vazia, crate::app::SIZE, false);
-        assert_eq!(el(&rt, "palette").rect[1], 96.0, "larga: 96");
+        assert_eq!(el(&rt, "palette").rect[1], 96.0, "wide: 96");
     }
 
     #[test]
@@ -1242,6 +1273,9 @@ mod tests {
         rt.update(|s, _| s.screen = Screen::Fatal(OpenError::Newer));
         rt.frame(0.016);
         press(&mut rt, Key::Down, Mods::default());
-        assert!(rt.state.palette.is_none(), "a busca sai com a tela de erro");
+        assert!(
+            rt.state.palette.is_none(),
+            "the search leaves with the error screen"
+        );
     }
 }

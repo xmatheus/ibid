@@ -1,4 +1,4 @@
-//! O texto da lista de projetos que move um item (board `chat/09`).
+//! The text of the project list that moves an item (board `chat/09`).
 
 use super::{Lang, T};
 
@@ -19,7 +19,7 @@ strings! {
 }
 
 impl T {
-    /// A lista sem projeto que case com o filtro, acima de «Criar o projeto».
+    /// The list without a project that matches the filter, above «Criar o projeto».
     pub fn no_project_with(&self, query: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Nenhum projeto com \"{query}\"."),
@@ -27,7 +27,7 @@ impl T {
         }
     }
 
-    /// O primeiro passo de um item em mais de um projeto: de qual ele sai.
+    /// The first step for an item in more than one project: which one it leaves.
     pub fn leaves_which(&self, projects: &[&str]) -> String {
         let (last, rest) = projects.split_last().unwrap_or((&"", &[]));
         match self.0 {
@@ -45,7 +45,7 @@ impl T {
         }
     }
 
-    /// O título do segundo passo: «Sai de api e vai para».
+    /// The title of the second step: «Sai de api e vai para».
     pub fn leaves_and_goes(&self, project: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Sai de {project} e vai para"),
@@ -53,7 +53,7 @@ impl T {
         }
     }
 
-    /// O que o leitor de tela ouve quando o item foi movido.
+    /// What the screen reader hears when the item was moved.
     pub fn moved_to(&self, project: &str) -> String {
         match self.0 {
             Lang::Pt => format!("movido para {project}"),
@@ -61,12 +61,12 @@ impl T {
         }
     }
 
-    /// O que o leitor de tela ouve quando um pedido da linha do item não deu.
+    /// What the screen reader hears when a request from the item's row failed.
     pub fn failed_because(&self, what: &str, why: &str) -> String {
         format!("{what}: {why}")
     }
 
-    /// Por que o item não foi movido: o banco não gravou.
+    /// Why the item was not moved: the database did not save.
     pub fn still_in(&self, project: &str) -> String {
         match self.0 {
             Lang::Pt => format!("o item continua em {project}"),
@@ -74,7 +74,7 @@ impl T {
         }
     }
 
-    /// O projeto de «Criar o projeto» existe, mesmo que o item não tenha ido para ele.
+    /// The «Criar o projeto» project exists, even if the item did not go to it.
     pub fn project_created(&self, name: &str) -> String {
         match self.0 {
             Lang::Pt => format!("o projeto \"{name}\" foi criado"),

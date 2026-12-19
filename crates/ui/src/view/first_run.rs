@@ -1,5 +1,5 @@
-//! O cartão da primeira abertura (board `chat/11`): no alto do chat, o que ficou decidido sobre
-//! quem organiza. Só na sessão em que a escolha foi feita.
+//! The first-run card (board `chat/11`): at the top of the chat, what was decided about who
+//! organizes. Only in the session where the choice was made.
 
 use rune::{El, Tx, col, row, text};
 
@@ -10,7 +10,7 @@ use crate::screens::settings::first_run_again;
 use crate::state::{FirstRun, State};
 use crate::theme::{Theme, radius, size, space, type_};
 
-/// `looking`: «Procurar de novo» pedido e ainda sem resposta.
+/// `looking`: «Procurar de novo» was requested and there is no answer yet.
 pub(crate) fn card(decided: &FirstRun, looking: bool, t: &Theme, tr: &T) -> El {
     let (kind, sentence) = match decided {
         FirstRun::Chosen { provider, model } => (Tag::Neutral, tr.first_chosen(provider, model)),
@@ -37,7 +37,7 @@ pub(crate) fn card(decided: &FirstRun, looking: bool, t: &Theme, tr: &T) -> El {
             )
             .child(settings(tr.open_settings())),
     };
-    // `.result`: a moldura dos cartões do fluxo.
+    // `.result`: the frame of the flow's cards.
     col()
         .key("first-run")
         .role("region")

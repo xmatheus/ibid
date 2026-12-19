@@ -1,8 +1,8 @@
--- Versão 2: ligações projeto↔repositório e cache de issues e PRs do GitHub.
--- Repositório = "dono/nome", comparado sem caixa (COLLATE NOCASE; os nomes são só ASCII).
+-- Version 2: project↔repository links and the cache of GitHub issues and PRs.
+-- Repository = "owner/name", compared case-insensitively (COLLATE NOCASE; names are ASCII only).
 
--- Só INSERT: ligar e desligar são linhas; vale a última gravada (maior seq) por
--- (projeto resolvido pelas fusões, repositório).
+-- INSERT only: linking and unlinking are rows; the last one written (highest seq) wins per
+-- (project resolved through merges, repository).
 CREATE TABLE project_repo_log (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id BLOB NOT NULL REFERENCES entities(id),
@@ -12,7 +12,7 @@ CREATE TABLE project_repo_log (
     device_id BLOB NOT NULL
 );
 
--- Cache: sobrescrito por (repo, number). Exceção declarada ao só INSERT.
+-- Cache: overwritten per (repo, number). Declared exception to INSERT-only.
 CREATE TABLE host_item (
     repo TEXT NOT NULL COLLATE NOCASE,
     number INTEGER NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE host_item (
     PRIMARY KEY (repo, number)
 );
 
--- Cache: última leitura com sucesso de cada repositório; vale a última gravação.
+-- Cache: last successful read of each repository; the last write wins.
 CREATE TABLE host_read (
     repo TEXT PRIMARY KEY COLLATE NOCASE,
     at TEXT NOT NULL

@@ -26,12 +26,12 @@ fn site() -> RepoRef {
     "acme/site".parse().unwrap()
 }
 
-/// Resposta que não é o JSON esperado: nunca vira texto em inglês dentro de `Failed`.
+/// A response that is not the expected JSON: never becomes English text inside `Failed`.
 fn is_bad<T: std::fmt::Debug>(r: Result<T, HostError>) -> bool {
     matches!(r, Err(HostError::BadResponse))
 }
 
-/// Um elemento do endpoint `issues`, com os campos que lemos.
+/// An element of the `issues` endpoint, with the fields we read.
 fn issue_json(
     number: u64,
     state: &str,
@@ -102,7 +102,8 @@ fn closed_pr_without_merged_at_is_closed() {
     assert_eq!(pr.kind, HostItemKind::PullRequest);
     assert_eq!(pr.state, HostState::Closed);
     assert_eq!(pr.closed_at, Some(t("2026-12-09T10:00:00Z")));
-    // Um merged_at numa issue (não PR) não existe; um PR aberto com merged_at seria incoerente: fica aberto.
+    // A merged_at on an issue (not a PR) does not exist; an open PR with merged_at would be
+    // incoherent: it stays open.
     let open = issue_json(8, "open", None, Some(Some("2026-12-09T10:00:00Z")));
     assert_eq!(
         parse::item(&open, &item_ref("acme/site#8")).unwrap().state,
@@ -121,7 +122,7 @@ fn reads_several_json_arrays_in_a_row() {
                 .join(",")
         )
     };
-    // `--paginate` sem `--slurp`: um array por página, colados ou separados por quebra de linha.
+    // `--paginate` without `--slurp`: one array per page, glued together or separated by newlines.
     let out = format!("{}{}\n{}\n", page(1, 4), page(4, 6), page(6, 7));
     let got = parse::items(&out, &site()).unwrap();
     assert_eq!(
@@ -178,7 +179,7 @@ fn garbage_is_a_bad_response_not_a_panic() {
             "item {out:?}"
         );
     }
-    // Um item que não dá para mapear falha a chamada inteira, sem pular o item.
+    // An item that cannot be mapped fails the whole call, without skipping the item.
     for bad in [
         issue_json(5, "draft", None, None),
         issue_json(0, "open", None, None),
@@ -193,11 +194,12 @@ fn garbage_is_a_bad_response_not_a_panic() {
     assert!(is_bad(parse::repos(r#"[{"name":"site"}]"#)));
 }
 
-// ---- O adaptador, contra um `gh` falso ----
+// ---- The adapter, against a fake `gh` ----
 
 static SPAWN: Mutex<()> = Mutex::new(());
 
-/// Serializa os testes que gravam e executam scripts (evita ETXTBSY: fork com o script ainda aberto).
+/// Serializes the tests that write and run scripts (avoids ETXTBSY: fork with the script still
+/// open).
 fn lock() -> MutexGuard<'static, ()> {
     SPAWN.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -206,8 +208,8 @@ fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
-/// `gh` falso em `dir`: grava o argv (um por linha) em `dir/argv` e roda `body`.
-/// `{D}` vira `dir`, `{F}` o diretório das fixtures.
+/// Fake `gh` in `dir`: writes argv (one per line) to `dir/argv` and runs `body`.
+/// `{D}` becomes `dir`, `{F}` the fixtures directory.
 fn fake_gh(dir: &Path, body: &str) -> GhHost {
     let d = dir.display().to_string();
     let body = body
@@ -235,7 +237,7 @@ fn item_ref(s: &str) -> ItemRef {
     s.parse().unwrap()
 }
 
-/// Roda as quatro operações e devolve o argv de cada uma.
+/// Runs the four operations and returns the argv of each one.
 fn argv_of_every_operation() -> Vec<Vec<String>> {
     let dir = tempfile::tempdir().unwrap();
     let gh = fake_gh(
@@ -299,7 +301,7 @@ fn no_call_ever_carries_a_write_flag() {
         "--include",
     ];
     let mut all = argv_of_every_operation();
-    // Caminhos de erro também: 404, sem login e lixo.
+    // Error paths too: 404, no login and garbage.
     for stderr in ["gh: Not Found (HTTP 404)\n", "gh auth login\n", ""] {
         let dir = tempfile::tempdir().unwrap();
         let gh = failing_gh(dir.path(), stderr, 1);
@@ -339,7 +341,7 @@ fn a_repo_that_looks_like_a_flag_stays_inside_the_path() {
     assert_eq!(argv(dir.path()), ["api", "repos/-x/-y/issues/1"]);
 }
 
-/// Escreve as páginas em `dir/p0..pN` e devolve o corpo de script que as imprime em sequência.
+/// Writes the pages to `dir/p0..pN` and returns the script body that prints them in sequence.
 fn pages_body(dir: &Path, pages: &[String]) -> String {
     let mut body = String::new();
     for (i, page) in pages.iter().enumerate() {
@@ -376,7 +378,8 @@ fn reads_every_page() {
     assert_eq!(got[129].to_string(), "acme/repo-129");
 }
 
-/// `gh` que falha com `stderr` e saída `code`, imprimindo o corpo de erro no stdout como o real.
+/// `gh` that fails with `stderr` and exit code `code`, printing the error body to stdout like the
+/// real one.
 fn failing_gh(dir: &Path, stderr: &str, code: u8) -> GhHost {
     fs::write(dir.join("stderr"), stderr).unwrap();
     fake_gh(
@@ -450,11 +453,11 @@ fn other_failures_are_short_and_clean() {
         }
         other => panic!("{other:?}"),
     }
-    // Erro sem mensagem: Failed vazio, sem frase inventada pelo adaptador.
+    // Error without a message: an empty Failed, no phrase invented by the adapter.
     let dir = tempfile::tempdir().unwrap();
     let gh = failing_gh(dir.path(), "  \n", 1);
     assert_eq!(block_on(gh.repos()), Err(HostError::Failed(String::new())));
-    // Saída 0 com lixo no stdout é resposta ruim.
+    // Exit 0 with garbage on stdout is a bad response.
     let dir = tempfile::tempdir().unwrap();
     let gh = fake_gh(dir.path(), "echo '<html>Unicorn!</html>'");
     assert!(is_bad(block_on(gh.repos())));
@@ -497,14 +500,14 @@ fn a_gh_that_cannot_be_run_is_not_a_missing_login() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let gh = fake_gh(dir.path(), "exit 0");
-    // Achado executável, e depois deixou de ser (instalação quebrada no meio do caminho).
+    // Found executable, and then it stopped being one (broken install halfway).
     fs::set_permissions(dir.path().join("gh"), fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(block_on(gh.open_items(&site())), Err(HostError::CannotRun));
     assert_eq!(gh.logged_in(), Err(HostError::CannotRun));
 }
 
 fn alive(pid: &str) -> bool {
-    // Um zumbi já morreu: só falta quem o recolha.
+    // A zombie has already died: it only needs someone to reap it.
     fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
         s.rsplit_once(')')
             .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'))
@@ -526,7 +529,7 @@ fn a_slow_gh_times_out_and_is_killed() {
     while alive(pid) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(!alive(pid), "o sleep {pid} sobrou");
+    assert!(!alive(pid), "the sleep {pid} was left over");
 }
 
 #[test]
@@ -561,9 +564,9 @@ fn environment_is_passed_through_except_pagers() {
         "NO_COLOR=1",
         "GH_PROMPT_DISABLED=1",
     ] {
-        assert!(lines.contains(&want), "{want} em {env}");
+        assert!(lines.contains(&want), "{want} in {env}");
     }
-    // O resto vem herdado: o gh precisa de HOME (sua configuração) e de PATH.
+    // The rest is inherited: gh needs HOME (its configuration) and PATH.
     for var in ["HOME", "PATH"] {
         let v = std::env::var(var).unwrap();
         assert!(lines.contains(&format!("{var}={v}").as_str()), "{var}");
@@ -572,7 +575,7 @@ fn environment_is_passed_through_except_pagers() {
 
 #[test]
 fn an_item_from_another_repository_is_renamed_and_another_number_not_found() {
-    // Repositório renomeado: o GitHub redireciona e o gh segue; a resposta é de outro lugar.
+    // Renamed repository: GitHub redirects and gh follows; the response is from another place.
     let moved =
         issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/Acme/Site-Novo");
     assert_eq!(
@@ -586,7 +589,7 @@ fn an_item_from_another_repository_is_renamed_and_another_number_not_found() {
         parse::item(&renumbered, &item_ref("acme/site#9")),
         Err(HostError::NotFound)
     );
-    // Caixa diferente é o mesmo repositório.
+    // A different case is the same repository.
     let upper = issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/Acme/Site");
     assert_eq!(
         parse::item(&upper, &item_ref("acme/site#9"))
@@ -595,7 +598,7 @@ fn an_item_from_another_repository_is_renamed_and_another_number_not_found() {
             .number,
         9
     );
-    // Um sufixo parecido não engana.
+    // A similar suffix does not fool it.
     let lookalike =
         issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/xacme/site");
     assert_eq!(
@@ -604,7 +607,7 @@ fn an_item_from_another_repository_is_renamed_and_another_number_not_found() {
             now: "xacme/site".into()
         })
     );
-    // Um repository_url que não termina em dono/nome é resposta ruim.
+    // A repository_url that does not end in owner/name is a bad response.
     let odd = issue_json(9, "open", None, None).replace("/repos/acme/site", "/nada");
     assert!(is_bad(parse::item(&odd, &item_ref("acme/site#9"))));
     let missing = issue_json(9, "open", None, None).replace(
@@ -652,8 +655,8 @@ fn gh_runs_from_the_root_directory() {
     assert_eq!(fs::read_to_string(dir.path().join("cwd")).unwrap(), "/\n");
 }
 
-/// `set_var` exige `unsafe` (proibido): o teste roda a si mesmo de novo com `GH_DEBUG` e `DEBUG`
-/// no ambiente.
+/// `set_var` requires `unsafe` (forbidden): the test runs itself again with `GH_DEBUG` and `DEBUG`
+/// in the environment.
 #[test]
 fn gh_debug_is_turned_off() {
     let _g = lock();
@@ -706,7 +709,7 @@ fn find_in_skips_what_is_not_an_executable_gh_at_an_absolute_path() {
     fs::create_dir(a_dir.path().join("gh")).unwrap();
     let good = tempfile::tempdir().unwrap();
     fake_gh(good.path(), "true");
-    // O mesmo diretório bom, por caminho relativo ao cwd do teste.
+    // The same good directory, by a path relative to the test's cwd.
     let cwd = std::env::current_dir().unwrap();
     let mut relative = PathBuf::new();
     for _ in cwd.components().skip(1) {
@@ -734,7 +737,7 @@ fn find_in_skips_what_is_not_an_executable_gh_at_an_absolute_path() {
     assert_eq!(found.program, good.path().join("gh"));
 }
 
-/// O pid gravado pelo `gh` falso, esperando ele aparecer (no máximo 5 s).
+/// The pid written by the fake `gh`, waiting for it to appear (at most 5 s).
 fn pid_in(dir: &Path, name: &str) -> String {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
@@ -743,7 +746,7 @@ fn pid_in(dir: &Path, name: &str) -> String {
         {
             return s.trim().to_owned();
         }
-        assert!(Instant::now() < until, "o gh falso não gravou {name}");
+        assert!(Instant::now() < until, "the fake gh did not write {name}");
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -781,7 +784,7 @@ fn cancelling_kills_the_process_group() {
     assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     for name in ["pid", "grandchild"] {
         let pid = pid_in(dir.path(), name);
-        assert!(dies(&pid), "{name} {pid} sobreviveu");
+        assert!(dies(&pid), "{name} {pid} survived");
     }
 }
 
@@ -806,20 +809,21 @@ fn the_kill_program_is_found_by_absolute_path_never_through_path() {
     assert!(p.is_file(), "{p:?}");
 }
 
-/// O corpo de `cancelling_kills_the_process_group`, rodado por
-/// `the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path` noutro processo.
+/// The body of `cancelling_kills_the_process_group`, run by
+/// `the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path` in another process.
 #[test]
-#[ignore = "só pelo teste do kill com PATH armadilha"]
+#[ignore = "only for the kill test with a trap PATH"]
 fn cancelling_kills_the_process_group_with_a_trap_kill_in_path() {
     assert!(
         std::env::var_os("IBID_TRAP_KILL").is_some(),
-        "só pelo outro teste"
+        "only for the other test"
     );
     cancelling_kills_the_process_group();
 }
 
-/// O `kill` do PATH é uma armadilha que só anota: o grupo morre mesmo assim (o `kill` roda pelo
-/// caminho absoluto) e a armadilha nunca é chamada. Noutro processo, para não mexer no PATH deste.
+/// The `kill` on the PATH is a trap that only takes notes: the group dies anyway (`kill` runs by
+/// absolute path) and the trap is never called. In another process, so as not to touch this
+/// one's PATH.
 #[test]
 fn the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path() {
     use std::os::unix::fs::PermissionsExt;
@@ -852,7 +856,7 @@ fn the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path() {
     assert!(out.contains("1 passed"), "{out}");
     assert!(
         !log.exists(),
-        "o kill do PATH rodou: {:?}",
+        "the PATH kill ran: {:?}",
         fs::read_to_string(&log)
     );
 }

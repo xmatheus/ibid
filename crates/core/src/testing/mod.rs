@@ -1,4 +1,4 @@
-//! Dublês das portas e o contrato que todo adaptador de `Store` deve cumprir.
+//! Fakes of the ports and the contract every `Store` adapter must fulfil.
 
 mod fakes;
 mod mem_store;

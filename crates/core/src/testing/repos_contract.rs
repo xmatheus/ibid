@@ -1,4 +1,4 @@
-//! Contrato da porta `Repos`: todo adaptador passa pelos mesmos casos.
+//! Contract of the `Repos` port: every adapter goes through the same cases.
 
 use crate::host::{HostItem, HostItemKind, HostState, ItemRef, RepoRef};
 use crate::ids::EntityId;
@@ -7,8 +7,8 @@ use crate::ports::{Repos, Store, StoreError};
 use chrono::{DateTime, Utc};
 use pollster::block_on;
 
-/// Todo adaptador de `Repos` (que também é `Store`, para criar os projetos) deve passar.
-/// Cada caso começa de um armazém vazio novo. Falha com pânico.
+/// Every `Repos` adapter (which is also a `Store`, to create the projects) must pass. Each case
+/// starts from a new empty store. Fails by panicking.
 pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     link_then_list(make());
     unlink_wins_when_written_last(make());
@@ -112,7 +112,7 @@ fn link_is_idempotent<R: Repos + Store>(s: R) {
     assert_eq!(block_on(s.repos_of_project(p)).unwrap().len(), 1);
     block_on(s.set_repo_link(p, &repo("acme/site"), false, at())).unwrap();
     assert!(block_on(s.repos_of_project(p)).unwrap().is_empty());
-    // Ligar o já ligado não grava: o repositório mantém o lugar.
+    // Linking what is already linked does not write: the repository keeps its place.
     let q = add(&s, EntityKind::Project, "outro");
     for r in ["acme/site", "acme/api-de-notas", "acme/site"] {
         block_on(s.set_repo_link(q, &repo(r), true, at())).unwrap();
@@ -189,7 +189,7 @@ fn names_come_back_lowercase<R: Repos + Store>(s: R) {
 fn linked_repos_keep_the_order_of_the_rows<R: Repos + Store>(s: R) {
     let a = add(&s, EntityKind::Project, "ibid");
     let b = add(&s, EntityKind::Project, "site novo");
-    // Intercalado: a ordem é a das linhas, não projeto a projeto.
+    // Interleaved: the order is that of the rows, not project by project.
     for (p, r) in [(a, "acme/x"), (b, "acme/y"), (a, "acme/z")] {
         block_on(s.set_repo_link(p, &repo(r), true, at())).unwrap();
     }
@@ -197,7 +197,7 @@ fn linked_repos_keep_the_order_of_the_rows<R: Repos + Store>(s: R) {
         block_on(s.linked_repos()).unwrap(),
         vec![repo("acme/x"), repo("acme/y"), repo("acme/z")]
     );
-    // Ligado por dois projetos: fica no lugar do primeiro par.
+    // Linked by two projects: stays in the place of the first pair.
     block_on(s.set_repo_link(b, &repo("acme/x"), true, at())).unwrap();
     assert_eq!(
         block_on(s.linked_repos()).unwrap(),
@@ -206,7 +206,7 @@ fn linked_repos_keep_the_order_of_the_rows<R: Repos + Store>(s: R) {
 }
 
 fn merge_decides_by_the_last_row_written<R: Repos + Store>(s: R) {
-    // A liga e desliga; depois C liga; C fundido em A: a última linha (C liga) vale.
+    // A links and unlinks; then C links; C merged into A: the last row (C links) wins.
     let a = add(&s, EntityKind::Project, "ibid");
     let c = add(&s, EntityKind::Project, "notas");
     block_on(s.set_repo_link(a, &repo("acme/site"), true, at())).unwrap();
@@ -217,7 +217,7 @@ fn merge_decides_by_the_last_row_written<R: Repos + Store>(s: R) {
         block_on(s.repos_of_project(a)).unwrap(),
         vec![repo("acme/site")]
     );
-    // Ordem inversa: C liga antes; A liga e desliga depois: a última linha (A desliga) vale.
+    // Reverse order: C links first; A links and unlinks afterwards: the last row (A unlinks) wins.
     let a = add(&s, EntityKind::Project, "api");
     let c = add(&s, EntityKind::Project, "api antiga");
     block_on(s.set_repo_link(c, &repo("acme/api-de-notas"), true, at())).unwrap();
@@ -246,18 +246,19 @@ fn links_follow_project_merges<R: Repos + Store>(s: R) {
     let b = add(&s, EntityKind::Project, "ibid");
     block_on(s.set_repo_link(a, &repo("acme/site"), true, at())).unwrap();
     block_on(s.set_repo_link(b, &repo("acme/api-de-notas"), true, at())).unwrap();
-    // Os dois ligam o mesmo repositório antes da fusão: aparece uma vez (na posição da última linha).
+    // Both link the same repository before the merge: it appears once (at the position of the last
+    // row).
     block_on(s.set_repo_link(b, &repo("Acme/Site"), true, at())).unwrap();
     block_on(s.merge_entities(a, b, at())).unwrap();
     let both = vec![repo("acme/api-de-notas"), repo("acme/site")];
     assert_eq!(block_on(s.repos_of_project(b)).unwrap(), both);
-    // Com o id do fundido, a resposta é a do projeto que sobrou.
+    // With the merged id, the answer is that of the project that remained.
     assert_eq!(block_on(s.repos_of_project(a)).unwrap(), both);
     assert_eq!(block_on(s.linked_repos()).unwrap(), both);
-    // Ligar pelo id do fundido age sobre o que sobrou.
+    // Linking by the merged id acts on what remained.
     block_on(s.set_repo_link(a, &repo("acme/novo"), true, at())).unwrap();
     assert_eq!(block_on(s.repos_of_project(b)).unwrap().len(), 3);
-    // Desligar pelo que sobrou vale também para a ligação feita no fundido.
+    // Unlinking through what remained also applies to the link made on the merged one.
     block_on(s.set_repo_link(b, &repo("acme/site"), false, at())).unwrap();
     assert_eq!(
         block_on(s.repos_of_project(b)).unwrap(),
@@ -271,7 +272,7 @@ fn links_follow_project_merges<R: Repos + Store>(s: R) {
 }
 
 fn cache_overwrites_by_repo_and_number<R: Repos + Store>(s: R) {
-    // O número maior tem a data mais antiga: ordenar por número dá outra ordem.
+    // The higher number has the oldest date: ordering by number gives another order.
     let old = item(
         "acme/site",
         12,
@@ -308,7 +309,7 @@ fn cache_overwrites_by_repo_and_number<R: Repos + Store>(s: R) {
             .map(|i| i.at.number)
             .collect()
     };
-    // Mais novo primeiro; empate: número maior primeiro.
+    // Newest first; tie: higher number first.
     assert_eq!(numbers(&s), [14, 13, 12]);
     let title = "Migração não é só 🚀\nsegunda linha";
     let new = item(

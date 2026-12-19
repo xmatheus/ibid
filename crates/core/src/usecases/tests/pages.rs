@@ -24,7 +24,7 @@ fn project(store: &MemStore, clock: &FixedClock, name: &str) -> EntityId {
     e.id
 }
 
-/// Tipo, texto, entidades e a relação que o item aponta.
+/// Kind, text, entities and the relation the item points to.
 pub(super) type Spec<'a> = (
     ClaimKind,
     &'a str,
@@ -32,7 +32,7 @@ pub(super) type Spec<'a> = (
     Option<(RelationKind, ClaimId)>,
 );
 
-/// Uma nota organizada pelo modelo com os itens dados; devolve os itens gravados.
+/// A note organized by the model with the given items; returns the saved items.
 pub(super) fn note(
     store: &MemStore,
     clock: &FixedClock,
@@ -132,9 +132,9 @@ fn host(at: &str, state: HostState, closed: Option<DateTime<Utc>>) -> HostItem {
     }
 }
 
-/// Os dados do board `projeto/01`: 9 decisões (uma pendente) e 3 substituídas, 14 tarefas
-/// abertas, 9 concluídas e 1 desfeita, 5 dúvidas, 7 fatos e 2 substituídos, 2 ideias, a nota sem
-/// organizar, o PR #43 que entrou depois da tarefa que o cita e dois repositórios lidos.
+/// The data of the board `projeto/01`: 9 decisions (one pending) and 3 replaced, 14 open
+/// tasks, 9 completed and 1 undone, 5 doubts, 7 facts and 2 replaced, 2 ideas, the note not yet
+/// organized, PR #43 that came in after the task citing it and two repositories read.
 fn board() -> (MemStore, FixedClock, EntityId, ClaimId) {
     let (store, clock) = setup();
     let site = project(&store, &clock, SITE);
@@ -281,7 +281,7 @@ fn board() -> (MemStore, FixedClock, EntityId, ClaimId) {
             None,
         );
     }
-    // Item de outro projeto: não entra.
+    // Item from another project: it does not count.
     one(&store, &clock, Idea, "Ação em lote", &[other], None);
     let failed = |text: &str| {
         let id = send(&store, &clock, text);
@@ -296,7 +296,8 @@ fn board() -> (MemStore, FixedClock, EntityId, ClaimId) {
     failed(&format!("orçamento da Locaweb chegou, 3x o atual #{SITE}"));
     failed("orçamento da gráfica, não é só papel #\"relatórios trimestrais\"");
     failed("sem marca nenhuma, não é só ação");
-    // O PR entrou depois da tarefa que o cita; a issue fechou há mais de 7 dias da leitura.
+    // The PR came in after the task that cites it; the issue closed more than 7 days before the
+    // read.
     clock.advance(3600);
     let merged = clock.now();
     block_on(store.put_host_items(&[
@@ -403,7 +404,7 @@ fn project_page_of_the_inbox_and_of_no_project() {
         )),
         Ok(None)
     );
-    // Uma pessoa não é projeto.
+    // A person is not a project.
     let person = Entity {
         id: EntityId::new(clock.now()),
         kind: EntityKind::Person,
@@ -450,7 +451,7 @@ fn item_lines_are_the_lines_of_card_of() {
         let claims = block_on(store.claims_of_message(m)).unwrap();
         assert_eq!(block_on(item_lines(&store, &claims)).unwrap(), card.lines);
     }
-    // Ordem de entrada, e os retratados também.
+    // Order of arrival, and the retracted ones too.
     block_on(undo_message(&store, &clock, both[0].message)).unwrap();
     let lines = block_on(item_lines(
         &store,
@@ -523,7 +524,8 @@ fn item_page_offers_only_what_core_accepts() {
         page.actions,
         [ItemAction::Complete, ItemAction::Move, ItemAction::Undo]
     );
-    // Desfazer age no item só: outro item da nota substituído por outra nota não bloqueia.
+    // Undo acts on the item alone: another item of the note replaced by another note does not
+    // block.
     let pair = note(
         &store,
         &clock,
@@ -543,11 +545,11 @@ fn item_page_offers_only_what_core_accepts() {
     );
     let page = block_on(item_page(&store, pair[0].id)).unwrap().unwrap();
     assert_eq!(page.actions, [ItemAction::Move, ItemAction::Undo]);
-    // Sem projeto, mover é recusado: não aparece.
+    // Without a project, move is refused: it does not show.
     let loose = one(&store, &clock, ClaimKind::Idea, "Atas em texto", &[], None);
     let page = block_on(item_page(&store, loose.id)).unwrap().unwrap();
     assert_eq!(page.actions, [ItemAction::Undo]);
-    // Desfeito: refazer.
+    // Undone: redo.
     block_on(undo_message(&store, &clock, task.message)).unwrap();
     let page = block_on(item_page(&store, task.id)).unwrap().unwrap();
     assert_eq!(page.actions, [ItemAction::Redo]);
@@ -566,7 +568,7 @@ fn item_page_of_an_answered_item_waits_on_nothing() {
         .unwrap();
     clock.advance(60);
     block_on(answer(&store, &clock, q, "a da migração")).unwrap();
-    // Respondida, antes de a resposta ser organizada.
+    // Answered, before the answer is organized.
     let page = block_on(item_page(&store, pending.id)).unwrap().unwrap();
     assert_eq!(page.waits_on, None);
     assert!(
@@ -585,7 +587,7 @@ fn search_lists_a_moved_item_once() {
         .unwrap()
         .unwrap()
         .id;
-    let outro = project(&store, &clock, "migração");
+    let other_project = project(&store, &clock, "migração");
     let t = one(
         &store,
         &clock,
@@ -595,7 +597,7 @@ fn search_lists_a_moved_item_once() {
         None,
     );
     clock.advance(60);
-    let copy = block_on(move_claim(&store, &clock, t.id, notas, outro)).unwrap();
+    let copy = block_on(move_claim(&store, &clock, t.id, notas, other_project)).unwrap();
     let q = PaletteQuery {
         text: "acao".into(),
         ..Default::default()
@@ -658,5 +660,5 @@ fn recently_closed_counts_from_now_not_from_the_reading() {
     block_on(store.put_host_items(&[old])).unwrap();
     block_on(store.set_last_read(&repo, read)).unwrap();
     let p = block_on(project_page(&store, site, now)).unwrap().unwrap();
-    assert_eq!(p.recently_closed, vec![], "fechada há 25 dias");
+    assert_eq!(p.recently_closed, vec![], "closed 25 days ago");
 }

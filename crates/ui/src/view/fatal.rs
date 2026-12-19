@@ -1,4 +1,4 @@
-//! Board 03: o banco não abre. Tela inteira, sem barra lateral.
+//! Board 03: the database does not open. Full screen, no sidebar.
 
 use std::path::{Path, PathBuf};
 
@@ -45,7 +45,7 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         .flex_wrap()
         .gap(space::S8)
         .mt(space::S24);
-    // Sem pasta de dados, tentar de novo nunca dá certo: a tela fica sem botão principal.
+    // Without a data folder, retrying never works: the screen has no primary button.
     if *e != OpenError::NoDataDir {
         actions = actions.child(
             Button::new("fatal-retry", tr.try_again())
@@ -92,7 +92,7 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         .child(body)
 }
 
-/// O caminho e a linha do SQLite: comandos para copiar, em cinza, quebrando em qualquer ponto.
+/// The path and the SQLite line: commands to copy, in gray, breaking at any point.
 fn mono(t: &Theme, key: &str, line: String) -> El {
     command(t, key, &line)
         .color(t.text_muted)
@@ -100,7 +100,7 @@ fn mono(t: &Theme, key: &str, line: String) -> El {
         .mt(space::S8)
 }
 
-/// A frase para a pessoa e, quando houver, a linha técnica do SQLite.
+/// The sentence for the person and, when there is one, the technical SQLite line.
 fn explain<'a>(e: &'a OpenError, tr: &T) -> (&'static str, Option<&'a str>) {
     let (sentence, detail) = match e {
         OpenError::NoDataDir => (tr.fatal_no_data_dir(), None),
@@ -120,7 +120,7 @@ fn path_of(s: &State, e: &OpenError) -> Option<PathBuf> {
     }
 }
 
-/// O caminho com `~` no lugar da pasta pessoal, como no board.
+/// The path with `~` in place of the home folder, as on the board.
 fn shown(path: &Path, s: &State) -> String {
     let home = (s.env)("HOME")
         .map(PathBuf::from)
@@ -131,7 +131,7 @@ fn shown(path: &Path, s: &State) -> String {
     }
 }
 
-/// O que "Copiar o erro" põe na área de transferência: o que a tela diz, com o caminho inteiro.
+/// What "Copiar o erro" puts on the clipboard: what the screen says, with the whole path.
 fn report(s: &State, e: &OpenError, tr: &T) -> String {
     let (sentence, detail) = explain(e, tr);
     let path = path_of(s, e).map(|p| p.display().to_string());
@@ -147,7 +147,7 @@ fn report(s: &State, e: &OpenError, tr: &T) -> String {
     .join("\n")
 }
 
-/// Abre o mesmo arquivo de novo (ou procura o caminho de novo, se nem isso se sabia).
+/// Opens the same file again (or looks for the path again, if even that was not known).
 fn retry(s: &mut State) {
     open_chat(s);
 }
@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(
             el(&rt, "fatal-retry").fill.hex(),
             t.primary.hex(),
-            "só o primeiro é o principal"
+            "only the first is the primary"
         );
         assert_eq!(
             el(&rt, "fatal-folder").border_color.map(|c| c.hex()),
@@ -214,10 +214,7 @@ mod tests {
             el(&rt, "fatal-copy").border_color.map(|c| c.hex()),
             Some(t.border.hex())
         );
-        assert!(
-            rt.find("sidebar").is_none(),
-            "tela inteira, sem barra lateral"
-        );
+        assert!(rt.find("sidebar").is_none(), "full screen, no sidebar");
     }
 
     #[test]
@@ -230,13 +227,16 @@ mod tests {
                 &rt.state.screen,
                 Screen::Fatal(OpenError::NotADatabase { .. })
             ),
-            "o arquivo segue estragado"
+            "the file is still broken"
         );
         std::fs::remove_file(&path).unwrap();
         click(&mut rt, "fatal-retry");
         assert!(matches!(&rt.state.screen, Screen::Chat));
-        assert!(rt.state.worker.is_some(), "o trabalhador começou");
-        assert!(path.exists(), "o banco novo foi criado no mesmo lugar");
+        assert!(rt.state.worker.is_some(), "the worker started");
+        assert!(
+            path.exists(),
+            "the new database was created in the same place"
+        );
         crate::testing::settle(&mut rt, "o chat lido", |rt| {
             rt.find("empty-title").is_some()
         });
@@ -254,7 +254,7 @@ mod tests {
         rt.frame(0.016);
         assert!(
             el(&rt, "fatal-retry").focused,
-            "Tab chega em «Tentar de novo»"
+            "Tab reaches «Tentar de novo»"
         );
         rt.key(KeyEvent {
             key: Key::Enter,
@@ -263,7 +263,7 @@ mod tests {
         rt.frame(0.016);
         assert!(
             matches!(&rt.state.screen, Screen::Chat),
-            "Enter tentou de novo"
+            "Enter tried again"
         );
     }
 
@@ -286,7 +286,7 @@ mod tests {
             asked.borrow()
         );
         assert!(matches!(&rt.state.screen, Screen::Chat));
-        assert!(db.exists(), "abriu o banco do ambiente de teste");
+        assert!(db.exists(), "opened the test environment's database");
         assert_eq!(rt.state.db.as_deref(), Some(db.as_path()));
     }
 
@@ -295,7 +295,7 @@ mod tests {
         let rt = rt(state(Screen::Fatal(OpenError::NoDataDir)));
         assert!(
             rt.find("fatal-retry").is_none(),
-            "sem pasta de dados, tentar de novo nunca funciona"
+            "without a data folder, trying again never works"
         );
         assert!(rt.find("fatal-copy").is_some());
     }
@@ -341,7 +341,7 @@ mod tests {
         );
         click(&mut rt, "fatal-copy");
         rt.frame(0.016);
-        let copied = board.text().expect("texto copiado").to_string();
+        let copied = board.text().expect("text copied").to_string();
         assert!(
             copied.starts_with("Não foi possível abrir o banco de notas\n"),
             "{copied}"
@@ -365,7 +365,7 @@ mod tests {
         assert!(rt.find("fatal-detail").is_none() && rt.find("fatal-path").is_none());
         assert!(
             rt.find("fatal-folder").is_none(),
-            "sem caminho, sem pasta para abrir"
+            "no path, no folder to open"
         );
         assert_eq!(el(&rt, "fatal-retry").fill.hex(), theme(true).primary.hex());
     }

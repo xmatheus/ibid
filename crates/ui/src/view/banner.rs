@@ -1,5 +1,5 @@
-//! A faixa do topo (`.banner` de `components.css`): só para um problema do app inteiro, uma de
-//! cada vez. Fundo neutro; só o ícone leva a cor do aviso.
+//! The top strip (`.banner` of `components.css`): only for a whole-app problem, one at a
+//! time. Neutral background; only the icon carries the notice color.
 
 use rune::{El, col, icon, row, text};
 
@@ -11,7 +11,7 @@ use crate::state::{Chat, State};
 use crate::theme::{Theme, size, space, type_};
 use crate::worker::Job;
 
-/// A frase da faixa `which`: a da janela e a que o leitor de tela ouve.
+/// The strip's sentence for `which`: the window's and the one the screen reader hears.
 pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
     match which {
         Banner::NotConfigured => tr.banner_not_configured().to_owned(),
@@ -22,11 +22,11 @@ pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
     }
 }
 
-/// A faixa que o estado de quem organiza pede, se pede.
-/// `in_settings`: a tela de ajustes aberta, onde escolher o programa já está à vista; a faixa
-/// de «nenhum programa» não se repete nela.
-/// `setup_shown`: o que resolve já está na tela (os ajustes, ou o cartão da primeira abertura):
-/// as faixas de configurar não aparecem.
+/// The strip the organizer's state calls for, if it does.
+/// `in_settings`: the settings screen open, where choosing the program is already in view; the
+/// «no program» strip is not repeated on it.
+/// `setup_shown`: what fixes it is already on screen (settings, or the first-run card):
+/// the setup strips do not appear.
 pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, setup_shown: bool) -> Option<El> {
     let which = banner(&chat.shell.health)?;
     if setup_shown && matches!(which, Banner::NotConfigured | Banner::Missing { .. }) {
@@ -46,8 +46,8 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, setup_shown: bool) -> Option<
             .color(t.text)
             .wrap(),
     );
-    // O que resolve fica nos ajustes, dentro da janela: o botão leva lá, com o foco no controle
-    // que resolve (a lista de programas; a explicação do login).
+    // What fixes it is in settings, inside the window: the button leads there, with focus on the
+    // control that fixes it (the program list; the login explanation).
     let settings = match &which {
         Banner::NotConfigured | Banner::Missing { .. } | Banner::LoggedOut => Some(
             Button::new("banner-settings", tr.open_settings())
@@ -92,9 +92,9 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, setup_shown: bool) -> Option<
     Some(bar)
 }
 
-/// Quem fica com o foco nos ajustes, pelo estado de quem organiza: no login do Claude Code, o
-/// primeiro comando para copiar; senão, o programa que dá para escolher (ou «Procurar de novo»).
-/// `None`: a procura ainda não terminou, e o foco vai quando ela chegar.
+/// Who gets focus in settings, by the organizer's state: in Claude Code's login, the
+/// first command to copy; otherwise, the program that can be chosen (or «Procurar de novo»).
+/// `None`: the search has not finished yet, and focus goes when it arrives.
 fn settings_focus(s: &mut State) -> Option<String> {
     use crate::health::ProviderHealth;
     if matches!(s.chat.shell.health, ProviderHealth::LoggedOut { .. })
@@ -109,7 +109,7 @@ fn settings_focus(s: &mut State) -> Option<String> {
     Some(crate::view::settings::first_program(s).unwrap_or_else(|| "look-again".into()))
 }
 
-/// "Tentar agora": um pedido de cada vez; a resposta (`Done`) religa o botão.
+/// "Tentar agora": one request at a time; the answer (`Done`) re-enables the button.
 fn try_now(s: &mut State) {
     let State {
         screen,
@@ -148,9 +148,9 @@ mod tests {
         chat
     }
 
-    /// Sem rede, o Claude Code leva uns 185 s para desistir, e o ibid espera 90: a nota termina
-    /// em "demorou demais", que o cartão diz como "sem resposta do Claude Code"; nenhuma faixa
-    /// diz uma causa que não se sabe (nem rede, nem login).
+    /// With no network, Claude Code takes about 185 s to give up, and ibid waits 90: the note ends
+    /// in "demorou demais", which the card says as "sem resposta do Claude Code"; no strip
+    /// states a cause that is not known (neither network nor login).
     #[test]
     fn a_model_that_takes_too_long_gets_no_banner_and_the_card_says_there_was_no_answer() {
         let notes = crate::sample::Notes::new();
@@ -167,19 +167,22 @@ mod tests {
             None,
         )
         .map_or(ProviderHealth::Ready, |_| {
-            unreachable!("demorar não é queda")
+            unreachable!("a delay is not a drop")
         });
         let rt = chat_rt(chat);
-        assert!(rt.find("banner").is_none(), "sem faixa");
+        assert!(rt.find("banner").is_none(), "no strip");
         assert_eq!(
             text_of(&rt, &key("reason", id)),
             "sem resposta do Claude Code"
         );
-        assert!(rt.find(&key("retry", id)).is_some(), "com «Tentar de novo»");
+        assert!(
+            rt.find(&key("retry", id)).is_some(),
+            "with «Tentar de novo»"
+        );
     }
 
-    /// Duas seguidas sem resposta (a rede caída sem o Claude Code saber): é a queda sem causa
-    /// conhecida, desde a primeira, e as duas notas esperam na fila.
+    /// Two in a row with no answer (the network down without Claude Code knowing): it is the drop
+    /// with no known cause, since the first, and both notes wait in the queue.
     #[test]
     fn two_timeouts_in_a_row_are_the_no_answer_outage_and_the_notes_wait_in_line() {
         use ibid_core::model::StructureFailure::Timeout;
@@ -189,7 +192,8 @@ mod tests {
         let ids = [
             notes.note("migração do importador, não é só a rede", timeout()),
             notes.note("ação do deploy ficou para amanhã", timeout()),
-            // A que chegou na queda não vai ao modelo: espera também, sem o anel.
+            // The one that arrived during the drop does not go to the model: it waits too, without
+            // the ring.
             notes.note("não é só a rede", None),
         ];
         let mut chat = notes.chat();
@@ -212,14 +216,14 @@ mod tests {
         }
     }
 
-    /// Enter em «Abrir ajustes» (pelo teclado) e alguns quadros: a tela e quem ficou com o foco.
+    /// Enter on «Abrir ajustes» (by keyboard) and a few frames: the screen and who got focus.
     fn open_settings_by_keyboard(chat: Chat) -> rune::Runtime<crate::state::State> {
         let mut rt = chat_rt(chat);
         crate::testing::tab_to(&mut rt, "banner-settings");
         crate::testing::press(&mut rt, rune::Key::Enter, rune::Mods::default());
         let found = crate::sample::programs(true);
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Installed(found)));
-        // E o banco responde (sem trabalhador, nenhum pedido: a resposta vale).
+        // And the database answers (without a worker, no request: the answer holds).
         let data = Box::new(crate::screens::settings::SettingsData {
             provider: rt.state.chat.shell.provider.clone(),
             ..Default::default()
@@ -230,7 +234,7 @@ mod tests {
         }
         assert!(
             matches!(rt.state.screen, crate::state::Screen::Settings(_)),
-            "foi aos ajustes"
+            "it went to settings"
         );
         rt
     }
@@ -242,7 +246,7 @@ mod tests {
             .and_then(|e| e.key)
     }
 
-    /// Nenhum comando do ibid na faixa: os ajustes resolvem dentro da janela.
+    /// No ibid command in the strip: settings fix it inside the window.
     fn no_command_in(rt: &rune::Runtime<crate::state::State>) {
         let banner = el(rt, "banner").path;
         let all: Vec<String> = rt
@@ -270,7 +274,11 @@ mod tests {
         no_command_in(&rt);
         assert!(rt.find("banner-retry").is_none());
         let rt = open_settings_by_keyboard(with(ProviderHealth::NotConfigured));
-        assert_eq!(focused(&rt).as_deref(), Some("program-claude"), "na lista");
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("program-claude"),
+            "in the list"
+        );
     }
 
     #[test]
@@ -290,7 +298,7 @@ mod tests {
         assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
         no_command_in(&rt);
         assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
-        // Nos ajustes, o foco no que explica o login: o primeiro comando para copiar.
+        // In settings, focus on what explains the login: the first command to copy.
         let rt = open_settings_by_keyboard(logged_out());
         assert_eq!(focused(&rt).as_deref(), Some("login-program-copy"));
         assert_eq!(text_of(&rt, "login-program-text"), "claude");
@@ -308,7 +316,7 @@ mod tests {
         );
         assert!(
             rt.find("banner-retry").is_none(),
-            "tentar não acha o programa"
+            "trying does not find the program"
         );
         assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
         no_command_in(&rt);
@@ -319,7 +327,11 @@ mod tests {
         let rt = open_settings_by_keyboard(with(ProviderHealth::Missing {
             provider: "claude".into(),
         }));
-        assert_eq!(focused(&rt).as_deref(), Some("program-claude"), "na lista");
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some("program-claude"),
+            "in the list"
+        );
     }
 
     #[test]
@@ -381,7 +393,7 @@ mod tests {
         let stream = el(&rt, "stream").rect;
         assert!(
             banner[1] + banner[3] <= stream[1] + 0.5,
-            "{banner:?} acima de {stream:?}"
+            "{banner:?} above {stream:?}"
         );
         assert!(banner[3] >= 40.0, "min-height 40");
     }
@@ -412,8 +424,8 @@ mod tests {
             .filter(|(_, j)| *j == Job::RetryNow)
             .map(|(s, _)| s)
             .collect();
-        assert_eq!(asked.len(), 1, "um pedido só");
-        assert!(el(&rt, "banner-retry").disabled, "desligado enquanto tenta");
+        assert_eq!(asked.len(), 1, "a single request");
+        assert!(el(&rt, "banner-retry").disabled, "disabled while it tries");
         let seq = asked[0];
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Done(seq)));
         rt.frame(0.016);
@@ -422,7 +434,7 @@ mod tests {
             text_of(&rt, "banner-retried"),
             "Tentado às 14h35: continua sem rede."
         );
-        // A rede voltou: a faixa sai.
+        // The network came back: the strip leaves.
         rt.update(|s, tx| crate::events::apply(s, tx, Event::Provider(ProviderHealth::Ready)));
         rt.frame(0.016);
         assert!(rt.find("banner").is_none());
@@ -444,20 +456,20 @@ mod tests {
             .try_iter()
             .find(|(_, j)| *j == Job::RetryNow)
             .map(|(s, _)| s)
-            .expect("o pedido");
+            .expect("the request");
         let tell = |rt: &mut rune::Runtime<crate::state::State>, ev: Event| {
             rt.update(move |s, tx| crate::events::apply(s, tx, ev));
             rt.frame(0.016);
         };
-        // A tentativa deu certo: o modelo respondeu antes de o pedido terminar.
+        // The attempt worked: the model answered before the request finished.
         tell(&mut rt, Event::Provider(ProviderHealth::Ready));
         tell(&mut rt, Event::Done(seq));
         assert_eq!(
             crate::testing::chat_of(&rt).shell.retried_at,
             None,
-            "voltou: nada a dizer"
+            "it came back: nothing to say"
         );
-        // Outra queda, mais tarde: a faixa nova não fala de uma tentativa que não houve.
+        // Another drop, later: the new strip does not talk about an attempt that did not happen.
         tell(
             &mut rt,
             Event::Provider(ProviderHealth::Offline {
@@ -484,11 +496,11 @@ mod tests {
             .try_iter()
             .find(|(_, j)| *j == Job::RetryNow)
             .map(|(s, _)| s)
-            .expect("o pedido");
+            .expect("the request");
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Done(seq)));
         rt.frame(0.016);
-        assert!(rt.find("banner-retried").is_some(), "ainda sem rede");
-        // Sem passar por "pronto" (nenhuma nota organizada entre as duas): outra queda.
+        assert!(rt.find("banner-retried").is_some(), "still offline");
+        // Without going through "pronto" (no note organized between the two): another drop.
         rt.update(|s, tx| {
             crate::events::apply(
                 s,
@@ -541,11 +553,11 @@ mod tests {
             );
             assert!(
                 rt.find(&key("failed", id)).is_none(),
-                "não diz Não organizada"
+                "does not say Não organizada"
             );
             assert!(
                 rt.find(&key("retry", id)).is_none(),
-                "a faixa tem o Tentar agora"
+                "the strip has Tentar agora"
             );
         }
     }
@@ -585,7 +597,7 @@ mod tests {
         );
     }
 
-    /// O board 01 com `typed` no campo, a lista de exemplo e a última leitura do GitHub falhada.
+    /// Board 01 with `typed` in the field, the example list and the last GitHub read failed.
     fn popup_with(typed: &str) -> rune::Runtime<crate::state::State> {
         popup_on(
             typed,
@@ -600,7 +612,7 @@ mod tests {
         popup_sized(typed, host, vec![], (1280.0, 800.0))
     }
 
-    /// `popup_on` numa janela de `size`, com mais ligações repositório→projeto.
+    /// `popup_on` in a window of `size`, with more repository→project links.
     fn popup_sized(
         typed: &str,
         host: HostHealth,
@@ -619,9 +631,9 @@ mod tests {
         crate::testing::rt_sized(crate::testing::chat_state(chat), size, false)
     }
 
-    /// Board 07 com um, dois e três repositórios renomeados: a nota tem todas as frases, mas
-    /// para numa altura e rola (Page Down, com o foco no campo); a lista guarda três linhas, e
-    /// nada passa da lista nem cobre o campo.
+    /// Board 07 with one, two and three renamed repositories: the note has all the sentences, but
+    /// stops at one height and scrolls (Page Down, with focus in the field); the list keeps three
+    /// lines, and nothing goes past the list or covers the field.
     #[test]
     fn renamed_repositories_never_squeeze_the_hash_list_or_cover_the_field() {
         use crate::theme::size;
@@ -631,44 +643,47 @@ mod tests {
                 let rt = popup_sized("rever o #", host, linked, window);
                 let at = format!("{window:?}, {n} renomeados");
                 let list = el(&rt, "popup-list").rect;
-                assert!(list[3] >= 3.0 * size::ROW - 0.5, "{at}: lista {list:?}");
+                assert!(list[3] >= 3.0 * size::ROW - 0.5, "{at}: list {list:?}");
                 let popup = el(&rt, "popup").rect;
                 let field = el(&rt, "field").rect;
-                assert!(popup[1] + popup[3] <= field[1] + 0.5, "{at}: sobre o campo");
-                assert!(popup[1] >= -0.5, "{at}: acima da janela");
+                assert!(
+                    popup[1] + popup[3] <= field[1] + 0.5,
+                    "{at}: over the field"
+                );
+                assert!(popup[1] >= -0.5, "{at}: above the window");
                 let note = el(&rt, "popup-host-notes");
                 assert!(
                     note.visible[3] >= 3.0 * crate::theme::type_::SMALL.line_height - 0.5,
-                    "{at}: três linhas da nota à mostra: {:?}",
+                    "{at}: three lines of the note in view: {:?}",
                     note.visible
                 );
                 assert!(
                     note.rect[3] <= 3.0 * size::ROW + 0.5,
-                    "{at}: a nota tem teto"
+                    "{at}: the note has a ceiling"
                 );
                 assert!(
                     note.visible[1] + note.visible[3] <= popup[1] + popup[3] + 0.5,
-                    "{at}: a nota passa da lista"
+                    "{at}: the note goes past the list"
                 );
                 let all = text_of(&rt, "popup-host-note");
                 assert!(all.contains("site-institucional-um"), "{at}: {all}");
                 if n == 3 {
-                    assert!(
-                        all.contains("site-institucional-tres"),
-                        "{at}: todas: {all}"
-                    );
+                    assert!(all.contains("site-institucional-tres"), "{at}: all: {all}");
                 }
             }
         }
     }
 
-    /// Page Up e Page Down só ficam com a nota quando ela passa do teto e rola; uma nota curta
-    /// os deixa para o campo. (No headless o campo não mostra o que faz com eles, então o teste
-    /// confere a decisão.)
+    /// Page Up and Page Down only stay with the note when it goes past the ceiling and scrolls; a
+    /// short note leaves them to the field. (In headless the field does not show what it does with
+    /// them, so the test checks the decision.)
     #[test]
     fn page_keys_go_to_the_github_note_only_when_it_scrolls() {
         let rt = popup_on("rever o #", HostHealth::NoGh);
-        assert!(rt.find("popup-host-note").is_some(), "a nota curta está lá");
+        assert!(
+            rt.find("popup-host-note").is_some(),
+            "the short note is there"
+        );
         assert!(!crate::view::popup::note_scrolls(crate::testing::chat_of(
             &rt
         )));
@@ -679,7 +694,7 @@ mod tests {
         )));
     }
 
-    /// O leitor de tela ouve uma lista de opções e qual está escolhida.
+    /// The screen reader hears a list of options and which one is chosen.
     #[test]
     fn the_hash_list_is_a_listbox_with_one_selected_option() {
         let rt = popup_with("rever o #");
@@ -696,7 +711,7 @@ mod tests {
             .iter()
             .filter(|(_, n)| n.is_selected() == Some(true))
             .collect();
-        assert_eq!(chosen.len(), 1, "uma escolhida");
+        assert_eq!(chosen.len(), 1, "one chosen");
     }
 
     #[test]
@@ -707,13 +722,13 @@ mod tests {
         crate::testing::press(&mut rt, rune::Key::PageDown, rune::Mods::default());
         assert!(
             el(&rt, "popup-host-note").rect[1] < before - 0.5,
-            "a nota rolou"
+            "the note scrolled"
         );
         assert!(
             crate::testing::chat_of(&rt).composer.field.focused,
-            "o foco fica no campo"
+            "focus stays in the field"
         );
-        assert!(rt.find("popup").is_some(), "a lista continua aberta");
+        assert!(rt.find("popup").is_some(), "the list stays open");
     }
 
     #[test]
@@ -730,21 +745,22 @@ mod tests {
         let popup = el(&rt, "popup").rect;
         assert!(
             note[1] + note[3] <= popup[1] + popup[3] + 0.5,
-            "dentro da lista"
+            "inside the list"
         );
         let rt = popup_with("falar com @");
         assert!(rt.find("popup").is_some());
-        assert!(rt.find("popup-host-note").is_none(), "@ é de pessoas");
+        assert!(rt.find("popup-host-note").is_none(), "@ is for people");
     }
 
-    /// A lista de `#` não tem bloco de copiar (ficaria abaixo da dobra, fora do Tab): a frase
-    /// diz onde o bloco está, e cabe na lista nas duas janelas.
+    /// The `#` list has no copy block (it would sit below the fold, outside Tab): the sentence
+    /// says where the block is, and fits in the list in both windows.
     #[test]
     fn the_hash_list_note_points_to_settings_instead_of_a_copy_block() {
         for size in [crate::app::SIZE, crate::theme::size::MIN_WINDOW] {
             let host = crate::sample::failed_read(ibid_core::ports::HostError::Unavailable, None);
             let rt = popup_sized("rever o #", host, vec![], size);
-            // O que houve e onde resolver; o comando fica nos ajustes, não na frase.
+            // What happened and where to fix it; the command stays in settings, not in the
+            // sentence.
             assert_eq!(
                 text_of(&rt, "popup-host-note"),
                 format!(
@@ -753,18 +769,18 @@ mod tests {
                 ),
                 "{size:?}"
             );
-            assert!(rt.find("popup-host-cmd-0").is_none(), "{size:?}: sem bloco");
-            // A parte visível da nota (o texto rola dentro dela, como antes).
+            assert!(rt.find("popup-host-cmd-0").is_none(), "{size:?}: no block");
+            // The visible part of the note (the text scrolls inside it, as before).
             let (n, p) = (el(&rt, "popup-host-notes").rect, el(&rt, "popup").rect);
             assert!(
                 n[1] >= p[1] - 0.5 && n[1] + n[3] <= p[1] + p[3] + 0.5,
-                "{size:?}: a nota {n:?} dentro da lista {p:?}"
+                "{size:?}: note {n:?} inside list {p:?}"
             );
         }
         let rt = popup_with("rever o #");
         assert!(
             !text_of(&rt, "popup-host-note").contains("Ajustes"),
-            "sem comando, sem o caminho"
+            "no command, no path"
         );
     }
 

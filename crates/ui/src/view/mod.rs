@@ -1,4 +1,4 @@
-//! A janela: escolhe a tela; o chat e as páginas ficam dentro da moldura de `shell`.
+//! The window: chooses the screen; the chat and the pages stay inside the frame of `shell`.
 
 pub(crate) mod actions;
 pub(crate) mod ask;
@@ -34,9 +34,9 @@ use crate::theme::{size, space, theme};
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(cx.system_dark());
     let tr = T(s.lang);
-    // Abaixo de 960, a faixa do topo no lugar da barra lateral, que abre por cima. A barra
-    // aberta só é desenhada aqui; ao sair (fechar ou alargar) o `on_unmount` dela zera
-    // `chat.drawer`, que é o que `undo_key_acts` lê: os dois dizem o mesmo.
+    // Below 960, the top strip in place of the sidebar, which opens on top. The open
+    // bar is only drawn here; on leaving (closing or widening) its `on_unmount` zeroes
+    // `chat.drawer`, which is what `undo_key_acts` reads: both say the same thing.
     let narrow = cx.window_width() < size::NARROW;
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
@@ -81,8 +81,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     root
 }
 
-/// O fluxo do chat, só montado de novo quando o que ele mostra muda, não a cada tecla: a chave
-/// tem tudo o que ele lê fora dos cartões; os cartões mudam com `stream_rev`.
+/// The chat flow, only mounted again when what it shows changes, not on every key: the key
+/// has everything it reads outside the cards; the cards change with `stream_rev`.
 fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
     let chat = &s.chat;
     memo(
@@ -96,12 +96,12 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
             s.settings.first_run_looking,
             chat.shell.now,
             chat.shell.tz,
-            // O "Ctrl Z" do botão Desfazer some enquanto a pessoa escreve.
+            // The "Ctrl Z" of the Desfazer button disappears while the person writes.
             actions::undo_key_acts(chat),
-            // O «Desfazer» de 8 s depois de mover um item.
+            // The 8 s «Desfazer» after moving an item.
             s.moved.as_ref().map(|m| m.now),
             s.picker.is_some(),
-            // As respostas em texto ficam no fluxo: cada tecla e o cursor delas o redesenham.
+            // Text answers stay in the flow: each key and their cursor redraw it.
             chat.stream
                 .drafts
                 .iter()
@@ -117,9 +117,10 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
                 .collect::<Vec<_>>(),
         ),
         || {
-            // A primeira abertura: o cartão no alto. Com notas, fica fora do que rola e o chat
-            // rola embaixo dele; sem notas, rola junto com a orientação do chat vazio, para não
-            // cobrir nada numa janela baixa.
+            // The first run: the card at the top. With notes, it stays outside what
+            // scrolls and the chat scrolls below it; without notes, it scrolls along
+            // with the empty chat's guidance, so as not to cover anything in a short
+            // window.
             let card = s.settings.first_run.as_ref().map(|f| {
                 col()
                     .w_full()
@@ -170,31 +171,25 @@ mod tests {
     #[test]
     fn a_button_draws_the_focus_ring_after_tab_and_not_after_a_pointer_press() {
         let mut keyboard = rt(state(Screen::Fatal(OpenError::Newer)));
-        assert!(
-            !drawn_ring(&keyboard, "fatal-retry"),
-            "sem anel antes do Tab"
-        );
+        assert!(!drawn_ring(&keyboard, "fatal-retry"), "no ring before Tab");
         keyboard.key(KeyEvent {
             key: Key::Tab,
             mods: Mods::default(),
         });
         keyboard.frame(0.016);
         let retry = el(&keyboard, "fatal-retry");
-        assert!(retry.focused && retry.focus_visible, "foco depois do Tab");
-        assert!(
-            drawn_ring(&keyboard, "fatal-retry"),
-            "anel desenhado depois do Tab"
-        );
+        assert!(retry.focused && retry.focus_visible, "focus after Tab");
+        assert!(drawn_ring(&keyboard, "fatal-retry"), "ring drawn after Tab");
 
         let mut pointer = rt(state(Screen::Fatal(OpenError::Newer)));
         let (x, y) = pointer.find("fatal-copy").unwrap();
         pointer.pointer_down(x, y);
         pointer.pointer_up(x, y);
         pointer.frame(0.016);
-        assert!(el(&pointer, "fatal-copy").focused, "o clique foca");
+        assert!(el(&pointer, "fatal-copy").focused, "the click focuses");
         assert!(
             !drawn_ring(&pointer, "fatal-copy"),
-            "sem anel depois do clique"
+            "no ring after the click"
         );
     }
 
@@ -204,7 +199,7 @@ mod tests {
         let all = rt.elements();
         let parts = |key: &str| {
             let item = el(&rt, key);
-            // O número de abertas é a única peça a mais, e só nas linhas que contam.
+            // The open count is the only extra piece, and only on the rows that count.
             let inside: Vec<_> = all
                 .iter()
                 .filter(|e| e.path.starts_with(&format!("{}/", item.path)))
@@ -214,11 +209,15 @@ mod tests {
             (item, inside)
         };
         let ((chat, chat_in), (inbox, inbox_in)) = (parts("nav-chat"), parts("nav-inbox"));
-        assert_ne!(chat.fill.hex(), inbox.fill.hex(), "a selecionada tem fundo");
+        assert_ne!(
+            chat.fill.hex(),
+            inbox.fill.hex(),
+            "the selected one has a background"
+        );
         assert_eq!(
             chat_in.len(),
             inbox_in.len(),
-            "nenhuma peça a mais, nem barra ao lado"
+            "no extra piece, nor a bar beside"
         );
         assert_eq!(chat.border_color, None);
         assert_eq!(inbox.border_color, None);
@@ -229,13 +228,17 @@ mod tests {
                 .find_map(|e| e.text_style.as_ref().map(|s| s.weight))
                 .unwrap()
         };
-        assert_eq!(weight(&chat_in), weight(&inbox_in), "o peso não muda");
+        assert_eq!(
+            weight(&chat_in),
+            weight(&inbox_in),
+            "the weight does not change"
+        );
         for e in chat_in.iter().chain(&inbox_in) {
-            assert_eq!(e.border_color, None, "sem borda em nenhuma peça");
+            assert_eq!(e.border_color, None, "no border on any piece");
         }
     }
 
-    /// A janela estreita: a faixa de cima e a barra lateral por cima do chat (boards 05 e 10).
+    /// The narrow window: the top strip and the sidebar on top of the chat (boards 05 and 10).
     mod narrow {
         use rune::{Key, KeyEvent, Mods};
 
@@ -254,7 +257,7 @@ mod tests {
                 .and_then(|e| e.key)
         }
 
-        /// A peça `key` está dentro da barra lateral.
+        /// The piece `key` is inside the sidebar.
         fn in_sidebar(rt: &rune::Runtime<State>, key: &str) -> bool {
             let side = el(rt, "sidebar").path;
             rt.elements()
@@ -265,14 +268,14 @@ mod tests {
         #[test]
         fn below_960_the_sidebar_gives_way_to_a_48_px_top_bar_with_a_button_that_opens_it() {
             let rt = at(board_01().chat(), (959.0, 700.0));
-            assert!(rt.find("sidebar").is_none(), "sem barra lateral");
+            assert!(rt.find("sidebar").is_none(), "no sidebar");
             let bar = el(&rt, "topbar").rect;
             assert_eq!(bar, [0.0, 0.0, 959.0, 48.0]);
             let open = el(&rt, "drawer-open");
             assert_eq!(open.role, "button");
             assert_eq!(open.label.as_deref(), Some("Abrir a barra lateral"));
             assert!(open.focusable);
-            // O fluxo e o campo ocupam a janela inteira abaixo da faixa.
+            // The flow and the field take up the whole window below the strip.
             assert!(el(&rt, "composer").rect[1] > 48.0);
 
             let rt = at(board_01().chat(), (960.0, 700.0));
@@ -285,31 +288,30 @@ mod tests {
             let mut rt = at(board_01().chat(), (720.0, 480.0));
             click(&mut rt, "drawer-open");
             let side = el(&rt, "sidebar").rect;
-            assert_eq!(side, [0.0, 0.0, 240.0, 480.0], "por cima, na altura toda");
+            assert_eq!(side, [0.0, 0.0, 240.0, 480.0], "on top, the full height");
             assert_eq!(el(&rt, "drawer-scrim").rect, [0.0, 0.0, 720.0, 480.0]);
-            assert!(el(&rt, "composer").inert, "o chat atrás não recebe nada");
-            assert_eq!(
-                focused(&rt).as_deref(),
-                Some("nav-chat"),
-                "o foco entra nela"
+            assert!(
+                el(&rt, "composer").inert,
+                "the chat behind receives nothing"
             );
-            // O Tab dá a volta dentro dela.
+            assert_eq!(focused(&rt).as_deref(), Some("nav-chat"), "focus enters it");
+            // Tab wraps around inside it.
             for _ in 0..8 {
                 press(&mut rt, Key::Tab, Mods::default());
-                let k = focused(&rt).expect("algo em foco");
-                assert!(in_sidebar(&rt, &k), "«{k}» fora da barra lateral");
+                let k = focused(&rt).expect("something in focus");
+                assert!(in_sidebar(&rt, &k), "«{k}» outside the sidebar");
             }
             press(&mut rt, Key::Escape, Mods::default());
-            assert!(rt.find("sidebar").is_none(), "Esc fecha");
+            assert!(rt.find("sidebar").is_none(), "Esc closes");
             assert!(rt.find("drawer-scrim").is_none());
             assert_eq!(
                 focused(&rt).as_deref(),
                 Some("drawer-open"),
-                "o foco volta ao botão"
+                "focus goes back to the button"
             );
             assert!(
                 el(&rt, "drawer-open").focus_visible,
-                "pelo teclado, com o anel"
+                "by keyboard, with the ring"
             );
         }
 
@@ -320,7 +322,7 @@ mod tests {
             rt.pointer_down(600.0, 240.0);
             rt.pointer_up(600.0, 240.0);
             rt.frame(0.016);
-            assert!(rt.find("sidebar").is_none(), "um clique fora fecha");
+            assert!(rt.find("sidebar").is_none(), "a click outside closes");
             assert!(!chat_of(&rt).shell.drawer);
 
             click(&mut rt, "drawer-open");
@@ -331,18 +333,19 @@ mod tests {
             click(&mut rt, "drawer-close");
             assert!(
                 rt.find("sidebar").is_none(),
-                "o botão ao lado do nome fecha"
+                "the button beside the name closes"
             );
 
             click(&mut rt, "drawer-open");
             press(&mut rt, Key::Enter, Mods::default());
-            assert!(rt.find("sidebar").is_none(), "escolher Chat fecha");
-            // O foco vai para a tela escolhida (o campo de escrever), não de volta ao botão.
+            assert!(rt.find("sidebar").is_none(), "choosing Chat closes");
+            // Focus goes to the chosen screen (the compose field), not back to the
+            // button.
             assert_eq!(focused(&rt).as_deref(), Some("field"));
         }
 
-        /// A lista de `#` aberta e a barra aberta por cima: a lista fecha, e ao fechar a barra o
-        /// foco volta ao botão que a abriu.
+        /// The `#` list open and the bar open on top: the list closes, and when the bar
+        /// closes the focus returns to the button that opened it.
         #[test]
         fn opening_the_sidebar_closes_the_hash_list_and_closing_it_gives_focus_to_the_opener() {
             let mut chat = board_01().chat();
@@ -350,22 +353,23 @@ mod tests {
             let mut rt = at(chat, (720.0, 480.0));
             click(&mut rt, "field");
             crate::testing::typ(&mut rt, "rever a migração #");
-            assert!(rt.find("popup").is_some(), "a lista abriu");
+            assert!(rt.find("popup").is_some(), "the list opened");
             click(&mut rt, "drawer-open");
-            assert!(rt.find("popup").is_none(), "a lista fechou");
+            assert!(rt.find("popup").is_none(), "the list closed");
             press(&mut rt, Key::Escape, Mods::default());
             assert!(rt.find("drawer-scrim").is_none());
             assert_eq!(focused(&rt).as_deref(), Some("drawer-open"));
-            assert!(rt.find("popup").is_none(), "nem volta sozinha");
+            assert!(rt.find("popup").is_none(), "nor comes back on its own");
         }
 
-        /// Estreita e fechada, a barra não mostra a linha do GitHub: o botão dela leva o aviso.
+        /// Narrow and closed, the bar does not show the GitHub row: its button carries the
+        /// notice.
         #[test]
         fn a_github_failure_marks_the_button_of_the_closed_sidebar() {
             let rt = at(board_01().chat(), (720.0, 480.0));
             assert!(
                 rt.find("drawer-open-warn").is_none(),
-                "sem falha, sem aviso"
+                "no failure, no notice"
             );
             let mut chat = board_01().chat();
             chat.shell.host =
@@ -373,7 +377,7 @@ mod tests {
             let rt = at(chat, (720.0, 480.0));
             assert!(
                 el(&rt, "drawer-open-warn").rect[2] > 0.0,
-                "o ícone de aviso"
+                "the warning icon"
             );
             assert_eq!(
                 el(&rt, "drawer-open").label.as_deref(),
@@ -388,14 +392,11 @@ mod tests {
             rt.set_viewport((1280.0, 800.0), 1.0);
             rt.frame(0.016);
             assert!(rt.find("drawer-scrim").is_none());
-            assert!(!chat_of(&rt).shell.drawer, "fechou");
+            assert!(!chat_of(&rt).shell.drawer, "closed");
             assert!(!el(&rt, "composer").inert);
             rt.set_viewport((720.0, 480.0), 1.0);
             rt.frame(0.016);
-            assert!(
-                rt.find("sidebar").is_none(),
-                "estreita de novo, continua fechada"
-            );
+            assert!(rt.find("sidebar").is_none(), "narrow again, stays closed");
         }
 
         #[test]
@@ -430,10 +431,7 @@ mod tests {
             rt.frame(0.016);
             std::thread::sleep(std::time::Duration::from_millis(100));
             rt.frame(0.016);
-            assert!(
-                chat_of(&rt).stream.acting.is_empty(),
-                "nenhum pedido de desfazer"
-            );
+            assert!(chat_of(&rt).stream.acting.is_empty(), "no undo request");
             let card = chat_of(&rt)
                 .stream
                 .cards
@@ -444,8 +442,9 @@ mod tests {
         }
     }
 
-    /// Com notas no chat, o cartão da primeira abertura fica no alto, fora do que rola: rolar o
-    /// chat até a nota mais antiga ou a mais nova não o tira do lugar nem da vista.
+    /// With notes in the chat, the first-run card stays at the top, outside what scrolls:
+    /// scrolling the chat to the oldest or the newest note does not move it from its place or
+    /// from view.
     #[test]
     fn the_first_run_card_stays_above_a_chat_with_notes() {
         let notes = crate::sample::Notes::new();
@@ -466,7 +465,7 @@ mod tests {
             assert!(card.rect[3] > 0.0);
             assert!(
                 (card.visible[3] - card.rect[3]).abs() < 0.5,
-                "o cartão inteiro à vista: {:?} de {:?}",
+                "the whole card in view: {:?} of {:?}",
                 card.visible,
                 card.rect
             );
@@ -479,7 +478,7 @@ mod tests {
             for _ in 0..4 {
                 rt.frame(0.5);
             }
-            assert_eq!(whole(&rt), at, "no mesmo lugar");
+            assert_eq!(whole(&rt), at, "in the same place");
         }
     }
 }

@@ -1,4 +1,5 @@
-//! O fluxo de mensagens: rola, cola no fim, divide os dias e pede as anteriores no topo.
+//! The message flow: scrolls, sticks to the end, splits the days and asks for earlier ones at the
+//! top.
 
 use chrono::NaiveDate;
 use ibid_core::card::Card;
@@ -15,11 +16,11 @@ use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 use crate::worker::Job;
 
-/// A essa distância do topo (em pontos) já pede as mensagens anteriores.
+/// At this distance from the top (in points) it already asks for the earlier messages.
 const NEAR_TOP: f32 = 240.0;
 
-/// A mais nova organizada: só ela abre o cartão sozinha (a respondida fica na linha que diz a
-/// resposta, board 07); as outras abrem com um clique ou com Enter.
+/// The newest organized one: only it opens its card by itself (the answered one stays on the line
+/// that says the answer, board 07); the others open with a click or with Enter.
 fn newest_structured(chat: &Chat) -> Option<MessageId> {
     chat.stream
         .cards
@@ -35,8 +36,8 @@ fn is_open(chat: &Chat, newest: Option<MessageId>, card: &Card) -> bool {
         || chat.stream.expanded.contains(&id)
 }
 
-/// Enter numa mensagem: abre o cartão fechado, fecha o aberto. Sem cartão (esperando, falhou),
-/// nada, e a tecla segue.
+/// Enter on a message: opens the closed card, closes the open one. Without a card (waiting,
+/// failed), nothing, and the key goes on.
 pub(crate) fn toggle(c: &mut Chat, id: MessageId) -> bool {
     let newest = newest_structured(c);
     let Some(card) = c.stream.cards.iter().find(|k| k.message.id == id) else {
@@ -76,7 +77,7 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
             last_day = Some(day);
         }
         let open = is_open(chat, newest, card);
-        // Só os controles da mensagem com o foco entram no Tab.
+        // Only the message controls with focus enter the Tab order.
         let off = chat.stream.focused != Some(card.message.id);
         rows.push(super::parts::outside_tab(off, || {
             message::view(chat, card, open, on, t, tr)
@@ -108,7 +109,8 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
             with_chat(s, |c| c.stream.far_from_bottom = far);
         })
         .child(
-            // `.stream { justify-content: flex-end }`: poucas mensagens ficam junto do campo.
+            // `.stream { justify-content: flex-end }`: few messages stay next to the
+            // field.
             col()
                 .w_full()
                 .min_h_frac(1.0)
@@ -116,7 +118,8 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
                 .px(space::S24)
                 .items_center()
                 .child({
-                    // O fluxo é uma parada só do Tab, na mensagem mais nova; as setas andam nele.
+                    // The flow is a single Tab stop, on the newest message; the
+                    // arrows move through it.
                     let list = col()
                         .w_full()
                         .max_w(size::CONTENT)
@@ -124,7 +127,8 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
                         .label(tr.stream_label())
                         .focus_group()
                         .children(rows);
-                    // A mensagem em que o foco está segue ativa: o Tab sai pelos controles dela.
+                    // The message where focus is stays active: Tab leaves
+                    // through its controls.
                     let active =
                         chat.stream
                             .focused
@@ -147,7 +151,7 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
     pane
 }
 
-/// `.day`: o dia entre dois traços.
+/// `.day`: the day between two rules.
 fn divider(t: &Theme, tr: &T, day: NaiveDate, today: NaiveDate) -> El {
     let rule = || el().h(size::STROKE).grow(1.0).fill(t.divider);
     row()
@@ -165,7 +169,7 @@ fn divider(t: &Theme, tr: &T, day: NaiveDate, today: NaiveDate) -> El {
         .child(rule())
 }
 
-/// `.btn.bordered.jump`: volta ao fim do fluxo; redondo, com sombra e 8 antes da seta.
+/// `.btn.bordered.jump`: back to the end of the flow; round, with a shadow and 8 before the arrow.
 fn jump(t: &Theme, tr: &T) -> El {
     Button::new("jump", tr.jump_latest())
         .size(Size::Md)
@@ -177,13 +181,13 @@ fn jump(t: &Theme, tr: &T) -> El {
         .shadow(shadow::Y, shadow::BLUR, t.shadow)
 }
 
-/// As mensagens anteriores chegaram (o trabalhador chama isto): entram no topo, e a mensagem
-/// que estava no alto da tela fica onde estava.
+/// The earlier messages arrived (the worker calls this): they enter at the top, and the message
+/// that was at the top of the screen stays where it was.
 pub fn apply_older(s: &mut State, tx: &mut Tx, older: Vec<Card>, limit: usize) {
     with_chat(s, |c| older_into(c, tx, older, limit));
 }
 
-/// `apply_older` sobre o chat: a primeira mensagem de agora fica onde está na tela.
+/// `apply_older` on the chat: the first message of now stays where it is on screen.
 pub(crate) fn older_into(c: &mut Chat, tx: &mut Tx, older: Vec<Card>, limit: usize) {
     if let Some(first) = c.stream.cards.first() {
         tx.keep_on_screen(format!("msg-{}", first.message.id.0));
@@ -210,7 +214,7 @@ mod tests {
             .collect()
     }
 
-    /// Um traço fino que começa com o texto de `k` e passa por cima das letras: o risco.
+    /// A thin rule that starts at the text of `k` and runs over the letters: the strikethrough.
     fn struck(rt: &rune::Runtime<crate::state::State>, k: &str) -> bool {
         let [x, y, _, h] = rt.presented(k).unwrap().0;
         rt.instances().iter().any(|i| {
@@ -219,20 +223,20 @@ mod tests {
         })
     }
 
-    /// A mensagem com esse texto.
+    /// The message with this text.
     fn id_of(chat: &crate::state::Chat, text: &str) -> MessageId {
         chat.stream
             .cards
             .iter()
             .find(|c| c.message.text == text)
-            .unwrap_or_else(|| panic!("sem a nota «{text}»"))
+            .unwrap_or_else(|| panic!("no note «{text}»"))
             .message
             .id
     }
 
     fn top(rt: &rune::Runtime<crate::state::State>, k: &str) -> f32 {
         rt.presented(k)
-            .unwrap_or_else(|| panic!("sem «{k}» na tela"))
+            .unwrap_or_else(|| panic!("no «{k}» on screen"))
             .0[1]
     }
 
@@ -242,14 +246,14 @@ mod tests {
         let ids = last_five(&notes);
         let rt = chat_rt(notes.chat());
         let ys: Vec<f32> = ids.iter().map(|id| top(&rt, &key("msg", *id))).collect();
-        assert!(ys.windows(2).all(|w| w[0] < w[1]), "em ordem: {ys:?}");
+        assert!(ys.windows(2).all(|w| w[0] < w[1]), "in order: {ys:?}");
         let times: Vec<String> = ids
             .iter()
             .map(|id| text_of(&rt, &key("time", *id)))
             .collect();
         assert_eq!(times, ["13h40", "13h52", "13h58", "14h02", "14h03"]);
 
-        // 13h40: a linha compacta, com o link que abre.
+        // 13h40: the compact row, with the link that opens it.
         assert_eq!(
             text_of(&rt, &key("summary", ids[0])),
             "Concluiu uma tarefa em api"
@@ -257,7 +261,7 @@ mod tests {
         assert_eq!(text_of(&rt, &key("open", ids[0])), "abrir");
         assert!(rt.find(&key("result", ids[0])).is_none());
 
-        // 13h52: não organizada, o motivo e "Tentar de novo".
+        // 13h52: not organized, the reason and "Tentar de novo".
         assert_eq!(text_of(&rt, &key("failed", ids[1])), "Não organizada");
         assert_eq!(
             text_of(&rt, &key("reason", ids[1])),
@@ -270,7 +274,7 @@ mod tests {
             "print do erro do deploy na Fly, @Maria acha que é o healthcheck"
         );
 
-        // 13h58: o cartão de pergunta com as opções.
+        // 13h58: the question card with the options.
         assert_eq!(text_of(&rt, &key("ask-tag", ids[2])), "Pergunta");
         assert_eq!(
             text_of(&rt, &key("question", ids[2])),
@@ -289,7 +293,7 @@ mod tests {
             "Responder com texto"
         );
 
-        // 14h02: o cartão aberto com a troca de decisão e o rodapé.
+        // 14h02: the open card with the decision swap and the footer.
         let r = |part: &str, i: usize| format!("{}-{i}", key(part, ids[3]));
         assert!(rt.find(&key("result", ids[3])).is_some());
         assert_eq!(text_of(&rt, &r("kind", 0)), "Decisão");
@@ -315,18 +319,19 @@ mod tests {
         assert_eq!(text_of(&rt, &r("what", 1)), "Rever a migração para SQLite");
         assert_eq!(text_of(&rt, &key("via", ids[3])), "Sonnet via Claude Code");
         assert!(top(&rt, &r("add", 0)) > top(&rt, &r("rem", 0)));
-        // O antigo riscado sobre o vermelho; o novo, sem risco, sobre o verde.
+        // The old one struck through over the red; the new one, with no strike, over the
+        // green.
         let light = crate::theme::theme(false);
         let rem = format!("{}-text", r("rem", 0));
         let add = format!("{}-text", r("add", 0));
         assert_eq!(el(&rt, &r("rem", 0)).fill.hex(), light.removed_bg.hex());
         assert_eq!(el(&rt, &r("add", 0)).fill.hex(), light.added_bg.hex());
-        assert!(struck(&rt, &rem), "o antigo riscado");
-        assert!(!struck(&rt, &add), "o novo sem risco");
-        // `.chip` sem margem a mais: a nota das 14h02 cabe numa linha a 1280.
+        assert!(struck(&rt, &rem), "the old one struck through");
+        assert!(!struck(&rt, &add), "the new one without a strike");
+        // `.chip` without extra margin: the 14h02 note fits on one line at 1280.
         assert_eq!(rt.presented(&key("text", ids[3])).unwrap().0[3], 24.0);
 
-        // 14h03: esperando, com o anel girando.
+        // 14h03: waiting, with the ring spinning.
         assert_eq!(text_of(&rt, &key("waiting", ids[4])), "Organizando");
         assert!(rt.find(&key("spin", ids[4])).is_some());
         let chat = chat_of(&rt);
@@ -382,14 +387,14 @@ mod tests {
             .filter(|c| rt.find(&key("result", c.message.id)).is_some())
             .map(|c| c.message.id)
             .collect();
-        assert_eq!(open, [ids[3]], "só a mais nova organizada");
+        assert_eq!(open, [ids[3]], "only the newest organized");
         rt.click(&key("open", ids[0]));
         rt.frame(0.016);
-        assert!(rt.find(&key("result", ids[0])).is_some(), "o clique abre");
+        assert!(rt.find(&key("result", ids[0])).is_some(), "the click opens");
         assert!(rt.find(&key("open", ids[0])).is_none());
         assert!(
             rt.find(&key("result", ids[3])).is_some(),
-            "a mais nova continua aberta"
+            "the newest stays open"
         );
     }
 
@@ -408,10 +413,10 @@ mod tests {
         );
         notes.undo(undone);
         let rt = chat_rt(notes.chat());
-        assert!(rt.find(&key("result", empty)).is_none(), "sem cartão vazio");
-        assert!(rt.find(&key("open", empty)).is_none(), "nada para abrir");
+        assert!(rt.find(&key("result", empty)).is_none(), "no empty card");
+        assert!(rt.find(&key("open", empty)).is_none(), "nothing to open");
         assert_eq!(text_of(&rt, &key("summary", empty)), "Guardada sem itens");
-        // Board 07: a desfeita abre apagada, com "Refazer".
+        // Board 07: the undone one opens dimmed, with "Refazer".
         assert!(rt.find(&key("result", undone)).is_some());
         assert_eq!(text_of(&rt, &key("redo", undone)), "Refazer");
         let notes2 = Notes::new();
@@ -426,11 +431,7 @@ mod tests {
         );
         let rt = chat_rt(notes2.chat());
         assert_eq!(text_of(&rt, &key("summary", older)), "Desfeita");
-        assert_eq!(
-            text_of(&rt, &key("open", older)),
-            "abrir",
-            "abre para refazer"
-        );
+        assert_eq!(text_of(&rt, &key("open", older)), "abrir", "opens to redo");
     }
 
     #[test]
@@ -446,23 +447,23 @@ mod tests {
             ))),
         );
         let chat = notes.chat();
-        // O relógio da releitura parado na hora da primeira leitura: nada na chave do fluxo muda
-        // além da versão dele.
+        // The re-read clock stopped at the time of the first read: nothing in the flow's
+        // key changes besides its version.
         let same_time = ibid_core::testing::FixedClock::at(&chat.shell.now.to_rfc3339());
         let mut rt = chat_rt(chat);
         assert!(rt.find(&key("result", id)).is_some());
-        // Mesmo número de cartões: só a versão do fluxo diz que ele mudou.
+        // Same number of cards: only the flow's version says it changed.
         notes.undo(id);
         let mut fresh =
             crate::load::load_chat(notes.store(), &same_time, crate::load::PAGE).unwrap();
-        // Como o trabalhador lê: o mesmo programa e o mesmo fuso de antes.
+        // As the worker reads: the same program and the same time zone as before.
         fresh.shell.provider = Some("claude".into());
         fresh.shell.tz = chat_of(&rt).shell.tz;
         rt.update(move |s, tx| {
             crate::events::apply(s, tx, crate::worker::Event::Loaded(Box::new(fresh)));
         });
         rt.frame(0.016);
-        // A mais nova, desfeita: o cartão apagado com "Refazer" (board 07).
+        // The newest, undone: the dimmed card with "Refazer" (board 07).
         assert!(rt.find(&key("redo", id)).is_some());
     }
 
@@ -475,7 +476,7 @@ mod tests {
             let mut rt = chat_rt(notes.chat());
             assert_eq!(text_of(&rt, &key("show-all", id)), "Mostrar tudo", "{word}");
             let h = rt.presented(&key("text", id)).unwrap().0[3];
-            assert!(h <= 72.0 + 0.5, "{word}: três linhas de 24: {h}");
+            assert!(h <= 72.0 + 0.5, "{word}: three lines of 24: {h}");
             click(&mut rt, &key("show-all", id));
             assert!(rt.presented(&key("text", id)).unwrap().0[3] > 72.0);
         }
@@ -497,14 +498,14 @@ mod tests {
         for _ in 0..30 {
             rt.frame(0.05);
         }
-        assert!(rt.find(&key("result", new)).is_some(), "a nova aberta");
+        assert!(rt.find(&key("result", new)).is_some(), "the new one open");
         let (msg, stream) = (
             rt.presented(&key("msg", new)).unwrap().0,
             rt.presented("stream").unwrap().0,
         );
         assert!(
             msg[1] >= stream[1] - 1.0 && msg[1] < stream[1] + stream[3],
-            "a nova à vista: {msg:?} {stream:?}"
+            "the new one in view: {msg:?} {stream:?}"
         );
     }
 
@@ -520,7 +521,7 @@ mod tests {
             ok(&[item("decision", "Banco: Postgres", &["notas"])], &[]),
         );
         for i in 0..20 {
-            // Organizadas sem itens: uma nota esperando tomaria a resposta da seguinte.
+            // Organized with no items: a waiting note would take the next one's answer.
             notes.note(&format!("nota {i}: a migração não é só ação"), ok(&[], &[]));
         }
         let new = notes.note(
@@ -542,9 +543,10 @@ mod tests {
             rt.presented(k)
                 .is_some_and(|(r, ..)| r[1] + r[3] > stream[1] && r[1] < stream[1] + stream[3])
         };
-        assert!(on_screen(&rt, &key("open", old)), "a antiga à vista");
-        assert!(!on_screen(&rt, &key("msg", new)), "a nova fora da tela");
-        // `rt.click` mira onde a peça estava antes de rolar: aperta onde ela está desenhada.
+        assert!(on_screen(&rt, &key("open", old)), "the old one in view");
+        assert!(!on_screen(&rt, &key("msg", new)), "the new one off screen");
+        // `rt.click` aims where the piece was before scrolling: it presses where it is
+        // drawn.
         let [x, y, w, h] = rt.presented(&key("open", old)).unwrap().0;
         rt.pointer_down(x + w / 2.0, y + h / 2.0);
         rt.pointer_up(x + w / 2.0, y + h / 2.0);
@@ -553,11 +555,11 @@ mod tests {
         }
         assert!(
             chat_of(&rt).stream.expanded.contains(&new),
-            "o clique abriu a nova"
+            "the click opened the new one"
         );
         assert!(
             on_screen(&rt, &key("msg", new)),
-            "a nova à vista depois do clique"
+            "the new one in view after the click"
         );
     }
 
@@ -600,7 +602,7 @@ mod tests {
         assert_eq!(text_of(&rt, &part("state", 0)), "Concluída em 18/12");
         assert!(
             rt.find(&part("state", 1)).is_none(),
-            "o que vale fica sem etiqueta"
+            "what is valid stays without a label"
         );
         let light = crate::theme::theme(false);
         assert_eq!(
@@ -612,7 +614,7 @@ mod tests {
     #[test]
     fn days_and_today_follow_the_local_clock_not_utc() {
         let notes = Notes::new();
-        // 23h30 em -03:00 é 02h30 do dia seguinte em UTC.
+        // 23h30 at -03:00 is 02h30 the next day in UTC.
         notes.at("2026-12-18T02:30:00Z");
         let late = notes.note("fim do dia: migração revista", None);
         notes.at("2026-12-18T02:50:00Z");
@@ -635,7 +637,7 @@ mod tests {
         rt.frame(0.016);
         assert!(
             !chat_of(&rt).stream.loading_older,
-            "sem anteriores, sem pedido"
+            "no earlier ones, no request"
         );
     }
 
@@ -676,7 +678,7 @@ mod tests {
             "Mostrar tudo (412 linhas)"
         );
         let clamped = rt.presented(&key("text", id)).unwrap().0[3];
-        assert!(clamped <= 72.0 + 0.5, "três linhas de 24: {clamped}");
+        assert!(clamped <= 72.0 + 0.5, "three lines of 24: {clamped}");
         click(&mut rt, &key("show-all", id));
         assert_eq!(text_of(&rt, &key("text", id)).lines().count(), 412);
         assert!(rt.find(&key("show-all", id)).is_none());
@@ -698,7 +700,7 @@ mod tests {
         );
         assert!(
             stream[1] + stream[3] - (msg[1] + msg[3]) <= 24.0 + 1.0,
-            "poucas mensagens ficam no fim, junto do campo: {msg:?} {stream:?}"
+            "few messages stay at the end, next to the field: {msg:?} {stream:?}"
         );
         let days: Vec<_> = rt
             .elements()
@@ -729,7 +731,7 @@ mod tests {
         rt.frame(0.016);
         assert!(
             chat_of(&rt).stream.loading_older,
-            "no topo, pede as anteriores"
+            "at the top, asks for the earlier ones"
         );
         let first = key("msg", ids[70]);
         let before = top(&rt, &first);
@@ -744,7 +746,7 @@ mod tests {
         let after = top(&rt, &first);
         assert!(
             (after - before).abs() < 1.0,
-            "a mesma mensagem no mesmo lugar: {before} → {after}"
+            "the same message in the same place: {before} → {after}"
         );
     }
 
@@ -755,7 +757,7 @@ mod tests {
             .map(|i| notes.note(&format!("nota {i}: ação"), None))
             .collect();
         let mut rt = chat_rt(notes.chat());
-        assert!(rt.find("jump").is_none(), "no fim, sem o botão");
+        assert!(rt.find("jump").is_none(), "at the end, without the button");
         rt.update(|_, tx| tx.scroll_to_instant("stream", 0.0, 400.0));
         rt.frame(0.016);
         rt.frame(0.016);
@@ -764,12 +766,12 @@ mod tests {
         for _ in 0..60 {
             rt.frame(0.05);
         }
-        assert!(rt.find("jump").is_none(), "voltou ao fim");
+        assert!(rt.find("jump").is_none(), "back at the end");
         let last = rt.presented(&key("msg", ids[59])).unwrap().0;
         let stream = rt.presented("stream").unwrap().0;
         assert!(
             last[1] + last[3] <= stream[1] + stream[3] + 1.0,
-            "a última à vista"
+            "the last one in view"
         );
     }
 }

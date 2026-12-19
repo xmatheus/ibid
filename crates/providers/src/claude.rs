@@ -1,10 +1,10 @@
-//! Claude Code: `claude -p`, ferramentas desligadas, prompt no stdin.
+//! Claude Code: `claude -p`, tools turned off, prompt on stdin.
 
 use crate::cli::classify_failure;
 use ibid_core::ports::StructurerError;
 use ibid_core::prompt::RESPONSE_SCHEMA;
 
-/// Texto neutro: o modelo não roda sob o prompt de agente de código.
+/// Neutral text: the model does not run under the coding-agent prompt.
 const SYSTEM_PROMPT: &str =
     "Você é um assistente que só converte texto em JSON. Responda apenas com o JSON pedido.";
 
@@ -17,8 +17,8 @@ const SYSTEM_PROMPT: &str =
 // --no-session-persistence "Don't save sessions to disk"
 // --permission-prompts none "anything that would prompt is denied automatically"
 // --system-prompt       "System prompt to use for the session"
-// --json-schema <schema>  resposta validada pelo CLI e entregue em `structured_output` (o `result` fica como reserva)
-// Sem --bare: "OAuth and keychain are never read" quebraria o login da assinatura.
+// --json-schema <schema>  response validated by the CLI and delivered in `structured_output` (`result` stays as a fallback)
+// Without --bare: "OAuth and keychain are never read" would break the subscription login.
 pub(crate) fn claude_args(model: &str) -> Vec<String> {
     [
         "-p",
@@ -44,7 +44,7 @@ pub(crate) fn claude_args(model: &str) -> Vec<String> {
     .to_vec()
 }
 
-/// O motivo de um envelope `is_error: true`, se `stdout` for um.
+/// The reason of an `is_error: true` envelope, if `stdout` is one.
 pub(crate) fn claude_error_reason(stdout: &str) -> Option<String> {
     let v: serde_json::Value =
         serde_json::from_str(stdout.trim_start_matches('\u{feff}').trim()).ok()?;
@@ -56,15 +56,16 @@ pub(crate) fn claude_error_reason(stdout: &str) -> Option<String> {
     })
 }
 
-/// Extrai a resposta do envelope JSON: `structured_output` (objeto) ou, sem ele, `result`.
+/// Extracts the answer from the JSON envelope: `structured_output` (object) or, without it,
+/// `result`.
 pub(crate) fn claude_text(stdout: &str) -> Result<String, StructurerError> {
     let bad = |m: &str| StructurerError::Failed(m.to_string());
     let v: serde_json::Value = serde_json::from_str(stdout.trim_start_matches('\u{feff}').trim())
         .map_err(|_| bad("claude: stdout is not JSON"))?;
     let result = v.get("result").and_then(|r| r.as_str());
     if v.get("is_error").and_then(|e| e.as_bool()) == Some(true) {
-        // O campo `api_error` diz a causa (gravado sem rede: `connection_failed`); o texto do
-        // `result` fica como reserva.
+        // The `api_error` field gives the cause (recorded offline: `connection_failed`); the
+        // `result` text stays as a fallback.
         if v.get("api_error").and_then(|e| e.as_str()) == Some("connection_failed") {
             return Err(StructurerError::Offline);
         }

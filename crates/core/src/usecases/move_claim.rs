@@ -1,4 +1,4 @@
-//! Mover um item para outro projeto: o "editar à mão" de um sistema só de inserção.
+//! Move an item to another project: the "edit by hand" of an insert-only system.
 
 use super::standings;
 use crate::ids::{ClaimId, EntityId, RelationId};
@@ -8,12 +8,12 @@ use crate::state::Standing;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoveError {
-    /// Substituído, concluído, retratado ou pendente de pergunta: só se move item vigente.
+    /// Superseded, completed, retracted or pending a question: only an item in effect can be moved.
     NotCurrent,
-    /// O item já está nesse projeto.
+    /// The item is already in that project.
     SameProject,
     NotAProject,
-    /// O item não está no projeto de origem.
+    /// The item is not in the source project.
     NotInProject,
     Store(StoreError),
 }
@@ -24,7 +24,7 @@ impl From<StoreError> for MoveError {
     }
 }
 
-/// O projeto vivo em que `e` acabou: a própria entidade, ou aquela em que foi fundida.
+/// The live project where `e` ended up: the entity itself, or the one it was merged into.
 async fn survivor<S: Store>(store: &S, e: &Entity) -> Result<EntityId, StoreError> {
     Ok(store
         .entity_by_name(EntityKind::Project, &e.name)
@@ -41,9 +41,9 @@ async fn project<S: Store>(store: &S, id: EntityId) -> Result<Entity, MoveError>
     }
 }
 
-/// Grava um item novo, igual ao antigo mas do usuário, com o projeto `from` trocado por `to`
-/// (as outras entidades ficam, em ordem), e uma relação `Supersedes` do novo para o antigo,
-/// numa gravação só. Devolve o id do item novo. Fusões valem nos dois projetos.
+/// Writes a new item, equal to the old one but from the user, with project `from` replaced by `to`
+/// (the other entities stay, in order), and a `Supersedes` relation from the new to the old, in a
+/// single write. Returns the id of the new item. Merges apply in both projects.
 pub async fn move_claim<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -64,7 +64,7 @@ pub async fn move_claim<S: Store, C: Clock>(
     {
         return Err(MoveError::NotCurrent);
     }
-    // Cada entidade do item, com o projeto vivo em que cai (None se não é projeto).
+    // Each entity of the item, with the live project it lands in (None if it is not a project).
     let mut resolved = Vec::new();
     for &e in &old.entities {
         let alive = match store.entity(e).await? {

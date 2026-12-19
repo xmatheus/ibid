@@ -1,5 +1,5 @@
-//! Ajustes › Modelo: o programa que organiza (um por linha, achado ou não), o modelo e, quando
-//! quem organiza não está pronto, por quê e o que fazer.
+//! Settings › Model: the program that organizes (one per line, found or not), the model and, when
+//! the organizer is not ready, why and what to do.
 
 use ibid_providers::{Installed, ProviderKind};
 use rune::{El, col, el, icon, row, text};
@@ -13,7 +13,8 @@ use crate::screens::settings::{MenuFrom, choose_provider, detect};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 
-/// `failed`: a leitura dos ajustes não deu (a tela diz em cima, com «Tentar de novo»).
+/// `failed`: reading the settings did not work (the screen says so at the top, with «Tentar de
+/// novo»).
 pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
     let set = &s.settings;
     let saved = set.data.as_ref().and_then(|d| d.provider.as_deref());
@@ -24,12 +25,12 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
         tr.model_intro(),
         true,
     );
-    // Sem os ajustes lidos, a lista não diria qual está guardado: espera por eles (a não ser que
-    // a leitura não tenha dado, e então a tela diz em cima).
+    // Without the settings read, the list would not say which one is saved: it waits for them
+    // (unless the read did not work, and then the screen says so at the top).
     let reading = set.data.is_none() && !failed;
     match (&set.installed, reading) {
         (None, _) | (Some(_), true) => {
-            // O programa e o modelo guardados, como estão guardados, enquanto procura.
+            // The stored program and model, as they are stored, while searching.
             let chosen = set.data.as_ref().and_then(|d| {
                 let p = d.provider.as_deref()?;
                 Some(format!(
@@ -103,8 +104,9 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
             }
         }
     }
-    // A linha «Modelo»: o botão abre o menu dos modelos do programa guardado. Só com os
-    // ajustes lidos e a lista à vista: antes, a linha de espera já diz o que está guardado.
+    // The «Modelo» row: the button opens the menu of the stored program's models. Only with the
+    // settings read and the list in view: before that, the waiting row already says what is
+    // stored.
     if let (Some(data), Some(_)) = (&set.data, &set.installed) {
         let open = set.model_menu == Some(MenuFrom::Settings);
         let name = tr.model_name(data.model_now());
@@ -147,7 +149,7 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
     if let Some(h) = health(s, t, tr) {
         sec = sec.child(h);
     }
-    // A primeira procura já diz na linha de espera; «Procurar de novo» só depois dela.
+    // The first search already says so in the waiting row; «Procurar de novo» only after it.
     if set.installed.is_none() {
         return sec;
     }
@@ -161,15 +163,15 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
     )
 }
 
-/// Uma linha por programa (`.item`): o botão de opção, o nome e, em cinza, se está instalado.
-/// Só pode ser escolhido o que foi achado e pode ser usado.
+/// One row per program (`.item`): the option button, the name and, in gray, whether it is
+/// installed. Only what was found and can be used may be chosen.
 fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
     let name = i.kind.name();
     let on = saved == Some(name);
     let usable = i.usable && i.found;
     let key = format!("program-{name}");
     let product = tr.program_name(name).to_owned();
-    // `.check.radio`: 16, redondo; ligado, a bolinha no meio.
+    // `.check.radio`: 16, round; on, the dot in the middle.
     let mut dot = row()
         .key(format!("{key}-radio"))
         .w(size::ICON)
@@ -211,7 +213,7 @@ fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
         .role("radio")
         .label(product)
         .checked(on)
-        // `.item { margin: 0 -8px }`: o botão de opção alinhado ao título.
+        // `.item { margin: 0 -8px }`: the option button aligned with the title.
         .mx(-space::S8)
         .min_h(size::ROW)
         .px(space::S8)
@@ -240,8 +242,8 @@ fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
         .on_press(move |s: &mut State| choose_provider(s, kind_name))
 }
 
-/// Quem organiza não está pronto: a frase da faixa e, quando se sabe, o que fazer. Os comandos
-/// que rodam fora do ibid (o login do Claude Code) ficam num bloco para copiar.
+/// The organizer is not ready: the strip's sentence and, when known, what to do. Commands
+/// that run outside ibid (Claude Code's login) go in a block to copy.
 fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
     let h = &s.chat.shell.health;
     let provider = s.chat.shell.provider.as_deref().or(s
@@ -259,7 +261,7 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
     let copied = s.copied.as_ref();
     let body = match h {
         ProviderHealth::Ready => return None,
-        // A lista de programas acima resolve: só a frase.
+        // The program list above settles it: only the sentence.
         ProviderHealth::NotConfigured => col().child(small(
             "model-health-text",
             tr.banner_not_configured().into(),
@@ -272,7 +274,8 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
             let mut c = col()
                 .gap(space::S8)
                 .child(small("model-health-text", tr.banner_logged_out(provider)));
-            // Como a CLI diz: `claude` e, dentro dele, `/login`. Só o do Claude Code é conhecido.
+            // As the CLI says: `claude` and, inside it, `/login`. Only Claude Code's is
+            // known.
             if provider == Some(ProviderKind::Claude.name()) {
                 c = c
                     .child(
@@ -306,7 +309,7 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
             .mt(space::S8)
             .gap(space::S8)
             .items_start()
-            // O ícone no meio da primeira linha (20) da frase.
+            // The icon in the middle of the sentence's first line (20).
             .child(
                 row()
                     .h(type_::SMALL.line_height)

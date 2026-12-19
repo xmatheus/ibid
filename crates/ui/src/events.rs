@@ -1,5 +1,5 @@
-//! O que o trabalhador conta vira mudança no estado, e o que a janela faz a cada quadro: os
-//! segundos de "Organizando", o dia de "Hoje" e o pedido de 60 s.
+//! What the worker reports becomes a change in the state, and what the window does on every frame:
+//! the seconds of "Organizando", the day of "Hoje" and the 60 s request.
 
 use std::time::Duration;
 
@@ -14,13 +14,13 @@ use crate::state::{Chat, GuidanceStatus, Screen, SendError, State};
 use crate::view::composer::sync_popup;
 use crate::worker::{Event, Job, JobError, Seq};
 
-/// De quanto em quanto tempo as que ficaram sem resposta do modelo são tentadas de novo.
+/// How often the ones left without a model answer are retried.
 pub const RETRY_EVERY: f64 = 60.0;
-/// De quanto em quanto tempo o GitHub é lido com a janela aberta.
+/// How often GitHub is read while the window is open.
 pub const HOST_EVERY: f64 = 15.0 * 60.0;
 
-/// Ao fechar o app: o trabalhador grava as notas já enviadas, fora da thread da janela. O Rune
-/// espera no máximo `QUIT_WAIT`.
+/// On app close: the worker writes the notes already sent, off the window thread. Rune waits at
+/// most `QUIT_WAIT`.
 pub fn close_worker(s: &mut State, cleanup: QuitCleanup, _: &mut Tx) {
     if let Some(w) = s.worker.take() {
         std::thread::spawn(move || {
@@ -30,15 +30,15 @@ pub fn close_worker(s: &mut State, cleanup: QuitCleanup, _: &mut Tx) {
     }
 }
 
-/// Pedido de fechar: com notas ainda sendo guardadas, a janela espera, diz por quê e fecha
-/// quando todas forem guardadas (ou fica aberta, com o texto de volta, se alguma não for).
+/// Close request: with notes still being saved, the window waits, says why and closes when all of
+/// them are saved (or stays open, with the text back, if one is not).
 pub fn quit_request(s: &mut State, reason: QuitReason, _: &mut Tx) -> QuitResponse {
-    // shortcut: o sistema encerrando a sessão não espera; a nota conta só com `QUIT_WAIT`. Com um
-    // aviso de "ainda guardando" ao sistema, esperaria também aqui.
+    // shortcut: the system ending the session does not wait; the note counts only on `QUIT_WAIT`.
+    // With a "still saving" notice to the system, it would wait here too.
     if reason.is_session_end() {
         return QuitResponse::Quit;
     }
-    // Em qualquer tela com campo de escrever: a nota enviada de uma página de projeto também.
+    // On any screen with a compose field: the note sent from a project page too.
     match (s.screen.live(), &mut s.chat) {
         (true, c) if !c.composer.sending.is_empty() => {
             c.shell.closing = true;
@@ -48,39 +48,39 @@ pub fn quit_request(s: &mut State, reason: QuitReason, _: &mut Tx) -> QuitRespon
     }
 }
 
-/// Fechando e sem nota a guardar: fecha (o fechar das notas já enviadas, `close_worker`, roda).
+/// Closing and no note to save: closes (the close of the notes already sent, `close_worker`, runs).
 fn close_if_saved(c: &Chat, tx: &mut Tx) {
     if c.shell.closing && c.composer.sending.is_empty() {
         tx.quit();
     }
 }
 
-/// Quanto o fechar espera as notas serem gravadas: a espera do banco ocupado (5 s) e uma folga.
+/// How long closing waits for the notes to be written: the busy-database wait (5 s) and some slack.
 pub const QUIT_WAIT: Duration = Duration::from_secs(6);
 
-/// O que o trabalhador conta vira mudança no estado, na thread da janela.
+/// What the worker reports becomes a change in the state, on the window thread.
 pub fn report_to(handle: AppHandle<State>) -> impl Fn(Event) + Send + Sync + 'static {
     move |ev| handle.update(move |s, tx| apply(s, tx, ev))
 }
 
-/// Aplica o que o trabalhador contou e pede as miniaturas que faltam.
+/// Applies what the worker reported and asks for the missing thumbnails.
 pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
-    // Um movimento do item do painel (pela lista de projetos) que não deu: o painel diz também.
+    // A move of the panel's item (through the project list) that failed: the panel says so too.
     if let Event::Failed(Some(seq), e) = &ev
         && let Some((_, Job::Move { claim, .. })) = s.chat.stream.acting.get(seq)
     {
         let claim = *claim;
         crate::screens::item::move_failed(s, tx, claim, e);
     }
-    // O que é de uma página: só ela muda.
+    // What belongs to a page: only it changes.
     let ev = match ev {
         Event::Item(seq, page) => {
             s.page_asks.remove(&seq);
             crate::screens::item::landed(s, tx, seq, page.map(|p| *p));
             return;
         }
-        // Uma ação do painel do item: só o painel muda (e o que ela mudou chega como
-        // `Changed` e `Sidebar`).
+        // An action of the item's panel: only the panel changes (and what it changed arrives as
+        // `Changed` and `Sidebar`).
         Event::Done(seq) if crate::screens::item::done(s, tx, seq) => return,
         Event::Failed(Some(seq), ref e) if crate::screens::item::failed(s, tx, seq, e) => return,
         Event::Project(seq, page) => {
@@ -88,8 +88,8 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::project::landed(s, seq, page.map(|p| *p));
             return;
         }
-        // «Novo projeto» e «Ligar repositórios»: só o diálogo muda; uma resposta de um pedido que
-        // não é mais o dele some, nunca no campo.
+        // «Novo projeto» and «Ligar repositórios»: only the dialog changes; an answer to a request
+        // that is no longer its own disappears, never into the field.
         Event::Repos(seq, r) => {
             crate::screens::new_project::listed(s, tx, seq, r);
             return;
@@ -102,7 +102,8 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::new_project::imported(s, tx, seq, made, not_made);
             return;
         }
-        // O rodapé muda só nos repositórios deste projeto (a frase de cada um e a contagem).
+        // The footer changes only for this project's repositories (each one's sentence and the
+        // count).
         Event::Linked {
             seq,
             not_linked,
@@ -127,24 +128,25 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::palette::landed(s, tx, seq, *found);
             return;
         }
-        // Apagada de vez: os itens dela saem dos recentes da busca, e a lista de projetos sobre
-        // um item dela fecha.
+        // Deleted for good: its items leave the search's recents, and the project list over one of
+        // its items closes.
         Event::Removed(id) => {
             crate::screens::palette::forget_message(s, id);
             if s.picker.as_ref().is_some_and(|p| p.message == id) {
                 s.picker = None;
             }
             crate::screens::item::removed(s, tx, id);
-            // «Ver no chat» procurava ela: para de carregar o histórico.
+            // «Ver no chat» was looking for it: stops loading the history.
             s.chat.stream.seeking.take_if(|m| *m == id);
             ev
         }
-        // Uma busca que não deu: some, nunca no campo.
+        // A search that failed: it disappears, never into the field.
         Event::Failed(Some(seq), _) if s.finds.contains(&seq) => {
             crate::screens::palette::failed(s, seq);
             return;
         }
-        // Um pedido de página: diz na página, se ainda é o dela; senão, some. Nunca no campo.
+        // A page request: says so on the page, if it is still its own; otherwise it disappears.
+        // Never into the field.
         Event::Failed(Some(seq), _) if s.page_asks.remove(&seq) => {
             crate::screens::project::failed(s, seq);
             settings::not_read(s, seq);
@@ -172,7 +174,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             }
             return;
         }
-        // Um ajuste que não foi guardado: dito nos ajustes, nunca no campo.
+        // A setting that was not saved: said in settings, never into the field.
         Event::Failed(Some(seq), _) if s.settings.saving.contains_key(&seq) => {
             settings::failed(s, seq);
             let tr = crate::i18n::T(s.lang);
@@ -192,13 +194,13 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
             return;
         }
-        // Toda mudança que a barra lateral conta pode mudar a página aberta.
+        // Every change the sidebar reports can change the open page.
         Event::Sidebar(..) => {
             crate::screens::project::refresh(s);
             crate::screens::item::ask(s);
             ev
         }
-        // Os itens da mensagem que mudou ficam como estão agora nos recentes da busca.
+        // The items of the message that changed stay as they are now in the search's recents.
         Event::Changed(ref card) => {
             crate::screens::palette::refresh_recent(s, card);
             ev
@@ -213,10 +215,10 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::palette::moved_recent(s, was, now);
             return;
         }
-        // O pedido de mover respondeu: a lista que esperava por ele fecha; o «Desfazer» de 8 s
-        // que esperava sai.
-        // Uma nota escrita na página que não foi guardada (ou não foi mostrada): a linha não
-        // fica dizendo «Organizando».
+        // The move request answered: the list that was waiting for it closes; the 8 s «Desfazer»
+        // that was waiting goes away.
+        // A note written on the page that was not saved (or not shown): the line does not keep
+        // saying «Organizando».
         Event::Done(seq) | Event::Failed(Some(seq), _) => {
             if let Event::Failed(_, e) = &ev {
                 crate::screens::picker::failed(s, tx, seq, e);
@@ -228,7 +230,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         }
         ev => ev,
     };
-    // A frase de um repositório renomeado nomeia o projeto dele: as ligações de agora.
+    // The sentence of a renamed repository names its project: the links as they are now.
     let relink = matches!(ev, Event::Host(crate::health::HostHealth::Failed { .. }));
     let tr = crate::i18n::T(s.lang);
     let c = &mut s.chat;
@@ -251,12 +253,12 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     if older {
         crate::nav::seek_more(s, tx);
     }
-    // Lido o chat pela primeira vez: o que os ajustes guardam (para o menu de modelo) e a
-    // primeira abertura, que só escolhe se nenhum programa foi guardado.
+    // Chat read for the first time: what settings store (for the model menu) and the first launch,
+    // which only chooses if no program was saved.
     if host_done && matches!(s.screen, crate::state::Screen::Settings(_)) {
         settings::refresh(s);
     }
-    // Com a página de projeto aberta, as issues e PRs e o «lidos há» vêm do cache novo.
+    // With the project page open, the issues and PRs and the «lidos há» come from the new cache.
     if host_done && matches!(s.screen, crate::state::Screen::Project(_)) {
         crate::screens::project::refresh(s);
     }
@@ -277,8 +279,8 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     }
 }
 
-/// O que o leitor de tela já ouviu, para dizer só o que mudou: a faixa, o erro do campo, a
-/// última recusa de anexo e o erro de apagar.
+/// What the screen reader has already heard, to say only what changed: the banner, the field's
+/// error, the last attachment refusal and the delete error.
 pub(crate) struct Heard {
     banner: Option<crate::health::Banner>,
     send_error: Option<SendError>,
@@ -296,8 +298,8 @@ impl Heard {
         }
     }
 
-    /// Uma frase só, a mais urgente: o que não foi guardado, anexado ou apagado interrompe; a
-    /// faixa nova e o resultado de uma nota esperam a pessoa parar.
+    /// One sentence only, the most urgent: what was not saved, attached or deleted interrupts; the
+    /// new banner and a note's result wait for the person to stop.
     pub(crate) fn news(
         &self,
         c: &Chat,
@@ -354,7 +356,7 @@ fn purge_failed(c: &Chat) -> bool {
         .is_some_and(|d| matches!(d.error, Some((Job::Purge(_), _))))
 }
 
-/// As imagens das mensagens à mostra que ainda não têm miniatura nem pedido: um pedido só.
+/// The images of the messages on show that have no thumbnail nor request yet: one request only.
 fn ask_thumbs(c: &mut Chat, w: &crate::worker::Worker) {
     let mut missing = Vec::new();
     for a in c.stream.cards.iter().flat_map(|k| &k.message.attachments) {
@@ -396,7 +398,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         }
         Event::Started(id) => {
             c.stream.started.insert(id, c.shell.clock);
-            // Um «Cancelar» apertado tarde (a nota já tinha terminado) não vale para esta vez.
+            // A «Cancelar» pressed late (the note had already finished) does not count for this
+            // time.
             c.stream.cancelling.remove(&id);
             c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
@@ -409,15 +412,15 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
         Event::Finished(card, took) => {
-            // Quem organiza voltou a terminar: uma falha nova dele aparece de novo.
+            // Whoever structures notes finished again: a new failure from it shows up again.
             c.shell.organizer_error = None;
             c.stream.started.remove(&card.message.id);
-            // Organizada ou cancelada: o «Cancelando…» acaba com o que o trabalhador contou.
+            // Structured or cancelled: the «Cancelando…» ends with what the worker reported.
             c.stream.cancelling.remove(&card.message.id);
             c.stream.took.insert(card.message.id, took);
             upsert(c, card, false);
         }
-        // Só redesenha um cartão carregado: uma mensagem antiga, fora da página, não entra no fim.
+        // Redraws only a loaded card: an old message, outside the page, does not enter at the end.
         Event::Changed(card) => {
             if let Some(k) = c
                 .stream
@@ -432,7 +435,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         }
         Event::Removed(id) => {
             c.stream.cards.retain(|k| k.message.id != id);
-            // Nada dela fica na memória: contagens, erros, campo de resposta, menu e diálogo.
+            // Nothing of it stays in memory: counts, errors, answer field, menu and dialog.
             c.stream.took.remove(&id);
             c.stream.expanded.remove(&id);
             c.stream.full_text.remove(&id);
@@ -441,11 +444,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.stream.card_errors.remove(&id);
             c.stream.drafts.remove(&id);
             c.stream.menu.take_if(|m| *m == id);
-            // Apagada pelo diálogo: o foco vai para o campo de escrever (o "mais" saiu junto).
+            // Deleted through the dialog: focus goes to the compose field (the "more" left with
+            // it).
             if c.stream.purge.take_if(|p| p.id == id).is_some() {
                 tx.focus("field", false);
             }
-            // As miniaturas que só ela usava saem junto.
+            // The thumbnails only it used leave with it.
             let used: std::collections::HashSet<&str> = c
                 .stream
                 .cards
@@ -481,13 +485,14 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         }
         Event::Done(seq) if c.shell.retrying == Some(seq) => {
             c.shell.retrying = None;
-            // Ainda fora do ar: a faixa diz que tentou e quando. Se voltou, não há o que dizer.
+            // Still offline: the banner says it tried, and when. If it came back, there is nothing
+            // to say.
             if c.shell.health.down_since().is_some() {
                 c.shell.retried_at = Some(c.shell.wall);
             }
         }
         Event::Done(seq) => match c.stream.acting.remove(&seq) {
-            // Um pedido de cartão: o erro dele sai; só a resposta guardada leva o rascunho dela.
+            // A card request: its error goes away; only the saved answer takes its draft with it.
             Some((id, job)) => {
                 c.stream.card_errors.remove(&id);
                 if matches!(job, Job::Answer(..)) {
@@ -495,14 +500,16 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
                 }
                 c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
             }
-            // Outro pedido terminou bem: tira o erro de outro pedido, não «Não guardada».
+            // Another request finished well: clears the error of another request, not «Não
+            // guardada».
             None => {
                 c.composer.send_error.take_if(|e| *e != SendError::Note);
             }
         },
         Event::Failed(seq, e) => failed(c, tx, seq, e),
         Event::Provider(h) => {
-            // Uma tentativa vale para a queda em que foi feita: outra queda (ou a volta) a esquece.
+            // An attempt holds for the outage in which it was made: another outage (or the return)
+            // forgets it.
             if h.down_since().is_none() || h.down_since() != c.shell.health.down_since() {
                 c.shell.retried_at = None;
             }
@@ -522,7 +529,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.shell.stale = all;
             c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
-        // Tratados em `apply`, antes do chat.
+        // Handled in `apply`, before the chat.
         Event::Project(..)
         | Event::Settings(..)
         | Event::Installed(_)
@@ -538,7 +545,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
     }
 }
 
-/// Pede a leitura do GitHub, se nenhuma está em andamento; diz se pediu.
+/// Asks for the GitHub read, if none is in progress; says whether it asked.
 pub(crate) fn read_host(c: &mut Chat, w: &crate::worker::Worker) -> bool {
     if c.shell.host_asked || w.send(Job::ReadHost).is_err() {
         return false;
@@ -547,10 +554,10 @@ pub(crate) fn read_host(c: &mut Chat, w: &crate::worker::Worker) -> bool {
     true
 }
 
-/// Põe o cartão no lugar do de mesma mensagem. Sem ele: a nota que acabou de ser guardada
-/// (`new`) vai para o fim; outra, na ordem das mensagens, se cabe na página carregada (é mais
-/// nova que a primeira, ou não há nada acima). Uma mais antiga que a página fica de fora:
-/// entraria no fim e viraria o alvo do Ctrl Z.
+/// Puts the card in place of the one for the same message. Without it: the note that was just saved
+/// (`new`) goes to the end; another one, in message order, if it fits in the loaded page (it is
+/// newer than the first, or there is nothing above). One older than the page stays out: it would
+/// enter at the end and become the Ctrl Z target.
 fn upsert(c: &mut Chat, card: Card, new: bool) {
     let id = card.message.id;
     match c.stream.cards.iter_mut().find(|k| k.message.id == id) {
@@ -573,8 +580,8 @@ fn upsert(c: &mut Chat, card: Card, new: bool) {
     drop_closed_drafts(c);
 }
 
-/// A resposta em texto de um cartão sem pergunta aberta (respondida, descartada) não tem mais
-/// onde ir: sai, e não segura o Ctrl Z como se a pessoa ainda escrevesse.
+/// The text answer of a card with no open question (answered, discarded) has nowhere left to go: it
+/// leaves, and does not hold Ctrl Z as if the person were still writing.
 fn drop_closed_drafts(c: &mut Chat) {
     let cards = &c.stream.cards;
     c.stream.drafts.retain(|id, _| {
@@ -585,10 +592,10 @@ fn drop_closed_drafts(c: &mut Chat) {
     });
 }
 
-/// Só o pedido que falhou muda: a nota dele volta ao campo, inteira e com as marcações; o de um
-/// cartão diz por quê sob ele (ou no diálogo de apagar) e deixa o cartão como estava.
+/// Only the request that failed changes: its note goes back to the field, whole and with the marks;
+/// one from a card says why under it (or in the delete dialog) and leaves the card as it was.
 fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
-    // A leitura do chat não veio: o fluxo diz isso (o pedido de 60 s lê de novo).
+    // The chat read did not come: the stream says so (the 60 s request reads again).
     if seq.is_some() && seq == c.shell.reloading {
         c.shell.reloading = None;
         c.shell.load_failed = !c.shell.loaded;
@@ -599,7 +606,8 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         let dialog = matches!(job, Job::Preview(_) | Job::Purge(_));
         match c.stream.purge.as_mut().filter(|d| d.id == id && dialog) {
             Some(d) => d.error = Some((job, e)),
-            // A mensagem já saiu (apagada): o erro que chegou depois não tem onde ficar.
+            // The message is already gone (deleted): the error that arrived later has nowhere to
+            // stay.
             None if !c.stream.cards.iter().any(|k| k.message.id == id) => {}
             None => {
                 c.stream.card_errors.insert(id, (job, e));
@@ -610,9 +618,9 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
     }
     if let Some(at) = seq.and_then(|seq| c.composer.sending.iter().position(|(s, ..)| *s == seq)) {
         let (_, note, images) = c.composer.sending.remove(at);
-        // Guardada (só não mostrada): nada volta, nem as imagens, e fechar segue.
+        // Saved (only not shown): nothing goes back, not even the images, and closing carries on.
         if e != JobError::NotShown {
-            // Não guardada: a janela fica aberta, com o texto de volta.
+            // Not saved: the window stays open, with the text back.
             c.shell.closing = false;
             crate::view::composer::put_back(c, &note);
             for a in images {
@@ -622,10 +630,10 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         close_if_saved(c, tx);
     }
     if seq.is_none() {
-        // Quem organiza parou: a contagem pararia num número que não anda mais.
+        // Whoever structures notes stopped: the count would stop at a number that no longer moves.
         c.stream.started.clear();
         c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
-        // De novo pela mesma causa: a linha não repete a cada minuto.
+        // Again for the same cause: the line does not repeat every minute.
         if c.shell.organizer_error.as_ref() == Some(&e) {
             return;
         }
@@ -642,22 +650,22 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         }
         JobError::Undo(_) | JobError::Store(_) => Some(SendError::Store),
         JobError::Panicked => Some(SendError::Internal),
-        // Dito nos ajustes ou no menu de modelo (`apply`), nunca no campo.
+        // Said in settings or in the model menu (`apply`), never in the field.
         JobError::Setting(_) => return,
-        // Dito na linha do item, nunca no campo; um pedido que já não vale some.
+        // Said on the item's line, never in the field; a request that no longer holds disappears.
         JobError::Move(_) | JobError::Item(_) => return,
     };
 }
 
-/// Alguma leitura terminou, e o «lidos há» que ela deixou anda com o relógio.
+/// Some read finished, and the «lidos há» it left moves with the clock.
 fn reading_ages(host: &crate::health::HostHealth) -> bool {
     use crate::health::HostHealth::*;
     matches!(host, Read { .. } | Failed { .. } | NotRead)
 }
 
-/// A cada quadro (e quando pede para acordar): os segundos de "Organizando", o dia de "Hoje"
-/// pelo relógio de parede (que anda também com o computador dormindo) e, a cada `RETRY_EVERY`,
-/// as que ficaram sem resposta do modelo. `t`: o relógio dos quadros, em segundos.
+/// On every frame (and when it asks to wake): the seconds of "Organizando", the day of "Hoje" by
+/// the wall clock (which also moves while the computer sleeps) and, every `RETRY_EVERY`, the ones
+/// left without a model answer. `t`: the frame clock, in seconds.
 pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let State {
         screen,
@@ -671,16 +679,16 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         panel,
         ..
     } = s;
-    // O chat vale em toda tela com campo de escrever: os relógios, o pedido de 60 s e a leitura
-    // do GitHub andam também com uma página de projeto aberta.
+    // The chat holds on every screen with a compose field: the clocks, the 60 s request and the
+    // GitHub read also move with a project page open.
     let mut changed = false;
     if let Screen::Project(p) = screen {
         if let Some(key) = p.reveal.take() {
             tx.scroll_into_view(key);
         }
-        // As setas e o Enter da página agem: o foco numa linha, ou em lugar nenhum (andam a
-        // partir da escolhida). Num campo ou noutro controle, não: a dica de teclas some. No
-        // painel do item aberto, as setas andam pelos itens e ele acompanha.
+        // The page's arrows and Enter act: focus on a row, or nowhere (they walk from the chosen
+        // one). In a field or another control, no: the key hint disappears. In the open item panel,
+        // the arrows walk through the items and it follows.
         let acts = match tx.focused() {
             None => true,
             Some(k) => {
@@ -710,7 +718,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     }
     if let Some(now) = now {
         let wall = now();
-        // "lidos há 2 min" anda de minuto em minuto.
+        // "lidos há 2 min" moves minute by minute.
         if wall.timestamp() / 60 != c.shell.wall.timestamp() / 60 {
             changed = true;
         }
@@ -733,11 +741,11 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             tx.wake_at_wall_time(m.with_timezone(&Utc).into());
         }
     }
-    // «Copiado» volta a «Copiar» depois de dois segundos.
+    // «Copiado» goes back to «Copiar» after two seconds.
     let (back, mut next) = crate::clip::tick(copied, t);
     changed |= back;
-    // Passados os 8 s de «Desfazer», o link «Mover» volta, e o foco que estava no botão vai
-    // para ele.
+    // After the 8 s of «Desfazer», the «Mover» link comes back, and the focus that was on the
+    // button goes to it.
     let was = moved.as_ref().map(|m| m.now);
     let (gone, undo_left) = crate::screens::picker::tick(moved, t);
     if gone {
@@ -764,7 +772,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         let at = *retry_at.get_or_insert(t + RETRY_EVERY);
         if t >= at {
             let _ = w.send(Job::RetryStalled);
-            // O chat ainda não foi lido (a primeira leitura falhou): lê de novo.
+            // The chat has not been read yet (the first read failed): reads again.
             if !c.shell.loaded && c.shell.reloading.is_none() {
                 c.shell.reloading = w.send(Job::Reload).ok();
             }
@@ -772,7 +780,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         }
         let retry = retry_at.map_or(RETRY_EVERY, |at| at - t);
         next = Some(next.map_or(retry, |n| n.min(retry)));
-        // Ao abrir e a cada 15 minutos; com uma leitura em andamento, esta vez não lê.
+        // On open and every 15 minutes; with a read in progress, this time it does not read.
         let at = *host_at.get_or_insert(t);
         if t >= at {
             read_host(c, w);
@@ -785,7 +793,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         let tick = 1.0 - (t - at).rem_euclid(1.0);
         next = Some(next.map_or(tick, |n| n.min(tick)));
     }
-    // Uma leitura de imagem que passa de 20 s: a dica passa a oferecer cancelar.
+    // An image read that goes past 20 s: the hint now offers to cancel.
     if let Some(since) = c.composer.reading_since {
         let left = since + crate::attach::CANCEL_AFTER - t;
         if left > 0.0 {
@@ -833,8 +841,8 @@ mod tests {
                 .collect()
         }
 
-        /// O leitor de tela ouve o que chega sem a pessoa olhar: resultados e faixas com calma,
-        /// o que não foi guardado na hora. Uma faixa que não mudou não é dita de novo.
+        /// The screen reader hears what arrives without the person looking: results and banners
+        /// calmly, what was not saved right away. A banner that did not change is not said again.
         #[test]
         fn results_banners_and_failures_are_announced() {
             use crate::health::ProviderHealth;
@@ -874,7 +882,7 @@ mod tests {
                 )]
             );
             tell(&mut rt, Event::Provider(offline));
-            assert!(rt.take_announcements().is_empty(), "a mesma faixa");
+            assert!(rt.take_announcements().is_empty(), "same banner");
             tell(&mut rt, Event::Failed(Some(7), JobError::Note));
             assert_eq!(
                 rt.take_announcements(),
@@ -886,8 +894,8 @@ mod tests {
             );
         }
 
-        /// «Não guardada» só sai escrevendo ou enviando; o erro de quem organiza aparece uma vez
-        /// por causa, não a cada minuto.
+        /// «Não guardada» only goes away by writing or sending; the error of whoever structures
+        /// notes shows up once per cause, not every minute.
         #[test]
         fn the_error_line_keeps_not_saved_and_says_an_organizer_error_once() {
             let mut rt = chat_rt(Chat {
@@ -901,13 +909,13 @@ mod tests {
             assert_eq!(
                 chat_of(&rt).composer.send_error,
                 Some(SendError::Note),
-                "as anteriores"
+                "the earlier ones"
             );
             tell(&mut rt, Event::Done(91));
             assert_eq!(
                 chat_of(&rt).composer.send_error,
                 Some(SendError::Note),
-                "outro pedido"
+                "another request"
             );
             let busy = || JobError::Store(ibid_core::ports::StoreError::Backend("travado".into()));
             rt.update(|s, _| {
@@ -926,18 +934,18 @@ mod tests {
             assert_eq!(
                 chat_of(&rt).composer.send_error,
                 None,
-                "a mesma causa, de novo: não repete"
+                "same cause again: no repeat"
             );
             tell(&mut rt, Event::Failed(None, JobError::Panicked));
             assert_eq!(
                 chat_of(&rt).composer.send_error,
                 Some(SendError::Internal),
-                "outra causa"
+                "another cause"
             );
         }
 
-        /// Antes da primeira leitura do chat não há tela de primeiro uso; se ela falha, a frase
-        /// dela, e o pedido de 60 s lê de novo.
+        /// Before the first chat read there is no first-use screen; if it fails, its sentence, and
+        /// the 60 s request reads again.
         #[test]
         fn the_first_load_shows_no_first_use_screen_and_a_failure_says_so_and_is_retried() {
             let (worker, inbox) = Worker::idle();
@@ -952,7 +960,7 @@ mod tests {
             let mut rt = chat_rt(chat);
             rt.update(|s, _| s.worker = Some(worker));
             rt.frame(0.016);
-            assert!(rt.find("empty-title").is_none(), "ainda não leu");
+            assert!(rt.find("empty-title").is_none(), "not read yet");
             tell(
                 &mut rt,
                 Event::Failed(
@@ -968,7 +976,7 @@ mod tests {
             assert_eq!(
                 chat_of(&rt).composer.send_error,
                 None,
-                "não é o campo que falhou"
+                "it is not the field that failed"
             );
             let _ = inbox.try_iter().count();
             rt.update(|s, tx| {
@@ -977,19 +985,19 @@ mod tests {
             });
             assert!(
                 inbox.try_iter().any(|(_, j)| j == Job::Reload),
-                "o pedido de 60 s lê o chat de novo"
+                "the 60 s request reads the chat again"
             );
             tell(&mut rt, Event::Loaded(Box::default()));
             assert!(rt.find("load-failed").is_none());
             assert!(
                 rt.find("empty-title").is_some(),
-                "lido e vazio: o primeiro uso"
+                "read and empty: first use"
             );
         }
 
-        /// 56 notas, a mais antiga parada: organizada fora da página carregada, não entra no
-        /// fim do fluxo nem vira o alvo do Ctrl Z; uma que caiba entre as carregadas entra no
-        /// lugar dela.
+        /// 56 notes, the oldest one stalled: structured outside the loaded page, it does not enter
+        /// at the end of the stream nor become the Ctrl Z target; one that fits among the loaded
+        /// ones takes its place.
         #[test]
         fn a_card_outside_the_loaded_page_does_not_land_at_the_end() {
             use crate::view::actions::undo_target;
@@ -1026,7 +1034,7 @@ mod tests {
             let c = chat_of(&rt);
             assert!(
                 !c.stream.cards.iter().any(|k| k.message.id == first),
-                "fora da página"
+                "outside the page"
             );
             assert_eq!(undo_target(c).map(|k| k.message.id), target);
             tell(
@@ -1036,7 +1044,7 @@ mod tests {
             assert_eq!(
                 chat_of(&rt).stream.cards[4].message.id,
                 fifth.message.id,
-                "no lugar dela"
+                "in its place"
             );
         }
 
@@ -1124,12 +1132,12 @@ mod tests {
             assert_eq!(
                 ids(&rt),
                 [1, 2, 4],
-                "as da nota voltam antes das anexadas depois, como o texto"
+                "the note's come back before the ones attached later, like the text"
             );
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
-            assert_eq!(ids(&rt), [1, 2, 4], "uma vez só");
+            assert_eq!(ids(&rt), [1, 2, 4], "just once");
             tell(&mut rt, Event::Failed(Some(2), JobError::NotShown));
-            assert_eq!(ids(&rt), [1, 2, 4], "guardada: as imagens não voltam");
+            assert_eq!(ids(&rt), [1, 2, 4], "saved: the images do not come back");
             assert!(chat_of(&rt).composer.sending.is_empty());
         }
 
@@ -1147,7 +1155,7 @@ mod tests {
             };
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
-            // Escrito colado ao fim da que voltou, sem quebra de linha.
+            // Written stuck to the end of the one that came back, with no line break.
             rt.update(|s, _| {
                 if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
                     c.composer.field.set_caret(c.composer.field.text.len());
@@ -1158,7 +1166,7 @@ mod tests {
             assert_eq!(
                 chat_of(&rt).composer.field.text,
                 "primeira nota #notasdepois\nsegunda nota @João",
-                "a segunda começa numa linha e não parte o que foi escrito colado"
+                "the second starts on a line and does not split what was written stuck to it"
             );
         }
 
@@ -1176,7 +1184,8 @@ mod tests {
             };
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
-            // A pessoa trocou tudo: o ponto antigo (20) cai no meio da segunda linha.
+            // The person changed everything: the old point (20) falls in the middle of the second
+            // line.
             rt.update(|s, _| {
                 if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
                     c.composer.field.clear();
@@ -1189,7 +1198,7 @@ mod tests {
             assert_eq!(
                 chat_of(&rt).composer.field.text,
                 "ação\nmigração do banco de dados\nsegunda nota @João\nfim",
-                "não parte a linha que a pessoa escreveu"
+                "does not split the line the person wrote"
             );
         }
 
@@ -1216,7 +1225,7 @@ mod tests {
             assert_eq!(
                 chat_of(&rt).stream.thumbs.len(),
                 1,
-                "a que a outra nota usa fica"
+                "the one the other note uses stays"
             );
         }
 
@@ -1242,7 +1251,8 @@ mod tests {
                 .map(|(s, ..)| *s)
                 .collect();
             assert_eq!(left, [2, 3]);
-            // A terceira foi guardada antes de a segunda responder: sai a dela, não a primeira da fila.
+            // The third was saved before the second answered: its own goes out, not the first in
+            // the queue.
             tell(&mut rt, Event::Captured(3, card));
             let left: Vec<_> = chat_of(&rt)
                 .composer
@@ -1254,7 +1264,7 @@ mod tests {
             assert_eq!(
                 chat_of(&rt).composer.field.text,
                 "primeira nota #notas",
-                "o campo não muda"
+                "the field does not change"
             );
             tell(&mut rt, Event::Failed(Some(2), JobError::Note));
             assert_eq!(
@@ -1305,20 +1315,17 @@ mod tests {
             );
             assert!(
                 chat_of(&rt).stream.started.contains_key(&a),
-                "a contagem segue"
+                "the count carries on"
             );
             assert!(chat_of(&rt).composer.send_error.is_some());
             tell(&mut rt, Event::Done(8));
             assert_eq!(
                 chat_of(&rt).composer.send_error,
                 None,
-                "o próximo que deu limpa a linha"
+                "the next one that succeeded clears the line"
             );
             tell(&mut rt, Event::Removed(a));
-            assert!(
-                chat_of(&rt).stream.started.is_empty(),
-                "apagada, sem contagem"
-            );
+            assert!(chat_of(&rt).stream.started.is_empty(), "deleted, no count");
             rt.update(move |s, _| {
                 if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
                     c.stream.started.insert(b, 0.0);
@@ -1333,7 +1340,7 @@ mod tests {
             );
             assert!(
                 chat_of(&rt).stream.started.is_empty(),
-                "quem organiza parou"
+                "whoever structures notes stopped"
             );
         }
 
@@ -1354,7 +1361,7 @@ mod tests {
                 worker: Some(worker),
                 ..chat_state(Default::default())
             });
-            let start = rt.state.retry_at.expect("marcado no primeiro quadro") - 60.0;
+            let start = rt.state.retry_at.expect("set on the first frame") - 60.0;
             let asked = |inbox: &std::sync::mpsc::Receiver<_>| {
                 inbox
                     .try_iter()
@@ -1362,13 +1369,13 @@ mod tests {
                     .count()
             };
             rt.frame(59.0 - start);
-            assert_eq!(asked(&inbox), 0, "aos 59 s, nada");
+            assert_eq!(asked(&inbox), 0, "at 59 s, nothing");
             rt.frame(1.0);
-            assert_eq!(asked(&inbox), 1, "aos 60 s, uma vez");
+            assert_eq!(asked(&inbox), 1, "at 60 s, once");
         }
 
-        /// A frase de um repositório renomeado nomeia o projeto dele: uma leitura que falhou
-        /// pede as ligações de novo, para o nome estar em dia.
+        /// The sentence of a renamed repository names its project: a read that failed asks for the
+        /// links again, so the name is up to date.
         #[test]
         fn a_failed_github_reading_asks_for_the_links_again() {
             let (worker, inbox) = Worker::idle();
@@ -1384,10 +1391,10 @@ mod tests {
             };
             let _ = loads(&inbox);
             tell(&mut rt, Event::Host(crate::health::HostHealth::NoRepos));
-            assert_eq!(loads(&inbox), 0, "sem falha, nada");
+            assert_eq!(loads(&inbox), 0, "no failure, nothing");
             let (failed, _) = crate::sample::renamed(1);
             tell(&mut rt, Event::Host(failed));
-            assert_eq!(loads(&inbox), 1, "a falha pede as ligações");
+            assert_eq!(loads(&inbox), 1, "the failure asks for the links");
         }
 
         #[test]
@@ -1404,23 +1411,23 @@ mod tests {
                     .filter(|(_, j)| *j == Job::ReadHost)
                     .count()
             };
-            assert_eq!(reads(&inbox), 1, "ao abrir");
+            assert_eq!(reads(&inbox), 1, "on open");
             rt.frame(899.0);
-            assert_eq!(reads(&inbox), 0, "aos 14 min 59 s, nada");
-            // A leitura de abrir ainda não terminou: a de 15 minutos não sai.
+            assert_eq!(reads(&inbox), 0, "at 14 min 59 s, nothing");
+            // The open read has not finished yet: the 15-minute one does not go out.
             rt.frame(1.0);
-            assert_eq!(reads(&inbox), 0, "uma de cada vez");
+            assert_eq!(reads(&inbox), 0, "one at a time");
             tell(&mut rt, Event::Host(HostHealth::NoRepos));
             rt.frame(899.0);
             assert_eq!(reads(&inbox), 0);
             rt.frame(1.0);
-            assert_eq!(reads(&inbox), 1, "aos 30 min");
+            assert_eq!(reads(&inbox), 1, "at 30 min");
         }
 
         #[test]
         fn today_moves_to_yesterday_by_the_wall_clock_after_midnight() {
             let notes = Notes::new();
-            // 23h59m58s em Brasília.
+            // 23:59:58 in Brasília.
             notes.at("2026-12-19T02:59:00Z");
             let id = notes.note("fim do dia: migração revista", None);
             notes.at("2026-12-19T02:59:58Z");
@@ -1432,7 +1439,7 @@ mod tests {
                 ..chat_state(notes.chat())
             });
             assert!(text_of(&rt, "day-2026-12-18").starts_with("Hoje"));
-            // O computador dormiu: o relógio dos quadros mal andou, o de parede passou da meia-noite.
+            // The computer slept: the frame clock barely moved, the wall clock went past midnight.
             wall.set("2026-12-19T09:00:00Z".parse().unwrap());
             rt.frame(0.016);
             rt.frame(0.016);
@@ -1462,7 +1469,7 @@ mod tests {
         };
         use crate::worker::Job;
 
-        /// O chat das notas com um trabalhador e o modelo de mentira; o campo em foco.
+        /// The notes chat with a worker and the fake model; the field in focus.
         fn window(notes: &Notes) -> (Runtime<State>, Sender<Reply>, Scripted2) {
             let (model, replies, calls) = Scripted::new();
             let backend = TestBackend::new(
@@ -1511,7 +1518,7 @@ mod tests {
             Reply::Ok(reply(&[item("task", text, &["notas"])], &[], None))
         }
 
-        /// Uma nota organizada com um item: o cartão aberto do fim do fluxo.
+        /// A structured note with one item: the open card at the end of the stream.
         fn organized() -> (Notes, MessageId) {
             let notes = Notes::new();
             notes.project("notas");
@@ -1536,12 +1543,12 @@ mod tests {
                 id_of(rt, "migração do banco").is_some()
             });
             let a = id_of(&rt, "migração do banco").unwrap();
-            assert!(rt.find(&key("spin", a)).is_some(), "com o anel");
+            assert!(rt.find(&key("spin", a)).is_some(), "with the ring");
             settle(&mut rt, "o modelo chamado", |_| {
                 calls.load(Ordering::SeqCst) == 1
             });
 
-            // O modelo não respondeu: a escrita continua e a segunda nota é guardada.
+            // The model did not answer: writing carries on and the second note is saved.
             let thirty = "migração não é só trocar banco";
             assert_eq!(thirty.chars().count(), 30);
             typ(&mut rt, thirty);
@@ -1554,18 +1561,18 @@ mod tests {
             assert!(rt.find(&key("spin", b)).is_some());
             assert!(
                 rt.find(&key("result", old)).is_some(),
-                "o antigo ainda aberto"
+                "the old one still open"
             );
 
             model.send(task("Rever a migração do banco")).unwrap();
             settle(&mut rt, "a primeira organizada", |rt| {
                 rt.find(&key("result", a)).is_some()
             });
-            assert!(rt.find(&key("result", old)).is_none(), "o antigo fechou");
-            assert!(rt.find(&key("summary", old)).is_some(), "na linha compacta");
+            assert!(rt.find(&key("result", old)).is_none(), "the old one closed");
+            assert!(rt.find(&key("summary", old)).is_some(), "compact line");
             assert!(
                 rt.find(&key("spin", b)).is_some(),
-                "a segunda ainda esperando"
+                "the second still waiting"
             );
         }
 
@@ -1609,7 +1616,7 @@ mod tests {
             assert_eq!(
                 text_of(&rt, &key("via", old)),
                 "Sonnet via Claude Code",
-                "organizada antes desta sessão: sem os segundos"
+                "structured before this session: no seconds"
             );
         }
 
@@ -1620,8 +1627,8 @@ mod tests {
             let (mut rt, _model, _) = window(&notes);
             typ(&mut rt, "enviada ao fechar: migração");
             enter(&mut rt);
-            // Ainda sendo guardada, o fechar espera; guardada, a janela fecha (o runtime sem janela
-            // não atende o pedido feito de dentro do evento: o teste fecha de novo).
+            // Still being saved, closing waits; saved, the window closes (the windowless runtime
+            // does not serve a request made from inside the event: the test closes again).
             let first = rt.request_quit(rune::QuitReason::User);
             settle(&mut rt, "guardada", |rt| {
                 chat_of(rt).composer.sending.is_empty()
@@ -1632,7 +1639,7 @@ mod tests {
             }
             let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
             while rt.quit_cleanup_status() == rune::QuitCleanupStatus::Waiting {
-                assert!(std::time::Instant::now() < limit, "o fechar não terminou");
+                assert!(std::time::Instant::now() < limit, "closing did not finish");
                 rt.frame(0.016);
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
@@ -1699,7 +1706,7 @@ mod tests {
             for _ in 0..3 {
                 model.send(Reply::Err(StructurerError::Timeout)).unwrap();
             }
-            // Ao começar, uma vez.
+            // At start, once.
             settle(&mut rt, "a primeira tentativa", |_| {
                 calls.load(Ordering::SeqCst) == 1
             });
@@ -1709,7 +1716,8 @@ mod tests {
                         && c.state == MessageState::Unstructured(StructureFailure::Timeout)
                 }) && chat_of(rt).stream.started.is_empty()
             });
-            // Os 59 s sem pedido estão em `stalled_ones_are_asked_at_sixty_seconds_and_not_at_fifty_nine`.
+            // The 59 s with no request are in
+            // `stalled_ones_are_asked_at_sixty_seconds_and_not_at_fifty_nine`.
             rt.frame(61.0);
             settle(&mut rt, "a segunda tentativa", |_| {
                 calls.load(Ordering::SeqCst) == 2
@@ -1751,7 +1759,7 @@ mod tests {
         }
     }
 
-    /// Com uma página de projeto aberta, o chat continua valendo: nada do que ele faz para.
+    /// With a project page open, the chat stays in force: nothing it does stops.
     mod on_a_project_page {
         use std::time::Duration;
 
@@ -1774,8 +1782,8 @@ mod tests {
             rt.frame(0.016);
         }
 
-        /// «lidos há 12 min» anda de minuto em minuto enquanto alguma leitura terminou, também
-        /// quando a última não deu e a lista lida antes fica na tela.
+        /// «lidos há 12 min» moves minute by minute while some read has finished, also when the
+        /// last one failed and the list read before stays on screen.
         #[test]
         fn the_reading_age_ticks_after_a_failed_reading_too() {
             use crate::health::HostHealth::*;
@@ -1818,11 +1826,11 @@ mod tests {
                 .projects
                 .iter()
                 .find(|p| p.name == name)
-                .expect("o projeto")
+                .expect("the project")
                 .id
         }
 
-        /// O que está gravado, do mais antigo para o mais novo.
+        /// What is written, from oldest to newest.
         fn saved(db: &crate::testing::Db) -> Vec<String> {
             let all: Vec<String> = pollster::block_on(ibid_core::ports::Store::messages_before(
                 &*db.store, None, 10,
@@ -1853,7 +1861,8 @@ mod tests {
 
         #[test]
         fn a_note_sent_before_leaving_the_chat_is_captured_or_put_back() {
-            // O banco solta antes da espera acabar: a nota é guardada e aparece no chat.
+            // The database lets go before the wait ends: the note is saved and shows up in the
+            // chat.
             let (db, mut rt) = with_project("água viva", Duration::from_secs(3));
             let id = project(&rt, "água viva");
             let held = lock(&db);
@@ -1869,9 +1878,10 @@ mod tests {
                 chat_of(&rt).stream.cards[0].message.text,
                 "rever a migração"
             );
-            assert_eq!(saved(&db), ["rever a migração"], "do chat: sem marcação");
+            assert_eq!(saved(&db), ["rever a migração"], "from the chat: no mark");
 
-            // O banco não solta: o texto volta ao campo, com «Não guardada», na página também.
+            // The database does not let go: the text goes back to the field, with «Não guardada»,
+            // on the page too.
             let (db, mut rt) = with_project("água viva", Duration::from_millis(50));
             let id = project(&rt, "água viva");
             let held = lock(&db);
@@ -1902,7 +1912,7 @@ mod tests {
             settle(&mut rt, "guardada", |rt| {
                 chat_of(rt).stream.cards.len() == 1
             });
-            // Já marcado (escrito no campo sem a lista): não marca duas vezes.
+            // Already marked (written in the field without the list): does not mark twice.
             rt.update(|s, _| {
                 s.chat
                     .composer
@@ -1940,13 +1950,13 @@ mod tests {
             assert_eq!(
                 rt.request_quit(rune::QuitReason::User),
                 rune::QuitResponse::Defer,
-                "a nota ainda não foi guardada"
+                "the note has not been saved yet"
             );
             held.execute_batch("ROLLBACK").unwrap();
             let limit = std::time::Instant::now() + Duration::from_secs(5);
             let mut asked = None;
             while asked.is_none() {
-                assert!(std::time::Instant::now() < limit, "não pediu para fechar");
+                assert!(std::time::Instant::now() < limit, "did not ask to close");
                 rt.frame(0.016);
                 asked = rt.take_shell_request();
                 std::thread::sleep(Duration::from_millis(5));
@@ -1959,8 +1969,8 @@ mod tests {
         fn with_a_project_open_the_clocks_the_retries_and_the_github_read_go_on() {
             let (worker, inbox) = Worker::idle();
             let wall: DateTime<Utc> = "2026-12-18T17:20:00Z".parse().unwrap();
-            // Sem relógio de parede: os despertares dele (o minuto, a meia-noite) contam da hora
-            // real do computador e confundiriam o que se confere aqui.
+            // No wall clock: its wake-ups (the minute, midnight) count from the computer's real
+            // time and would confuse what is checked here.
             let mut s = State {
                 worker: Some(worker),
                 screen: Screen::Project(Box::new(ProjectScreen::new(None, String::new()))),
@@ -1973,26 +1983,27 @@ mod tests {
             let mut rt = crate::testing::rt(s);
             assert!(
                 jobs(&inbox).contains(&Job::ReadHost),
-                "o GitHub é lido ao abrir"
+                "GitHub is read on open"
             );
             let rev = chat_of(&rt).stream.stream_rev;
-            let start = rt.state.retry_at.expect("marcado no primeiro quadro") - 60.0;
+            let start = rt.state.retry_at.expect("set on the first frame") - 60.0;
             rt.frame(1.5);
             assert_ne!(
                 chat_of(&rt).stream.stream_rev,
                 rev,
-                "«Organizando · 1 s» anda"
+                "«Organizando · 1 s» moves"
             );
             rt.frame(60.0 - start);
-            assert!(jobs(&inbox).contains(&Job::RetryStalled), "aos 60 s");
-            // Sem o cursor piscando no campo, quem pede o próximo quadro é o relógio da nota.
+            assert!(jobs(&inbox).contains(&Job::RetryStalled), "at 60 s");
+            // Without the blinking cursor in the field, the note's clock is what asks for the next
+            // frame.
             rt.update(|_, tx| tx.blur());
             rt.frame(0.016);
             rt.frame(0.016);
-            let wake = rt.next_wake().expect("o poll pede para acordar de novo");
+            let wake = rt.next_wake().expect("the poll asks to wake up again");
             assert!(
                 wake > Duration::ZERO && wake <= Duration::from_secs(1),
-                "no próximo segundo: {wake:?}"
+                "at the next second: {wake:?}"
             );
             assert!(matches!(rt.state.screen, Screen::Project(_)));
         }
@@ -2035,7 +2046,8 @@ mod tests {
             assert_eq!(card.message.text, "print da migração #notas");
             assert_eq!(saved(&db), ["print da migração #notas"]);
 
-            // Solta no chat e sai dele antes de a leitura terminar: a imagem entra no campo.
+            // Dropped on the chat and leaves it before the read finishes: the image goes into the
+            // field.
             to(&mut rt, Dest::Chat);
             let path = pics.path().join("lousa da reunião.png");
             std::fs::write(&path, crate::sample::print_png(40, 64)).unwrap();

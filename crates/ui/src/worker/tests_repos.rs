@@ -1,5 +1,5 @@
-//! «Novo projeto» a partir de repositórios e «Ligar repositórios» no trabalhador: os três
-//! pedidos vão para a thread de ler (a única que chama o `gh`), com o GitHub de mentira.
+//! «Novo projeto» from repositories and «Ligar repositórios» on the worker: the three requests go
+//! to the read thread (the only one that calls `gh`), with the fake GitHub.
 
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
@@ -29,7 +29,7 @@ fn with(store: Arc<MemStore>, host: Option<TestHost>) -> (Worker, Receiver<Event
     spawned(backend, tx, events)
 }
 
-/// O primeiro evento que `pick` aceita, em até 5 s.
+/// The first event that `pick` accepts, within 5 s.
 fn wait<T>(events: &Receiver<Event>, what: &str, mut pick: impl FnMut(Event) -> Option<T>) -> T {
     let until = std::time::Instant::now() + Duration::from_secs(5);
     while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
@@ -39,7 +39,7 @@ fn wait<T>(events: &Receiver<Event>, what: &str, mut pick: impl FnMut(Event) -> 
             return t;
         }
     }
-    panic!("sem {what} em 5 s");
+    panic!("no {what} within 5 s");
 }
 
 fn listed(events: &Receiver<Event>) -> Result<Vec<RepoRow>, ReposError> {
@@ -148,7 +148,7 @@ fn importing_three_where_the_second_fails_makes_two_in_order_and_nothing_for_it(
     assert_eq!(names, ["acao-social", "agua-viva"], "na ordem marcada");
     assert_eq!(made[0].0, named(&store, "acao-social").unwrap());
     assert_eq!(not_made, [(b, ImportError::Read(HostError::Offline))]);
-    assert_eq!(named(&store, "migracao"), None, "nada criado para ele");
+    assert_eq!(named(&store, "migracao"), None, "nothing created for it");
     assert_eq!(
         block_on(store.repos_of_project(made[1].0)).unwrap(),
         [c],
@@ -165,7 +165,7 @@ fn importing_says_the_projects_exist_before_it_answers() {
     worker.send(Job::Import(vec![a])).unwrap();
     let rows = wait(&events, "a barra lateral", |e| match e {
         Event::Sidebar(_, rows) => Some(rows),
-        Event::Imported { .. } => panic!("Imported antes da barra lateral"),
+        Event::Imported { .. } => panic!("Imported before the sidebar"),
         _ => None,
     });
     assert!(rows.iter().any(|r| r.name == "reforma-da-sede"));
@@ -246,8 +246,8 @@ fn an_import_that_breaks_is_told_as_failed() {
     assert_eq!(got, seq);
 }
 
-/// Com o `gh` preso numa leitura: a nota enviada é guardada na hora, e o pedido de ler o GitHub
-/// que chega junto não engole os da lista.
+/// With `gh` stuck in a read: the note sent is saved right away, and the request to read GitHub
+/// that arrives together does not swallow the list's.
 #[test]
 fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
     let store = store();
@@ -257,10 +257,10 @@ fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
     host.gate = Some(Arc::new(Mutex::new(gate)));
     let (worker, events) = with(store.clone(), Some(host.clone()));
     worker.send(Job::Import(vec![a.clone()])).unwrap();
-    // A primeira leitura do repositório está presa no `gh`.
+    // The first read of the repository is stuck in `gh`.
     let until = std::time::Instant::now() + Duration::from_secs(5);
     while host.fake.calls().is_empty() {
-        assert!(std::time::Instant::now() < until, "o gh não foi chamado");
+        assert!(std::time::Instant::now() < until, "gh was not called");
         std::thread::sleep(Duration::from_millis(2));
     }
     worker.send(Job::ReadHost).unwrap();
@@ -269,8 +269,8 @@ fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
     wait(&events, "Captured", |e| {
         matches!(e, Event::Captured(..)).then_some(())
     });
-    assert_eq!(host.fake.calls().len(), 1, "nada mais no gh enquanto isso");
-    // Solta as leituras: a do import, a segunda dele (para o cache) e a do ReadHost.
+    assert_eq!(host.fake.calls().len(), 1, "nothing more on gh meanwhile");
+    // Releases the reads: the import's, its second (for the cache) and ReadHost's.
     for _ in 0..3 {
         let _ = release.send(());
     }
@@ -280,7 +280,7 @@ fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
     while seen.len() < 3 {
         let left = until
             .checked_duration_since(std::time::Instant::now())
-            .expect("sem as três respostas em 5 s");
+            .expect("no three answers within 5 s");
         match events.recv_timeout(left) {
             Ok(Event::Imported { .. }) => seen.push("Imported"),
             Ok(Event::Repos(..)) => seen.push("Repos"),
@@ -288,7 +288,7 @@ fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
             Ok(ev) => {
                 let _ = name(&ev);
             }
-            Err(_) => panic!("sem as três respostas: {seen:?}"),
+            Err(_) => panic!("no three answers: {seen:?}"),
         }
     }
     assert_eq!(seen, ["Imported", "Host", "Repos"], "na ordem pedida");
@@ -322,7 +322,7 @@ fn linking_keeps_the_link_and_says_what_was_not_read() {
         } => Some((seq, not_linked, read)),
         _ => None,
     });
-    // A linha do GitHub recebe a leitura do projeto (junta com a dos outros, na janela).
+    // The GitHub line receives the project's read (joined with the others', in the window).
     assert_eq!(
         got,
         (
@@ -395,7 +395,10 @@ fn an_import_that_breaks_after_making_one_shows_it_in_the_sidebar() {
         _ => None,
     });
     assert_eq!(got, seq);
-    assert!(sidebar, "o criado antes do erro chega à barra lateral");
+    assert!(
+        sidebar,
+        "the one created before the error reaches the sidebar"
+    );
 }
 
 #[test]
@@ -429,5 +432,5 @@ fn unlinking_writes_one_row_and_calls_no_gh() {
     });
     assert_eq!(got, (seq, vec![], vec![r.clone()], 0));
     assert_eq!(block_on(store.repos_of_project(api)).unwrap(), vec![]);
-    assert!(host.fake.calls().is_empty(), "desligar não chama o gh");
+    assert!(host.fake.calls().is_empty(), "unlinking does not call gh");
 }

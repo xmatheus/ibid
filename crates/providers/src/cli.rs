@@ -1,5 +1,5 @@
-//! Fronteira de processo: sem shell, prompt só por stdin, ambiente e cwd isolados,
-//! tempo limite que mata o grupo de processos inteiro.
+//! Process boundary: no shell, prompt only through stdin, isolated environment and cwd,
+//! a timeout that kills the whole process group.
 
 use ibid_core::ports::{Cancel, StructurerError};
 use std::ffi::OsString;
@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const ERROR_TEXT_CAP: usize = 2000;
-/// Teto de leitura de cada saída do filho; stdout acima disso é falha.
+/// Cap on reading each output of the child; stdout above it is a failure.
 const OUTPUT_CAP: usize = 8 * 1024 * 1024;
 
 pub(crate) struct Output {
@@ -22,8 +22,8 @@ pub(crate) struct Output {
     pub stderr: String,
 }
 
-/// Diretório vazio só nosso (aleatório, 0700, criação exclusiva, removido ao sair), em vez do cwd do usuário
-/// (o CLI descobre CLAUDE.md, git e arquivos a partir dele).
+/// An empty directory of our own (random, 0700, exclusive creation, removed on exit), instead of
+/// the user's cwd (the CLI discovers CLAUDE.md, git and files from it).
 pub(crate) fn isolated_dir() -> Result<PathBuf, StructurerError> {
     static DIR: OnceLock<Result<tempfile::TempDir, String>> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -37,17 +37,18 @@ pub(crate) fn isolated_dir() -> Result<PathBuf, StructurerError> {
     .map_err(|e| StructurerError::Failed(cap(e)))
 }
 
-/// Variáveis que não podem chegar ao CLI: o produto usa o login da assinatura, e uma chave de API herdada
-/// moveria a cobrança; as `CLAUDE*` descrevem a sessão que nos chamou.
+/// Variables that must not reach the CLI: the product uses the subscription login, and an
+/// inherited API key would move the billing; the `CLAUDE*` ones describe the session that
+/// called us.
 fn is_stripped(name: &str) -> bool {
-    // CLAUDE_CODE_OAUTH_TOKEN é o token da assinatura: fica.
+    // CLAUDE_CODE_OAUTH_TOKEN is the subscription token: it stays.
     name.starts_with("CLAUDECODE")
         || (name.starts_with("CLAUDE_CODE_") && name != "CLAUDE_CODE_OAUTH_TOKEN")
         || name == "ANTHROPIC_API_KEY"
         || name == "ANTHROPIC_AUTH_TOKEN"
 }
 
-/// Roda e devolve só o stdout; saída ≠ 0 vira erro com o stderr.
+/// Runs and returns only stdout; an exit code ≠ 0 becomes an error with the stderr.
 #[cfg(test)]
 pub(crate) fn run(
     program: &Path,
@@ -58,7 +59,7 @@ pub(crate) fn run(
     run_until(program, args, stdin, timeout, &Cancel::default())
 }
 
-/// `run` que a bandeira corta (o grupo do programa é morto).
+/// `run` that the flag cuts short (the program's group is killed).
 pub(crate) fn run_until(
     program: &Path,
     args: &[String],
@@ -74,7 +75,7 @@ pub(crate) fn run_until(
     }
 }
 
-/// `extra_env`: variáveis a acrescentar antes da limpeza (existe para os testes provarem a limpeza).
+/// `extra_env`: variables to add before the cleanup (exists so tests can prove the cleanup).
 pub(crate) fn run_raw(
     program: &Path,
     args: &[String],
@@ -90,8 +91,8 @@ pub(crate) fn run_raw(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        // shortcut: filho em grupo próprio não recebe o Ctrl-C do terminal, e um neto com `setsid`
-        // escapa do kill do grupo; subir para cgroup/job se isso importar.
+        // shortcut: a child in its own group does not receive the terminal's Ctrl-C, and a
+        // grandchild with `setsid` escapes the group kill; move up to cgroup/job if that matters.
         .process_group(0);
     for (k, v) in extra_env {
         cmd.env(k, v);
@@ -115,7 +116,7 @@ pub(crate) fn run_raw(
     let deadline = Instant::now() + timeout;
     let mut sin = child.stdin.take().expect("stdin piped");
     let bytes = stdin.as_bytes().to_vec();
-    // Thread própria: o filho pode não ler tudo (ou travar) sem prender o chamador.
+    // Own thread: the child may not read everything (or may hang) without holding the caller.
     thread::spawn(move || {
         let _ = sin.write_all(&bytes);
     });
@@ -129,7 +130,7 @@ pub(crate) fn run_raw(
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
-            // Só com o filho ainda rodando (não recolhido): o grupo é o que criamos aqui.
+            // Only with the child still running (not reaped): the group is the one we created here.
             Ok(None) if cancel.cancelled() => {
                 kill_group(&mut child);
                 return Err(StructurerError::Cancelled);
@@ -139,7 +140,7 @@ pub(crate) fn run_raw(
             Err(e) => return Err(StructurerError::Failed(cap(&e.to_string()))),
         }
     };
-    // Um neto que herdou o pipe não pode segurar a leitura além do prazo.
+    // A grandchild that inherited the pipe cannot hold the read past the deadline.
     let left = |d: Instant| d.saturating_duration_since(Instant::now());
     let (Ok(out), Ok(err)) = (
         out.recv_timeout(left(deadline)),
@@ -159,8 +160,8 @@ pub(crate) fn run_raw(
     })
 }
 
-/// Mata o grupo (o filho é líder do próprio grupo) e recolhe o filho. `unsafe` é proibido no workspace,
-/// então o sinal vai pelo programa `kill`.
+/// Kills the group (the child is the leader of its own group) and reaps the child. `unsafe` is
+/// forbidden in the workspace, so the signal goes through the `kill` program.
 fn kill_group(child: &mut Child) {
     let _ = Command::new(kill_program())
         .args(["-KILL", "--", &format!("-{}", child.id())])
@@ -171,17 +172,19 @@ fn kill_group(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// O programa `kill` por caminho absoluto: um `kill` no PATH (de quem nos chamou) nunca é o que roda.
+/// The `kill` program by absolute path: a `kill` on the PATH (of whoever called us) never runs.
 pub(crate) fn kill_program() -> &'static Path {
     let usr = Path::new("/usr/bin/kill");
     [Path::new("/bin/kill"), usr]
         .into_iter()
         .find(|p| p.is_file())
-        // Nenhum dos dois: o `kill` falha e só o líder morre (`child.kill()`); os netos sobram.
+        // Neither of the two: `kill` fails and only the leader dies (`child.kill()`); the
+        // grandchildren remain.
         .unwrap_or(usr)
 }
 
-/// Lê até `OUTPUT_CAP` + 1 bytes e fecha o cano: quem escreve mais recebe EPIPE e não trava.
+/// Reads up to `OUTPUT_CAP` + 1 bytes and closes the pipe: a writer that sends more gets EPIPE
+/// and does not hang.
 fn drain(r: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
@@ -196,8 +199,8 @@ pub(crate) fn cap(s: &str) -> String {
     s.trim().chars().take(ERROR_TEXT_CAP).collect()
 }
 
-/// Login ou rede fora do ar não é falha da resposta: o provedor está indisponível, e a causa vai
-/// junto para a janela dizer o que fazer.
+/// A login or network outage is not a failure of the answer: the provider is unavailable, and the
+/// cause goes along so the window can say what to do.
 pub(crate) fn classify_failure(message: &str) -> StructurerError {
     let m = message.to_lowercase();
     let login = ["login", "logged in", "authenticat"];
@@ -209,7 +212,8 @@ pub(crate) fn classify_failure(message: &str) -> StructurerError {
         "etimedout",
         "eai_again",
     ];
-    // A rede vence o login: sem rede, renovar o login também falha, e "/login" não resolveria.
+    // The network wins over the login: offline, renewing the login fails too, and "/login"
+    // would not help.
     if network.iter().any(|n| m.contains(n)) {
         StructurerError::Offline
     } else if login.iter().any(|n| m.contains(n)) {

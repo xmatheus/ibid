@@ -2,7 +2,7 @@ use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId,
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-/// Projeto reservado; a UI mostra "Notas sem projeto".
+/// Reserved project; the UI shows "Notas sem projeto".
 pub const INBOX_NAME: &str = "inbox";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -41,19 +41,19 @@ pub enum Author {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StructureFailure {
-    /// Sem resposta do modelo, sem causa conhecida (também as gravadas antes de haver causa).
+    /// No model response and no known cause (also those recorded before causes existed).
     ProviderUnavailable,
     Timeout,
     InvalidResponse,
-    /// O programa do modelo está sem login. Gravada como palavra nova: uma versão antiga do ibid
-    /// lê essa linha como erro do banco.
+    /// The model program is logged out. Recorded as a new word: an old version of ibid
+    /// reads that row as a database error.
     ProviderLoggedOut,
-    /// O programa do modelo não conseguiu falar com ele pela rede.
+    /// The model program could not reach the model over the network.
     ProviderOffline,
-    /// Um erro do próprio ibid interrompeu a organização. Não é tentada de novo sozinha.
+    /// An error in ibid itself interrupted the structuring. It is not retried on its own.
     Internal,
-    /// A pessoa cancelou a organização na janela. Gravada como palavra nova, como `Internal`.
-    /// Não é tentada de novo sozinha.
+    /// The person cancelled the structuring in the window. Recorded as a new word, like `Internal`.
+    /// It is not retried on its own.
     Cancelled,
 }
 
@@ -123,7 +123,7 @@ pub struct Retraction {
     pub id: RetractionId,
     pub target: RetractionTarget,
     pub at: DateTime<Utc>,
-    /// Quem retratou: o usuário (desfazer, refazer, descartar) ou o modelo que completou a resposta.
+    /// Who retracted: the user (undo, redo, discard) or the model that completed the answer.
     pub author: Author,
 }
 

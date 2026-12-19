@@ -1,5 +1,5 @@
-//! «Mover» e o «Desfazer» de 8 s, pelo trabalhador: um movimento só, ou uma recusa que diz a
-//! verdade, mesmo quando o item ou o destino mudaram desde que a lista abriu.
+//! «Mover» and the 8 s «Desfazer», through the worker: a single move, or a refusal that tells the
+//! truth, even when the item or the destination changed since the list opened.
 
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ use super::tests::{Rig, rig_on};
 use super::{Event, Job, JobError, MoveTo, Seq};
 use crate::sample::{Notes, item, project_id, reply};
 
-/// O próximo evento do pedido (ou da barra lateral), sem os do começo do trabalhador.
+/// The next event of the request (or of the sidebar), without the ones at the worker's start.
 fn next(r: &Rig) -> Event {
     loop {
         match r.events.recv_timeout(Duration::from_secs(5)) {
@@ -27,12 +27,12 @@ fn next(r: &Rig) -> Event {
                 | Event::Stale(_),
             ) => {}
             Ok(ev) => return ev,
-            Err(_) => panic!("nenhum evento em 5 s"),
+            Err(_) => panic!("no event within 5 s"),
         }
     }
 }
 
-/// O que o trabalhador conta ao começar fica para trás.
+/// What the worker reports on start is left behind.
 fn drained(r: Rig) -> Rig {
     while r.events.recv_timeout(Duration::from_millis(150)).is_ok() {}
     r
@@ -46,7 +46,7 @@ fn line(notes: &Notes, id: MessageId) -> CardLine {
     card(notes, id).lines[0].clone()
 }
 
-/// Duas tarefas em "Notas sem projeto" e os projetos notas e api.
+/// Two tasks in "Notas sem projeto" and the projects notas and api.
 fn in_the_inbox() -> (Notes, MessageId) {
     let notes = Notes::new();
     notes.project("notas");
@@ -65,14 +65,14 @@ fn in_the_inbox() -> (Notes, MessageId) {
 fn moved(ev: Event) -> (Seq, ClaimId, ClaimId) {
     match ev {
         Event::Moved { seq, was, now } => (seq, was, now),
-        ev => panic!("esperava Moved, veio {}", super::tests::name(&ev)),
+        ev => panic!("expected Moved, got {}", super::tests::name(&ev)),
     }
 }
 
 fn changed(ev: Event) -> Card {
     match ev {
         Event::Changed(c) => c,
-        ev => panic!("esperava Changed, veio {}", super::tests::name(&ev)),
+        ev => panic!("expected Changed, got {}", super::tests::name(&ev)),
     }
 }
 
@@ -108,11 +108,11 @@ fn a_move_reports_moved_then_the_changed_card_and_the_sidebar() {
     assert_eq!(shown(&c, was).standing, Standing::SupersededBy(now));
     match next(&r) {
         Event::Sidebar(inbox, rows) => {
-            assert_eq!(inbox, 0, "saiu de Notas sem projeto");
+            assert_eq!(inbox, 0, "left Notas sem projeto");
             let open = rows.iter().find(|p| p.name == "notas").unwrap().open;
             assert_eq!(open, 1, "e conta em notas");
         }
-        ev => panic!("esperava Sidebar, veio {}", super::tests::name(&ev)),
+        ev => panic!("expected Sidebar, got {}", super::tests::name(&ev)),
     }
     assert!(matches!(next(&r), Event::Done(d) if d == seq));
 }
@@ -130,7 +130,7 @@ fn moving_to_a_new_project_creates_it_and_moves_the_item() {
             to: MoveTo::New("relatórios da água viva".into()),
         })
         .unwrap();
-    // A barra lateral com o projeto novo vem antes do movimento.
+    // The sidebar with the new project comes before the move.
     assert!(
         matches!(next(&r), Event::Sidebar(_, rows) if rows.iter().any(|p| p.name == "relatórios da água viva"))
     );
@@ -173,7 +173,7 @@ fn a_new_project_core_refuses_moves_nothing_and_says_why() {
             "{name}"
         );
     }
-    assert_eq!(card(&notes, msg).lines.len(), 1, "nada movido");
+    assert_eq!(card(&notes, msg).lines.len(), 1, "nothing moved");
 }
 
 #[test]
@@ -189,9 +189,9 @@ fn moving_an_item_replaced_meanwhile_says_so_and_moves_nothing() {
             None,
         ))),
     );
-    // A lista abre sobre este item...
+    // The list opens over this item...
     let open = line(&notes, msg);
-    // ...e outra nota o substitui antes do Enter.
+    // ...and another note replaces it before Enter.
     notes.note(
         "não é só postgres: vamos de sqlite #notas",
         Some(Ok(reply(
@@ -214,7 +214,7 @@ fn moving_an_item_replaced_meanwhile_says_so_and_moves_nothing() {
         Event::Failed(Some(s), JobError::Move(MoveError::NotCurrent)) if s == seq
     ));
     let c = card(&notes, msg);
-    assert_eq!(c.lines.len(), 1, "nenhum item novo");
+    assert_eq!(c.lines.len(), 1, "no new item");
     assert_eq!(c.lines[0].projects, ["notas"]);
 }
 
@@ -253,7 +253,7 @@ fn the_same_move_sent_twice_moves_once() {
         .into_iter()
         .filter(|l| l.standing == Standing::Current)
         .collect();
-    assert_eq!(current.len(), 1, "uma cópia só");
+    assert_eq!(current.len(), 1, "a single copy");
     assert_eq!(current[0].projects, ["notas"]);
 }
 
@@ -264,7 +264,7 @@ fn a_destination_merged_meanwhile_lands_in_the_survivor() {
     let old = line(&notes, msg);
     let antigo = project_id(&notes, "site antigo");
     let api = project_id(&notes, "api");
-    // A lista abre com «site antigo»; antes do Enter, ele é fundido em api.
+    // The list opens with «site antigo»; before Enter, it is merged into api.
     block_on(merge(notes.store(), notes.clock(), antigo, api)).unwrap();
     let r = drained(rig_on(notes.shared()));
     r.worker
@@ -276,7 +276,11 @@ fn a_destination_merged_meanwhile_lands_in_the_survivor() {
         .unwrap();
     let (_, _, now) = moved(next(&r));
     let c = changed(next(&r));
-    assert_eq!(shown(&c, now).projects, ["api"], "o nome do que ficou");
+    assert_eq!(
+        shown(&c, now).projects,
+        ["api"],
+        "the name of the one that stayed"
+    );
 }
 
 #[test]
@@ -304,10 +308,10 @@ fn undo_after_a_move_puts_the_item_back_and_the_sidebar_with_it() {
             assert_eq!(inbox, 1);
             assert_eq!(rows.iter().find(|p| p.name == "notas").unwrap().open, 0);
         }
-        ev => panic!("esperava Sidebar, veio {}", super::tests::name(&ev)),
+        ev => panic!("expected Sidebar, got {}", super::tests::name(&ev)),
     }
     assert!(matches!(next(&r), Event::Done(d) if d == seq));
-    // De novo: não há o que desfazer, e o core diz isso.
+    // Again: there is nothing to undo, and the core says so.
     r.worker.send(Job::UndoItem(now)).unwrap();
     assert!(matches!(
         next(&r),
@@ -318,7 +322,7 @@ fn undo_after_a_move_puts_the_item_back_and_the_sidebar_with_it() {
     ));
 }
 
-/// Um item em notas e api: sai de api e vai para infra; notas fica.
+/// An item in notas and api: leaves api and goes to infra; notas stays.
 #[test]
 fn an_item_in_two_projects_leaves_only_the_one_chosen() {
     let notes = Notes::new();

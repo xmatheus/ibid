@@ -24,16 +24,16 @@ pub(super) struct Rig {
     model: Sender<Reply>,
     pub(super) calls: Arc<std::sync::atomic::AtomicUsize>,
     pub(super) store: Arc<MemStore>,
-    /// O relógio do trabalhador: o teste anda com ele.
+    /// The worker's clock: the test moves it.
     pub(super) clock: Arc<FixedClock>,
 }
 
-/// Um trabalhador sobre `store` com o modelo de mentira, contando o que acontece num canal.
+/// A worker over `store` with the fake model, reporting what happens on a channel.
 pub(super) fn rig_on(store: Arc<MemStore>) -> Rig {
     rig_with(store, |_| {})
 }
 
-/// Como `rig_on`, com o que `f` muda no trabalhador de teste antes de começar.
+/// Like `rig_on`, with what `f` changes in the test worker before it starts.
 pub(super) fn rig_with(store: Arc<MemStore>, f: impl FnOnce(&mut TestBackend<MemStore>)) -> Rig {
     let (model, replies, calls) = Scripted::new();
     let (tx, events) = channel();
@@ -51,7 +51,7 @@ pub(super) fn rig_with(store: Arc<MemStore>, f: impl FnOnce(&mut TestBackend<Mem
     }
 }
 
-/// O trabalhador sobre `backend`, contando o que acontece no canal `tx`.
+/// The worker over `backend`, reporting what happens on channel `tx`.
 pub(super) fn spawned(
     backend: TestBackend<MemStore>,
     tx: Sender<Event>,
@@ -89,28 +89,28 @@ impl Rig {
     pub(super) fn captured(&self) -> Card {
         match self.next() {
             Event::Captured(_, c) => c,
-            ev => panic!("esperava Captured, veio {}", name(&ev)),
+            ev => panic!("expected Captured, got {}", name(&ev)),
         }
     }
 
     pub(super) fn started(&self) -> MessageId {
         match self.next() {
             Event::Started(id) => id,
-            ev => panic!("esperava Started, veio {}", name(&ev)),
+            ev => panic!("expected Started, got {}", name(&ev)),
         }
     }
 
     pub(super) fn finished(&self) -> Card {
         match self.next() {
             Event::Finished(c, _) => c,
-            ev => panic!("esperava Finished, veio {}", name(&ev)),
+            ev => panic!("expected Finished, got {}", name(&ev)),
         }
     }
 
     pub(super) fn changed(&self) -> Card {
         match self.next() {
             Event::Changed(c) => c,
-            ev => panic!("esperava Changed, veio {}", name(&ev)),
+            ev => panic!("expected Changed, got {}", name(&ev)),
         }
     }
 
@@ -132,8 +132,8 @@ pub(super) fn send(worker: &Worker, text: &str) {
         .unwrap();
 }
 
-/// O próximo evento que não seja da barra lateral, da lista de `#` e `@`, de quem organiza
-/// nem um "terminou bem".
+/// The next event that is not from the sidebar, the `#` and `@` list, the organizer, or a "terminou
+/// bem".
 pub(super) fn next(events: &Receiver<Event>) -> Event {
     loop {
         match events.recv_timeout(Duration::from_secs(5)) {
@@ -147,12 +147,12 @@ pub(super) fn next(events: &Receiver<Event>) -> Event {
                 | Event::Stale(_),
             ) => {}
             Ok(ev) => return ev,
-            Err(_) => panic!("nenhum evento em 5 s"),
+            Err(_) => panic!("no event within 5 s"),
         }
     }
 }
 
-/// Nada além disso nesse tempo.
+/// Nothing else in that time.
 pub(super) fn quiet(events: &Receiver<Event>, ms: u64) {
     let until = std::time::Instant::now() + Duration::from_millis(ms);
     while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
@@ -241,7 +241,7 @@ fn two_sends_during_one_call_are_stored_before_it_ends_and_organized_in_order() 
     let c = r.captured().message.id;
     assert!(
         r.calls.load(Ordering::SeqCst) <= 1,
-        "o modelo ainda na primeira"
+        "the model is still on the first"
     );
     assert_eq!(r.state(b), MessageState::Waiting);
     assert_eq!(r.state(c), MessageState::Waiting);
@@ -256,8 +256,8 @@ fn two_sends_during_one_call_are_stored_before_it_ends_and_organized_in_order() 
     }
 }
 
-/// O banco não guarda o que o modelo respondeu: na segunda vez a nota fica "Não organizada"
-/// por um erro do ibid, e a fila segue.
+/// The database does not keep what the model answered: the second time the note stays "Não
+/// organizada" because of an ibid error, and the queue goes on.
 #[test]
 fn a_store_that_fails_twice_after_the_answer_stops_calling_the_model_for_that_note() {
     let store = store();
@@ -270,9 +270,9 @@ fn a_store_that_fails_twice_after_the_answer_stops_calling_the_model_for_that_no
     let b = r.captured().message.id;
     r.answer(task("Migrar o banco"));
     assert!(matches!(r.next(), Event::Failed(None, JobError::Store(_))));
-    // O próximo aviso começa outra volta (o envio de `b` pode já ter avisado).
+    // The next wake-up starts another round (`b`'s send may have already woken it).
     r.worker.send(Job::RetryStalled).unwrap();
-    assert_eq!(r.started(), a, "a primeira ainda espera");
+    assert_eq!(r.started(), a, "the first one still waits");
     r.answer(task("Migrar o banco"));
     let failed = r.finished();
     assert_eq!(failed.message.id, a);
@@ -283,14 +283,10 @@ fn a_store_that_fails_twice_after_the_answer_stops_calling_the_model_for_that_no
     assert_eq!(r.started(), b, "a fila segue");
     r.answer(task("Ação seguinte"));
     assert_eq!(r.finished().state, MessageState::Structured);
-    assert_eq!(
-        r.calls.load(Ordering::SeqCst),
-        3,
-        "2 chamadas para a primeira"
-    );
+    assert_eq!(r.calls.load(Ordering::SeqCst), 3, "2 calls for the first");
 }
 
-/// Uma nota organizada pode citar um item que já fechou: o aviso é refeito.
+/// An organized note may cite an item that has already closed: the notice is redone.
 #[test]
 fn organizing_a_note_redoes_the_stale_warning() {
     let r = rig();
@@ -313,7 +309,7 @@ fn a_model_error_finishes_unorganized_and_the_next_job_runs() {
     r.send("deploy na Fly falhou");
     let a = r.captured().message.id;
     r.started();
-    // Uma resposta que não se lê é uma resposta: não começa queda nenhuma.
+    // An answer that cannot be read is an answer: it starts no outage.
     r.answer(Reply::Err(StructurerError::Failed("quebrou".into())));
     let done = r.finished();
     assert_eq!(done.message.id, a);
@@ -346,7 +342,7 @@ fn a_note_whose_organizing_panics_is_left_not_organized_and_the_next_one_is_orga
     let done = r.finished();
     assert_eq!(done.message.id, b);
     assert_eq!(done.state, MessageState::Structured);
-    // Um erro do ibid não é tentado de novo sozinho.
+    // An ibid error is not retried on its own.
     r.worker.send(Job::RetryStalled).unwrap();
     r.quiet(150);
     assert_eq!(r.calls.load(Ordering::SeqCst), 2);
@@ -363,7 +359,7 @@ fn a_store_error_stops_organizing_until_the_next_tick() {
     assert!(matches!(r.next(), Event::Failed(None, JobError::Store(_))));
     r.quiet(150);
     assert_eq!(r.state(id), MessageState::Waiting);
-    // O pedido de 60 s acorda quem organiza.
+    // The 60 s request wakes the organizer.
     r.worker.send(Job::RetryStalled).unwrap();
     assert_eq!(r.started(), id);
     r.answer(task("Ação"));
@@ -413,8 +409,8 @@ fn stalled_messages_are_retried_at_start_and_on_request_at_most_five_times() {
         }
         assert_eq!(r.changed().message.id, stalled, "rodada {round}");
         assert_eq!(r.started(), stalled);
-        // Demorou demais uma vez só: outra nota recebe resposta logo depois, então não é
-        // queda (duas seguidas seriam).
+        // Took too long only once: another note gets an answer right after, so it is not an outage
+        // (two in a row would be).
         r.answer(Reply::Err(StructurerError::Timeout));
         assert_eq!(
             r.finished().state,
@@ -431,12 +427,12 @@ fn stalled_messages_are_retried_at_start_and_on_request_at_most_five_times() {
     assert_eq!(
         r.calls.load(Ordering::SeqCst),
         10,
-        "cinco tentativas da parada, nenhuma sexta (e as cinco que responderam)"
+        "five attempts of the stalled one, no sixth (and the five that answered)"
     );
     assert_eq!(
         r.state(unreadable),
         bad,
-        "resposta ilegível não volta sozinha"
+        "an unreadable answer does not come back on its own"
     );
 }
 
@@ -463,7 +459,7 @@ fn without_a_model_notes_are_stored_and_wait_queued() {
 #[test]
 fn a_model_configured_with_the_window_open_is_found_on_the_tick_and_on_reload() {
     for job in [Job::RetryStalled, Job::Reload] {
-        // Na fila de antes: nenhum trabalho acorda quem organiza além do pedido testado.
+        // In the earlier queue: no job wakes the organizer besides the request under test.
         let store = store();
         let clock = FixedClock::at(AT);
         block_on(capture(
@@ -481,7 +477,7 @@ fn a_model_configured_with_the_window_open_is_found_on_the_tick_and_on_reload() 
             match events.recv_timeout(Duration::from_secs(5)) {
                 Ok(Event::Model(None)) => break,
                 Ok(_) => {}
-                Err(_) => panic!("sem Model(None)"),
+                Err(_) => panic!("no Model(None)"),
             }
         }
         let (model, replies, _) = Scripted::new();
@@ -492,7 +488,7 @@ fn a_model_configured_with_the_window_open_is_found_on_the_tick_and_on_reload() 
             match events.recv_timeout(Duration::from_secs(5)) {
                 Ok(Event::Model(p)) => break p,
                 Ok(_) => {}
-                Err(_) => panic!("{what}: sem Model"),
+                Err(_) => panic!("{what}: no Model"),
             }
         };
         assert_eq!(found.as_deref(), Some("claude"), "{what}");
@@ -537,7 +533,7 @@ fn while_closing_reads_are_skipped_and_writes_are_carried_out() {
     assert_eq!(
         got,
         ["Created", "Sidebar", "Done", "Captured", "Done"],
-        "sem ler o chat nem a lista; o projeto e a nota, sim"
+        "without reading the chat or the list; the project and the note, yes"
     );
     assert_eq!(block_on(store.messages_before(None, 10)).unwrap().len(), 1);
 }
@@ -563,11 +559,11 @@ fn only_jobs_the_person_asked_for_report_done() {
             _ => {}
         }
     }
-    assert!(older, "as mais antigas foram lidas, sem erro");
+    assert!(older, "the older ones were read, without error");
     assert_eq!(
         done,
         [asked],
-        "a lista de # e @, o pedido de 60 s, as miniaturas e recarregar não contam"
+        "the # and @ list, the 60 s request, the thumbnails and reload do not count"
     );
 }
 
@@ -581,12 +577,12 @@ fn the_model_found_is_reported_by_its_own_event() {
                 break;
             }
             Ok(_) => {}
-            Err(_) => panic!("sem Model"),
+            Err(_) => panic!("no Model"),
         }
     }
 }
 
-/// Um trabalhador cuja procura do modelo (um `--version` demorado) espera o sinal `release`.
+/// A worker whose model search (a slow `--version`) waits for the `release` signal.
 fn slow_detection() -> (
     Worker,
     Receiver<Event>,
@@ -612,7 +608,7 @@ fn loading_and_storing_do_not_wait_for_the_model_to_be_found() {
     send(&worker, "guardada antes de achar o modelo: ação");
     let a = match next(&events) {
         Event::Captured(_, c) => c.message.id,
-        ev => panic!("esperava Captured, veio {}", name(&ev)),
+        ev => panic!("expected Captured, got {}", name(&ev)),
     };
     release.send(()).unwrap();
     assert!(matches!(next(&events), Event::Started(id) if id == a));
@@ -727,7 +723,7 @@ fn undo_redo_and_purge_also_redraw_the_card_whose_decision_comes_back() {
             assert_eq!((p.items, p.images), (1, 0));
             assert_eq!(p.comes_back[0].text, "Banco: Postgres");
         }
-        ev => panic!("esperava Preview, veio {}", name(&ev)),
+        ev => panic!("expected Preview, got {}", name(&ev)),
     }
     r.worker.send(Job::Purge(new)).unwrap();
     assert!(matches!(r.next(), Event::Removed(id) if id == new));
@@ -745,7 +741,7 @@ fn purging_a_note_while_it_is_organized_is_not_an_error_and_the_queue_moves_on()
     r.worker.send(Job::Purge(a)).unwrap();
     assert!(matches!(r.next(), Event::Removed(id) if id == a));
     r.answer(task("Apagada"));
-    assert_eq!(r.started(), b, "sem Failed, a fila segue");
+    assert_eq!(r.started(), b, "no Failed, the queue goes on");
     r.answer(task("Migração"));
     let done = r.finished();
     assert_eq!(done.message.id, b);
@@ -787,7 +783,7 @@ fn load_older_brings_the_previous_page() {
             block_on(capture(&*store, &clock, &format!("nota {i}: ação"), vec![])).unwrap()
         })
         .collect();
-    // Organizadas antes: o trabalhador não tem nada a organizar ao começar.
+    // Organized before: the worker has nothing to organize on start.
     for id in &ids {
         block_on(store.set_message_state(*id, MessageState::Structured, clock.now())).unwrap();
     }
@@ -798,19 +794,19 @@ fn load_older_brings_the_previous_page() {
             let got: Vec<_> = cards.iter().map(|c| c.message.id).collect();
             assert_eq!(got, ids[..10]);
         }
-        ev => panic!("esperava Older, veio {}", name(&ev)),
+        ev => panic!("expected Older, got {}", name(&ev)),
     }
 }
 
-/// A página de um projeto é lida na thread de guardar, na hora, mesmo com o modelo parado no
-/// meio de uma nota; um projeto que não existe (e "Notas sem projeto" que ainda não existe)
-/// chega sem página.
+/// A project's page is read on the saving thread, right away, even with the model stuck in the
+/// middle of a note; a project that does not exist (and "Notas sem projeto" that does not exist
+/// yet) arrives without a page.
 #[test]
 fn a_project_page_is_read_on_the_quick_lane_while_the_model_is_busy() {
     let r = rig();
     r.send("primeira: ação");
     let a = r.captured().message.id;
-    assert_eq!(r.started(), a, "o modelo está com a primeira");
+    assert_eq!(r.started(), a, "the model has the first one");
     let id = block_on(ibid_core::usecases::create_project(
         &*r.store,
         &*r.clock,
@@ -824,7 +820,7 @@ fn a_project_page_is_read_on_the_quick_lane_while_the_model_is_busy() {
             assert_eq!(page.project.name, "água viva");
             assert!(!page.inbox);
         }
-        ev => panic!("esperava a página, veio {}", name(&ev)),
+        ev => panic!("expected the page, got {}", name(&ev)),
     }
     let unknown = ibid_core::ids::EntityId::new(r.clock.now());
     let seq = r.worker.send(Job::Project(unknown)).unwrap();
@@ -833,7 +829,7 @@ fn a_project_page_is_read_on_the_quick_lane_while_the_model_is_busy() {
     assert!(matches!(r.next(), Event::Project(s, None) if s == seq));
     assert!(
         r.calls.load(Ordering::SeqCst) <= 1,
-        "o modelo ainda na primeira"
+        "the model is still on the first"
     );
     r.answer(task("Ação"));
     assert_eq!(r.finished().message.id, a);

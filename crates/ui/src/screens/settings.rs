@@ -1,7 +1,7 @@
-//! A tela de ajustes: o que o trabalhador leu do banco (programa, modelo, orientações,
-//! repositórios ligados e o tamanho do arquivo de notas), os programas instalados e o que a
-//! pessoa muda. Os ajustes lidos valem em qualquer tela: o menu de modelo do campo de escrever
-//! diz o mesmo «atual» que a tela.
+//! The settings screen: what the worker read from the database (program, model, guidelines,
+//! linked repositories and the notes file size), the installed programs and what the person
+//! changes. The settings that were read hold on every screen: the model menu of the composer
+//! field says the same «atual» as the screen.
 
 use std::collections::BTreeMap;
 
@@ -14,86 +14,86 @@ use rune::{KeyEvent, Tx};
 use crate::state::{FirstRun, Guidance, GuidanceStatus, Screen, State};
 use crate::worker::{Job, Seq, Setting};
 
-/// O que `Job::Settings` lê.
+/// What `Job::Settings` reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SettingsData {
-    /// O programa guardado (`claude`); `None` se nenhum foi escolhido.
+    /// The stored program (`claude`); `None` if none was chosen.
     pub provider: Option<String>,
-    /// O modelo guardado; `None`: o padrão (`DEFAULT_MODEL`).
+    /// The stored model; `None`: the default (`DEFAULT_MODEL`).
     pub model: Option<String>,
-    /// As orientações guardadas; `None`: as do ibid.
+    /// The stored guidelines; `None`: ibid's own.
     pub guidance: Option<String>,
-    /// Cada repositório ligado a algum projeto e a última leitura bem-sucedida dele.
+    /// Each repository linked to some project and its last successful read.
     pub repos: Vec<(RepoRef, Option<DateTime<Utc>>)>,
-    /// O tamanho do arquivo de notas; `None` se não deu para ler.
+    /// The size of the notes file; `None` if it could not be read.
     pub db_bytes: Option<u64>,
 }
 
 impl SettingsData {
-    /// O modelo que a próxima nota usa: o guardado, ou o padrão.
+    /// The model the next note uses: the stored one, or the default.
     pub fn model_now(&self) -> &str {
         self.model.as_deref().unwrap_or(DEFAULT_MODEL)
     }
 }
 
-/// A tela aberta: o pedido de `Job::Settings` ainda sem resposta, e se ele não deu.
+/// The open screen: the `Job::Settings` request still without an answer, and whether it failed.
 #[derive(Debug, Default)]
 pub struct SettingsScreen {
     pub asked: Option<Seq>,
     pub failed: bool,
 }
 
-/// De onde o menu de modelos abriu: o campo de escrever ou a linha «Modelo» dos ajustes.
+/// Where the model menu was opened from: the composer field or the «Modelo» row of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuFrom {
     Field,
     Settings,
 }
 
-/// Os ajustes da sessão (`State::settings`).
+/// The session's settings (`State::settings`).
 #[derive(Default)]
 pub struct Settings {
-    /// O último `Job::Settings` que chegou; `None` antes do primeiro.
+    /// The last `Job::Settings` that arrived; `None` before the first.
     pub data: Option<SettingsData>,
-    /// Os programas de modelo; `None` antes da primeira procura.
+    /// The model programs; `None` before the first lookup.
     pub installed: Option<Vec<Installed>>,
-    /// Uma procura dos programas em andamento.
+    /// A lookup of the programs in progress.
     pub looking: bool,
     pub guidance: Guidance,
-    /// O menu de modelos aberto, e de onde.
+    /// The open model menu, and where from.
     pub model_menu: Option<MenuFrom>,
-    /// A primeira abertura desta sessão.
+    /// The first opening of this session.
     pub first_run: Option<FirstRun>,
-    /// «Procurar de novo» do cartão da primeira abertura, ainda sem resposta.
+    /// «Procurar de novo» of the first-opening card, still without an answer.
     pub first_run_looking: bool,
-    /// O último `Job::Settings` pedido: a resposta de um mais antigo não vale.
+    /// The last `Job::Settings` requested: the answer to an older one does not count.
     pub asked: Option<Seq>,
-    /// O modelo padrão, guardado só depois que o programa do pedido `Seq` for.
+    /// The default model, stored only after the program of the `Seq` request is.
     pub model_after: Option<(Seq, String)>,
-    /// Os ajustes pedidos para guardar, ainda sem resposta.
+    /// The settings requested to be stored, still without an answer.
     pub saving: BTreeMap<Seq, Setting>,
-    /// O programa ou o modelo não foi guardado: os ajustes dizem, até a próxima escolha.
+    /// The program or the model was not stored: the settings say so, until the next choice.
     pub failed: Option<Setting>,
-    /// Já pediu os ajustes e a primeira abertura nesta sessão.
+    /// Already asked for the settings and the first opening in this session.
     pub started: bool,
-    /// «Abrir ajustes» da faixa antes de a procura terminar: o foco vai ao primeiro programa
-    /// quando ela chegar.
+    /// «Abrir ajustes» of the banner before the lookup finished: the focus goes to the first
+    /// program when it arrives.
     pub focus_program: bool,
 }
 
-/// O texto guardado das orientações (ou o do ibid).
+/// The stored guidelines text (or ibid's own).
 pub fn saved_text(g: &Guidance) -> &str {
     g.saved.as_deref().unwrap_or(DEFAULT_GUIDANCE)
 }
 
-/// «Guardar» funciona: o texto mudou, não está vazio e nenhum pedido está no caminho.
+/// «Guardar» works: the text changed, is not empty and no request is in the way.
 pub fn can_save(g: &Guidance) -> bool {
     !g.field.text.trim().is_empty()
         && g.field.text != saved_text(g)
         && !matches!(g.status, GuidanceStatus::Saving(..))
 }
 
-/// Abre os ajustes (`nav::go`): pede o que está guardado e, se ainda não procurou, os programas.
+/// Opens the settings (`nav::go`): asks for what is stored and, if not looked up yet, the programs.
 pub fn open(s: &mut State) {
     refresh(s);
     if s.settings.installed.is_none() {
@@ -101,7 +101,7 @@ pub fn open(s: &mut State) {
     }
 }
 
-/// Pede o que os ajustes mostram; a resposta chega por `landed`.
+/// Asks for what the settings show; the answer arrives through `landed`.
 pub fn refresh(s: &mut State) {
     let Some(w) = &s.worker else {
         return;
@@ -116,7 +116,7 @@ pub fn refresh(s: &mut State) {
     }
 }
 
-/// «Procurar de novo»: procura os programas instalados.
+/// «Procurar de novo»: looks up the installed programs.
 pub fn detect(s: &mut State) {
     if s.settings.looking {
         return;
@@ -128,10 +128,10 @@ pub fn detect(s: &mut State) {
     }
 }
 
-/// A resposta de `Job::Settings`: vale para a tela e para o menu do campo. As orientações
-/// entram no campo se a pessoa não tem uma mudança por guardar.
-/// Uma resposta mais antiga que o último pedido, ou lida com um ajuste ainda por guardar, não
-/// vale: desfaria o que a pessoa acabou de escolher. Guardado, os ajustes são lidos de novo.
+/// The answer to `Job::Settings`: it holds for the screen and for the composer's menu. The
+/// guidelines go into the field if the person has no change waiting to be stored.
+/// An answer older than the last request, or read with a setting still to be stored, does not
+/// hold: it would undo what the person just chose. Once stored, the settings are read again.
 pub fn landed(s: &mut State, seq: Seq, data: SettingsData) {
     if let Screen::Settings(p) = &mut s.screen
         && p.asked == Some(seq)
@@ -157,7 +157,7 @@ pub fn landed(s: &mut State, seq: Seq, data: SettingsData) {
     s.settings.data = Some(data);
 }
 
-/// As orientações lidas no campo, como `landed` faz (as cenas, que não pedem).
+/// The guidelines read into the field, as `landed` does (the scenes, which do not ask).
 #[cfg(any(test, feature = "scenes"))]
 pub fn landed_guidance(s: &mut State) {
     let g = &mut s.settings.guidance;
@@ -167,7 +167,7 @@ pub fn landed_guidance(s: &mut State) {
     g.status = GuidanceStatus::Same;
 }
 
-/// O pedido `seq` de ler os ajustes não deu: a tela diz, se ainda é o dela.
+/// The request `seq` to read the settings failed: the screen says so, if it is still theirs.
 pub fn not_read(s: &mut State, seq: Seq) {
     if let Screen::Settings(p) = &mut s.screen
         && p.asked == Some(seq)
@@ -177,15 +177,15 @@ pub fn not_read(s: &mut State, seq: Seq) {
     }
 }
 
-/// Os programas instalados chegaram.
+/// The installed programs arrived.
 pub fn installed(s: &mut State, tx: &mut rune::Tx, list: Vec<Installed>) {
     s.settings.installed = Some(list);
     s.settings.looking = false;
     focus_program_if_shown(s, tx);
 }
 
-/// «Abrir ajustes» da faixa pediu o foco no primeiro programa: vai quando a lista aparece, com
-/// os programas achados e os ajustes lidos (ou a leitura não deu).
+/// «Abrir ajustes» of the banner asked for the focus on the first program: it goes when the list
+/// appears, with the programs found and the settings read (or the read failed).
 pub fn focus_program_if_shown(s: &mut State, tx: &mut rune::Tx) {
     let Screen::Settings(p) = &s.screen else {
         return;
@@ -203,8 +203,9 @@ fn save(s: &mut State, job: Job, what: Setting) -> Option<Seq> {
     Some(seq)
 }
 
-/// Escolhe o programa: guarda na hora (e o modelo padrão, se nenhum foi guardado). A tela e o
-/// menu já mostram a escolha; se o banco não guardar, voltam ao que está guardado.
+/// Chooses the program: stores it right away (and the default model, if none was stored). The
+/// screen and the menu already show the choice; if the database does not store it, they go back
+/// to what is stored.
 pub fn choose_provider(s: &mut State, name: &str) {
     let data = s.settings.data.get_or_insert_with(Default::default);
     if data.provider.as_deref() == Some(name) {
@@ -217,11 +218,11 @@ pub fn choose_provider(s: &mut State, name: &str) {
     }
     s.settings.failed = None;
     let seq = save(s, Job::SaveProvider(name.to_owned()), Setting::Provider);
-    // O modelo é conferido com o programa guardado: só depois que ele for.
+    // The model is checked against the stored program: only after it is stored.
     s.settings.model_after = seq.filter(|_| no_model).map(|q| (q, DEFAULT_MODEL.into()));
 }
 
-/// Escolhe o modelo, no menu do campo ou dos ajustes: guarda na hora.
+/// Chooses the model, in the composer's menu or the settings: stores it right away.
 pub fn choose_model(s: &mut State, model: &str) {
     s.settings.model_menu = None;
     let data = s.settings.data.get_or_insert_with(Default::default);
@@ -233,7 +234,7 @@ pub fn choose_model(s: &mut State, model: &str) {
     save(s, Job::SaveModel(model.to_owned()), Setting::Model);
 }
 
-/// Abre o menu de modelos a partir de `from`, ou fecha se já estava aberto dali.
+/// Opens the model menu from `from`, or closes it if it was already open from there.
 pub fn toggle_menu(s: &mut State, from: MenuFrom) {
     let m = &mut s.settings.model_menu;
     *m = if *m == Some(from) { None } else { Some(from) };
@@ -243,12 +244,12 @@ pub fn close_menu(s: &mut State) {
     s.settings.model_menu = None;
 }
 
-/// O foco vai ao primeiro programa quando a procura chegar (`installed`).
+/// The focus goes to the first program when the lookup arrives (`installed`).
 pub fn focus_program_later(s: &mut State) {
     s.settings.focus_program = true;
 }
 
-/// A pessoa escreveu nas orientações.
+/// The person typed in the guidelines.
 pub fn edited(s: &mut State) {
     let g = &mut s.settings.guidance;
     if matches!(g.status, GuidanceStatus::Saving(..)) {
@@ -261,16 +262,16 @@ pub fn edited(s: &mut State) {
     };
 }
 
-/// «Restaurar o padrão»: o texto do ibid no campo, sem guardar.
+/// «Restaurar o padrão»: ibid's text in the field, without storing.
 pub fn restore_default(s: &mut State) {
-    // Como uma edição: `Ctrl Z` no campo traz o texto de antes.
+    // Like an edit: `Ctrl Z` in the field brings back the earlier text.
     let f = &mut s.settings.guidance.field;
     f.set_selection(0, f.text.len());
     f.insert(DEFAULT_GUIDANCE);
     edited(s);
 }
 
-/// «Guardar» (ou `Ctrl S`): guarda o texto do campo.
+/// «Guardar» (or `Ctrl S`): stores the field's text.
 pub fn save_guidance(s: &mut State) {
     if !can_save(&s.settings.guidance) {
         return;
@@ -281,11 +282,11 @@ pub fn save_guidance(s: &mut State) {
     }
 }
 
-/// O ajuste do pedido `seq` foi guardado.
+/// The setting of request `seq` was stored.
 pub fn saved(s: &mut State, seq: Seq, what: Setting) {
     s.settings.saving.remove(&seq);
     if what == Setting::Provider {
-        // A escolha nos ajustes vale mais que a da primeira abertura: o cartão sai.
+        // The choice in the settings outweighs that of the first opening: the card goes away.
         s.settings.first_run = None;
         if let Some((_, model)) = s.settings.model_after.take_if(|(q, _)| *q == seq) {
             save(s, Job::SaveModel(model), Setting::Model);
@@ -299,7 +300,7 @@ pub fn saved(s: &mut State, seq: Seq, what: Setting) {
     }
 }
 
-/// O texto enviado pelo pedido `seq` foi guardado; o que a pessoa escreveu depois, não.
+/// The text sent by request `seq` was stored; what the person wrote afterwards was not.
 fn guidance_saved(s: &mut State, seq: Seq) {
     let g = &mut s.settings.guidance;
     let GuidanceStatus::Saving(q, sent) = &g.status else {
@@ -308,7 +309,7 @@ fn guidance_saved(s: &mut State, seq: Seq) {
     if *q != seq {
         return;
     }
-    // Igual ao do ibid, fica guardado como o do ibid.
+    // Equal to ibid's own, it stays stored as ibid's own.
     let sent = sent.clone();
     g.saved = (sent.trim() != DEFAULT_GUIDANCE.trim()).then(|| sent.clone());
     g.status = if g.field.text == sent {
@@ -321,8 +322,8 @@ fn guidance_saved(s: &mut State, seq: Seq) {
     }
 }
 
-/// O pedido `seq` era de guardar um ajuste e não deu: diz onde ele foi pedido (nunca no campo
-/// de escrever). O programa e o modelo voltam ao que está guardado.
+/// Request `seq` was to store a setting and failed: it says where it was requested (never in the
+/// composer field). The program and the model go back to what is stored.
 pub fn failed(s: &mut State, seq: Seq) -> bool {
     let Some(what) = s.settings.saving.remove(&seq) else {
         return false;
@@ -335,20 +336,20 @@ pub fn failed(s: &mut State, seq: Seq) -> bool {
             }
         }
         Setting::Provider | Setting::Model => {
-            // Sem o programa, o modelo dele também não.
+            // Without the program, its model goes too.
             s.settings.model_after.take_if(|(q, _)| *q == seq);
             s.settings.failed = Some(what);
         }
     }
-    // Uma resposta dos ajustes que chegou enquanto guardava ficou de lado: lê de novo.
+    // An answer from the settings that arrived while storing was set aside: read again.
     if s.settings.saving.is_empty() {
         refresh(s);
     }
     true
 }
 
-/// O que a primeira abertura decidiu: o cartão acima do chat diz; com o programa escolhido, a
-/// tela e o menu já o mostram.
+/// What the first opening decided: the card above the chat says so; with the program chosen, the
+/// screen and the menu already show it.
 pub fn first_run(s: &mut State, decided: FirstRun) {
     if let FirstRun::Chosen { provider, model } = &decided {
         let data = s.settings.data.get_or_insert_with(Default::default);
@@ -359,7 +360,7 @@ pub fn first_run(s: &mut State, decided: FirstRun) {
     s.settings.first_run_looking = false;
 }
 
-/// «Procurar de novo» no cartão da primeira abertura: uma procura de cada vez.
+/// «Procurar de novo» on the first-opening card: one lookup at a time.
 pub fn first_run_again(s: &mut State) {
     if s.settings.first_run_looking {
         return;
@@ -371,7 +372,7 @@ pub fn first_run_again(s: &mut State) {
     }
 }
 
-/// `Ctrl S` guarda as orientações, só nesta tela.
+/// `Ctrl S` stores the guidelines, only on this screen.
 pub fn on_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     if !matches!(s.screen, Screen::Settings(_)) || !ev.is_command('s') || ev.mods.alt {
         return false;

@@ -1,4 +1,4 @@
-//! O que a página do projeto, o painel do item e a busca da paleta leem.
+//! What the project page, the item panel and the palette search read.
 
 use super::{
     ItemError, conclude_plan, item_lines, reopen_plan, restore_plan, retract_plan, sidebar_row,
@@ -19,12 +19,12 @@ use chrono::{DateTime, Duration, Utc};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
-/// Entre quantas notas recentes a página procura as que ficaram sem organizar.
+/// Among how many recent notes the page looks for those left unorganized.
 const UNORGANIZED_SCAN: usize = 200;
-/// Até quantos dias antes da leitura uma issue ou PR fechado conta como recente.
+/// Up to how many days before the read a closed issue or PR still counts as recent.
 const RECENT_DAYS: i64 = 7;
 
-/// A página do projeto; None se não há projeto com esse id.
+/// The project page; None if there is no project with that id.
 pub async fn project_page<S: Store + Repos>(
     store: &S,
     project: EntityId,
@@ -75,8 +75,8 @@ pub async fn project_page<S: Store + Repos>(
     }))
 }
 
-/// Entre as notas recentes, as sem organizar que marcam o projeto (fusões seguidas), a mais nova
-/// primeiro.
+/// Among the recent notes, the unorganized ones that tag the project (following merges), newest
+/// first.
 async fn unorganized<S: Store>(store: &S, project: &Entity) -> Result<Vec<Message>, StoreError> {
     let alive = |e: Option<Entity>| e.map(|e| e.id);
     let me = alive(
@@ -121,7 +121,7 @@ async fn unorganized<S: Store>(store: &S, project: &Entity) -> Result<Vec<Messag
     Ok(out)
 }
 
-/// O projeto reservado das notas sem projeto, se já existe.
+/// The reserved project for notes with no project, if it already exists.
 pub async fn inbox_id<S: Store>(store: &S) -> Result<Option<EntityId>, StoreError> {
     Ok(store
         .entity_by_name(EntityKind::Project, INBOX_NAME)
@@ -129,8 +129,8 @@ pub async fn inbox_id<S: Store>(store: &S) -> Result<Option<EntityId>, StoreErro
         .map(|e| e.id))
 }
 
-/// O projeto reservado, criado agora se nenhuma nota caiu nele ainda (mover para «Notas sem
-/// projeto» funciona antes disso).
+/// The reserved project, created now if no note has landed in it yet (moving to «Notas sem projeto»
+/// works before that).
 pub async fn inbox_or_new<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -143,7 +143,7 @@ pub async fn inbox_or_new<S: Store, C: Clock>(
     Ok(inbox.id)
 }
 
-/// O painel do item; None se não há item com esse id.
+/// The item panel; None if there is no item with that id.
 pub async fn item_page<S: Store + Repos>(
     store: &S,
     id: ClaimId,
@@ -155,7 +155,7 @@ pub async fn item_page<S: Store + Repos>(
     let line = item_lines(store, std::slice::from_ref(&claim))
         .await?
         .remove(0);
-    // Uma cópia movida fica na nota do original: os itens da nota trazem a cadeia inteira.
+    // A moved copy stays in the original's note: the note's items bring the whole chain.
     let mut claims = store.claims_of_message(claim.message).await?;
     let ids: Vec<ClaimId> = claims.iter().map(|c| c.id).collect();
     let mut entities = Vec::new();
@@ -191,7 +191,7 @@ pub async fn item_page<S: Store + Repos>(
         Vec::new()
     };
     let questions = store.questions_of_message(claim.message).await?;
-    // Respondida e ainda não organizada: o item segue pendente, mas não espera mais ninguém.
+    // Answered and not yet organized: the item stays pending, but no one is waiting on it anymore.
     let waits_on = match line.standing {
         Standing::Pending(q) => questions
             .iter()
@@ -202,8 +202,8 @@ pub async fn item_page<S: Store + Repos>(
     let in_a_project = entities
         .iter()
         .any(|e| e.kind == EntityKind::Project && claim.entities.contains(&e.id));
-    // As notas que concluíram o item ou o original de uma cópia movida (a da relação é a do
-    // item que conclui); à mão, nenhuma.
+    // The notes that completed the item or the original of a moved copy (the relation's note is
+    // that of the item that completes); by hand, none.
     let mut notes: Vec<crate::model::Message> = Vec::new();
     for r in &relations {
         if r.kind == crate::model::RelationKind::Concludes
@@ -224,8 +224,8 @@ pub async fn item_page<S: Store + Repos>(
         cited: cites.clone(),
     };
     let mut allowed = Vec::new();
-    // Cada ação só aparece se o caso de uso que ela chama aceitaria agora (o instante não muda a
-    // resposta das verificações).
+    // Each action only appears if the use case it calls would accept it now (the instant does not
+    // change the answer of the checks).
     let at = claim.created_at;
     for a in actions(&line) {
         let check = match a {
@@ -234,7 +234,7 @@ pub async fn item_page<S: Store + Repos>(
             ItemAction::Unreplace => unreplace_plan(store, id, at).await.map(drop),
             ItemAction::Undo => retract_plan(store, id, at).await.map(drop),
             ItemAction::Redo => restore_plan(store, id, at).await.map(drop),
-            // `move_claim` pede um projeto de origem no item (`NotInProject` sem nenhum).
+            // `move_claim` requires a source project on the item (`NotInProject` with none).
             ItemAction::Move if in_a_project => Ok(()),
             ItemAction::Move => Err(ItemError::NotCurrent),
         };
@@ -257,7 +257,7 @@ pub async fn item_page<S: Store + Repos>(
     }))
 }
 
-/// A busca da paleta.
+/// The palette search.
 pub async fn find<S: Store + Repos>(store: &S, q: &PaletteQuery) -> Result<Found, StoreError> {
     let text = q.text.trim();
     if text.is_empty() && q.person.is_none() {
@@ -265,12 +265,12 @@ pub async fn find<S: Store + Repos>(store: &S, q: &PaletteQuery) -> Result<Found
     }
     let mut found = Found::default();
     let claims = match q.person {
-        // Os itens da pessoa, filtrados pela regra da busca: nenhum fica de fora pelo limite da leitura.
+        // The person's items, filtered by the search rule: none is left out by the read limit.
         Some(p) => {
             let mut v = store.claims_of_entity(p).await?;
             if !text.is_empty() {
-                // shortcut: a dobra de `fold.rs`, não a do SQLite, que casa mais («Muñoz» com
-                // `munoz`); trocar por uma busca da Store restrita à pessoa se alguém sentir falta.
+                // shortcut: the fold of `fold.rs`, not SQLite's, which matches more («Muñoz» with
+                // `munoz`); swap for a Store search restricted to the person if anyone misses it.
                 v.retain(|c| matches(&c.text, text));
             }
             v.sort_by_key(|c| Reverse(c.created_at));
@@ -279,7 +279,7 @@ pub async fn find<S: Store + Repos>(store: &S, q: &PaletteQuery) -> Result<Found
             v
         }
         None => {
-            // Um a mais que o limite: só assim se sabe que a leitura cortou algo.
+            // One more than the limit: only that way do we know the read cut something off.
             let mut v = store
                 .search_text(text, SearchMode::All, PALETTE_SCAN + 1)
                 .await?;
@@ -291,17 +291,17 @@ pub async fn find<S: Store + Repos>(store: &S, q: &PaletteQuery) -> Result<Found
         }
     };
     let mut lines = item_lines(store, &claims).await?;
-    // O item movido aparece pela cópia, como em `sections`.
+    // The moved item appears through its copy, as in `sections`.
     lines.retain(|l| !moved_away(l));
     found.total = lines.len();
-    // Estável sobre a ordem da porta (gravado por último primeiro).
+    // Stable over the port's order (stored last first).
     lines.sort_by_key(|l| (l.standing != Standing::Current, Reverse(l.claim.created_at)));
     lines.truncate(PALETTE_ROWS);
     found.items = lines;
     Ok(found)
 }
 
-/// Projetos cujo nome casa, como a barra lateral os ordena, sem o inbox.
+/// Projects whose name matches, ordered as the sidebar orders them, without the inbox.
 async fn projects<S: Store + Repos>(
     store: &S,
     text: &str,
@@ -316,7 +316,7 @@ async fn projects<S: Store + Repos>(
     Ok(rows)
 }
 
-/// Pessoas cujo nome casa, por nome, com quantos itens em vigor as citam.
+/// People whose name matches, by name, with how many items in effect cite them.
 async fn people<S: Store>(store: &S, text: &str) -> Result<Vec<(Entity, usize)>, StoreError> {
     let mut out = Vec::new();
     for e in named(store, EntityKind::Person, text)
@@ -335,7 +335,7 @@ async fn people<S: Store>(store: &S, text: &str) -> Result<Vec<(Entity, usize)>,
     Ok(out)
 }
 
-/// Entidades do tipo cujo nome casa com o texto, por nome sem caixa e sem acento.
+/// Entities of the kind whose name matches the text, by name ignoring case and accents.
 async fn named<S: Store>(
     store: &S,
     kind: EntityKind,

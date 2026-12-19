@@ -1,4 +1,4 @@
-//! Ajustes: provedor, modelo e orientações, guardados pela porta `Store`.
+//! Settings: provider, model and guidance, kept through the `Store` port.
 
 use super::*;
 use crate::prompt::DEFAULT_GUIDANCE;
@@ -72,7 +72,7 @@ fn the_default_text_and_a_reset_read_back_as_the_default() {
     assert_eq!(block_on(guidance(&store)), Ok(None));
 }
 
-/// As chaves dos ajustes só aparecem em `settings.rs`, fora dos testes, em todo o workspace.
+/// The settings keys only appear in `settings.rs`, outside tests, across the whole workspace.
 #[test]
 fn only_settings_rs_knows_the_keys() {
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

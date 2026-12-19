@@ -1,5 +1,5 @@
-//! O estado de cada tela além do chat: o que ela mostra, o que pediu ao trabalhador e o que a
-//! pessoa abriu nela. Uma tela lê o estado de outra só pelas funções que ela exporta.
+//! The state of each screen besides the chat: what it shows, what it asked of the worker and what
+//! the person opened in it. A screen reads another's state only through the functions it exports.
 
 pub mod item;
 pub mod new_project;

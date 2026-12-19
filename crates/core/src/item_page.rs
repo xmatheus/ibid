@@ -1,4 +1,4 @@
-//! O painel de um item: o item, a nota de onde veio, o histórico e as ações que cabem nele.
+//! An item's panel: the item, the note it came from, the history and the actions that fit it.
 
 use crate::card::CardLine;
 use crate::host::{HostItem, stale};
@@ -9,7 +9,7 @@ use crate::ports::{AskedQuestion, Resolution};
 use crate::state::Standing;
 use chrono::{DateTime, Utc};
 
-/// Quem fez um passo do histórico.
+/// Who made a step of the history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Who {
     Person,
@@ -17,7 +17,7 @@ pub enum Who {
         provider: String,
         model: String,
     },
-    /// A leitura do GitHub.
+    /// The GitHub read.
     HostRead,
 }
 
@@ -35,32 +35,32 @@ impl From<&Author> for Who {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
-    /// A nota foi escrita.
+    /// The note was written.
     Written,
-    /// O item foi guardado.
+    /// The item was saved.
     Stored,
-    /// O ibid perguntou (o texto da pergunta).
+    /// ibid asked (the text of the question).
     Asked(String),
-    /// A pessoa respondeu (o texto da resposta).
+    /// The person answered (the text of the answer).
     Answered(String),
-    /// Este item substituiu aquele.
+    /// This item superseded that one.
     Replaced(Claim),
-    /// Aquele item substituiu este.
+    /// That item superseded this one.
     ReplacedBy(Claim),
-    /// Concluído por outro item; None = à mão.
+    /// Concluded by another item; None = by hand.
     Completed {
         by: Option<Claim>,
     },
-    /// O que o tirava de vigor foi desfeito.
+    /// What took it out of force was undone.
     Reopened,
     Undone,
     Redone,
-    /// Movido entre projetos, pelos nomes (o inbox como `INBOX_NAME`).
+    /// Moved between projects, by names (the inbox as `INBOX_NAME`).
     Moved {
         from: String,
         to: String,
     },
-    /// Uma issue ou PR citado fechou depois do item.
+    /// A mentioned issue or PR closed after the item.
     HostClosed(HostItem),
 }
 
@@ -76,9 +76,9 @@ pub enum ItemAction {
     Complete,
     Move,
     Undo,
-    /// Desfazer a troca.
+    /// Undo the swap.
     Unreplace,
-    /// Desfazer a conclusão.
+    /// Undo the conclusion.
     Reopen,
     Redo,
 }
@@ -87,55 +87,56 @@ pub enum ItemAction {
 pub struct ItemPage {
     pub line: CardLine,
     pub origin: Message,
-    /// Do mais novo para o mais antigo.
+    /// From newest to oldest.
     pub steps: Vec<HistoryStep>,
-    /// Issues e PRs do cache que o item cita.
+    /// Cache issues and PRs the item mentions.
     pub cites: Vec<HostItem>,
-    /// Os citados que fecharam depois do item, se ele vale.
+    /// The mentioned ones that closed after the item, if it is current.
     pub stale: Vec<HostItem>,
-    /// A pergunta aberta que o item espera.
+    /// The open question the item is waiting on.
     pub waits_on: Option<Question>,
-    /// As notas que concluíram o item (a de `Step::Completed { by }` é a de `by.message`).
+    /// The notes that concluded the item (the one in `Step::Completed { by }` is that of
+    /// `by.message`).
     pub notes: Vec<Message>,
     pub actions: Vec<ItemAction>,
 }
 
-/// As linhas que o histórico de um item lê.
+/// The rows an item's history reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HistoryParts {
-    /// A nota de onde o item veio.
+    /// The note the item came from.
     pub origin: Message,
-    /// As perguntas dessa nota.
+    /// The questions of that note.
     pub questions: Vec<AskedQuestion>,
-    /// Os itens da nota e os da outra ponta das relações.
+    /// The items of the note and those at the other end of the relations.
     pub claims: Vec<Claim>,
-    /// As relações que tocam esses itens.
+    /// The relations that touch those items.
     pub relations: Vec<Relation>,
     pub retractions: Vec<Retraction>,
-    /// As entidades que os itens citam (para os nomes dos projetos de uma mudança).
+    /// The entities the items mention (for the names of the projects of a change).
     pub entities: Vec<Entity>,
-    /// Issues e PRs do cache que o item cita.
+    /// Cache issues and PRs the item mentions.
     pub cited: Vec<HostItem>,
 }
 
-/// Mudar de projeto é substituir por uma cópia da pessoa, com o mesmo tipo e texto.
+/// Changing project is superseding with a copy by the person, with the same kind and text.
 pub(crate) fn is_move(new: &Claim, old: &Claim) -> bool {
     new.author == Author::User && new.kind == old.kind && new.text == old.text
 }
 
-/// O item foi movido: o que o substituiu é a cópia movida.
+/// The item was moved: what superseded it is the moved copy.
 pub fn moved_away(line: &CardLine) -> bool {
     line.replaced_by
         .as_ref()
         .is_some_and(|new| is_move(new, &line.claim))
 }
 
-/// A cópia movida: o item de onde ela veio (o que «Desfazer» nela traz de volta).
+/// The moved copy: the item it came from (what «Desfazer» on it brings back).
 pub fn moved_from(line: &CardLine) -> Option<&Claim> {
     line.replaces.iter().find(|old| is_move(&line.claim, old))
 }
 
-/// As ações que o estado do item permite.
+/// The actions the item's state allows.
 pub fn actions(line: &CardLine) -> Vec<ItemAction> {
     use ItemAction::*;
     match line.standing {
@@ -143,15 +144,15 @@ pub fn actions(line: &CardLine) -> Vec<ItemAction> {
         Standing::Current => vec![Move, Undo],
         Standing::SupersededBy(_) => vec![Unreplace],
         Standing::ConcludedBy(_) => vec![Reopen],
-        // Saiu com a pergunta que esperava: `redo_message` não o traz de volta.
+        // Left with the question it was waiting on: `redo_message` does not bring it back.
         Standing::Retracted if line.claim.pending_on.is_some() => vec![],
         Standing::Retracted => vec![Redo],
         Standing::Pending(_) => vec![],
     }
 }
 
-/// O histórico do item, do passo mais novo para o mais antigo (empate: o que aconteceu depois
-/// primeiro). Uma cópia movida continua pelo item de onde veio.
+/// The item's history, from the newest step to the oldest (tie: what happened later first). A moved
+/// copy continues through the item it came from.
 pub(crate) fn history(claim: &Claim, parts: &HistoryParts) -> Vec<HistoryStep> {
     let mut out = Vec::new();
     steps(claim, parts, None, &mut out);
@@ -172,9 +173,9 @@ pub(crate) fn history(claim: &Claim, parts: &HistoryParts) -> Vec<HistoryStep> {
     out
 }
 
-/// Desfazer ou refazer uma nota grava, num ato só (mesmo instante, mesmo autor), uma retratação
-/// por item e por relação: o original, a cópia movida e a mudança. Cada ato conta uma vez; se o
-/// item mesmo foi desfeito, o passo diz isso, não que a mudança foi desfeita.
+/// Undoing or redoing a note writes, in a single act (same instant, same author), one retraction
+/// per item and per relation: the original, the moved copy and the change. Each act counts once; if
+/// the item itself was undone, the step says so, not that the change was undone.
 fn one_per_act(steps: Vec<HistoryStep>) -> Vec<HistoryStep> {
     let group = |s: &Step| match s {
         Step::Undone | Step::Reopened => Some(false),
@@ -199,7 +200,8 @@ fn one_per_act(steps: Vec<HistoryStep>) -> Vec<HistoryStep> {
     out
 }
 
-/// Os passos de `c` em ordem de acontecimento; `came_to`: a cópia movida que já contou a mudança.
+/// The steps of `c` in order of occurrence; `came_to`: the moved copy that already counted the
+/// change.
 fn steps(c: &Claim, p: &HistoryParts, came_to: Option<ClaimId>, out: &mut Vec<HistoryStep>) {
     let find = |id: ClaimId| p.claims.iter().find(|x| x.id == id);
     let step = |at, what, who| HistoryStep { at, what, who };
@@ -224,7 +226,7 @@ fn steps(c: &Claim, p: &HistoryParts, came_to: Option<ClaimId>, out: &mut Vec<Hi
             continue;
         }
         if r.from == c.id && r.kind == RelationKind::Supersedes {
-            // Um item pendente nunca valeu: não substituiu nada (ainda).
+            // A pending item was never current: it did not supersede anything (yet).
             if let Some(old) = find(r.to).filter(|_| c.pending_on.is_none()) {
                 out.push(step(
                     r.created_at,
@@ -237,14 +239,14 @@ fn steps(c: &Claim, p: &HistoryParts, came_to: Option<ClaimId>, out: &mut Vec<Hi
         if r.to != c.id || Some(r.from) == came_to {
             continue;
         }
-        // De um item que esperava pergunta (pendente, ou que saiu com ela): nunca valeu.
+        // Of an item that was waiting on a question (pending, or that left with it): never current.
         let Some(other) = find(r.from).filter(|o| o.pending_on.is_none()) else {
             continue;
         };
         let (what, who) = match r.kind {
             RelationKind::Supersedes if is_move(other, c) => (moved(c, other, p), Who::Person),
             RelationKind::Supersedes => (Step::ReplacedBy(other.clone()), Who::from(&other.author)),
-            // À mão: a relação do item com ele mesmo.
+            // By hand: the item's relation with itself.
             _ if r.from == r.to => (Step::Completed { by: None }, Who::Person),
             _ => (
                 Step::Completed {
@@ -259,8 +261,8 @@ fn steps(c: &Claim, p: &HistoryParts, came_to: Option<ClaimId>, out: &mut Vec<Hi
     retracted(RetractionTarget::Claim(c.id), &Step::Undone, p, out);
 }
 
-/// Cada retratação de `target` e as que a retratam de novo, em cadeia: as de profundidade ímpar
-/// tiram o efeito (`undo`), as de profundidade par o devolvem (`Redone`).
+/// Each retraction of `target` and those that retract them again, in a chain: those of odd depth
+/// remove the effect (`undo`), those of even depth restore it (`Redone`).
 fn retracted(target: RetractionTarget, undo: &Step, p: &HistoryParts, out: &mut Vec<HistoryStep>) {
     for r in p.retractions.iter().filter(|r| r.target == target) {
         out.push(HistoryStep {
@@ -283,7 +285,7 @@ fn retracted(target: RetractionTarget, undo: &Step, p: &HistoryParts, out: &mut 
     }
 }
 
-/// A mudança de `old` para `new`: os projetos que saíram e os que entraram.
+/// The change from `old` to `new`: the projects that left and those that entered.
 fn moved(old: &Claim, new: &Claim, p: &HistoryParts) -> Step {
     let names = |a: &Claim, b: &Claim| -> String {
         a.entities
@@ -299,7 +301,7 @@ fn moved(old: &Claim, new: &Claim, p: &HistoryParts) -> Step {
             .join(", ")
     };
     let mut to = names(new, old);
-    // Para um projeto em que o item já estava: o destino é o que ficou.
+    // For a project the item was already in: the destination is what remained.
     if to.is_empty() {
         to = names(
             new,
@@ -315,9 +317,9 @@ fn moved(old: &Claim, new: &Claim, p: &HistoryParts) -> Step {
     }
 }
 
-/// As perguntas da nota que o item esperou: a que o deixou pendente, ou a respondida antes de ele
-/// ser guardado (só a resposta grava itens novos numa nota já organizada). A resposta vem no
-/// instante gravado com ela, mesmo antes de ser organizada.
+/// The questions of the note that the item waited on: the one that left it pending, or the one
+/// answered before it was saved (only the answer writes new items on an already structured note).
+/// The answer comes at the instant recorded with it, even before being structured.
 fn questions(c: &Claim, p: &HistoryParts, out: &mut Vec<HistoryStep>) {
     let ms = |t: DateTime<Utc>| t.timestamp_millis();
     for a in &p.questions {
@@ -485,7 +487,8 @@ mod tests {
                 "{kind:?} {standing:?}"
             );
         }
-        // Retratado porque esperava uma pergunta já resolvida: refazer não o traz de volta.
+        // Retracted because it was waiting on an already resolved question: redo does not bring it
+        // back.
         let mut left = line(ClaimKind::Decision, Standing::Retracted);
         left.claim.pending_on = Some(q);
         assert_eq!(actions(&left), []);
@@ -636,7 +639,7 @@ mod tests {
                 who_sonnet()
             )
         );
-        // Uma nota da pessoa que conclui a tarefa: concluída por aquela nota, não à mão.
+        // A note by the person that concludes the task: concluded by that note, not by hand.
         let by_note = claim(
             &later,
             ClaimKind::Fact,
@@ -654,7 +657,8 @@ mod tests {
                 Who::Person
             )
         );
-        // À mão: a relação do item com ele mesmo, no instante dela, pela pessoa (o item é do modelo).
+        // By hand: the item's relation with itself, at its instant, by the person (the item is the
+        // model's).
         let by_hand = Relation {
             id: RelationId::new(t("2026-12-17T13:00:00Z")),
             kind: RelationKind::Concludes,
@@ -674,8 +678,8 @@ mod tests {
                 Who::Person
             )
         );
-        assert_eq!(got.len(), 3, "um passo só pela relação consigo");
-        // Reaberta: a retratação da relação.
+        assert_eq!(got.len(), 3, "a single step for the self-relation");
+        // Reopened: the relation's retraction.
         p.retractions = vec![retraction(
             RetractionTarget::Relation(by_hand.id),
             "2026-12-17T14:00:00Z",
@@ -717,19 +721,19 @@ mod tests {
         let has = |v: &[HistoryStep], f: fn(&Step) -> bool| v.iter().any(|s| f(&s.what));
         let replaced_by = |s: &Step| matches!(s, Step::ReplacedBy(_));
         let replaced = |s: &Step| matches!(s, Step::Replaced(_));
-        // Pendente atrás da pergunta.
+        // Pending behind the question.
         assert!(!has(&history(&old, &p), replaced_by));
         let mut own = parts(&m);
         own.claims = p.claims.clone();
         own.relations = p.relations.clone();
         assert!(!has(&history(&pending, &own), replaced));
-        // Descartada: o pendente saiu sem ter valido.
+        // Discarded: the pending one left without ever having been current.
         p.retractions = vec![retraction(
             RetractionTarget::Claim(pending.id),
             "2026-12-19T14:00:00Z",
         )];
         assert!(!has(&history(&old, &p), replaced_by));
-        // Respondida e completada: o item novo vale, e a troca aparece.
+        // Answered and completed: the new item is current, and the swap appears.
         let fresh = claim(
             &m,
             ClaimKind::Decision,
@@ -823,10 +827,10 @@ mod tests {
             from: from.into(),
             to: to.into(),
         };
-        // Em dois projetos, movido de um para o outro.
+        // In two projects, moved from one to the other.
         old.entities = vec![notas.id, api.id];
         assert_eq!(moved_to(&old, vec![api.id]), moved("notas", "api"));
-        // Para as notas sem projeto e de volta.
+        // To the notes without a project and back.
         old.entities = vec![notas.id];
         assert_eq!(
             moved_to(&old, vec![inbox.id]),
@@ -892,13 +896,13 @@ mod tests {
                 (t("2026-11-25T09:00:00Z"), Step::Written, Who::Person),
             ]
         );
-        // Visto pelo original: a mesma mudança, não uma substituição.
+        // Seen from the original: the same change, not a substitution.
         assert_eq!(steps(&history(&old, &p))[0], moved);
     }
 
-    /// Desfazer a nota de um item movido grava, num ato só, uma retratação para o original, uma
-    /// para a cópia e uma para a mudança; refazer, outras tantas. O histórico conta cada ato uma
-    /// vez, visto pela cópia ou pelo original.
+    /// Undoing the note of a moved item writes, in a single act, one retraction for the original,
+    /// one for the copy and one for the change; redoing, as many. The history counts each act once,
+    /// seen from the copy or from the original.
     #[test]
     fn undoing_and_redoing_the_note_of_a_moved_item_is_one_step_each() {
         let m = message("2026-11-25T09:00:00Z", "prazo do jurídico: 10/01");
@@ -926,7 +930,7 @@ mod tests {
         .into_iter()
         .map(|target| retraction(target, undo))
         .collect();
-        // Cada retratação com o seu id, no mesmo instante, como `undo_plan` grava.
+        // Each retraction with its own id, at the same instant, as `undo_plan` writes.
         let undone: Vec<Retraction> = undone
             .into_iter()
             .enumerate()
@@ -954,12 +958,20 @@ mod tests {
                 .filter(|w| matches!(w, Step::Undone | Step::Redone | Step::Reopened))
                 .collect()
         };
-        assert_eq!(acts(&copy), [Step::Redone, Step::Undone], "pela cópia");
-        assert_eq!(acts(&old), [Step::Redone, Step::Undone], "pelo original");
+        assert_eq!(
+            acts(&copy),
+            [Step::Redone, Step::Undone],
+            "through the copy"
+        );
+        assert_eq!(
+            acts(&old),
+            [Step::Redone, Step::Undone],
+            "through the original"
+        );
         assert_eq!(
             history(&copy, &p).len(),
             5,
-            "escrita, guardada, movida, desfeita, refeita"
+            "written, saved, moved, undone, redone"
         );
     }
 

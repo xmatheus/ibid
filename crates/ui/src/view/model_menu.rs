@@ -1,6 +1,6 @@
-//! O menu de modelos (board `chat/09`, segunda metade): no pé do campo de escrever, o botão
-//! com o nome do modelo; aberto, os modelos do programa com «atual» no que vale, e
-//! «Abrir ajustes». O mesmo menu abre da linha «Modelo» dos ajustes.
+//! The model menu (board `chat/09`, second half): at the foot of the compose field, the button
+//! with the model name; open, the program's models with «atual» on the one in effect, and
+//! «Abrir ajustes». The same menu opens from the «Modelo» line in settings.
 
 use ibid_providers::{kind_named, models};
 use rune::{Align, El, Side, Tx, col, el, icon, row, text};
@@ -17,8 +17,8 @@ use crate::theme::{Theme, radius, shadow, size, space, type_};
 const FIELD_BUTTON: &str = "model-button";
 const SETTINGS_BUTTON: &str = "settings-model-button";
 
-/// O programa guardado, se o ibid sabe usá-lo e ele não falta: sem ele, o botão diz «Escolher
-/// modelo» e o menu só aponta os ajustes.
+/// The stored program, if ibid knows how to use it and it is not missing: without it, the button
+/// says «Escolher modelo» and the menu only points to settings.
 fn program(s: &State) -> Option<&str> {
     let p = s.settings.data.as_ref()?.provider.as_deref()?;
     let missing = matches!(
@@ -28,8 +28,8 @@ fn program(s: &State) -> Option<&str> {
     (!missing && kind_named(p).is_some()).then_some(p)
 }
 
-/// O botão do pé do campo (`.btn.sm.plain`), com o nome do modelo e a seta; apertado enquanto o
-/// menu está aberto. Antes de os ajustes chegarem, nada.
+/// The button at the foot of the field (`.btn.sm.plain`), with the model name and the arrow;
+/// pressed while the menu is open. Before settings arrive, nothing.
 pub(crate) fn button(s: &State, t: &Theme, tr: &T) -> Option<El> {
     let data = s.settings.data.as_ref()?;
     let label = match program(s) {
@@ -50,7 +50,7 @@ fn close(s: &mut State) {
     close_menu(s);
 }
 
-/// Uma linha do menu (`.popup .opt`): 32 de altura, o foco e o fundo ao passar.
+/// A menu row (`.popup .opt`): 32 high, the focus and the hover background.
 fn opt(t: &Theme, key: &str) -> El {
     row()
         .key(key)
@@ -67,8 +67,8 @@ fn opt(t: &Theme, key: &str) -> El {
         .press_fill(t.tint_pressed)
 }
 
-/// O menu aberto: acima do botão do campo, alinhado à direita, ou abaixo do botão dos
-/// ajustes. Setas andam, Enter escolhe, Esc fecha e devolve o foco ao botão.
+/// The open menu: above the field's button, right-aligned, or below the settings'
+/// button. Arrows move, Enter chooses, Esc closes and returns focus to the button.
 pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
     let anchor = match from {
         MenuFrom::Field => FIELD_BUTTON,
@@ -106,7 +106,7 @@ pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
             let mut names = kind_named(p)
                 .and_then(|k| models(k).ok())
                 .unwrap_or_default();
-            // A ordem dos boards: do maior para o menor.
+            // The boards' order: from largest to smallest.
             names.sort_by_key(|m| ["opus", "sonnet", "haiku"].iter().position(|o| o == m));
             for m in names {
                 let here = m == now;
@@ -129,7 +129,7 @@ pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
                 }
                 list = list.child(o.on_press(move |s: &mut State| choose_model(s, &m)));
             }
-            // Uma nota sendo organizada: a troca vale para a próxima.
+            // A note being organized: the change applies to the next one.
             if !s.chat.stream.started.is_empty() {
                 note = Some(small("model-menu-note", tr.switch_note(&now)));
             }
@@ -160,7 +160,7 @@ pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
     let mut body = col()
         .child(list)
         .children(note.map(|n| n.px(space::S8).py(space::S4)));
-    // Nos ajustes, a linha que leva a eles não serve.
+    // In settings, the row that leads to them is no use.
     if from == MenuFrom::Field {
         body = body
             .child(

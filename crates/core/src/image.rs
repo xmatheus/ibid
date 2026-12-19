@@ -1,25 +1,25 @@
-//! Que imagem é um arquivo, pelos primeiros bytes: a regra que a linha de comando e a janela
-//! seguem para anexar.
+//! Which image a file is, from its first bytes: the rule that the command line and the window
+//! follow to attach.
 
-/// O tamanho máximo de uma imagem anexada: 20 MB.
+/// The maximum size of an attached image: 20 MB.
 pub const MAX_IMAGE: usize = 20 * 1024 * 1024;
 
-/// Por que um arquivo não pode ser anexado. O texto para a pessoa fica em quem mostra.
+/// Why a file cannot be attached. The text for the person lives with whoever shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageError {
-    /// Não é imagem.
+    /// Not an image.
     NotAnImage,
-    /// Uma imagem de um tipo que ainda não se anexa (heic, avif, bmp, tiff, svg).
+    /// An image of a type that cannot be attached yet (heic, avif, bmp, tiff, svg).
     Unsupported,
-    /// Maior que `MAX_IMAGE`.
+    /// Larger than `MAX_IMAGE`.
     TooBig,
     Empty,
 }
 
-/// O tipo da imagem (`image/png`, `image/jpeg`, `image/gif`, `image/webp`) pelos bytes. Os
-/// bytes decidem: um `.png` que é um PDF não é imagem, e um `.png` que é um jpeg é jpeg. O nome
-/// só serve quando os bytes não são de nenhum dos quatro: `foto.heic` é uma imagem que ainda não
-/// se anexa (`Unsupported`), não "não é imagem".
+/// The image type (`image/png`, `image/jpeg`, `image/gif`, `image/webp`) from the bytes. The
+/// bytes decide: a `.png` that is a PDF is not an image, and a `.png` that is a jpeg is jpeg. The
+/// name only matters when the bytes match none of the four: `foto.heic` is an image that cannot
+/// be attached yet (`Unsupported`), not "not an image".
 pub fn image_mime(name: Option<&str>, bytes: &[u8]) -> Result<&'static str, ImageError> {
     if bytes.is_empty() {
         return Err(ImageError::Empty);
@@ -43,7 +43,7 @@ pub fn image_mime(name: Option<&str>, bytes: &[u8]) -> Result<&'static str, Imag
     }
 }
 
-/// Os bytes de uma imagem heic, avif, bmp, tiff ou svg.
+/// The bytes of a heic, avif, bmp, tiff or svg image.
 fn other_image(b: &[u8]) -> bool {
     let iso = b.len() >= 12
         && &b[4..8] == b"ftyp"
@@ -57,7 +57,7 @@ fn other_image(b: &[u8]) -> bool {
     iso || b.starts_with(b"BM") || b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") || svg
 }
 
-/// Um nome de imagem heic, avif, bmp, tiff ou svg.
+/// A heic, avif, bmp, tiff or svg image name.
 fn other_image_name(name: &str) -> bool {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase());
     matches!(
@@ -81,7 +81,7 @@ mod tests {
         ];
         for (bytes, mime) in cases {
             assert_eq!(image_mime(Some("foto da ação"), bytes), Ok(mime), "{mime}");
-            assert_eq!(image_mime(None, bytes), Ok(mime), "sem nome: {mime}");
+            assert_eq!(image_mime(None, bytes), Ok(mime), "no name: {mime}");
         }
     }
 
@@ -96,7 +96,7 @@ mod tests {
             image_mime(Some("print do erro às 14h.png"), &[0xFF, 0xD8, 0xFF, 0xDB]),
             Ok("image/jpeg")
         );
-        // Um RIFF que não é WEBP (um .wav) e um WEBP cortado.
+        // A RIFF that is not WEBP (a .wav) and a truncated WEBP.
         assert_eq!(
             image_mime(None, b"RIFF\x24\0\0\0WAVEfmt "),
             Err(ImageError::NotAnImage)
@@ -126,7 +126,7 @@ mod tests {
             image_mime(Some("relatório-trimestral.pdf"), b"%PDF-1.7"),
             Err(ImageError::NotAnImage)
         );
-        // Bytes de png valem mais que o nome.
+        // PNG bytes outweigh the name.
         assert_eq!(
             image_mime(Some("a.bmp"), b"\x89PNG\r\n\x1a\n\0"),
             Ok("image/png")
@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(image_mime(Some("vazia.png"), b""), Err(ImageError::Empty));
         let mut big = b"\x89PNG\r\n\x1a\n".to_vec();
         big.resize(MAX_IMAGE, 0);
-        assert_eq!(image_mime(None, &big), Ok("image/png"), "20 MB cabe");
+        assert_eq!(image_mime(None, &big), Ok("image/png"), "20 MB fits");
         big.push(0);
         assert_eq!(image_mime(None, &big), Err(ImageError::TooBig), "20 MB + 1");
     }

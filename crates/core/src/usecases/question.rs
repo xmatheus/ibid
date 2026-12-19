@@ -1,4 +1,4 @@
-//! Responder ou descartar a pergunta que o modelo fez.
+//! Answer or discard the question the model asked.
 
 use crate::ids::{MessageId, QuestionId, RetractionId};
 use crate::model::{Author, MessageState, Retraction, RetractionTarget};
@@ -6,7 +6,9 @@ use crate::ports::{Clock, Store, StoreError};
 use crate::state::{Standing, standing};
 use chrono::{DateTime, Utc};
 
-/// Resolve a pergunta e devolve a mensagem para Waiting, numa escrita só; a próxima organização recebe (pergunta, resposta) no prompt e só completa os itens pendentes. Devolve a mensagem da pergunta.
+/// Resolves the question and returns the message to Waiting, in a single write; the next
+/// organization receives (question, answer) in the prompt and only completes the pending items.
+/// Returns the question's message.
 pub async fn answer<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -20,7 +22,8 @@ pub async fn answer<S: Store, C: Clock>(
     Ok(message)
 }
 
-/// Descarta a pergunta: os itens pendentes dela são retratados e a mensagem vira Structured, numa escrita só. Devolve a mensagem da pergunta.
+/// Discards the question: its pending items are retracted and the message becomes Structured, in a
+/// single write. Returns the question's message.
 pub async fn dismiss<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -35,7 +38,7 @@ pub async fn dismiss<S: Store, C: Clock>(
     Ok(question.message)
 }
 
-/// Uma retratação para cada item da mensagem ainda pendente da pergunta `q`.
+/// One retraction for each item of the message still pending on question `q`.
 pub(super) async fn pending_retractions<S: Store>(
     store: &S,
     q: QuestionId,

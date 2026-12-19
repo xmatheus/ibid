@@ -1,10 +1,10 @@
-//! O trabalhador: a nota é guardada na hora e organizada em segundo plano, fora da thread da
-//! janela. Duas threads: uma faz, na ordem em que chegam, os trabalhos curtos (guardar, criar,
-//! ler); a outra procura o modelo e organiza, uma mensagem por vez, e é a única que o chama.
-//! Assim uma nota enviada enquanto o modelo pensa (ou enquanto ele é procurado) é guardada na
-//! hora, e as organizações saem em ordem. Uma terceira thread lê o GitHub (só lê), quando a
-//! janela pede: um `gh` lento não atrasa guardar nem organizar. Uma quarta busca o que a
-//! paleta (`Ctrl K`) pede, só a consulta mais nova: digitar não espera busca nenhuma.
+//! The worker: a note is saved on the spot and structured in the background, off the window thread.
+//! Two threads: one does the short jobs in the order they arrive (save, create, read); the other
+//! looks for the model and structures notes, one message at a time, and is the only one that calls
+//! it. So a note sent while the model is thinking (or while it is being looked for) is saved on the
+//! spot, and the structuring comes out in order. A third thread reads GitHub (read only), when the
+//! window asks: a slow `gh` delays neither saving nor structuring. A fourth fetches what the
+//! palette (`Ctrl K`) asks for, only the newest query: typing waits for no search.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(test)]
@@ -42,108 +42,111 @@ use host::reader;
 use organizer::organizer;
 use quick::Quick;
 
-/// O que a janela pede.
+/// What the window asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Job {
-    /// Guarda a nota com as imagens do campo.
+    /// Saves the note with the field's images.
     Send {
         text: String,
         images: Vec<Pending>,
     },
-    /// "Tentar de novo": volta a mensagem para a fila e organiza.
+    /// "Tentar de novo": puts the message back in the queue and structures it.
     Retry(MessageId),
     Answer(QuestionId, String),
     Dismiss(QuestionId),
     Undo(MessageId),
     Redo(MessageId),
     Purge(MessageId),
-    /// O que apagar a mensagem leva junto e o que volta a valer: o texto do diálogo.
+    /// What deleting the message takes with it and what comes back into force: the dialog's text.
     Preview(MessageId),
     CreateProject(String),
     CreatePerson(String),
-    /// As mensagens anteriores a esta.
+    /// The messages before this one.
     LoadOlder(MessageId),
-    /// As miniaturas das imagens guardadas com estes sha256.
+    /// The thumbnails of the images saved with these sha256.
     Thumbs(Vec<String>),
-    /// O que a lista de `#` e `@` oferece, com os projetos já marcados no campo.
+    /// What the `#` and `@` list offers, with the projects already marked in the field.
     LoadSource(Vec<String>),
-    /// Procura o modelo, se ainda não achou, e tenta de novo as que ficaram sem resposta dele
-    /// (indisponível ou demorou demais), no máximo `MAX_RETRIES` vezes cada uma por sessão. Roda
-    /// ao começar; a janela pede a cada 60 s. Feito pela thread de organizar.
+    /// Looks for the model, if it has not found it yet, and retries the ones left without an answer
+    /// from it (unavailable or took too long), at most `MAX_RETRIES` times each per session. Runs
+    /// at start; the window asks every 60 s. Done by the structuring thread.
     RetryStalled,
-    /// O chat inteiro: mensagens, barra lateral e lista de `#` e `@`. Procura o modelo de novo,
-    /// se ainda não achou.
+    /// The whole chat: messages, sidebar and the `#` and `@` list. Looks for the model again, if it
+    /// has not found it yet.
     Reload,
-    /// "Tentar agora" da faixa sem rede: as que ficaram sem resposta do modelo voltam todas para
-    /// a fila, mesmo as que já foram tentadas `MAX_RETRIES` vezes. `Done` quando a volta acaba.
+    /// "Tentar agora" on the no-network banner: the ones left without a model answer all go back to
+    /// the queue, even those already tried `MAX_RETRIES` times. `Done` when the round ends.
     RetryNow,
-    /// Lê issues e PRs dos repositórios ligados (só leitura), na thread de ler. Só a janela pede:
-    /// ao abrir, a cada 15 minutos e no "Tentar" da linha de estado.
+    /// Reads issues and PRs of the linked repositories (read only), on the read thread. Only the
+    /// window asks: on open, every 15 minutes and on the status line's "Tentar".
     ReadHost,
-    /// A página deste projeto (`Event::Project`).
+    /// This project's page (`Event::Project`).
     Project(EntityId),
-    /// A página de "Notas sem projeto"; sem página se o projeto reservado ainda não existe.
+    /// The page for "Notas sem projeto"; no page if the reserved project does not exist yet.
     Inbox,
-    /// O que os ajustes mostram (`Event::Settings`).
+    /// What settings show (`Event::Settings`).
     Settings,
-    /// Procura os programas de modelo instalados (`Event::Installed`), numa tarefa à parte: um
-    /// `--version` demorado não atrasa guardar uma nota.
+    /// Looks for the installed model programs (`Event::Installed`), in a separate task: a slow
+    /// `--version` does not delay saving a note.
     Detect,
-    /// Guarda o programa de modelo; quem organiza troca antes da próxima nota.
+    /// Saves the model program; the structuring thread swaps before the next note.
     SaveProvider(String),
-    /// Guarda o modelo; quem organiza troca antes da próxima nota.
+    /// Saves the model; the structuring thread swaps before the next note.
     SaveModel(String),
-    /// Guarda as orientações; `None` volta às do ibid.
+    /// Saves the guidance; `None` goes back to ibid's own.
     SaveGuidance(Option<String>),
-    /// «Cancelar»: corta a chamada ao modelo se é esta a nota sendo organizada. Feito pela
-    /// própria alça (`Worker::send`), sem esperar na fila.
+    /// «Cancelar»: cuts the model call if this is the note being structured. Done by the handle
+    /// itself (`Worker::send`), without waiting in the queue.
     Cancel(MessageId),
-    /// A primeira abertura: sem programa guardado, escolhe o Claude Code se estiver instalado
-    /// (`Event::FirstRun`); com um guardado, nada.
+    /// The first launch: with no program saved, picks Claude Code if it is installed
+    /// (`Event::FirstRun`); with one saved, nothing.
     FirstRun,
-    /// A busca da paleta (`Event::Found`), na thread de buscar: das que chegam durante uma
-    /// busca, só a mais nova roda.
+    /// The palette's search (`Event::Found`), on the search thread: of those that arrive during a
+    /// search, only the newest runs.
     Find(PaletteQuery),
-    /// Move o item `claim` de `from` para `to` (`Event::Moved`); com `MoveTo::New`, cria o
-    /// projeto antes. Um item que mudou desde que a lista abriu não é movido.
+    /// Moves the item `claim` from `from` to `to` (`Event::Moved`); with `MoveTo::New`, creates the
+    /// project first. An item that changed since the list opened is not moved.
     Move {
         claim: ClaimId,
         from: EntityId,
         to: MoveTo,
     },
-    /// «Desfazer» depois de mover: retrata a cópia movida, e o item volta a valer onde estava.
+    /// «Desfazer» after moving: retracts the moved copy, and the item is back in force where it
+    /// was.
     UndoItem(ClaimId),
-    /// Os repositórios que a conta lê, para «Novo projeto» ou para ligar a este projeto
-    /// (`Event::Repos`), na thread de ler. Só quando a pessoa pede.
+    /// The repositories the account reads, for «Novo projeto» or to link to this project
+    /// (`Event::Repos`), on the read thread. Only when the person asks.
     Repos(Option<EntityId>),
-    /// Um projeto por repositório, na ordem marcada, cada um lido (`Event::Imported`), na thread
-    /// de ler.
+    /// One project per repository, in the marked order, each one read (`Event::Imported`), on the
+    /// read thread.
     Import(Vec<RepoRef>),
-    /// Liga os repositórios `repos` ao projeto e o lê, e desliga dele os `unlink` (uma linha no
-    /// banco do ibid, nada no GitHub) (`Event::Linked`), na thread de ler.
+    /// Links the repositories `repos` to the project and reads it, and unlinks the `unlink` ones
+    /// from it (one row in ibid's database, nothing on GitHub) (`Event::Linked`), on the read
+    /// thread.
     Link {
         project: EntityId,
         repos: Vec<RepoRef>,
         unlink: Vec<RepoRef>,
     },
-    /// O painel do item (`Event::Item`).
+    /// The item's panel (`Event::Item`).
     Item(ClaimId),
-    /// Uma ação do painel do item, pelo caso de uso dela («Mover» vai pela lista de projetos).
+    /// An action of the item's panel, through its use case («Mover» goes through the project list).
     ItemAct(ClaimId, ItemAction),
 }
 
-/// Para onde «Mover» leva o item.
+/// Where «Mover» takes the item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoveTo {
     Project(EntityId),
-    /// "Notas sem projeto": o trabalhador acha o projeto reservado (a janela não sabe o id dele).
+    /// "Notas sem projeto": the worker finds the reserved project (the window does not know its
+    /// id).
     Inbox,
-    /// «Criar o projeto»: a pessoa cria o projeto com este nome, e o item vai para ele.
+    /// «Criar o projeto»: the person creates the project with this name, and the item goes to it.
     New(String),
 }
 
 impl Job {
-    /// Só lê o banco (ou só acorda quem organiza): ao fechar, não é feito.
+    /// Only reads the database (or only wakes whoever structures notes): on close, it is not done.
     fn reads(&self) -> bool {
         matches!(
             self,
@@ -166,7 +169,8 @@ impl Job {
         )
     }
 
-    /// Pedido pela janela sozinha, não pela pessoa: terminar bem não tira a linha de erro.
+    /// Requested by the window alone, not by the person: finishing well does not clear the error
+    /// line.
     fn background(&self) -> bool {
         matches!(
             self,
@@ -182,7 +186,7 @@ impl Job {
                 | Job::Detect
                 | Job::FirstRun
                 | Job::Item(_)
-                // Os ajustes guardados respondem com `Saved`.
+                // The saved settings answer with `Saved`.
                 | Job::SaveProvider(_)
                 | Job::SaveModel(_)
                 | Job::SaveGuidance(_)
@@ -190,7 +194,7 @@ impl Job {
     }
 }
 
-/// Qual ajuste foi guardado, ou não.
+/// Which setting was saved, or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
     Provider,
@@ -198,131 +202,136 @@ pub enum Setting {
     Guidance,
 }
 
-/// O número que a janela recebe ao pedir um trabalho; as respostas dizem a qual pedido respondem.
+/// The number the window receives when asking for a job; the answers say which request they answer.
 pub type Seq = u64;
 
-/// O trabalhador já parou (o app está fechando): o pedido não foi feito.
+/// The worker has already stopped (the app is closing): the request was not made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gone;
 
-/// O que o trabalhador conta à janela.
+/// What the worker tells the window.
 pub enum Event {
     Loaded(Box<Chat>),
-    /// Quem organiza: o programa (`claude`…) ou nenhum, e então as notas ficam "Na fila".
+    /// Whoever structures notes: the program (`claude`…) or none, and then the notes stay "Na
+    /// fila".
     Model(Option<String>),
-    /// A nota do pedido foi guardada; vem antes de qualquer chamada ao modelo.
+    /// The request's note was saved; it comes before any model call.
     Captured(Seq, Card),
-    /// O modelo começou a organizar esta mensagem.
+    /// The model started structuring this message.
     Started(MessageId),
-    /// A mensagem tem imagens e o modelo que a organizou não lê imagens: vem antes do `Finished`.
+    /// The message has images and the model that structured it does not read images: comes before
+    /// `Finished`.
     ImagesNotRead(MessageId),
-    /// A miniatura da imagem guardada com este sha256; `None` se não deu para desenhar.
+    /// The thumbnail of the image saved with this sha256; `None` if it could not be drawn.
     Thumb(String, Option<rune::Pixels>),
-    /// Terminou (organizada ou não), e quanto levou.
+    /// Finished (structured or not), and how long it took.
     Finished(Card, Duration),
-    /// A mensagem mudou por outro motivo (tentar de novo, resposta, desfazer).
+    /// The message changed for another reason (retry, answer, undo).
     Changed(Card),
     Removed(MessageId),
-    /// A prévia de apagar esta mensagem.
+    /// The preview of deleting this message.
     Preview(MessageId, PurgePreview),
     Older(Vec<Card>),
-    /// As abertas de "Notas sem projeto" e os projetos.
+    /// The open ones of "Notas sem projeto" and the projects.
     Sidebar(usize, Vec<SidebarRow>),
     Source(MentionSource),
-    /// O projeto ou a pessoa de "Criar" existe agora.
+    /// The project or person of "Criar" exists now.
     Created(Offer),
-    /// Um pedido da pessoa terminou bem (os de fundo, `Job::background`, não contam).
+    /// A request from the person finished well (background ones, `Job::background`, do not count).
     Done(Seq),
-    /// O pedido não deu; `None` quando não veio de um pedido (quem organiza parou).
+    /// The request failed; `None` when it did not come from a request (whoever structures notes
+    /// stopped).
     Failed(Option<Seq>, JobError),
-    /// Como está quem organiza; contado quando muda.
+    /// How whoever structures notes is doing; reported when it changes.
     Provider(ProviderHealth),
-    /// Como está a leitura do GitHub: `Reading` ao começar, e um dos outros ao terminar cada
-    /// pedido `ReadHost`.
+    /// How the GitHub read is doing: `Reading` at the start, and one of the others when each
+    /// `ReadHost` request finishes.
     Host(HostHealth),
-    /// Itens que fecharam nesta leitura e as mensagens com itens vigentes que os citam e que
-    /// talvez tenham vencido.
+    /// Items that closed in this read and the messages with items in force that cite them and that
+    /// may have gone stale.
     Stale(Vec<(HostItem, Vec<MessageId>)>),
-    /// A página do pedido; `None` se o projeto não existe (ou ainda não há "Notas sem projeto").
+    /// The request's page; `None` if the project does not exist (or there is no "Notas sem projeto"
+    /// yet).
     Project(Seq, Option<Box<ProjectPage>>),
-    /// O que os ajustes mostram, do pedido `Job::Settings`.
+    /// What settings show, from the `Job::Settings` request.
     Settings(Seq, Box<SettingsData>),
-    /// Os programas de modelo: sempre os três, na ordem de `installed_in`.
+    /// The model programs: always the three, in the order of `installed_in`.
     Installed(Vec<Installed>),
-    /// O ajuste do pedido foi guardado.
+    /// The request's setting was saved.
     Saved(Seq, Setting),
-    /// O que a primeira abertura decidiu.
+    /// What the first launch decided.
     FirstRun(FirstRun),
-    /// A primeira abertura não decidiu nada: um programa já estava guardado, ou o banco não
-    /// respondeu ou não guardou.
+    /// The first launch decided nothing: a program was already saved, or the database did not
+    /// answer or did not save.
     FirstRunSkipped,
-    /// O que a busca do pedido achou.
+    /// What the request's search found.
     Found(Seq, Box<Found>),
-    /// O item `was` foi movido; `now` é a cópia no projeto novo (o que «Desfazer» retrata).
+    /// The item `was` was moved; `now` is the copy in the new project (what «Desfazer» retracts).
     Moved {
         seq: Seq,
         was: ClaimId,
         now: ClaimId,
     },
-    /// A lista de repositórios do pedido; sem `gh`, também a resposta de `Import` e `Link`.
+    /// The request's repository list; without `gh`, also the answer to `Import` and `Link`.
     Repos(Seq, Result<Vec<RepoRow>, ReposError>),
-    /// Os projetos criados (id e nome, na ordem marcada) e os repositórios que não viraram
-    /// projeto, e por quê.
+    /// The projects created (id and name, in the marked order) and the repositories that did not
+    /// become a project, and why.
     Imported {
         seq: Seq,
         made: Vec<(EntityId, String)>,
         not_made: Vec<(RepoRef, ImportError)>,
     },
-    /// Os repositórios que não foram ligados, e por quê (vazio: todos).
+    /// The repositories that were not linked, and why (empty: all of them).
     Linked {
         seq: Seq,
         not_linked: Vec<(RepoRef, ImportError)>,
-        /// O que a leitura do projeto leu; `failed`: ligados, mas não lidos (a ligação fica).
+        /// What the project's read read; `failed`: linked but not read (the link stays).
         read: crate::health::ProjectRead,
     },
-    /// O painel do item do pedido; `None` se o item não existe mais (a nota foi apagada).
+    /// The request's item panel; `None` if the item no longer exists (the note was deleted).
     Item(Seq, Option<Box<ItemPage>>),
 }
 
-/// Por que a lista de repositórios não veio.
+/// Why the repository list did not come.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReposError {
-    /// Sem o programa `gh`.
+    /// Without the `gh` program.
     NoGh,
     Host(HostError),
     Store,
 }
 
-/// Por que um trabalho não deu. O texto para a pessoa fica em `i18n`.
+/// Why a job failed. The text for the person lives in `i18n`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobError {
-    /// A nota não foi guardada (também se o trabalho quebrou antes): o texto volta ao campo.
+    /// The note was not saved (also if the job broke earlier): the text goes back to the field.
     Note,
-    /// Guardada, mas a leitura dela falhou.
+    /// Saved, but reading it back failed.
     NotShown,
     Project(NameError),
     Person(NameError),
-    /// As mensagens anteriores não vieram.
+    /// The earlier messages did not come.
     Older,
     Undo(UndoError),
     Store(StoreError),
-    /// Um erro do próprio ibid no meio do trabalho; o trabalhador segue.
+    /// An error in ibid itself in the middle of the job; the worker carries on.
     Panicked,
-    /// O ajuste não foi guardado: o banco não respondeu, ou o programa (ou o modelo) não serve.
+    /// The setting was not saved: the database did not answer, or the program (or the model) is no
+    /// good.
     Setting(Setting),
-    /// O item não foi movido.
+    /// The item was not moved.
     Move(MoveError),
-    /// «Desfazer» de um item (ou outra ação do painel do item) não foi feita.
+    /// «Desfazer» of an item (or another action of the item's panel) was not done.
     Item(ItemError),
 }
 
-/// Quantas mensagens recentes `RetryStalled` olha.
-// shortcut: a Store não sabe listar por estado; olha só as últimas 200. Com uma consulta por
-// estado na porta, olharia todas.
+/// How many recent messages `RetryStalled` looks at.
+// shortcut: the Store cannot list by state; it looks only at the last 200. With a per-state query
+// on the port, it would look at all of them.
 const RETRY_SCAN: usize = 200;
 
-/// O que os trabalhos usam: `SqliteStore` e o modelo configurado no app, `MemStore` e um modelo
-/// de mentira nos testes.
+/// What the jobs use: `SqliteStore` and the model configured in the app, `MemStore` and a fake
+/// model in tests.
 pub trait Backend: Send + Sync + 'static {
     type Store: Store + Repos;
     type Model: Structurer;
@@ -330,74 +339,75 @@ pub trait Backend: Send + Sync + 'static {
     type Host: CodeHost;
     fn store(&self) -> &Self::Store;
     fn clock(&self) -> &Self::Clock;
-    /// Procura o modelo configurado (pode rodar `--version`); só a thread de organizar chama.
-    /// `None`: as notas ficam guardadas, "Na fila", e a próxima procura lê tudo de novo.
-    /// `cancel` corta a chamada em curso do modelo achado.
+    /// Looks for the configured model (it may run `--version`); only the structuring thread calls
+    /// it. `None`: the notes stay saved, "Na fila", and the next search reads everything again.
+    /// `cancel` cuts the ongoing call of the model found.
     fn find_model(&self, cancel: &Cancel) -> Option<Self::Model>;
-    /// O provedor nas configurações (`claude`): sem modelo achado, diz se falta configurar ou
-    /// instalar, e qual.
+    /// The provider in the settings (`claude`): with no model found, says whether it still needs
+    /// configuring or installing, and which.
     fn configured_provider(&self) -> Option<String>;
-    /// O `gh` (só a thread de ler chama); `None` sem ele. `cancel` corta a leitura em curso.
+    /// The `gh` (only the read thread calls it); `None` without it. `cancel` cuts the ongoing read.
     fn find_host(&self, cancel: &Cancel) -> Option<Self::Host>;
-    /// Os programas de modelo: os três, achados ou não (pode rodar `--version`, até 10 s cada);
-    /// nunca na thread de guardar nem na da janela.
+    /// The model programs: all three, found or not (it may run `--version`, up to 10 s each); never
+    /// on the saving thread nor on the window's.
     fn installed(&self) -> Vec<Installed>;
-    /// O tamanho do arquivo de notas; `None` se não deu para ler.
+    /// The size of the notes file; `None` if it could not be read.
     fn db_bytes(&self) -> Option<u64>;
 }
 
 type Report = Arc<dyn Fn(Event) + Send + Sync>;
 
-/// A organização em curso: a nota que está com o modelo e a bandeira que corta a chamada.
+/// The structuring in progress: the note that is with the model and the flag that cuts the call.
 #[derive(Default)]
 struct Running {
     current: Mutex<Option<MessageId>>,
     model: Cancel,
 }
 
-/// Quanto o fechar espera, depois de cortar, o modelo e o `gh` saírem (o grupo de processos é
-/// morto em até 10 ms). O fechar inteiro tem `QUIT_WAIT` como teto.
+/// How long closing waits, after cutting, for the model and `gh` to exit (the process group is
+/// killed within 10 ms). The whole close has `QUIT_WAIT` as its ceiling.
 const STOP_WAIT: Duration = Duration::from_secs(2);
 
-/// Um trabalho curto inteiro, ou a escolha da próxima a organizar: a janela sempre ouve
-/// `Captured` ou `Changed` de uma mensagem antes do `Started` dela.
+/// A whole short job, or the choice of the next one to structure: the window always hears
+/// `Captured` or `Changed` of a message before its `Started`.
 type Turn = Arc<Mutex<()>>;
 
 fn take(turn: &Mutex<()>) -> std::sync::MutexGuard<'_, ()> {
     turn.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// O que acorda a thread de organizar.
+/// What wakes the structuring thread.
 enum Poke {
-    /// Há o que organizar (ou o modelo a procurar de novo).
+    /// There is something to structure (or the model to look for again).
     Organize,
-    /// Também tentar de novo as que ficaram sem resposta do modelo.
+    /// Also retry the ones left without a model answer.
     Stalled,
-    /// A pessoa pediu ("Tentar agora"): tenta todas de novo e conta `Done` deste pedido.
+    /// The person asked ("Tentar agora"): retries all of them and reports `Done` for this request.
     Now(Seq),
 }
 
 pub struct Worker {
     jobs: Sender<(Seq, Job)>,
-    /// A thread de ler o GitHub.
+    /// The thread that reads GitHub.
     reads: Sender<(Seq, Job)>,
-    /// A thread de buscar.
+    /// The search thread.
     finds: Sender<(Seq, Job)>,
     next: AtomicU64,
-    /// A thread de guardar: ao fechar, espera ela gravar as notas já pedidas.
+    /// The saving thread: on close, waits for it to write the notes already requested.
     quick: Option<JoinHandle<()>>,
-    /// Fechando: a thread de guardar só grava as notas, sem os outros trabalhos.
+    /// Closing: the saving thread only writes the notes, without the other jobs.
     closing: Arc<AtomicBool>,
     running: Arc<Running>,
-    /// Corta a leitura do GitHub em curso; só ao fechar.
+    /// Cuts the ongoing GitHub read; only on close.
     host_cancel: Cancel,
-    /// A thread de ler: ao fechar, espera ela sair (o `gh` morto junto).
+    /// The read thread: on close, waits for it to exit (with the `gh` killed along with it).
     reader: Option<JoinHandle<()>>,
 }
 
 impl Worker {
-    /// Começa as duas threads. Ao começar, quem organiza procura o modelo, tenta de novo as que
-    /// ficaram sem resposta dele e organiza o que ficou na fila de uma execução anterior.
+    /// Starts the two threads. At start, whoever structures notes looks for the model, retries the
+    /// ones left without an answer from it and structures what was left in the queue by a previous
+    /// run.
     pub fn spawn<D: Backend>(
         deps: D,
         report: impl Fn(Event) + Send + Sync + 'static,
@@ -412,7 +422,7 @@ impl Worker {
         let closing = Arc::new(AtomicBool::new(false));
         let running = Arc::new(Running::default());
         let host_cancel = Cancel::default();
-        // Um ajuste de modelo mudou: quem organiza esquece o modelo antes da próxima nota.
+        // A model setting changed: the structuring thread forgets the model before the next note.
         let forget = Arc::new(AtomicBool::new(false));
         let _ = wake.send(Poke::Stalled);
         let reader = {
@@ -443,7 +453,7 @@ impl Worker {
                 })?;
         }
         let shut = closing.clone();
-        // Se esta não começar, `wake` cai junto e a de organizar termina.
+        // If this one does not start, `wake` drops with it and the structuring thread ends.
         let quick = std::thread::Builder::new()
             .name("ibid-guardar".into())
             .spawn(move || {
@@ -472,7 +482,7 @@ impl Worker {
         })
     }
 
-    /// Pede o trabalho; devolve o número que as respostas a ele trazem.
+    /// Asks for the job; returns the number that the answers to it carry.
     pub fn send(&self, job: Job) -> Result<Seq, Gone> {
         let seq = self.next.fetch_add(1, Ordering::Relaxed);
         let to = match job {
@@ -487,8 +497,8 @@ impl Worker {
         to.send((seq, job)).map(|_| seq).map_err(|_| Gone)
     }
 
-    /// «Cancelar»: corta a chamada ao modelo só se `id` é a nota que ele está organizando
-    /// agora; uma nota na fila, ou já organizada, não muda.
+    /// «Cancelar»: cuts the model call only if `id` is the note it is structuring right now; a note
+    /// in the queue, or already structured, does not change.
     pub fn cancel(&self, id: MessageId) {
         let current = self
             .running
@@ -500,9 +510,9 @@ impl Worker {
         }
     }
 
-    /// Ao fechar o app: corta o modelo e a leitura do GitHub (os grupos de processos morrem),
-    /// não aceita mais pedidos, grava as notas já pedidas e espera a thread de guardar terminar.
-    /// A nota cortada fica na fila e é organizada na próxima vez que o app abrir.
+    /// On app close: cuts the model and the GitHub read (the process groups die), accepts no more
+    /// requests, writes the notes already requested and waits for the saving thread to finish. The
+    /// cut note stays in the queue and is structured the next time the app opens.
     pub fn close(self) {
         let Worker {
             jobs,
@@ -515,8 +525,8 @@ impl Worker {
             reader,
             ..
         } = self;
-        // Com a vez de quem organiza: ou a chamada já começou e é cortada, ou ela vê o fechar
-        // e não começa.
+        // On the structuring thread's turn: either the call has already started and is cut, or it
+        // sees the close and does not start.
         {
             let _current = running.current.lock().unwrap_or_else(|e| e.into_inner());
             closing.store(true, Ordering::SeqCst);
@@ -529,7 +539,7 @@ impl Worker {
         if let Some(quick) = quick {
             let _ = quick.join();
         }
-        // Nenhum programa fica para trás: espera a chamada cortada sair e a thread de ler acabar.
+        // No program is left behind: waits for the cut call to exit and the read thread to finish.
         let until = Instant::now() + STOP_WAIT;
         let busy = || {
             running
@@ -547,7 +557,7 @@ impl Worker {
 
 #[cfg(test)]
 impl Worker {
-    /// Sem threads: os pedidos ficam no canal devolvido, para o teste ler.
+    /// No threads: the requests stay in the returned channel, for the test to read.
     pub fn idle() -> (Worker, Receiver<(Seq, Job)>) {
         let (jobs, inbox) = channel();
         let w = Worker {

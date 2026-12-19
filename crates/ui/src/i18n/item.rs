@@ -1,4 +1,4 @@
-//! O texto do painel do item (board `item/01`).
+//! The text of the item panel (board `item/01`).
 
 use chrono::{NaiveDate, NaiveDateTime};
 use ibid_core::host::{HostItem, HostItemKind};
@@ -44,7 +44,7 @@ strings! {
 use super::gender as g;
 
 impl T {
-    /// O nome do painel para o leitor de tela: «Painel do item: Tarefa».
+    /// The panel's name for the screen reader: «Painel do item: Tarefa».
     pub fn panel_label(&self, kind: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Painel do item: {kind}"),
@@ -52,7 +52,7 @@ impl T {
         }
     }
 
-    /// «era até 16/12» / «was due Dec 16»: o prazo de um item que não vale mais.
+    /// «era até 16/12» / «was due Dec 16»: the due date of an item that no longer counts.
     pub fn was_due(&self, d: NaiveDate, today: NaiveDate) -> String {
         let date = self.date(d, today);
         match self.0 {
@@ -61,7 +61,7 @@ impl T {
         }
     }
 
-    /// « · 8 passos» / « · 8 steps», depois de «Histórico».
+    /// « · 8 passos» / « · 8 steps», after «Histórico».
     pub fn steps_n(&self, n: usize) -> String {
         match self.0 {
             Lang::Pt => format!("{}{n} passos", self.meta_sep()),
@@ -69,7 +69,7 @@ impl T {
         }
     }
 
-    /// «a anterior volta a valer» / «o anterior…» (fato), ao lado de «Desfazer a troca».
+    /// «a anterior volta a valer» / «o anterior…» (fact), next to «Desfazer a troca».
     pub fn earlier_back(&self, k: ClaimKind) -> String {
         match self.0 {
             Lang::Pt => format!("{} anterior volta a valer", g(k)),
@@ -77,8 +77,8 @@ impl T {
         }
     }
 
-    /// «foi mesclado» / «foi fechada»: o estado de uma issue ou PR fechado, depois de
-    /// «PR 43: título», sem repetir o número.
+    /// «foi mesclado» / «foi fechada»: the state of a closed or merged issue or PR, after «PR 43:
+    /// título», without repeating the number.
     pub fn closed_state(&self, item: &HostItem) -> &'static str {
         use ibid_core::host::HostState;
         match (self.0, item.kind, item.state) {
@@ -90,7 +90,7 @@ impl T {
         }
     }
 
-    /// «PR 43: título» / «Issue 14: título»: uma issue ou PR que o item cita.
+    /// «PR 43: título» / «Issue 14: título»: an issue or PR the item cites.
     pub fn cite(&self, item: &HostItem) -> String {
         let kind = match item.kind {
             HostItemKind::PullRequest => "PR",
@@ -113,7 +113,8 @@ impl T {
         }
     }
 
-    /// «O PR 43, citado aqui, foi mesclado ontem às 19h02.» (`at`: quando fechou, no fuso).
+    /// «O PR 43, citado aqui, foi mesclado ontem às 19h02.» (`at`: when it closed, in the time
+    /// zone).
     pub fn cited_closed(&self, item: &HostItem, at: NaiveDateTime, today: NaiveDate) -> String {
         let n = item.at.number;
         let when = self.day_at(at, today);
@@ -140,7 +141,7 @@ impl T {
         }
     }
 
-    /// «Não vale mais. No lugar dela:» (dele, num fato).
+    /// «Não vale mais. No lugar dela:» (dele, in a fact).
     pub fn not_in_effect_instead(&self, k: ClaimKind) -> String {
         match self.0 {
             Lang::Pt => format!("Não vale mais. No lugar del{}:", g(k)),
@@ -156,7 +157,7 @@ impl T {
         }
     }
 
-    /// Quando a nota foi escrita: «Hoje, 13h58», «Ontem, 09h12», «Qui 11/12, 10h05».
+    /// When the note was written: «Hoje, 13h58», «Ontem, 09h12», «Qui 11/12, 10h05».
     pub fn sent_on(&self, at: NaiveDateTime, today: NaiveDate) -> String {
         let d = at.date();
         let day = if d == today {
@@ -193,7 +194,7 @@ impl T {
         }
     }
 
-    /// «Substituída por "…"» (substituído, num fato).
+    /// «Substituída por "…"» (substituído, in a fact).
     pub fn step_replaced_by(&self, k: ClaimKind, text: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Substituíd{} por \"{text}\"", g(k)),
@@ -201,14 +202,14 @@ impl T {
         }
     }
 
-    /// «Concluída pela nota "…"» (as palavras da nota), ou à mão «Concluída».
+    /// «Concluída pela nota "…"» (the note's words), or by hand «Concluída».
     pub fn step_completed(&self, by_note: Option<&str>) -> String {
         match by_note {
             Some(text) => match self.0 {
                 Lang::Pt => format!("Concluída pela nota \"{text}\""),
                 Lang::En => format!("Completed by the note \"{text}\""),
             },
-            // Quem concluiu («você») vem embaixo, como em todo passo.
+            // Who completed it («você») comes below, as in every step.
             None => match self.0 {
                 Lang::Pt => "Concluída".into(),
                 Lang::En => "Completed".into(),
@@ -216,8 +217,8 @@ impl T {
         }
     }
 
-    /// O que voltou depois de desfeito o que tirava o item de vigor: a conclusão, a troca ou a
-    /// mudança de projeto.
+    /// What came back after what took the item out of effect was undone: the completion, the
+    /// replacement or the project change.
     pub fn step_reopened(&self, what: Reopened) -> &'static str {
         match (self.0, what) {
             (Lang::Pt, Reopened::Completion) => "Conclusão desfeita",
@@ -245,8 +246,8 @@ impl T {
         }
     }
 
-    /// «Saiu de api; fica em notas»: uma mudança de projeto diz de onde saiu e onde o item
-    /// ficou (todos os projetos dele depois da mudança).
+    /// «Saiu de api; fica em notas»: a project change says where the item left and where it stayed
+    /// (all its projects after the change).
     pub fn step_moved(&self, from: &str, stays: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Saiu de {from}; fica em {stays}"),
@@ -255,7 +256,7 @@ impl T {
     }
 }
 
-/// O que um passo «desfeito» de uma relação tirou: a conclusão, a troca ou a mudança.
+/// What an «undone» step of a relation took away: the completion, the replacement or the change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reopened {
     Completion,

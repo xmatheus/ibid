@@ -1,6 +1,6 @@
-//! Adaptadores da porta `Structurer` que chamam o CLI de modelo já instalado.
+//! Adapters of the `Structurer` port that call the already-installed model CLI.
 //!
-//! Só o Claude Code está habilitado (ver `ProviderKind::unsupported_reason`).
+//! Only Claude Code is enabled (see `ProviderKind::unsupported_reason`).
 
 mod choice;
 mod claude;
@@ -40,7 +40,8 @@ impl ProviderKind {
         }
     }
 
-    /// `None` = pode ser usado; `Some(motivo)` = não é usado porque não há como desligar as ferramentas.
+    /// `None` = can be used; `Some(reason)` = not used because there is no way to turn the tools
+    /// off.
     pub fn unsupported_reason(self) -> Option<&'static str> {
         match self {
             Self::Claude => None,
@@ -54,7 +55,7 @@ impl ProviderKind {
     }
 }
 
-/// Modelos oferecidos. Claude: lista fixa; os demais não têm adaptador habilitado (`Unavailable`).
+/// Models offered. Claude: fixed list; the others have no enabled adapter (`Unavailable`).
 pub fn models(kind: ProviderKind) -> Result<Vec<String>, StructurerError> {
     match kind {
         ProviderKind::Claude => Ok(["sonnet", "haiku", "opus"].map(String::from).to_vec()),
@@ -79,7 +80,7 @@ impl CliStructurer {
         Self::with_program(d.kind, d.path.clone(), model)
     }
 
-    /// Para usar um caminho específico (ou um executável falso nos testes).
+    /// To use a specific path (or a fake executable in tests).
     pub fn with_program(kind: ProviderKind, program: impl Into<PathBuf>, model: &str) -> Self {
         Self {
             kind,
@@ -95,7 +96,7 @@ impl CliStructurer {
         self
     }
 
-    /// A bandeira que corta a chamada em curso: o grupo de processos do programa é morto.
+    /// The flag that cuts the call in progress: the program's process group is killed.
     pub fn with_cancel(mut self, c: Cancel) -> Self {
         self.cancel = c;
         self
@@ -120,7 +121,8 @@ impl Structurer for CliStructurer {
         if o.ok {
             return claude::claude_text(&o.stdout);
         }
-        // Saída ≠ 0: o envelope em stdout traz o motivo (lido como na saída 0); sem ele, o stderr.
+        // Exit code ≠ 0: the envelope on stdout carries the reason (read as on exit 0); without
+        // it, stderr.
         if claude::claude_error_reason(&o.stdout).is_some() {
             return claude::claude_text(&o.stdout);
         }
@@ -131,8 +133,8 @@ impl Structurer for CliStructurer {
         (self.kind.name().to_string(), self.model.clone())
     }
 
-    /// `--input-format stream-json` existe, mas o esquema da mensagem não está no help:
-    /// imagens ficam desligadas até serem conferidas com uma chamada real.
+    /// `--input-format stream-json` exists, but the message schema is not in the help:
+    /// images stay off until checked with a real call.
     fn accepts_images(&self) -> bool {
         false
     }

@@ -10,7 +10,7 @@ pub struct Detected {
     pub version: String,
 }
 
-/// Procura no PATH os provedores habilitados (hoje só `claude`).
+/// Looks on the PATH for the enabled providers (today only `claude`).
 pub fn detect() -> Vec<Detected> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     detect_in(&std::env::split_paths(&path).collect::<Vec<_>>())
@@ -27,12 +27,12 @@ pub fn detect_in(dirs: &[PathBuf]) -> Vec<Detected> {
     .collect()
 }
 
-/// Só o provedor `kind`, se habilitado: roda o `--version` dele e de nenhum outro.
+/// Only the provider `kind`, if enabled: runs its `--version` and no other's.
 pub fn detect_kind_in(dirs: &[PathBuf], kind: ProviderKind) -> Option<Detected> {
     detect_kind_in_cancellable(dirs, kind, &Cancel::default())
 }
 
-/// `detect_kind_in` cujo `--version` a bandeira corta (a janela fechando).
+/// `detect_kind_in` whose `--version` the flag cuts short (the window closing).
 pub fn detect_kind_in_cancellable(
     dirs: &[PathBuf],
     kind: ProviderKind,

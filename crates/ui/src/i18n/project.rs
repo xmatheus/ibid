@@ -1,4 +1,4 @@
-//! O texto da página de um projeto.
+//! The text of a project's page.
 
 use chrono::{NaiveDate, NaiveDateTime};
 use ibid_core::model::ClaimKind;
@@ -35,7 +35,7 @@ strings! {
     page_rows: "Itens do projeto", "Project items";
 }
 
-/// O tipo no plural, em minúsculas: "decisões", "fatos" / "decisions".
+/// The kind in the plural, in lowercase: "decisões", "fatos" / "decisions".
 fn kinds(lang: Lang, k: ClaimKind) -> &'static str {
     match (lang, k) {
         (Lang::Pt, ClaimKind::Decision) => "decisões",
@@ -51,7 +51,7 @@ fn kinds(lang: Lang, k: ClaimKind) -> &'static str {
     }
 }
 
-/// O tipo no singular, em minúsculas: "dúvida" / "question".
+/// The kind in the singular, in lowercase: "dúvida" / "question".
 fn kind_one(lang: Lang, k: ClaimKind) -> &'static str {
     match (lang, k) {
         (Lang::Pt, ClaimKind::Decision) => "decisão",
@@ -67,8 +67,8 @@ fn kind_one(lang: Lang, k: ClaimKind) -> &'static str {
     }
 }
 
-/// O particípio no gênero do tipo e no número: "substituída", "substituídos". Só "fato" é
-/// masculino.
+/// The participle in the kind's gender and number: "substituída", "substituídos". Only "fato" is
+/// masculine.
 fn agree(k: ClaimKind, n: usize, stem: &str) -> String {
     let g = if k == ClaimKind::Fact { "o" } else { "a" };
     let s = if n == 1 { "" } else { "s" };
@@ -76,7 +76,7 @@ fn agree(k: ClaimKind, n: usize, stem: &str) -> String {
 }
 
 impl T {
-    /// O que o campo de escrever diz numa página de projeto.
+    /// What the compose field says on a project page.
     pub fn write_in(&self, project: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Escreva uma nota em {project}"),
@@ -84,7 +84,7 @@ impl T {
         }
     }
 
-    /// "Criado em 02/12" / "Created on Dec 2", no cabeçalho da página.
+    /// "Criado em 02/12" / "Created on Dec 2", in the page header.
     pub fn created_on(&self, d: NaiveDate, today: NaiveDate) -> String {
         let date = self.date(d, today);
         match self.0 {
@@ -93,8 +93,8 @@ impl T {
         }
     }
 
-    /// O projeto sem item: onde escrever, com a marcação `tag` (`#notas`) que a vista mostra como
-    /// marcação.
+    /// The project with no item: where to write, with the marking `tag` (`#notas`) that the view
+    /// shows as a marking.
     pub fn no_items_body(&self, tag: &str) -> String {
         match self.0 {
             Lang::Pt => format!(
@@ -106,7 +106,7 @@ impl T {
         }
     }
 
-    /// O título da seção de um tipo: "Decisões", "Tarefas abertas".
+    /// The title of a kind's section: "Decisões", "Tarefas abertas".
     pub fn section_title(&self, k: ClaimKind) -> &'static str {
         match (self.0, k) {
             (Lang::Pt, ClaimKind::Decision) => "Decisões",
@@ -122,7 +122,8 @@ impl T {
         }
     }
 
-    /// "4 issues e 2 PRs abertos" / "4 open issues and 2 open PRs"; sem um dos dois, só o outro.
+    /// "4 issues e 2 PRs abertos" / "4 open issues and 2 open PRs"; without one of the two, only
+    /// the other.
     pub fn open_on_host(&self, issues: usize, prs: usize) -> String {
         let pt_issues = match issues {
             1 => "1 issue".to_owned(),
@@ -160,7 +161,7 @@ impl T {
         }
     }
 
-    /// "9 concluídas" / "9 completed": só tarefas são concluídas.
+    /// "9 concluídas" / "9 completed": only tasks are completed.
     pub fn completed_n(&self, n: usize) -> String {
         match self.0 {
             Lang::Pt => format!("{n} {}", agree(ClaimKind::Task, n, "concluíd")),
@@ -189,7 +190,7 @@ impl T {
         }
     }
 
-    /// "substitui "Lançamento em fevereiro", de 02/12" (`date` já escrita).
+    /// "substitui "Lançamento em fevereiro", de 02/12" (`date` already written).
     pub fn replaces_from(&self, text: &str, date: &str) -> String {
         match self.0 {
             Lang::Pt => format!("substitui \"{text}\", de {date}"),
@@ -197,7 +198,7 @@ impl T {
         }
     }
 
-    /// "por "…"" / "by "…"": o item que substituiu.
+    /// "por "…"" / "by "…"": the item it replaced.
     pub fn replaced_by(&self, text: &str) -> String {
         match self.0 {
             Lang::Pt => format!("por \"{text}\""),
@@ -221,7 +222,8 @@ impl T {
         }
     }
 
-    /// "37 itens" / "1 item": os que a página lista, ou os que valem e citam a issue ou o PR.
+    /// "37 itens" / "1 item": the ones the page lists, or the ones in effect that cite the issue or
+    /// PR.
     pub fn items_n(&self, n: usize) -> String {
         match (self.0, n) {
             (_, 1) => "1 item".into(),
@@ -238,7 +240,7 @@ impl T {
         }
     }
 
-    /// "hoje, 13h08" / "17/12, 13h08": quando foi uma leitura.
+    /// "hoje, 13h08" / "17/12, 13h08": when a read happened.
     pub fn read_when(&self, at: NaiveDateTime, today: NaiveDate) -> String {
         let day = if at.date() == today {
             self.today_lc().to_owned()
@@ -248,7 +250,7 @@ impl T {
         format!("{day}, {}", self.time(at.time()))
     }
 
-    /// "A lista abaixo é a leitura de hoje, 13h08." (`when` de `read_when`).
+    /// "A lista abaixo é a leitura de hoje, 13h08." (`when` from `read_when`).
     pub fn list_is_from(&self, when: &str) -> String {
         match self.0 {
             Lang::Pt => format!("A lista abaixo é a leitura de {when}."),
@@ -256,7 +258,7 @@ impl T {
         }
     }
 
-    /// "lidos há 12 min"; de um dia para trás, a data (`on`): "lidos em 17/12".
+    /// "lidos há 12 min"; from one day back, the date (`on`): "lidos em 17/12".
     pub fn items_read(&self, minutes: i64, on: &str) -> String {
         match (self.0, minutes) {
             (Lang::Pt, ..1) => "lidos agora".into(),
@@ -317,7 +319,7 @@ mod tests {
         assert_eq!(en.project_gone(), "This project no longer exists.");
     }
 
-    /// «Mostrar mais 1 …» fala do tipo no singular.
+    /// «Mostrar mais 1 …» speaks of the kind in the singular.
     #[test]
     fn show_one_more_names_the_kind_in_the_singular() {
         use ibid_core::model::ClaimKind::*;
@@ -345,8 +347,8 @@ mod tests {
         assert_eq!(en.show_more_of(2, Question), "Show 2 more questions");
     }
 
-    /// As frases da página como o brief da tarefa as escreve (com as decisões da revisão: o
-    /// cabeçalho conta «37 itens», e quem concluiu vem «por "…"»).
+    /// The page's sentences as the task's brief writes them (with the review's decisions: the
+    /// header counts «37 itens», and who completed it comes as «por "…"»).
     #[test]
     fn the_brief_sentences_in_both_languages() {
         use ibid_core::model::ClaimKind::*;

@@ -1,4 +1,4 @@
-//! O estado de itens soltos do grafo, com quem os substituiu ou concluiu carregado junto.
+//! The state of loose graph items, with whoever superseded or completed them loaded alongside.
 
 use crate::ids::{ClaimId, RelationId, RetractionId};
 use crate::item_page::is_move;
@@ -7,8 +7,8 @@ use crate::ports::{Store, StoreError};
 use crate::state::{Standing, active_retractions, standing};
 use std::collections::{HashMap, HashSet};
 
-/// Estado de cada item dado. `standing` ignora relação cujo `from` não conhece: carrega antes
-/// quem substituiu ou concluiu, mesmo vindo de outra mensagem ou de outro projeto.
+/// State of each given item. `standing` ignores a relation whose `from` it does not know: load
+/// beforehand whoever superseded or completed, even if from another message or another project.
 pub(crate) async fn standings<S: Store>(
     store: &S,
     claims: &[Claim],
@@ -30,14 +30,15 @@ pub(crate) async fn standings<S: Store>(
     Ok(standing(&pool, &relations, &store.retractions().await?))
 }
 
-/// O item que impede `plan` (retratações de retratações, de `restore_item` ou `redo_message`)
-/// de trazer itens de volta, julgado pelo estado DEPOIS da volta.
+/// The item that prevents `plan` (retractions of retractions, from `restore_item` or
+/// `redo_message`) from bringing items back, judged by the state AFTER the return.
 ///
-/// Invariante: numa linhagem, um item só em vigor. Nenhum item fica substituído ou concluído
-/// por dois de notas diferentes (itens da mesma nota já valeram juntos e não se bloqueiam; a
-/// conclusão à mão e a cópia movida contam como de outra nota), e de um item movido e suas
-/// cópias só um fica em vigor.
-/// Só conta o que a volta muda: relações que passam a valer e itens que voltam a vigorar.
+/// Invariant: in a lineage, only one item in effect. No item stays superseded or completed by two
+/// from different notes (items of the same note already held together and do not block each other;
+/// manual completion and the moved copy count as from another note), and of a moved item and its
+/// copies only one is in effect.
+/// Only counts what the return changes: relations that start to hold and items that return to
+/// effect.
 pub(crate) async fn restore_conflict<S: Store>(
     store: &S,
     plan: &[Retraction],
@@ -58,8 +59,8 @@ pub(crate) async fn restore_conflict<S: Store>(
             _ => None,
         })
         .collect();
-    // Os itens que voltam, o que eles substituem ou concluem com quem mais o faz, e a linhagem
-    // de mudanças inteira, em qualquer estado.
+    // The items that come back, what they supersede or complete along with whoever else does so,
+    // and the whole lineage of moves, in any state.
     let mut pool: HashMap<ClaimId, Claim> = HashMap::new();
     for &c in &seeds {
         pool.extend(store.claim(c).await?.map(|x| (c, x)));
@@ -148,14 +149,14 @@ pub(crate) async fn restore_conflict<S: Store>(
     Ok(None)
 }
 
-/// Uma mudança de projeto: a cópia substitui o item de onde saiu.
+/// A project move: the copy supersedes the item it came from.
 fn is_lineage(r: &Relation, pool: &HashMap<ClaimId, Claim>) -> bool {
     r.kind == RelationKind::Supersedes
         && matches!((pool.get(&r.from), pool.get(&r.to)), (Some(new), Some(old)) if is_move(new, old))
 }
 
-/// As relações que substituem ou concluem e valem: sem retratação em vigor e de um item que
-/// não está retratado nem pendente.
+/// The relations that supersede or complete and hold: with no retraction in effect and from an item
+/// that is neither retracted nor pending.
 fn live(
     rels: &[Relation],
     retractions: &[Retraction],

@@ -1,6 +1,6 @@
-//! `.item`: a linha de um item numa lista — o texto, no fim a data ou o prazo e quem, e embaixo
-//! o que mais a pessoa precisa saber dele (o que substitui, a pergunta que espera, o aviso de
-//! vencido; no que não vale mais, por quê).
+//! `.item`: the row of an item in a list — the text, at the end the date or deadline and who, and
+//! below what else the person needs to know about it (what it replaces, the question it waits on,
+//! the overdue notice; in what is no longer valid, why).
 
 use chrono::{FixedOffset, NaiveDate};
 use ibid_core::card::CardLine;
@@ -14,19 +14,19 @@ use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::view::parts::{Tag, chip, link, tag};
 
-/// Como a linha aparece.
+/// How the row appears.
 pub(crate) struct RowLook {
-    /// Escolhida pelo teclado ou pelo clique: o fundo de escolhida, nada mais.
+    /// Chosen by keyboard or click: the chosen background, nothing more.
     pub selected: bool,
-    /// Não vale mais: o texto apagado e, embaixo, por quê.
+    /// No longer valid: the text struck through and, below, why.
     pub past: bool,
-    /// A etiqueta de possivelmente vencido, já escrita.
+    /// The possibly-overdue label, already written.
     pub stale: Option<String>,
     pub today: NaiveDate,
-    /// O fuso da pessoa: o dia de cada data.
+    /// The person's time zone: the day of each date.
     pub tz: FixedOffset,
-    /// O pendente pode dizer que espera a resposta de uma pergunta (ela ainda está aberta, até
-    /// onde a janela sabe).
+    /// A pending one may say it waits for the answer to a question (it is still open, as
+    /// far as the window knows).
     pub asks: bool,
 }
 
@@ -36,9 +36,9 @@ impl RowLook {
     }
 }
 
-/// O começo de um texto, numa linha só, com reticências depois de `max` letras.
-/// `text` sem as marcações de projeto do fim (`… #site`): a nota escrita na página leva a dele
-/// no fim, e a linha da página já diz de que projeto é.
+/// The start of a text, on a single line, with an ellipsis after `max` letters. `text` without the
+/// project tags at the end (`… #site`): the note written on the page carries its own at the end,
+/// and the page row already says which project it belongs to.
 pub(crate) fn without_trailing_projects(text: &str) -> &str {
     let mut end = text.trim_end();
     while let Some((r, _)) = tag_spans(end)
@@ -59,7 +59,7 @@ pub(crate) fn start_of(text: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
-/// O texto com as issues e PRs citados (`#44`, `dono/repo#41`) como chips.
+/// The text with the cited issues and PRs (`#44`, `dono/repo#41`) as chips.
 fn with_chips(t: &Theme, body: &str) -> El {
     let pills: Vec<_> = tag_spans(body)
         .into_iter()
@@ -69,7 +69,7 @@ fn with_chips(t: &Theme, body: &str) -> El {
     text(body.to_owned()).pills(pills)
 }
 
-/// A linha do item `line`, de chave `key`; as partes têm a chave `{key}-<parte>`.
+/// The row of item `line`, with key `key`; the parts have key `{key}-<parte>`.
 pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowLook) -> El {
     let part = |p: &str| format!("{key}-{p}");
     let c = &line.claim;
@@ -84,7 +84,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
     if undone {
         words = words.strike(0, c.text.len(), Some(t.border_hover));
     }
-    // Tarefa: o prazo e quem, ou que ninguém foi marcado; as outras, o dia.
+    // Task: the deadline and who, or that nobody was tagged; the others, the day.
     let meta = if c.kind == ClaimKind::Task {
         let mut parts: Vec<String> = c.due.map(|d| tr.due(d, look.today)).into_iter().collect();
         parts.extend(line.people.iter().cloned());
@@ -136,7 +136,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
             .wrap()
     };
     if look.past {
-        // O dia em que deixou de valer (a relação ou a retratação gravada).
+        // The day it stopped being valid (the recorded relation or retraction).
         let day = line
             .ended_at
             .map_or(look.today, |at| at.with_timezone(&look.tz).date_naive());
@@ -144,7 +144,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
             Standing::SupersededBy(_) => Some((
                 Tag::Neutral,
                 tr.superseded_on(line.claim.kind, day, look.today),
-                // Movido: o que está no lugar é ele mesmo, em outro projeto.
+                // Moved: what is in its place is itself, in another project.
                 line.replaced_by
                     .as_ref()
                     .filter(|_| !ibid_core::item_page::moved_away(line))
@@ -177,7 +177,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
         }
         return item;
     }
-    // Pendente, ainda não substituiu nada: a linha diz só que espera a resposta.
+    // Pending, not yet replaced anything: the row only says it waits for the answer.
     let replaces = match line.standing {
         Standing::Pending(_) => &[][..],
         _ => line.replaces.as_slice(),

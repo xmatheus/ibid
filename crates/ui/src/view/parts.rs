@@ -1,4 +1,4 @@
-//! As peças pequenas da guia (`components.css`) que as telas repetem.
+//! The guide's small pieces (`components.css`) that the screens repeat.
 
 use rune::tok::TextStyle;
 use rune::{
@@ -12,14 +12,14 @@ use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 
 thread_local! {
-    /// Montando as peças de uma mensagem sem o foco: os controles dela ficam fora do Tab.
+    /// Mounting a message's pieces without focus: its controls stay out of Tab.
     static TAB_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Monta `f` com os controles fora do Tab (`off`), ainda clicáveis e lidos pelo leitor de tela:
-/// no fluxo, só os da mensagem com o foco entram no Tab.
+/// Mounts `f` with the controls out of Tab (`off`), still clickable and read by the screen reader:
+/// in the flow, only those of the message with focus enter Tab.
 pub(crate) fn outside_tab<R>(off: bool, f: impl FnOnce() -> R) -> R {
-    // Volta ao que era mesmo se `f` entrar em pânico.
+    // Goes back to what it was even if `f` panics.
     struct Restore(bool);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -30,7 +30,7 @@ pub(crate) fn outside_tab<R>(off: bool, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Um controle no Tab, a não ser dentro de `outside_tab`.
+/// A control in Tab, unless inside `outside_tab`.
 pub(crate) fn tab_stop(e: El) -> El {
     if TAB_OFF.get() { e.tab_index(-1) } else { e }
 }
@@ -42,7 +42,7 @@ pub(crate) const fn strong(style: TextStyle) -> TextStyle {
     }
 }
 
-/// `.btn.sm.plain` só com o ícone: 24×24; `name` é o que o leitor de tela diz.
+/// `.btn.sm.plain` with only the icon: 24×24; `name` is what the screen reader says.
 pub(crate) fn icon_button(t: &Theme, key: &str, ic: &'static rune::Icon, name: &str) -> El {
     tab_stop(row())
         .key(key)
@@ -60,7 +60,7 @@ pub(crate) fn icon_button(t: &Theme, key: &str, ic: &'static rune::Icon, name: &
         .child(icon(ic, size::ICON).color(t.text_muted))
 }
 
-/// `.thumb .x`: o × redondo de 20 no canto de uma miniatura; `name` é o que o leitor de tela diz.
+/// `.thumb .x`: the round 20 × in a thumbnail's corner; `name` is what the screen reader says.
 pub(crate) fn thumb_x(t: &Theme, key: &str, name: &str) -> El {
     tab_stop(row())
         .key(key)
@@ -83,8 +83,8 @@ pub(crate) fn thumb_x(t: &Theme, key: &str, name: &str) -> El {
         .child(icon(&icons::CLOSE, size::THUMB_X_ICON).color(t.text))
 }
 
-/// `.link.neutral`: navega ou abre, sublinhado; Enter aperta. Desligado (`.link.is-disabled`),
-/// na cor de texto desligado, com o sublinhado da linha, fora do Tab.
+/// `.link.neutral`: navigates or opens, underlined; Enter presses. Disabled (`.link.is-disabled`),
+/// in the disabled text color, with the line's underline, out of Tab.
 pub(crate) fn link(t: &Theme, key: &str, label: String, disabled: bool) -> El {
     let len = label.len();
     let (ink, line) = if disabled {
@@ -109,8 +109,8 @@ pub(crate) fn link(t: &Theme, key: &str, label: String, disabled: bool) -> El {
     }
 }
 
-/// Um texto (ou uma linha) que se aperta como link, sem mudar como aparece: papel `link`, no Tab,
-/// Enter aperta, o anel do foco pelo teclado.
+/// A text (or a line) that is pressed as a link, without changing how it appears: role `link`, in
+/// Tab, Enter presses, the focus ring by keyboard.
 pub(crate) fn as_link(t: &Theme, el: El) -> El {
     tab_stop(el)
         .role("link")
@@ -119,8 +119,8 @@ pub(crate) fn as_link(t: &Theme, el: El) -> El {
         .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
 }
 
-/// Uma linha que leva a outra tela (`.nav-item`): papel `link`, no Tab, Enter aperta; o fundo
-/// ao passar, menos na selecionada, que já tem o seu.
+/// A row that leads to another screen (`.nav-item`): role `link`, in Tab, Enter presses; the
+/// background on hover, except on the selected one, which already has its own.
 pub(crate) fn nav_link(t: &Theme, row_: El, selected: bool) -> El {
     let l = row_
         .role("link")
@@ -134,8 +134,8 @@ pub(crate) fn nav_link(t: &Theme, row_: El, selected: bool) -> El {
     }
 }
 
-/// `.status` com um erro: a etiqueta vermelha (de chave `key`), o porquê e a ação; 24 de altura
-/// mínima, quebrando a linha. A linha não tem chave: quem a usa dá a sua.
+/// `.status` with an error: the red label (with key `key`), the why and the action; 24 minimum
+/// height, wrapping the line. The row has no key: whoever uses it gives its own.
 pub(crate) fn error_row(t: &Theme, key: &str, tag_: &str, reason: El, action: Option<El>) -> El {
     row()
         .min_h(size::STATUS)
@@ -143,13 +143,13 @@ pub(crate) fn error_row(t: &Theme, key: &str, tag_: &str, reason: El, action: Op
         .items_center()
         .flex_wrap()
         .child(tag(t, Tag::Danger, key, tag_.to_owned()))
-        // Encolhe para quebrar dentro da linha, em vez de passar da janela.
+        // Shrinks to wrap inside the row, instead of going past the window.
         .child(reason.min_w(0.0).shrink())
         .children(action)
 }
 
-/// `.field`: a borda, o raio e o fundo de um campo, com o foco, o erro e o desligado; `area`
-/// é a caixa alta de várias linhas (`.field.is-area`).
+/// `.field`: the border, radius and background of a field, with focus, error and disabled; `area`
+/// is the tall multi-line box (`.field.is-area`).
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FieldLook {
     pub focused: bool,
@@ -180,7 +180,7 @@ pub(crate) fn field_box(t: &Theme, key: &str, look: FieldLook, child: El) -> El 
             .px(space::S8)
             .py(space::S4 - size::STROKE)
     };
-    // No foco ou com erro, a borda não muda ao passar.
+    // In focus or with an error, the border does not change on hover.
     let b = if look.disabled {
         b
     } else if look.error || look.focused {
@@ -191,10 +191,10 @@ pub(crate) fn field_box(t: &Theme, key: &str, look: FieldLook, child: El) -> El 
     b.child(child)
 }
 
-/// `.scrim`: o véu sobre a janela inteira, com `child` no meio, ou a `top` do alto
-/// (`.scrim.is-top`). O véu não é lido; `child` é.
+/// `.scrim`: the scrim over the whole window, with `child` in the middle, or at the `top` of the
+/// top (`.scrim.is-top`). The scrim is not read; `child` is.
 pub(crate) fn scrim(t: &Theme, key: &str, top: Option<f32>, child: El) -> El {
-    // A camada guarda 16 das bordas da janela, para o painel nunca encostar nelas.
+    // The layer keeps 16 from the window's edges, so the panel never touches them.
     let layer = col()
         .absolute(0.0, 0.0)
         .w_full()
@@ -219,8 +219,8 @@ pub(crate) fn scrim(t: &Theme, key: &str, top: Option<f32>, child: El) -> El {
         .child(layer.child(child))
 }
 
-/// `.hint`: cada tecla e a palavra dela, 12/16, numa linha só, cortada no fim. A palavra `i`
-/// tem a chave `{key}-{i}`.
+/// `.hint`: each key and its word, 12/16, on a single line, cut at the end. Word `i`
+/// has the key `{key}-{i}`.
 pub(crate) fn key_hints(t: &Theme, key: &str, pairs: &[(&str, &str)]) -> El {
     row()
         .key(key)
@@ -240,7 +240,7 @@ pub(crate) fn key_hints(t: &Theme, key: &str, pairs: &[(&str, &str)]) -> El {
         }))
 }
 
-/// Um comando para copiar: mono 13/20, selecionável.
+/// A command to copy: mono 13/20, selectable.
 pub(crate) fn command(t: &Theme, key: &str, line: &str) -> El {
     text(line.to_owned())
         .key(key)
@@ -249,11 +249,12 @@ pub(crate) fn command(t: &Theme, key: &str, line: &str) -> El {
         .selectable(true)
 }
 
-/// A largura do «Copiar» de um bloco de comando: «Copiado» cabe nela, e o bloco não muda de
-/// tamanho ao trocar.
+/// The width of a command block's «Copiar»: «Copiado» fits in it, and the block does not change
+/// size when swapping.
 const COPY_W: f32 = space::S64 + space::S32;
 
-/// Os comandos entre crases de uma frase (os do próprio `gh` já vêm sem crase), na ordem.
+/// The commands between backticks of a sentence (the `gh` ones already come without backticks), in
+/// order.
 pub(crate) fn commands_in(sentence: &str) -> Vec<String> {
     sentence
         .split('`')
@@ -263,8 +264,8 @@ pub(crate) fn commands_in(sentence: &str) -> Vec<String> {
         .collect()
 }
 
-/// As frases de `sentence` sem as que trazem um comando (entre crases): onde o comando não tem
-/// bloco de copiar, a nota diz o que houve e aponta onde ele está.
+/// The sentences of `sentence` without the ones that carry a command (between backticks): where the
+/// command has no copy block, the note says what happened and points to where it is.
 pub(crate) fn without_commands(sentence: &str) -> String {
     sentence
         .split_inclusive(". ")
@@ -274,7 +275,7 @@ pub(crate) fn without_commands(sentence: &str) -> String {
         .join(" ")
 }
 
-/// Um bloco para copiar por comando da frase, com as chaves `{prefix}-0`, `{prefix}-1`…
+/// One copy block per command of the sentence, with keys `{prefix}-0`, `{prefix}-1`…
 pub(crate) fn command_copies(
     t: &Theme,
     tr: &crate::i18n::T,
@@ -289,10 +290,10 @@ pub(crate) fn command_copies(
         .collect()
 }
 
-/// Um comando para rodar fora do ibid, num terminal: mono 13/20, selecionável, num bloco com
-/// fundo, e «Copiar» ao lado. Copiado, o botão diz «Copiado» por dois segundos (e o leitor de
-/// tela ouve), sem mudar de tamanho; recusado pela área de transferência, «Não copiado».
-/// `copied`: o bloco copiado agora.
+/// A command to run outside ibid, in a terminal: mono 13/20, selectable, in a block with a
+/// background, and «Copiar» beside it. Copied, the button says «Copiado» for two seconds (and the
+/// screen reader hears it), without changing size; refused by the clipboard, «Não copiado».
+/// `copied`: the block copied now.
 pub(crate) fn command_copy(
     t: &Theme,
     tr: &crate::i18n::T,
@@ -341,15 +342,15 @@ pub(crate) fn command_copy(
 
 pub(crate) enum Tag {
     Neutral,
-    /// `.tag.warn`: talvez vencido.
+    /// `.tag.warn`: maybe overdue.
     Warn,
     Danger,
-    /// `.tag.success`; a primeira a usar é a tela da etapa 6.
+    /// `.tag.success`; the first to use it is the stage 6 screen.
     #[allow(dead_code)]
     Success,
 }
 
-/// `.tag`: etiqueta de estado, 12/20; cor só quando há um problema.
+/// `.tag`: state label, 12/20; color only when there is a problem.
 pub(crate) fn tag(t: &Theme, kind: Tag, key: &str, label: String) -> El {
     let (fill, ink) = match kind {
         Tag::Neutral => (t.fill_1, t.text_muted),
@@ -365,7 +366,7 @@ pub(crate) fn tag(t: &Theme, kind: Tag, key: &str, label: String) -> El {
         .child(text(label).font(type_::TAG).color(ink))
 }
 
-/// `.kbd`: tecla de atalho com borda.
+/// `.kbd`: shortcut key with a border.
 pub(crate) fn kbd(t: &Theme, label: &str) -> El {
     row()
         .border(size::STROKE, t.border)
@@ -374,18 +375,18 @@ pub(crate) fn kbd(t: &Theme, label: &str) -> El {
         .child(text(label.to_owned()).font(type_::KBD).color(t.text_muted))
 }
 
-/// `.chip` dentro de um texto corrido.
+/// `.chip` inside running text.
 pub(crate) fn chip(t: &Theme) -> PillStyle {
     PillStyle::new()
         .bg(t.fill_2)
         .fg(t.text)
         .radius(radius::SM)
         .pad_x(space::S4)
-        // `.chip` não tem margem: o espaço em volta é o do próprio texto.
+        // `.chip` has no margin: the space around it is the text's own.
         .margin_x(0.0)
 }
 
-/// `.kbd` dentro de um texto corrido: só a borda, na letra do texto.
+/// `.kbd` inside running text: only the border, in the text's letter size.
 pub(crate) fn kbd_pill(t: &Theme) -> PillStyle {
     PillStyle::new()
         .bg(t.surface)
@@ -395,7 +396,7 @@ pub(crate) fn kbd_pill(t: &Theme) -> PillStyle {
         .pad_x(space::S4)
 }
 
-/// `.thumb`: a miniatura de uma imagem, 96×64, cortada para cobrir; sem ela, o ícone.
+/// `.thumb`: an image's thumbnail, 96×64, cropped to cover; without one, the icon.
 pub(crate) fn thumb(t: &Theme, key: &str, label: &str, pixels: Option<&Pixels>) -> El {
     let b = row()
         .key(key)
@@ -406,7 +407,7 @@ pub(crate) fn thumb(t: &Theme, key: &str, label: &str, pixels: Option<&Pixels>) 
         .radius(radius::MD)
         .border(size::STROKE, t.border)
         .fill(t.fill_2)
-        // A imagem fica dentro da borda.
+        // The image stays inside the border.
         .padding(size::STROKE)
         .center();
     match pixels {
@@ -421,7 +422,7 @@ pub(crate) fn thumb(t: &Theme, key: &str, label: &str, pixels: Option<&Pixels>) 
     }
 }
 
-/// `.spin`: o anel girando, na cor do texto ao lado, a 70 %.
+/// `.spin`: the spinning ring, in the color of the text beside it, at 70 %.
 pub(crate) fn spinner(t: &Theme, key: &str) -> El {
     icon(&icons::SPIN, size::SPIN)
         .key(key)
@@ -430,14 +431,15 @@ pub(crate) fn spinner(t: &Theme, key: &str) -> El {
         .looping(LoopSpec::rotation(1.0))
 }
 
-/// Uma frase com comandos entre crases (as de `i18n`; as do `gh` chegam como `GH_TICK`): sem as crases, os comandos em mono, e a
-/// frase inteira selecionável, para copiar; quebra a linha, nunca corta. Os comandos são mono
-/// como os de `command`, mas no tamanho e na cor da frase (12 na barra lateral, 13 na lista).
+/// A sentence with commands between backticks (those of `i18n`; the `gh` ones arrive as `GH_TICK`):
+/// without the backticks, the commands in mono, and the whole sentence selectable, to copy; it
+/// wraps the line, never cuts. The commands are mono like those of `command`, but in the sentence's
+/// size and color (12 in the sidebar, 13 in the list).
 pub(crate) fn with_commands(sentence: &str) -> El {
     let mut plain = String::new();
     let mut spans = Vec::new();
     for (i, part) in sentence.split('`').enumerate() {
-        // As crases do próprio `gh` voltam a ser crases, sem comando.
+        // The `gh`'s own backticks go back to being backticks, with no command.
         let part = part.replace(crate::i18n::GH_TICK, "`");
         if i % 2 == 1 {
             spans.push(Span::new(plain.len(), plain.len() + part.len()).mono());
@@ -447,7 +449,7 @@ pub(crate) fn with_commands(sentence: &str) -> El {
     rich(plain, spans).selectable(true)
 }
 
-/// `.find`: o controle de 32 com borda que abre a busca, com a tecla `Ctrl K`.
+/// `.find`: the 32 bordered control that opens search, with the `Ctrl K` key.
 pub(crate) fn find_control(t: &Theme, tr: &crate::i18n::T, key: &str) -> El {
     row()
         .key(key)
@@ -484,7 +486,7 @@ mod tests {
     use super::{Button, error_row, icon_button, link};
     use crate::icons;
 
-    /// Sem bloco de copiar, a nota fica sem as frases dos comandos.
+    /// Without a copy block, the note stays without the commands' sentences.
     #[test]
     fn a_note_without_commands_keeps_only_the_sentences_without_one() {
         assert_eq!(
@@ -499,12 +501,12 @@ mod tests {
         );
     }
 
-    /// Um pânico dentro de `outside_tab` não deixa os controles de fora do Tab para sempre.
+    /// A panic inside `outside_tab` does not leave the controls out of Tab forever.
     #[test]
     fn outside_tab_comes_back_even_after_a_panic() {
-        let hit = std::panic::catch_unwind(|| super::outside_tab(true, || panic!("no meio")));
+        let hit = std::panic::catch_unwind(|| super::outside_tab(true, || panic!("in the middle")));
         assert!(hit.is_err());
-        assert!(!super::TAB_OFF.get(), "o Tab volta");
+        assert!(!super::TAB_OFF.get(), "Tab comes back");
     }
     use crate::testing::probe::{el, inside, probe};
     use crate::theme::{size, theme, type_};
@@ -540,21 +542,21 @@ mod tests {
                     Some(Button::new("erro-retry", "Tentar de novo").el(t)),
                 )
                 .key("erro-row")
-                // Como na coluna de uma mensagem: a linha tem a largura dela.
+                // As in a message's column: the row has its width.
                 .w_full()
             },
             size::MIN_WINDOW,
         );
         let window = [0.0, 0.0, size::MIN_WINDOW.0, size::MIN_WINDOW.1];
         let row = el(&rt, "erro-row");
-        assert!(row.rect[3] >= size::STATUS, "pelo menos 24 de altura");
+        assert!(row.rect[3] >= size::STATUS, "at least 24 high");
         assert!(
             el(&rt, "erro-why").rect[3] > type_::SMALL.line_height,
-            "a frase quebra"
+            "the sentence wraps"
         );
         assert!(
             inside(window, el(&rt, "erro-retry").rect),
-            "a ação fica na janela"
+            "the action stays in the window"
         );
         assert!(inside(window, row.rect));
         let tag = el(&rt, "erro");
@@ -562,11 +564,12 @@ mod tests {
             rt.elements()
                 .iter()
                 .any(|e| e.path.starts_with(&tag.path) && e.text.as_deref() == Some("Não guardada")),
-            "a etiqueta tem a chave"
+            "the label has the key"
         );
     }
 
-    /// Sem ação, a etiqueta (20) e a frase de dica (16) dariam 20: `.status` pede 24.
+    /// Without an action, the label (20) and the hint sentence (16) would give 20: `.status` asks
+    /// for 24.
     #[test]
     fn an_error_row_without_an_action_is_still_24_high() {
         let rt = probe(
@@ -609,7 +612,10 @@ mod tests {
                 mods: Mods::default(),
             });
             rt.frame(0.016);
-            assert!(!el(&rt, "off").focused, "o desligado não entra no Tab");
+            assert!(
+                !el(&rt, "off").focused,
+                "the disabled one does not enter Tab"
+            );
         }
     }
 }

@@ -7,8 +7,7 @@ use crate::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, Str
 use chrono::{DateTime, Utc};
 use pollster::block_on;
 
-/// Todo adaptador de `Store` deve passar. Cada caso começa de uma `Store` vazia nova.
-/// Falha com pânico.
+/// Every `Store` adapter must pass. Each case starts from a new empty `Store`. Fails by panicking.
 pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     message_round_trips_with_accents_and_attachment(make());
     state_log_returns_the_latest(make());
@@ -162,7 +161,7 @@ fn state_log_returns_the_latest<S: Store>(s: S) {
     block_on(async {
         let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![]);
         s.add_message(&m, &[]).await.unwrap();
-        // Sem registro de estado, a mensagem está esperando.
+        // With no state record, the message is waiting.
         assert_eq!(s.message_state(m.id).await, Ok(MessageState::Waiting));
         assert_eq!(s.oldest_waiting().await, Ok(Some(m.clone())));
         let steps = [
@@ -189,13 +188,13 @@ fn state_log_returns_the_latest<S: Store>(s: S) {
             s.set_message_state(m.id, state, t(at)).await.unwrap();
             assert_eq!(s.message_state(m.id).await, Ok(state));
         }
-        // Vale a ordem de gravação, não o `at`: num aparelho, o último gravado é a verdade.
+        // Storage order wins, not `at`: on a device, the last one stored is the truth.
         s.set_message_state(m.id, MessageState::Waiting, t("2026-12-18T14:01:00Z"))
             .await
             .unwrap();
         assert_eq!(s.message_state(m.id).await, Ok(MessageState::Waiting));
         assert_eq!(s.oldest_waiting().await, Ok(Some(m.clone())));
-        // Empate no instante: vence o gravado por último.
+        // Tie on the instant: the last one stored wins.
         let invalid = MessageState::Unstructured(StructureFailure::InvalidResponse);
         s.set_message_state(m.id, invalid, t("2026-12-18T14:01:00Z"))
             .await
@@ -216,7 +215,7 @@ fn state_log_returns_the_latest<S: Store>(s: S) {
 fn oldest_waiting_follows_sent_order<S: Store>(s: S) {
     block_on(async {
         assert_eq!(s.oldest_waiting().await, Ok(None));
-        // Ids fora da ordem de envio: a ordem vem de sent_at, não do id.
+        // Ids out of send order: the order comes from sent_at, not from the id.
         let mut late = msg(&s, "terceira", "2026-12-18T14:05:00Z", vec![]);
         late.id = MessageId::new(t("2026-12-18T14:00:00Z"));
         let mut early = msg(&s, "primeira", "2026-12-18T14:01:00Z", vec![]);
@@ -241,7 +240,7 @@ fn oldest_waiting_follows_sent_order<S: Store>(s: S) {
 fn messages_lists_the_most_recent_oldest_first<S: Store>(s: S) {
     block_on(async {
         assert_eq!(s.messages(usize::MAX).await, Ok(vec![]));
-        // Ids fora da ordem de envio: a ordem vem de sent_at.
+        // Ids out of send order: the order comes from sent_at.
         let mut c = msg(&s, "terceira ação", "2026-12-18T14:05:00Z", vec![]);
         c.id = MessageId::new(t("2026-12-18T14:00:00Z"));
         let mut a = msg(&s, "primeira", "2026-12-18T14:01:00Z", vec![png("aa")]);
@@ -260,7 +259,7 @@ fn messages_lists_the_most_recent_oldest_first<S: Store>(s: S) {
             .await
             .unwrap();
         assert_eq!(s.messages(usize::MAX).await, Ok(vec![a.clone(), c.clone()]));
-        // Mesmo sent_at: vale a ordem de gravação, mesmo com o id do segundo menor.
+        // Same sent_at: storage order wins, even with the second one's id smaller.
         let d = msg(&s, "empate um", "2026-12-18T16:00:00Z", vec![]);
         let mut e = msg(&s, "empate dois", "2026-12-18T16:00:00Z", vec![]);
         e.id = MessageId::new(t("2026-12-18T13:00:00Z"));
@@ -299,7 +298,7 @@ fn messages_before_pages_backwards<S: Store>(s: S) {
             s.messages_before(Some(unknown), 2).await,
             Err(StoreError::NotFound)
         );
-        // Mesmo sent_at: vale a ordem de gravação.
+        // Same sent_at: storage order wins.
         let d = msg(&s, "empate um", "2026-12-18T16:00:00Z", vec![]);
         let mut e = msg(&s, "empate dois", "2026-12-18T16:00:00Z", vec![]);
         e.id = MessageId::new(t("2026-12-18T13:00:00Z"));
@@ -339,21 +338,22 @@ fn commit_batch_is_atomic<S: Store>(s: S) {
             assert_eq!(s.message_state(m.id).await, Ok(before));
         };
 
-        // Relação para item inexistente.
+        // Relation to a nonexistent item.
         let mut bad = b.clone();
         let ghost = ClaimId::new(t("2026-12-18T13:00:00Z"));
         bad.relations = vec![relation(RelationKind::Relates, c.id, ghost, &m)];
         assert_eq!(s.commit_batch(&bad).await, Err(StoreError::NotFound));
         nothing_written().await;
 
-        // Lote comum (sem `answers`) não traz retratações, nem de item do próprio lote.
+        // An ordinary batch (without `answers`) brings no retractions, not even of an item of the
+        // batch itself.
         let mut bad = b.clone();
         bad.retractions = vec![retraction(RetractionTarget::Claim(c.id))];
         assert_eq!(s.commit_batch(&bad).await, Err(StoreError::Conflict));
         nothing_written().await;
         assert_eq!(s.retractions().await, Ok(vec![]));
 
-        // Item marcado com entidade inexistente.
+        // Item tagged with a nonexistent entity.
         let mut bad = b.clone();
         bad.claims[0]
             .entities
@@ -361,7 +361,7 @@ fn commit_batch_is_atomic<S: Store>(s: S) {
         assert_eq!(s.commit_batch(&bad).await, Err(StoreError::NotFound));
         nothing_written().await;
 
-        // Item de outra mensagem.
+        // Item of another message.
         let other = msg(&s, "outra", "2026-12-18T14:03:00Z", vec![]);
         s.add_message(&other, &[]).await.unwrap();
         let mut bad = b.clone();
@@ -369,7 +369,7 @@ fn commit_batch_is_atomic<S: Store>(s: S) {
         assert_eq!(s.commit_batch(&bad).await, Err(StoreError::Conflict));
         nothing_written().await;
 
-        // Entidade "nova" que já existe, pelo id ou pelo tipo e nome.
+        // "New" entity that already exists, by id or by kind and name.
         for dup in [notas.clone(), entity(EntityKind::Project, "NOTAS")] {
             let mut bad = b.clone();
             bad.new_entities.push(dup);
@@ -377,7 +377,7 @@ fn commit_batch_is_atomic<S: Store>(s: S) {
             nothing_written().await;
         }
 
-        // Mensagem inexistente.
+        // Nonexistent message.
         let ghost_msg = msg(&s, "fantasma", "2026-12-18T14:04:00Z", vec![]);
         assert_eq!(
             s.commit_batch(&batch(&ghost_msg, vec![])).await,
@@ -387,12 +387,12 @@ fn commit_batch_is_atomic<S: Store>(s: S) {
         s.commit_batch(&b).await.unwrap();
         assert_eq!(s.claims_of_message(m.id).await, Ok(vec![c]));
         assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![topic]));
-        // O estado vem no mesmo lote.
+        // The state comes in the same batch.
         assert_eq!(
             s.message_state(m.id).await,
             Ok(MessageState::AwaitingAnswer)
         );
-        // Lote recusado depois de um aceito também não mexe no estado.
+        // A batch refused after an accepted one does not touch the state either.
         let mut again = batch(&m, vec![]);
         again.next = MessageState::Waiting;
         assert_eq!(s.commit_batch(&again).await, Err(StoreError::Conflict));
@@ -417,21 +417,22 @@ fn commit_batch_twice_is_conflict<S: Store>(s: S) {
         assert_eq!(s.commit_batch(&again).await, Err(StoreError::Conflict));
         assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 1);
 
-        // Trazer retratações não abre a porta: só o lote que completa uma pergunta respondida.
+        // Bringing retractions does not open the door: only the batch that completes an answered
+        // question.
         let mut with_retraction = again.clone();
         with_retraction.retractions = vec![retraction(RetractionTarget::Claim(b.claims[0].id))];
         assert_eq!(
             s.commit_batch(&with_retraction).await,
             Err(StoreError::Conflict)
         );
-        // Pergunta ainda aberta não pode ser completada.
+        // A question still open cannot be completed.
         let mut early = with_retraction.clone();
         early.answers = Some(q.id);
         assert_eq!(s.commit_batch(&early).await, Err(StoreError::Conflict));
         assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 1);
         assert_eq!(s.retractions().await, Ok(vec![]));
 
-        // Mensagem que só gerou pergunta também já foi estruturada.
+        // A message that only produced a question has also been structured.
         let m2 = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![]);
         s.add_message(&m2, &[]).await.unwrap();
         let mut only_question = batch(&m2, vec![]);
@@ -467,7 +468,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
                 resolution: None
             }])
         );
-        // Já gravada: serve para testar id repetido.
+        // Already stored: serves to test a repeated id.
         let earlier = retraction(RetractionTarget::Claim(fact.id));
         s.add_retractions(std::slice::from_ref(&earlier))
             .await
@@ -494,7 +495,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
                 author: model.clone(),
                 ..retraction(RetractionTarget::Claim(pending.id))
             },
-            // Alvo criado no mesmo lote vale.
+            // Target created in the same batch counts.
             Retraction {
                 author: model.clone(),
                 ..retraction(RetractionTarget::Claim(draft.id))
@@ -512,13 +513,13 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
             );
         };
 
-        // Pergunta inexistente.
+        // Nonexistent question.
         let mut bad = follow.clone();
         bad.answers = Some(QuestionId::new(t("2026-12-18T13:00:00Z")));
         assert_eq!(s.commit_batch(&bad).await, Err(StoreError::NotFound));
         untouched().await;
 
-        // Pergunta de outra mensagem, mesmo respondida.
+        // Question of another message, even if answered.
         let other = msg(&s, "outra ação", "2026-12-18T14:03:00Z", vec![]);
         s.add_message(&other, &[]).await.unwrap();
         let other_q = question(&other, "de quem?");
@@ -534,7 +535,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
         assert_eq!(s.commit_batch(&bad).await, Err(StoreError::Conflict));
         untouched().await;
 
-        // Descartada não se completa.
+        // A discarded one cannot be completed.
         let dropped = msg(&s, "não é só isso", "2026-12-18T14:03:30Z", vec![]);
         s.add_message(&dropped, &[]).await.unwrap();
         let dropped_q = question(&dropped, "qual?");
@@ -565,7 +566,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
             Ok(vec![answered(false)])
         );
 
-        // Alvo inexistente: NotFound, nada gravado e a pergunta segue por completar.
+        // Nonexistent target: NotFound, nothing stored and the question is still to be completed.
         let ghosts = [
             RetractionTarget::Claim(ClaimId::new(t("2026-12-18T13:00:00Z"))),
             RetractionTarget::Relation(RelationId::new(t("2026-12-18T13:00:00Z"))),
@@ -582,7 +583,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
             );
         }
 
-        // Id de retratação repetido no lote ou já gravado: tudo ou nada.
+        // Retraction id repeated in the batch or already stored: all or nothing.
         for dup in [follow.retractions[0].clone(), earlier.clone()] {
             let mut bad = follow.clone();
             bad.retractions.push(dup);
@@ -594,7 +595,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
             );
         }
 
-        // Depois das falhas, o lote correto passa, com o estado junto.
+        // After the failures, the correct batch goes through, with the state along.
         s.commit_batch(&follow).await.unwrap();
         assert_eq!(
             s.message_state(m.id).await,
@@ -624,7 +625,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
         let mut expected = follow.retractions.clone();
         expected.push(earlier.clone());
         assert_eq!(by_id(s.retractions().await.unwrap()), by_id(expected));
-        // A pergunta nova do complemento fica aberta; a respondida, completada.
+        // The complement's new question stays open; the answered one, completed.
         assert_eq!(s.open_questions().await, Ok(vec![q2.clone()]));
         let asked = s.questions_of_message(m.id).await.unwrap();
         assert_eq!(asked.len(), 2);
@@ -635,7 +636,7 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
         }));
         assert_eq!(s.questions_of_message(other.id).await.unwrap().len(), 1);
 
-        // A mesma pergunta só se completa uma vez.
+        // The same question can only be completed once.
         let mut again = batch(&m, vec![claim(&s, &m, "de novo", vec![])]);
         again.answers = Some(q.id);
         assert_eq!(s.commit_batch(&again).await, Err(StoreError::Conflict));
@@ -671,7 +672,7 @@ fn entity_lookup_ignores_case_and_follows_merges<S: Store>(s: S) {
             Ok(None)
         );
 
-        // Fusão transitiva.
+        // Transitive merge.
         let ibid = entity(EntityKind::Project, "ibid");
         s.add_entity(&ibid).await.unwrap();
         s.merge_entities(notas.id, ibid.id, t("2026-12-18T14:06:00Z"))
@@ -682,7 +683,7 @@ fn entity_lookup_ignores_case_and_follows_merges<S: Store>(s: S) {
             Ok(Some(ibid.clone()))
         );
 
-        // Fusão que fecharia um ciclo, ou de uma entidade nela mesma: Conflict.
+        // A merge that would close a cycle, or of an entity into itself: Conflict.
         let at = t("2026-12-18T14:07:00Z");
         assert_eq!(
             s.merge_entities(ibid.id, nota.id, at).await,
@@ -731,7 +732,7 @@ fn claims_of_entity_includes_merged_ones<S: Store>(s: S) {
             ids.sort();
             assert_eq!(ids, vec![c1.id, c2.id]);
         }
-        // Entidade fundida em outra sai da lista.
+        // An entity merged into another leaves the list.
         assert_eq!(
             s.entities(EntityKind::Project).await,
             Ok(vec![notas.clone()])
@@ -754,8 +755,8 @@ fn claim_with_two_projects_shows_in_both<S: Store>(s: S) {
     })
 }
 
-/// Regra da busca para todo adaptador: palavras de letras e dígitos, cada uma
-/// como prefixo, unidas por OU, sem caixa e sem acento, só no texto dos itens.
+/// Search rule for every adapter: words of letters and digits, each as a prefix, joined by OR,
+/// ignoring case and accents, only over the items' text.
 fn search_finds_by_word_and_by_accentless_word<S: Store>(s: S) {
     block_on(async {
         let m = msg(&s, "migração urgente", "2026-12-18T14:02:00Z", vec![]);
@@ -787,7 +788,7 @@ fn search_finds_by_word_and_by_accentless_word<S: Store>(s: S) {
             s.search_text("urgente", SearchMode::Any, 10).await,
             Ok(vec![])
         );
-        // Prefixo de palavra, não infixo.
+        // Word prefix, not infix.
         assert_eq!(
             s.search_text("gração", SearchMode::Any, 10).await,
             Ok(vec![])
@@ -810,7 +811,7 @@ fn search_finds_by_word_and_by_accentless_word<S: Store>(s: S) {
                 .len(),
             1
         );
-        // Limite sem teto: o adaptador não pode quebrar ao convertê-lo.
+        // Limit with no cap: the adapter must not break when converting it.
         assert_eq!(
             s.search_text("banco", SearchMode::Any, usize::MAX)
                 .await
@@ -821,7 +822,7 @@ fn search_finds_by_word_and_by_accentless_word<S: Store>(s: S) {
     })
 }
 
-/// Mais novo primeiro (gravado por último); `All` exige cada palavra como prefixo.
+/// Newest first (stored last); `All` requires each word as a prefix.
 fn search_returns_the_newest_first_and_all_needs_every_word<S: Store>(s: S) {
     block_on(async {
         let texts = [
@@ -849,7 +850,7 @@ fn search_returns_the_newest_first_and_all_needs_every_word<S: Store>(s: S) {
                     .collect::<Vec<_>>()
             }
         };
-        // Quatro achados, limite 2: os dois mais novos.
+        // Four found, limit 2: the two newest.
         assert_eq!(
             found("banco", SearchMode::Any, 2).await,
             vec![ids[3], ids[2]]
@@ -858,7 +859,7 @@ fn search_returns_the_newest_first_and_all_needs_every_word<S: Store>(s: S) {
             found("banco", SearchMode::Any, 10).await,
             vec![ids[3], ids[2], ids[1], ids[0]]
         );
-        // "de" casa com "decisão" (prefixo), mas o último não tem "dados".
+        // "de" matches "decisão" (prefix), but the last one has no "dados".
         assert_eq!(
             found("banco de dados", SearchMode::All, 10).await,
             vec![ids[2], ids[1], ids[0]]
@@ -884,7 +885,7 @@ fn search_survives_fts_syntax<S: Store>(s: S) {
         let cpp = claim(&s, &m, "usar c++ \"sempre\"", vec![]);
         let mut tagged = claim(&s, &m, "#notas do dia", vec![]);
         tagged.id = ClaimId::new(t("2026-12-18T14:02:01Z"));
-        // O '#' da consulta não precisa estar no texto: "notas do dia" também responde a "#notas".
+        // The query's '#' does not need to be in the text: "notas do dia" also answers "#notas".
         let mut plain = claim(&s, &m, "notas do dia", vec![]);
         plain.id = ClaimId::new(t("2026-12-18T14:02:02Z"));
         s.commit_batch(&batch(&m, vec![cpp.clone(), tagged.clone(), plain.clone()]))
@@ -985,7 +986,7 @@ fn purge_removes_message_claims_relations_and_search<S: Store>(s: S) {
         assert_eq!(s.message(m2.id).await, Ok(m2.clone()));
         assert_eq!(s.claims_of_message(m2.id).await, Ok(vec![c2]));
 
-        // Agora o anexo compartilhado ficou órfão.
+        // Now the shared attachment became an orphan.
         assert_eq!(
             s.purge_message(m2.id, at).await,
             Ok(vec![shared.sha256.clone()])
@@ -1004,7 +1005,7 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
         let (q1, q2) = (question(&m1, "qual projeto?"), question(&m2, "de quem?"));
         let mut pending = claim(&s, &m1, "ação pendente", vec![]);
         pending.pending_on = Some(q1.id);
-        // Gravadas fora de ordem: a mais antiga vem primeiro.
+        // Stored out of order: the oldest comes first.
         for (m, q) in [(&m2, &q2), (&m1, &q1)] {
             s.add_message(m, &[]).await.unwrap();
             let claims = if m.id == m1.id {
@@ -1040,7 +1041,7 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
         };
         let all_open = vec![q1.clone(), q2.clone()];
 
-        // Alvo inexistente (item, relação, retratação): NotFound, nada muda.
+        // Nonexistent target (item, relation, retraction): NotFound, nothing changes.
         let ghosts = [
             RetractionTarget::Claim(ClaimId::new(t("2026-12-18T13:00:00Z"))),
             RetractionTarget::Relation(RelationId::new(t("2026-12-18T13:00:00Z"))),
@@ -1055,7 +1056,7 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
             );
             nothing_changed(vec![], all_open.clone()).await;
         }
-        // Id repetido na lista: Conflict, nada muda.
+        // Repeated id in the list: Conflict, nothing changes.
         let rs = [drop_pending.clone(), drop_pending.clone()];
         assert_eq!(
             s.resolve_question(q1.id, None, &rs, MessageState::Structured, at)
@@ -1070,7 +1071,7 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
         );
         nothing_changed(vec![], all_open.clone()).await;
 
-        // Descarte: resolução, retratação e estado numa escrita só.
+        // Discard: resolution, retraction and state in a single write.
         s.resolve_question(
             q1.id,
             None,
@@ -1083,7 +1084,7 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
         assert_eq!(s.message_state(m1.id).await, Ok(MessageState::Structured));
         nothing_changed(vec![drop_pending.clone()], vec![q2.clone()]).await;
 
-        // Já resolvida, ou id de retratação já gravado: Conflict, nada muda.
+        // Already resolved, or retraction id already stored: Conflict, nothing changes.
         let fresh = Retraction {
             id: RetractionId::new(at),
             ..drop_pending.clone()
@@ -1126,7 +1127,7 @@ fn questions_stay_open_until_resolved<S: Store>(s: S) {
             s.questions_of_message(m2.id).await,
             Ok(vec![AskedQuestion {
                 question: q2,
-                // Com o instante gravado, não o da pergunta nem o de outra resolução.
+                // With the stored instant, not the question's nor another resolution's.
                 resolution: Some(Resolution::Answered {
                     text: "muda só em api".into(),
                     followed_up: false,
@@ -1162,7 +1163,7 @@ fn retractions_round_trip<S: Store>(s: S) {
             at: t("2026-12-18T14:03:00Z"),
             author: Author::User,
         };
-        // O alvo precisa estar gravado: nem a retratação da mesma lista vale.
+        // The target must be stored: not even a retraction in the same list counts.
         assert_eq!(
             s.add_retractions(&[first.clone(), undo.clone()]).await,
             Err(StoreError::NotFound)
@@ -1178,7 +1179,7 @@ fn retractions_round_trip<S: Store>(s: S) {
             v.sort_by_key(|r| r.at);
             v
         };
-        // Com o autor de cada uma.
+        // With each one's author.
         assert_eq!(
             sorted(s.retractions().await.unwrap()),
             vec![first.clone(), undo.clone()]
@@ -1190,7 +1191,7 @@ fn retractions_round_trip<S: Store>(s: S) {
             at: t("2026-12-18T14:04:00Z"),
             author: Author::User,
         };
-        // Alvo inexistente (item, relação, retratação): o lote inteiro é recusado.
+        // Nonexistent target (item, relation, retraction): the whole batch is refused.
         let ghosts = [
             RetractionTarget::Claim(ClaimId::new(t("2026-12-18T13:00:00Z"))),
             RetractionTarget::Relation(RelationId::new(t("2026-12-18T13:00:00Z"))),
@@ -1202,7 +1203,8 @@ fn retractions_round_trip<S: Store>(s: S) {
                 Err(StoreError::NotFound)
             );
         }
-        // Tudo ou nada: um id repetido (já gravado ou dentro do lote) recusa o lote inteiro.
+        // All or nothing: a repeated id (already stored or within the batch) refuses the whole
+        // batch.
         assert_eq!(
             s.add_retractions(&[fresh.clone(), first.clone()]).await,
             Err(StoreError::Conflict)
@@ -1236,12 +1238,12 @@ fn settings_latest_value_wins<S: Store>(s: S) {
             .await
             .unwrap();
         assert_eq!(s.setting("provider").await, Ok(Some("codex".into())));
-        // Instante mais antigo gravado depois não vence.
+        // An older instant stored later does not win.
         s.set_setting("provider", "antigo", t("2026-12-18T14:01:00Z"))
             .await
             .unwrap();
         assert_eq!(s.setting("provider").await, Ok(Some("codex".into())));
-        // Empate no instante: vence o gravado por último.
+        // Tie on the instant: the last one stored wins.
         s.set_setting("provider", "gemini", t("2026-12-18T14:03:00Z"))
             .await
             .unwrap();
@@ -1269,7 +1271,7 @@ fn entity_and_claim_are_found_by_id<S: Store>(s: S) {
         s.merge_entities(nota.id, notas.id, t("2026-12-18T14:05:00Z"))
             .await
             .unwrap();
-        // Sem seguir a fusão: a entidade fundida continua sendo ela mesma.
+        // Without following the merge: the merged entity is still itself.
         assert_eq!(s.entity(nota.id).await, Ok(Some(nota)));
         assert_eq!(s.entity(notas.id).await, Ok(Some(notas.clone())));
         let ghost = EntityId::new(t("2026-12-18T13:00:00Z"));
@@ -1332,7 +1334,8 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         let ghost_claim = ClaimId::new(t("2026-12-18T13:00:00Z"));
         let ghost_message = MessageId::new(t("2026-12-18T13:00:00Z"));
         let ghost_entity = EntityId::new(t("2026-12-18T13:00:00Z"));
-        // Nada foi gravado: itens e relações iguais ao esperado, e o texto novo não é achado.
+        // Nothing was stored: items and relations equal to the expected, and the new text is not
+        // found.
         let only = |claims: Vec<Claim>, relations: Vec<Relation>| {
             let (s, m, old, new) = (&s, &m, &old, &new);
             async move {
@@ -1346,7 +1349,7 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
             }
         };
 
-        // NotFound, cada causa sozinha.
+        // NotFound, each cause alone.
         let mut to_nowhere = rel.clone();
         to_nowhere.to = ghost_claim;
         assert_eq!(
@@ -1373,7 +1376,7 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         );
         only(vec![old.clone()], vec![]).await;
 
-        // Causas de NotFound e de Conflict juntas: vale NotFound.
+        // NotFound and Conflict causes together: NotFound wins.
         let mut both = to_nowhere.clone();
         both.kind = RelationKind::Relates;
         assert_eq!(
@@ -1389,7 +1392,7 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         );
         only(vec![old.clone()], vec![]).await;
 
-        // Conflict, cada causa sozinha.
+        // Conflict, each cause alone.
         let same_id = Claim {
             id: old.id,
             ..new.clone()
@@ -1420,7 +1423,7 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
             only(vec![old.clone()], vec![]).await;
         }
 
-        // Sucesso: as duas linhas legíveis, e o item novo é achado pela busca.
+        // Success: both rows readable, and the new item is found by the search.
         s.supersede_claim(&new, &rel).await.unwrap();
         let mut both = s.claims_of_message(m.id).await.unwrap();
         both.sort_by_key(|c| c.id);
@@ -1435,7 +1438,7 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         assert_eq!(s.claim(new.id).await, Ok(Some(new.clone())));
         assert_eq!(s.claims_of_entity(notas.id).await, Ok(vec![new.clone()]));
 
-        // Repetir: id do item e id da relação já existem; nada muda.
+        // Repeat: item id and relation id already exist; nothing changes.
         let after = |claims: Vec<Claim>| {
             let (s, m) = (&s, &m);
             async move {
@@ -1464,7 +1467,7 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         after(vec![old.clone(), new.clone()]).await;
         assert_eq!(s.relations_touching(&[again.id]).await, Ok(vec![]));
 
-        // Mover de novo o mesmo original é permitido.
+        // Moving the same original again is allowed.
         let second_relation = Relation {
             id: RelationId::new(at2),
             from: again.id,
@@ -1473,7 +1476,7 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         s.supersede_claim(&again, &second_relation).await.unwrap();
         after(vec![old.clone(), new.clone(), again.clone()]).await;
 
-        // Apagar a mensagem leva junto o item novo e as relações dele.
+        // Deleting the message takes the new item and its relations with it.
         let at = t("2026-12-18T15:00:00Z");
         s.purge_message(m.id, at).await.unwrap();
         assert_eq!(s.claim(new.id).await, Ok(None));
@@ -1516,7 +1519,7 @@ fn conclude_claim_relates_an_item_to_itself<S: Store>(s: S) {
             assert_eq!(s.relations_touching(&[task.id, other.id]).await, Ok(vec![]));
         };
 
-        // Item desconhecido: NotFound, mesmo com causas de Conflict juntas.
+        // Unknown item: NotFound, even with Conflict causes together.
         let unknown = Relation {
             from: ghost,
             to: ghost,
@@ -1535,7 +1538,7 @@ fn conclude_claim_relates_an_item_to_itself<S: Store>(s: S) {
         );
         nothing().await;
 
-        // Conflict, cada causa sozinha.
+        // Conflict, each cause alone.
         for kind in [RelationKind::Supersedes, RelationKind::Relates] {
             let wrong_kind = Relation {
                 kind,
@@ -1556,7 +1559,7 @@ fn conclude_claim_relates_an_item_to_itself<S: Store>(s: S) {
         );
         nothing().await;
 
-        // Gravada e lida de volta.
+        // Stored and read back.
         s.conclude_claim(&rel).await.unwrap();
         assert_eq!(
             s.relations_touching(&[task.id]).await,
@@ -1564,7 +1567,7 @@ fn conclude_claim_relates_an_item_to_itself<S: Store>(s: S) {
         );
         assert_eq!(s.relations_touching(&[other.id]).await, Ok(vec![]));
 
-        // O mesmo id duas vezes: Conflict, nada muda.
+        // The same id twice: Conflict, nothing changes.
         assert_eq!(s.conclude_claim(&rel).await, Err(StoreError::Conflict));
         let reused = Relation {
             from: other.id,
@@ -1577,7 +1580,7 @@ fn conclude_claim_relates_an_item_to_itself<S: Store>(s: S) {
             Ok(vec![rel.clone()])
         );
 
-        // Apagar a nota leva a relação junto.
+        // Deleting the note takes the relation with it.
         s.purge_message(m.id, t("2026-12-18T15:00:00Z"))
             .await
             .unwrap();
@@ -1585,7 +1588,7 @@ fn conclude_claim_relates_an_item_to_itself<S: Store>(s: S) {
     })
 }
 
-/// Pergunta `q` de uma mensagem com um item pendente.
+/// Question `q` of a message with a pending item.
 async fn asked_with_pending<S: Store>(s: &S) -> (Message, Question, Claim) {
     let m = msg(s, "remarcar a apresentação", "2026-12-18T14:02:00Z", vec![]);
     s.add_message(&m, &[]).await.unwrap();
@@ -1604,7 +1607,7 @@ async fn asked_with_pending<S: Store>(s: &S) -> (Message, Question, Claim) {
 fn resolve_question_uses_the_given_next_state<S: Store>(s: S) {
     block_on(async {
         let (m, q, _) = asked_with_pending(&s).await;
-        // Resposta com texto e `next` = Structured: o adaptador usa `next`, não deduz.
+        // Answer with text and `next` = Structured: the adapter uses `next`, does not deduce it.
         s.resolve_question(
             q.id,
             Some("a da migração"),
@@ -1707,14 +1710,14 @@ fn follow_up_without_pending_items_may_have_no_claims<S: Store>(s: S) {
 
 fn add_message_needs_the_bytes_of_a_new_attachment<S: Store>(s: S) {
     block_on(async {
-        // Anexo citado sem bytes e nunca gravado: NotFound, nada gravado.
+        // Cited attachment with no bytes and never stored: NotFound, nothing stored.
         let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![png("sem-bytes")]);
         assert_eq!(s.add_message(&m, &[]).await, Err(StoreError::NotFound));
         assert_eq!(s.message(m.id).await, Err(StoreError::NotFound));
         assert_eq!(s.attachment("sem-bytes").await, Err(StoreError::NotFound));
         assert_eq!(s.oldest_waiting().await, Ok(None));
 
-        // Já gravado por outra mensagem: não precisa vir de novo.
+        // Already stored by another message: it does not need to come again.
         let first = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![png("ab12")]);
         s.add_message(&first, &[(png("ab12"), vec![7])])
             .await
@@ -1765,7 +1768,7 @@ fn commit_batch_rejects_ids_repeated_in_the_batch<S: Store>(s: S) {
     })
 }
 
-/// Pessoas e tópicos que só a mensagem apagada citava somem com ela; projetos ficam.
+/// People and topics that only the deleted message cited go away with it; projects stay.
 fn purge_removes_people_and_topics_only_that_message_produced<S: Store>(s: S) {
     block_on(async {
         let maria = entity(EntityKind::Person, "Maria");
@@ -1776,7 +1779,7 @@ fn purge_removes_people_and_topics_only_that_message_produced<S: Store>(s: S) {
         for e in [&maria, &joao, &ana, &topic, &notas] {
             s.add_entity(e).await.unwrap();
         }
-        // Ana foi fundida em João; só a mensagem apagada cita Ana.
+        // Ana was merged into João; only the deleted message cites Ana.
         s.merge_entities(ana.id, joao.id, t("2026-12-18T14:01:00Z"))
             .await
             .unwrap();
@@ -1812,7 +1815,7 @@ fn purge_removes_people_and_topics_only_that_message_produced<S: Store>(s: S) {
             Ok(Some(joao.clone()))
         );
         assert_eq!(s.claims_of_entity(joao.id).await, Ok(vec![c2]));
-        // O nome liberado pode ser usado de novo.
+        // The freed name can be used again.
         let again = Entity {
             id: EntityId::new(t("2026-12-18T15:01:00Z")),
             ..maria
@@ -1845,7 +1848,7 @@ fn purge_removes_issues_and_prs_only_that_message_cited<S: Store>(s: S) {
         assert_eq!(s.entity(pr.id).await, Ok(None));
         assert_eq!(s.entities(EntityKind::Issue).await, Ok(vec![kept]));
         assert_eq!(s.entities(EntityKind::PullRequest).await, Ok(vec![]));
-        // O nome liberado pode ser citado de novo.
+        // The freed name can be cited again.
         let again = Entity {
             id: EntityId::new(t("2026-12-18T15:01:00Z")),
             ..issue
@@ -1854,7 +1857,7 @@ fn purge_removes_issues_and_prs_only_that_message_cited<S: Store>(s: S) {
     })
 }
 
-/// Cada pessoa, uma mensagem que só a cita; devolve (mensagens, itens) na ordem dada.
+/// For each person, a message that cites only them; returns (messages, items) in the given order.
 async fn cited_once<S: Store>(s: &S, people: &[&Entity]) -> (Vec<Message>, Vec<Claim>) {
     let (mut ms, mut cs) = (vec![], vec![]);
     for (i, p) in people.iter().enumerate() {
@@ -1875,8 +1878,8 @@ fn sorted_ids(v: Vec<Claim>) -> Vec<ClaimId> {
     ids
 }
 
-/// Mari→Maria, Mah→Maria, Maria→Chefe; apagar a única mensagem da Maria
-/// não desfaz a fusão: Mari e Mah passam a apontar para Chefe.
+/// Mari→Maria, Mah→Maria, Maria→Chefe; deleting Maria's only message does not undo the merge: Mari
+/// and Mah now point to Chefe.
 fn purge_re_points_merges_through_a_deleted_person<S: Store>(s: S) {
     block_on(async {
         let [maria, mari, mah, chefe] =
@@ -1919,8 +1922,8 @@ fn purge_re_points_merges_through_a_deleted_person<S: Store>(s: S) {
     })
 }
 
-/// Mari→Maria (mais antiga), Mah→Maria; Maria apagada era a raiz: Mari vira a raiz
-/// e Mah passa a apontar para ela.
+/// Mari→Maria (oldest), Mah→Maria; the deleted Maria was the root: Mari becomes the root and Mah
+/// now points to it.
 fn purge_promotes_the_oldest_source_of_a_deleted_root<S: Store>(s: S) {
     block_on(async {
         let [maria, mari, mah] = ["Maria", "Mari", "Mah"].map(|n| entity(EntityKind::Person, n));
@@ -1954,7 +1957,7 @@ fn purge_promotes_the_oldest_source_of_a_deleted_root<S: Store>(s: S) {
     })
 }
 
-/// Entidade nova que nenhum item do lote cita: Conflict, nada gravado.
+/// New entity that no item of the batch cites: Conflict, nothing stored.
 fn commit_batch_rejects_a_new_entity_no_claim_cites<S: Store>(s: S) {
     block_on(async {
         let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![]);

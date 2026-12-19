@@ -1,4 +1,4 @@
-//! Bytes dos anexos como arquivos em `<pasta>/<sha256>`.
+//! Attachment bytes as files in `<folder>/<sha256>`.
 
 use crate::codec::backend;
 use ibid_core::ports::StoreError;
@@ -12,7 +12,7 @@ fn io(e: std::io::Error) -> StoreError {
     backend(e.to_string())
 }
 
-/// Nome que não sai da pasta: letras ASCII, dígitos, `-` e `_`.
+/// A name that cannot leave the folder: ASCII letters, digits, `-` and `_`.
 pub fn valid_name(sha256: &str) -> bool {
     !sha256.is_empty()
         && sha256
@@ -24,11 +24,11 @@ fn path(dir: &Path, sha256: &str) -> Result<PathBuf, StoreError> {
     if valid_name(sha256) {
         Ok(dir.join(sha256))
     } else {
-        Err(backend(format!("nome de anexo inválido: {sha256:?}")))
+        Err(backend(format!("invalid attachment name: {sha256:?}")))
     }
 }
 
-/// Nome único no processo, para arquivos e pastas temporários.
+/// A name unique within the process, for temporary files and folders.
 pub fn unique(prefix: &str) -> String {
     format!(
         "{prefix}-{}-{}",
@@ -37,8 +37,8 @@ pub fn unique(prefix: &str) -> String {
     )
 }
 
-/// Grava num temporário, sincroniza e renomeia, e sincroniza a pasta: o arquivo final nunca
-/// fica pela metade e o nome sobrevive a uma queda.
+/// Writes to a temporary file, syncs, renames, and syncs the folder: the final file is never
+/// left half-written and the name survives a crash.
 pub fn write(dir: &Path, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
     let target = path(dir, sha256)?;
     let tmp = dir.join(unique(".tmp"));
@@ -48,8 +48,8 @@ pub fn write(dir: &Path, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
         let _ = std::fs::remove_file(&tmp);
         return Err(io(e));
     }
-    // shortcut: fsync de pasta só existe no Unix; em outras plataformas o nome pode não
-    // sobreviver a uma queda logo após a gravação. Tratar ao portar para Windows.
+    // shortcut: directory fsync only exists on Unix; on other platforms the name may not
+    // survive a crash right after the write. Handle this when porting to Windows.
     #[cfg(unix)]
     std::fs::File::open(dir)
         .and_then(|d| d.sync_all())
@@ -61,7 +61,7 @@ pub fn exists(dir: &Path, sha256: &str) -> Result<bool, StoreError> {
     Ok(path(dir, sha256)?.is_file())
 }
 
-/// Arquivo ausente: NotFound (a linha sem arquivo se cura regravando o mesmo anexo).
+/// Missing file: NotFound (a row without a file heals by rewriting the same attachment).
 pub fn read(dir: &Path, sha256: &str) -> Result<Vec<u8>, StoreError> {
     std::fs::read(path(dir, sha256)?).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => StoreError::NotFound,
@@ -69,15 +69,15 @@ pub fn read(dir: &Path, sha256: &str) -> Result<Vec<u8>, StoreError> {
     })
 }
 
-/// Melhor esforço: o que sobrar é varrido na próxima abertura.
+/// Best effort: whatever is left over is swept on the next open.
 pub fn remove(dir: &Path, sha256: &str) {
     if let Ok(p) = path(dir, sha256) {
         let _ = std::fs::remove_file(p);
     }
 }
 
-/// Apaga todo arquivo da pasta que não é um anexo vivo (`live` diz se o nome tem linha):
-/// temporários esquecidos, restos de uma gravação que falhou e órfãos de uma queda.
+/// Deletes every file in the folder that is not a live attachment (`live` says whether the name
+/// has a row): forgotten temporaries, leftovers of a failed write and orphans from a crash.
 pub fn sweep(
     dir: &Path,
     mut live: impl FnMut(&str) -> Result<bool, StoreError>,

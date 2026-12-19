@@ -1,6 +1,6 @@
-//! O cartão de pergunta (boards 01, 07 e 08): a pergunta do modelo, uma opção por botão,
-//! "Responder com texto" (um campo no lugar das opções) e "Descartar"; depois de responder, a
-//! resposta citada acima do estado da organização.
+//! The question card (boards 01, 07 and 08): the model's question, one option per button,
+//! "Responder com texto" (a field in place of the options) and "Descartar"; after answering, the
+//! answer quoted above the organizing state.
 
 use ibid_core::card::Card;
 use ibid_core::ids::{MessageId, QuestionId};
@@ -15,10 +15,10 @@ use crate::state::{Answering, Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::worker::{Job, JobError};
 
-/// O campo de resposta cresce até 4 linhas e depois rola (board 08).
+/// The answer field grows up to 4 lines and then scrolls (board 08).
 const ANSWER_LINES: usize = 4;
 
-/// `.ask`: a caixa com a etiqueta "Pergunta" e o texto da pergunta.
+/// `.ask`: the box with the "Pergunta" label and the question text.
 fn boxed(t: &Theme, tr: &T, id: MessageId, q: &Question) -> El {
     let k = |part: &str| format!("{part}-{}", id.0);
     col()
@@ -43,8 +43,8 @@ fn boxed(t: &Theme, tr: &T, id: MessageId, q: &Question) -> El {
         )
 }
 
-/// A pergunta aberta: as opções, "Responder com texto" e "Descartar"; ou, aberto, o campo da
-/// resposta com "Responder" e a dica de teclas. Embaixo, o erro do último pedido, se houver.
+/// The open question: the options, "Responder com texto" and "Descartar"; or, open, the answer
+/// field with "Responder" and the key hint. Below, the error of the last request, if any.
 pub(crate) fn question(
     chat: &Chat,
     card: &Card,
@@ -105,15 +105,15 @@ pub(crate) fn question(
     b
 }
 
-/// Respondida: a pergunta, a resposta citada e, abaixo, `status`, o estado da organização
-/// (board 08). Sem resposta, só `status`.
+/// Answered: the question, the quoted answer and, below, `status`, the organizing state
+/// (board 08). Without an answer, only `status`.
 pub(crate) fn answered(chat: &Chat, card: &Card, status: El, t: &Theme, tr: &T) -> El {
     let Some((q, said)) = card.answered.last() else {
         return status;
     };
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
-    // `.ask .said`: um bloco só que quebra onde precisar; a resposta (`b`) na cor do texto.
+    // `.ask .said`: a single block that wraps where needed; the answer (`b`) in the text color.
     let label = tr.you_answered_label();
     let line = format!("{label} {}", tr.said(said));
     let answer = Span::new(label.len() + 1, line.len()).color(t.text);
@@ -128,7 +128,7 @@ pub(crate) fn answered(chat: &Chat, card: &Card, status: El, t: &Theme, tr: &T) 
                 .wrap_anywhere(),
         )
         .child(status);
-    // O erro de um pedido deste cartão (tentar de novo, por exemplo) fica dentro da caixa.
+    // The error of a request of this card (retry, for example) stays inside the box.
     if let Some(e) = chat.stream.card_errors.get(&id) {
         b = b.child(
             card_error(chat, card, e, t, tr)
@@ -140,7 +140,7 @@ pub(crate) fn answered(chat: &Chat, card: &Card, status: El, t: &Theme, tr: &T) 
     b
 }
 
-/// `.ask .reply`: o campo de uma linha que cresce até 4 e "Responder ↵" com borda.
+/// `.ask .reply`: the one-line field that grows up to 4 and "Responder ↵" with a border.
 fn reply(chat: &Chat, id: MessageId, a: &Answering, qid: QuestionId, t: &Theme, tr: &T) -> El {
     let k = |part: &str| format!("{part}-{}", id.0);
     let field = super::parts::tab_stop(text_input(&a.field, type_::BODY))
@@ -193,7 +193,7 @@ fn reply(chat: &Chat, id: MessageId, a: &Answering, qid: QuestionId, t: &Theme, 
         .child(send_button)
 }
 
-/// `.ask .hint`: as teclas de nova linha e de voltar às opções.
+/// `.ask .hint`: the new-line and back-to-options keys.
 fn hint(t: &Theme, tr: &T, id: MessageId) -> El {
     key_hints(
         t,
@@ -206,7 +206,8 @@ fn hint(t: &Theme, tr: &T, id: MessageId) -> El {
     .mt(space::S8)
 }
 
-/// "Responder com texto": o campo abre no lugar das opções, com o que já se tinha escrito.
+/// "Responder com texto": the field opens in place of the options, with what had already been
+/// written.
 fn open(s: &mut State, tx: &mut Tx, id: MessageId) {
     with_chat(s, |c| {
         c.stream
@@ -221,7 +222,7 @@ fn open(s: &mut State, tx: &mut Tx, id: MessageId) {
     tx.focus_when_shown(format!("answer-field-{}", id.0), false);
 }
 
-/// Enter ou "Responder": a resposta vai para o trabalhador; o campo fica até ela ser guardada.
+/// Enter or "Responder": the answer goes to the worker; the field stays until it is saved.
 fn send(s: &mut State, id: MessageId, qid: QuestionId) {
     let answer = s
         .screen
@@ -330,22 +331,22 @@ mod tests {
         tab_to(&mut rt, &key("answer-text", id));
         press(&mut rt, Key::Enter, Mods::default());
         let field = key("answer-field", id);
-        assert!(el(&rt, &field).focused, "o campo abre em foco");
+        assert!(el(&rt, &field).focused, "the field opens focused");
         assert!(
             rt.find(&format!("{}-0", key("option", id))).is_none(),
-            "no lugar das opções"
+            "in place of the options"
         );
         assert!(text_of(&rt, &format!("{}-1", key("answer-hint", id))).contains("volta às opções"));
         assert!(
             el(&rt, &key("answer-send", id)).disabled,
-            "vazio, Responder espera"
+            "empty, Responder waits"
         );
         typ(&mut rt, "só até o Rafael terminar");
         press(&mut rt, Key::Escape, Mods::default());
-        assert!(rt.find(&field).is_none(), "Esc volta às opções");
+        assert!(rt.find(&field).is_none(), "Esc goes back to the options");
         assert!(
             el(&rt, &key("answer-text", id)).focused,
-            "o foco volta ao link"
+            "focus goes back to the link"
         );
         press(&mut rt, Key::Enter, Mods::default());
         assert!(el(&rt, &field).focused);
@@ -363,11 +364,11 @@ mod tests {
         assert_eq!(
             chat_of(&rt).stream.drafts[&id].field.text,
             typed,
-            "o rascunho ficou"
+            "the draft stayed"
         );
         let one_line = el(&rt, &field).rect[3];
-        assert!(one_line > 32.0, "duas linhas: {one_line}");
-        // Ctrl Z dentro da resposta é da resposta, não do cartão.
+        assert!(one_line > 32.0, "two lines: {one_line}");
+        // Ctrl Z inside the answer belongs to the answer, not to the card.
         press(&mut rt, Key::Command('z'), CTRL);
         assert_ne!(chat_of(&rt).stream.drafts[&id].field.text, typed);
         press(
@@ -386,7 +387,7 @@ mod tests {
         });
         assert!(
             chat_of(&rt).stream.drafts.is_empty(),
-            "guardada, o rascunho sai"
+            "saved, the draft goes away"
         );
         assert!(text_of(&rt, &key("said", id)).contains(typed));
         model.send(decision_in_api()).unwrap();
@@ -409,7 +410,7 @@ mod tests {
         settle(&mut rt, "a resposta guardada", |rt| {
             state_of(rt, id) == MessageState::Waiting
         });
-        // Demorou demais (sem rede, seria "Na fila" com a faixa: ver `banner`).
+        // Took too long (offline, it would be "Na fila" with the strip: see `banner`).
         model
             .send(Reply::Err(ibid_core::ports::StructurerError::Timeout))
             .unwrap();
@@ -449,7 +450,7 @@ mod tests {
             text_of(&rt, &key("summary", id)),
             "Guardada sem itens · pergunta descartada"
         );
-        assert!(rt.find(&key("redo", id)).is_none(), "nada a refazer");
+        assert!(rt.find(&key("redo", id)).is_none(), "nothing to redo");
         assert!(rt.find(&key("undone-at", id)).is_none());
         let c = chat_of(&rt)
             .stream
@@ -483,8 +484,8 @@ mod tests {
             let rt = crate::testing::chat_rt(notes.chat());
             let [bx, _, bw, _] = el(&rt, &key("ask", id)).rect;
             let [sx, _, sw, sh] = el(&rt, &key("said", id)).rect;
-            assert!(sx + sw <= bx + bw, "{len}: a resposta sai do cartão");
-            assert!(sh > 24.0, "{len}: quebra em mais de uma linha");
+            assert!(sx + sw <= bx + bw, "{len}: the answer leaves the card");
+            assert!(sh > 24.0, "{len}: wraps onto more than one line");
         }
     }
 
@@ -529,7 +530,7 @@ mod tests {
         assert_eq!(
             drafts(&rt),
             ("só em api".into(), "também em notas".into()),
-            "nada se perdeu"
+            "nothing was lost"
         );
     }
 
@@ -546,7 +547,7 @@ mod tests {
             let (seq, job) = inbox
                 .try_iter()
                 .find(|(_, j)| *j != Job::ReadHost)
-                .expect("o pedido");
+                .expect("the request");
             assert!(matches!(job, Job::Answer(..)));
             rt.update(move |s, tx| {
                 crate::events::apply(s, tx, Event::Failed(Some(seq), JobError::Store(e)))
@@ -563,7 +564,7 @@ mod tests {
             text_of(&rt, &key("card-error-why", id)),
             "o banco de notas não respondeu"
         );
-        assert!(chat_of(&rt).stream.drafts.is_empty(), "nenhum campo aberto");
+        assert!(chat_of(&rt).stream.drafts.is_empty(), "no field open");
         assert_eq!(el(&rt, &key("card-retry", id)).role, "button");
         click(&mut rt, &key("card-retry", id));
         fail(&mut rt, StoreError::NotFound);
@@ -573,7 +574,7 @@ mod tests {
         );
         assert!(
             rt.find(&key("card-retry", id)).is_none(),
-            "tentar de novo não adianta"
+            "trying again would not help"
         );
         click(&mut rt, &format!("{}-1", key("option", id)));
         fail(&mut rt, StoreError::Conflict);
@@ -597,10 +598,10 @@ mod tests {
         let (seq, job) = inbox
             .try_iter()
             .find(|(_, j)| *j != Job::ReadHost)
-            .expect("o pedido");
+            .expect("the request");
         assert!(matches!(job, Job::Answer(_, ref t) if t == "muda só em api, por enquanto"));
         press(&mut rt, Key::Enter, Mods::default());
-        assert!(inbox.try_recv().is_err(), "um pedido por vez");
+        assert!(inbox.try_recv().is_err(), "one request at a time");
         rt.update(move |s, tx| {
             crate::events::apply(
                 s,
@@ -624,12 +625,12 @@ mod tests {
         assert_eq!(
             chat_of(&rt).composer.send_error,
             None,
-            "o erro é do cartão, não do campo de baixo"
+            "the error belongs to the card, not the field below"
         );
         press(&mut rt, Key::Enter, Mods::default());
         assert!(
             matches!(inbox.try_recv(), Ok((_, Job::Answer(..)))),
-            "Enter tenta de novo"
+            "Enter tries again"
         );
     }
 
@@ -637,11 +638,11 @@ mod tests {
     fn a_card_awaiting_an_answer_offers_no_undo_and_ctrl_z_leaves_it() {
         let (notes, id) = asking();
         let (mut rt, _model) = with_model(&notes);
-        assert!(rt.find(&key("undo", id)).is_none(), "sem Desfazer");
+        assert!(rt.find(&key("undo", id)).is_none(), "no Desfazer");
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
             !chat_of(&rt).stream.acting.values().any(|(m, _)| *m == id),
-            "o Ctrl Z não desfaz a nota que espera a resposta"
+            "Ctrl Z does not undo the note that waits for the answer"
         );
     }
 
@@ -659,12 +660,12 @@ mod tests {
         assert_eq!(
             chat_of(&rt).stream.drafts.len(),
             0,
-            "o rascunho saiu com a pergunta"
+            "the draft left with the question"
         );
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
             !chat_of(&rt).stream.acting.is_empty(),
-            "o Ctrl Z volta a desfazer um cartão"
+            "Ctrl Z undoes a card again"
         );
     }
 
@@ -727,8 +728,11 @@ mod tests {
         let rt = crate::testing::chat_rt(notes.chat());
         let [bx, _, bw, _] = el(&rt, &key("ask", id)).rect;
         let [sx, sy, sw, sh] = el(&rt, &key("said", id)).rect;
-        assert!(sx + sw <= bx + bw, "a resposta sem espaços fica no cartão");
-        assert!(sh > 24.0, "quebra em mais de uma linha");
+        assert!(
+            sx + sw <= bx + bw,
+            "the answer without spaces stays in the card"
+        );
+        assert!(sh > 24.0, "wraps onto more than one line");
         let t = crate::theme::theme(false);
         let rgba = |c: rune::Color| {
             let h = c.hex();
@@ -756,15 +760,15 @@ mod tests {
             .collect();
         assert!(
             !strong.is_empty() && !muted.is_empty(),
-            "duas cores na linha"
+            "two colors on the line"
         );
-        // Nenhuma letra da resposta é desenhada fora do cartão, nem abaixo da linha dela.
+        // No letter of the answer is drawn outside the card, nor below its line.
         let outside = rt
             .instances()
             .iter()
             .filter(|i| near(i.fill, rgba(t.text)) && i.rect[1] >= sy - 1.0 && i.rect[1] < sy + sh)
             .any(|i| i.rect[0] + i.rect[2] > bx + bw + 0.5);
-        assert!(!outside, "nenhuma letra fora do cartão");
+        assert!(!outside, "no letter outside the card");
         let label_end = muted
             .iter()
             .filter(|i| i.rect[1] < sy + 20.0)
@@ -777,7 +781,7 @@ mod tests {
             .fold(f32::MAX, f32::min);
         assert!(
             answer_start > label_end,
-            "o rótulo cinza vem antes da resposta na cor do texto"
+            "the gray label comes before the answer in the text color"
         );
     }
 }

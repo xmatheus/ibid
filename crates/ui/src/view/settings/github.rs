@@ -1,5 +1,5 @@
-//! Ajustes › GitHub: o ibid só lê. Sem `gh` ou sem conta, o que fazer; senão, cada repositório
-//! ligado e quando foi lido. Ligar e desligar fica no projeto.
+//! Settings › GitHub: ibid only reads. Without `gh` or without an account, what to do; otherwise,
+//! each linked repository and when it was read. Linking and unlinking live in the project.
 
 use ibid_core::ports::HostError;
 use rune::{El, col, icon, row, text};
@@ -12,13 +12,13 @@ use crate::icons;
 use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
 
-/// O `gh` está instalado, mas sem conta: todos os repositórios deram "sem login".
+/// `gh` is installed but has no account: every repository came back "sem login".
 pub(crate) fn no_account(h: &HostHealth) -> bool {
     matches!(h, HostHealth::Failed { failed, .. }
         if !failed.is_empty() && failed.iter().all(|(_, e)| *e == HostError::Unavailable))
 }
 
-/// «Procurar de novo» e «Ler agora»: uma leitura do GitHub, se nenhuma está em andamento.
+/// «Procurar de novo» and «Ler agora»: one read of GitHub, if none is in progress.
 fn read(s: &mut State) {
     if let (true, Some(w)) = (s.screen.live(), &s.worker) {
         crate::events::read_host(&mut s.chat, w);

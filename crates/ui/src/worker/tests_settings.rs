@@ -1,5 +1,5 @@
-//! Os ajustes pelo trabalhador: ler o que está guardado, procurar os programas, guardar o
-//! programa, o modelo e as orientações, e a primeira abertura.
+//! The settings through the worker: read what is saved, search for the programs, save the program,
+//! the model and the guidelines, and the first start.
 
 use std::sync::Arc;
 use std::sync::mpsc::channel;
@@ -16,7 +16,7 @@ use super::{Event, Job, JobError, Setting};
 use crate::state::FirstRun;
 use crate::testing::{Scripted, TestBackend};
 
-/// Os três programas, como `installed_in` os conta: só o Claude Code achado, se `claude`.
+/// The three programs, as `installed_in` counts them: only Claude Code found, if `claude`.
 pub(crate) fn programs(claude: bool) -> Vec<Installed> {
     let row = |kind, found: bool, usable: bool| Installed {
         kind,
@@ -36,7 +36,7 @@ fn saved(r: &Rig, what: Setting, seq: u64) {
         Event::Saved(s, w) => {
             assert_eq!((s, w), (seq, what));
         }
-        ev => panic!("esperava Saved, veio {}", name(&ev)),
+        ev => panic!("expected Saved, got {}", name(&ev)),
     }
 }
 
@@ -82,7 +82,7 @@ fn settings_reports_what_is_saved_and_each_repository_with_its_reading() {
             assert_eq!(repos, [(read, Some(clock.now())), (never, None)]);
             assert_eq!(data.db_bytes, Some(48 * 1024 * 1024));
         }
-        ev => panic!("esperava Settings, veio {}", name(&ev)),
+        ev => panic!("expected Settings, got {}", name(&ev)),
     }
 }
 
@@ -98,12 +98,12 @@ fn looking_for_the_programs_does_not_delay_storing_a_note() {
     send(&worker, "guardada enquanto procura: ação");
     assert!(
         matches!(next(&events), Event::Captured(..)),
-        "guardada antes de a procura acabar"
+        "saved before the search ended"
     );
     release.send(()).unwrap();
     match next(&events) {
         Event::Installed(list) => assert_eq!(list, programs(true)),
-        ev => panic!("esperava Installed, veio {}", name(&ev)),
+        ev => panic!("expected Installed, got {}", name(&ev)),
     }
 }
 
@@ -116,10 +116,10 @@ fn a_program_the_ibid_cannot_use_is_refused_and_nothing_is_written() {
             assert_eq!(s, seq);
             assert_eq!(e, JobError::Setting(Setting::Provider));
         }
-        ev => panic!("esperava Failed, veio {}", name(&ev)),
+        ev => panic!("expected Failed, got {}", name(&ev)),
     }
     assert_eq!(block_on(settings::provider(&*r.store)).unwrap(), None);
-    // Um modelo que o programa não tem também não.
+    // A model the program does not have is not accepted either.
     let seq = r.worker.send(Job::SaveModel("gpt-5".into())).unwrap();
     assert!(matches!(
         r.next(),
@@ -139,7 +139,7 @@ fn a_model_changed_during_a_call_applies_to_the_next_note() {
     let r = rig_on(store());
     r.send("primeira: ação");
     let a = r.captured().message.id;
-    assert_eq!(r.started(), a, "o modelo está com a primeira");
+    assert_eq!(r.started(), a, "the model has the first one");
     let seq = r.worker.send(Job::SaveModel("opus".into())).unwrap();
     saved(&r, Setting::Model, seq);
     r.send("segunda: migração");
@@ -147,16 +147,16 @@ fn a_model_changed_during_a_call_applies_to_the_next_note() {
     r.answer(task("Ação"));
     let first = r.finished();
     assert_eq!(first.message.id, a);
-    assert_eq!(
-        author(&first),
-        by("sonnet"),
-        "a que estava sendo organizada"
-    );
+    assert_eq!(author(&first), by("sonnet"), "the one being organized");
     assert_eq!(r.started(), b);
     r.answer(task("Migração"));
     let second = r.finished();
     assert_eq!(second.message.id, b);
-    assert_eq!(author(&second), by("opus"), "a próxima, com o novo");
+    assert_eq!(
+        author(&second),
+        by("opus"),
+        "the next one, with the new one"
+    );
 }
 
 #[test]
@@ -173,10 +173,10 @@ fn guidance_the_store_did_not_keep_is_reported_and_the_setting_stays() {
             assert_eq!(s, seq);
             assert_eq!(e, JobError::Setting(Setting::Guidance));
         }
-        ev => panic!("esperava Failed, veio {}", name(&ev)),
+        ev => panic!("expected Failed, got {}", name(&ev)),
     }
     assert_eq!(block_on(settings::guidance(&*store)).unwrap(), None);
-    // `None` volta ao padrão.
+    // `None` goes back to the default.
     let seq = r
         .worker
         .send(Job::SaveGuidance(Some("Responda sem pressa: ação".into())))
@@ -198,12 +198,12 @@ fn guidance_saved_during_a_call_is_used_by_the_next_note() {
     send(&worker, "primeira: ação");
     assert!(matches!(next(&events), Event::Captured(..)));
     assert!(matches!(next(&events), Event::Started(_)));
-    // O prompt da primeira já foi montado: o modelo foi chamado.
+    // The first one's prompt was already built: the model was called.
     let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while calls.load(std::sync::atomic::Ordering::SeqCst) == 0 {
         assert!(
             std::time::Instant::now() < limit,
-            "o modelo não foi chamado"
+            "the model was not called"
         );
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
@@ -226,7 +226,7 @@ fn guidance_saved_during_a_call_is_used_by_the_next_note() {
     assert!(prompts[1].contains("Escreva tudo em latim: não é só"));
 }
 
-/// O trabalhador da primeira abertura, com estes programas instalados.
+/// The first-start worker, with these programs installed.
 fn first_run(installed: Vec<Installed>, store: Arc<MemStore>) -> Rig {
     rig_with(store, |b| b.installed = installed)
 }
@@ -242,7 +242,7 @@ fn the_first_run_with_claude_code_installed_chooses_it_with_sonnet() {
                 ("claude", DEFAULT_MODEL)
             );
         }
-        ev => panic!("esperava FirstRun, veio {}", name(&ev)),
+        ev => panic!("expected FirstRun, got {}", name(&ev)),
     }
     assert_eq!(
         block_on(settings::provider(&*r.store)).unwrap().as_deref(),
@@ -270,13 +270,13 @@ fn the_first_run_with_a_program_already_saved_does_nothing() {
     block_on(settings::save_provider(&*store, &clock, "claude")).unwrap();
     let r = first_run(programs(false), store.clone());
     r.worker.send(Job::FirstRun).unwrap();
-    // Nada decidido, e a janela sabe: «Procurar de novo» para de procurar.
+    // Nothing decided, and the window knows: «Procurar de novo» stops searching.
     assert!(matches!(r.next(), Event::FirstRunSkipped));
     r.quiet(300);
     assert_eq!(block_on(settings::model(&*store)).unwrap(), None);
 }
 
-/// O banco não guardou o programa: nada decidido, e a janela sabe.
+/// The database did not save the program: nothing decided, and the window knows.
 #[test]
 fn a_first_run_the_store_does_not_save_says_nothing_was_decided() {
     let store = store();
@@ -287,14 +287,14 @@ fn a_first_run_the_store_does_not_save_says_nothing_was_decided() {
     assert_eq!(block_on(settings::provider(&*store)).unwrap(), None);
 }
 
-/// Os eventos de `r` até `n` deles, sem os que não dizem respeito a organizar.
+/// The events from `r` up to `n` of them, without the ones that do not concern organizing.
 fn organizing_events(r: &Rig, n: usize) -> Vec<&'static str> {
     let mut out = Vec::new();
     while out.len() < n {
         let ev = r
             .events
             .recv_timeout(std::time::Duration::from_secs(5))
-            .unwrap_or_else(|_| panic!("nenhum evento em 5 s; até aqui: {out:?}"));
+            .unwrap_or_else(|_| panic!("no event within 5 s; so far: {out:?}"));
         match &ev {
             Event::Saved(..)
             | Event::Model(_)
@@ -308,7 +308,7 @@ fn organizing_events(r: &Rig, n: usize) -> Vec<&'static str> {
     out
 }
 
-/// O trabalhador sem programa guardado, que acha o modelo de mentira só depois que um é guardado.
+/// The worker with no saved program, which finds the fake model only after one is saved.
 fn unconfigured(installed: Vec<Installed>) -> Rig {
     rig_with(store(), |b| {
         b.from_store = true;
@@ -316,8 +316,9 @@ fn unconfigured(installed: Vec<Installed>) -> Rig {
     })
 }
 
-/// O que o dono pediu: sem programa e com uma nota esperando, escolher o Claude Code nos
-/// ajustes organiza a nota na hora — sem reabrir e sem esperar o pedido de 60 s.
+/// What the owner asked for: with no program and a note waiting, choosing Claude Code in the
+/// settings organizes the note right away — without reopening and without waiting for the 60 s
+/// request.
 #[test]
 fn choosing_a_program_organizes_the_waiting_note_right_away() {
     let r = unconfigured(vec![]);
@@ -331,7 +332,7 @@ fn choosing_a_program_organizes_the_waiting_note_right_away() {
     r.finished();
 }
 
-/// A primeira abertura escolhe o Claude Code sozinha: a nota que esperava é organizada.
+/// The first start picks Claude Code on its own: the note that was waiting is organized.
 #[test]
 fn the_first_run_choice_organizes_the_waiting_note() {
     let r = unconfigured(programs(true));

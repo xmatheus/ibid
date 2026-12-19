@@ -1,6 +1,6 @@
-//! «Novo projeto» (board `novo-projeto/01`): `.dialog.is-wide` sobre o véu, com o título, o
-//! controle dos dois jeitos, o corpo do jeito escolhido e o pé com «Cancelar» e o principal.
-//! «Ligar repositórios» é o mesmo diálogo, só com a lista.
+//! «Novo projeto» (board `novo-projeto/01`): `.dialog.is-wide` over the scrim, with the title, the
+//! control for the two ways, the body of the chosen way and the foot with «Cancelar» and the
+//! primary. «Ligar repositórios» is the same dialog, only with the list.
 
 mod by_hand;
 mod repos;
@@ -25,7 +25,7 @@ pub(crate) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         .role("dialog")
         .label(title)
         .modal_tx(false, |s: &mut State, tx: &mut Tx| close(s, tx))
-        // Um clique numa linha da lista não tira o foco do filtro.
+        // A click on a list row does not take focus away from the filter.
         .preserve_focus_on_press(true)
         .w(size::CONTENT)
         .max_w_frac(1.0)
@@ -47,7 +47,7 @@ pub(crate) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         Way::ByHand => by_hand::view(s, n, t, tr),
         Way::FromRepos => repos::view(s, n, t, tr),
     };
-    // `.dialog h2` (8 embaixo); `.dialog .seg` (16 em cima, 24 embaixo).
+    // `.dialog h2` (8 below); `.dialog .seg` (16 above, 24 below).
     panel = match n.purpose {
         Purpose::Create => panel.child(ways(n, t, tr)).child(body.mt(space::S24)),
         Purpose::Link { .. } => panel.child(body.mt(space::S8)),
@@ -56,7 +56,7 @@ pub(crate) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
     scrim(t, "np-scrim", None, panel)
 }
 
-/// `.seg`: os dois jeitos, um só ponto do Tab; ← → trocam.
+/// `.seg`: the two ways, a single Tab stop; ← → switch.
 fn ways(n: &NewProject, t: &Theme, tr: &T) -> El {
     let busy = n.creating.is_some();
     let opt = |key: &str, label: &'static str, ic: &'static rune::Icon, way: Way| {
@@ -121,12 +121,12 @@ fn ways(n: &NewProject, t: &Theme, tr: &T) -> El {
         ))
 }
 
-/// `.actions`: quantos escolhidos (na lista), «Cancelar» e o principal. Enquanto cria, o
-/// principal gira e «Cancelar» espera: fechar é recusado.
+/// `.actions`: how many are chosen (in the list), «Cancelar» and the primary. While creating, the
+/// primary spins and «Cancelar» waits: closing is refused.
 fn foot(n: &NewProject, t: &Theme, tr: &T) -> El {
     let busy = n.creating.is_some();
     let (link, unlink) = n.changes();
-    // Tentar de novo só quando algum que falhou ainda espera (o de nome tomado não espera).
+    // Retry only when one that failed is still waiting (the one with a taken name does not wait).
     let pending = n
         .not_made
         .iter()
@@ -175,7 +175,8 @@ fn foot(n: &NewProject, t: &Theme, tr: &T) -> El {
         .on_press(create)
         .el(t);
     let listed = n.way == Way::FromRepos && matches!(n.repos, Some(new_project::Repos::Listed(_)));
-    // Ao ligar, o pé conta as mudanças (nada, sem mudança); ao criar, os escolhidos.
+    // When linking, the foot counts the changes (nothing, with no change); when creating, the
+    // chosen.
     let count = match n.purpose {
         Purpose::Link { .. } if link.is_empty() && unlink.is_empty() => None,
         Purpose::Link { .. } => Some(tr.changes_n(link.len(), unlink.len())),
@@ -207,7 +208,7 @@ fn foot(n: &NewProject, t: &Theme, tr: &T) -> El {
         .child(primary)
 }
 
-/// O banco não respondeu ao criar: o principal tenta de novo.
+/// The database did not answer on create: the primary tries again.
 fn store(e: &ibid_core::usecases::NameError) -> bool {
     matches!(e, ibid_core::usecases::NameError::Store(_))
 }

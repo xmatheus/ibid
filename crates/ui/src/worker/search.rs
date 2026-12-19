@@ -1,5 +1,5 @@
-//! A thread de buscar: o que a paleta (`Ctrl K`) pede. Das consultas que chegam enquanto uma
-//! busca roda, só a mais nova roda depois: as do meio já não servem a ninguém.
+//! The search thread: what the palette (`Ctrl K`) asks for. Of the queries that arrive while a
+//! search runs, only the newest runs afterwards: the ones in the middle no longer serve anyone.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::Receiver;
@@ -9,8 +9,8 @@ use pollster::block_on;
 
 use super::{Backend, Event, Job, JobError, Report, Seq};
 
-/// Uma busca de cada vez; a resposta leva o número do pedido, e a janela larga a que não é a do
-/// último. Um erro do ibid no meio da busca vira `Failed` e a thread segue.
+/// One search at a time; the reply carries the request number, and the window drops any that is
+/// not the latest. An ibid error mid-search becomes `Failed` and the thread goes on.
 pub(super) fn lane<D: Backend>(deps: &D, report: &Report, inbox: Receiver<(Seq, Job)>) {
     while let Ok(mut next) = inbox.recv() {
         while let Ok(newer) = inbox.try_recv() {
@@ -49,8 +49,8 @@ mod tests {
         })
     }
 
-    /// Um trabalhador sem modelo sobre a busca lenta, e o canal do que ele conta (só o que
-    /// interessa aqui: notas guardadas, buscas e falhas).
+    /// A worker without a model over the slow search, and the channel of what it reports (only what
+    /// matters here: saved notes, searches and failures).
     fn rig(slow: Arc<SlowSearch>) -> (Worker, std::sync::mpsc::Receiver<Event>) {
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
@@ -69,13 +69,16 @@ mod tests {
 
     fn next(rx: &std::sync::mpsc::Receiver<Event>) -> Event {
         rx.recv_timeout(Duration::from_secs(5))
-            .expect("nenhum evento em 5 s")
+            .expect("no event within 5 s")
     }
 
     fn wait_calls(slow: &SlowSearch, n: usize) {
         let limit = std::time::Instant::now() + Duration::from_secs(5);
         while slow.calls.load(Ordering::SeqCst) < n {
-            assert!(std::time::Instant::now() < limit, "a busca não começou");
+            assert!(
+                std::time::Instant::now() < limit,
+                "the search did not start"
+            );
             std::thread::sleep(Duration::from_millis(2));
         }
     }
@@ -86,15 +89,15 @@ mod tests {
         let (worker, rx) = rig(slow.clone());
         let first = worker.send(query("m")).unwrap();
         wait_calls(&slow, 1);
-        // A busca está parada: a nota é guardada mesmo assim.
+        // The search is stalled: the note is saved anyway.
         super::super::tests::send(&worker, "migração não é só trocar o banco");
         match next(&rx) {
             Event::Captured(_, card) => {
                 assert_eq!(card.message.text, "migração não é só trocar o banco")
             }
-            ev => panic!("esperava Captured, veio {}", name(&ev)),
+            ev => panic!("expected Captured, got {}", name(&ev)),
         }
-        // Dez consultas enquanto a primeira espera: pedir não espera nada.
+        // Ten queries while the first one waits: asking waits for nothing.
         let words = [
             "ma",
             "mar",
@@ -115,7 +118,7 @@ mod tests {
         let seqs: Vec<_> = (0..2)
             .map(|_| match next(&rx) {
                 Event::Found(seq, _) => seq,
-                ev => panic!("esperava Found, veio {}", name(&ev)),
+                ev => panic!("expected Found, got {}", name(&ev)),
             })
             .collect();
         assert_eq!(seqs, [first, last], "a primeira e a última, só");
@@ -136,12 +139,12 @@ mod tests {
         let broken = worker.send(query("migração")).unwrap();
         match next(&rx) {
             Event::Failed(Some(seq), JobError::Panicked) => assert_eq!(seq, broken),
-            ev => panic!("esperava Failed, veio {}", name(&ev)),
+            ev => panic!("expected Failed, got {}", name(&ev)),
         }
         let again = worker.send(query("migração")).unwrap();
         match next(&rx) {
             Event::Found(seq, _) => assert_eq!(seq, again),
-            ev => panic!("esperava Found, veio {}", name(&ev)),
+            ev => panic!("expected Found, got {}", name(&ev)),
         }
     }
 }

@@ -1,10 +1,10 @@
-//! Resolução de fusões de entidades.
+//! Resolution of entity merges.
 
 use crate::codec::*;
 use ibid_core::ids::{DeviceId, EntityId};
 use rusqlite::{Connection, params};
 
-/// Fusões em ordem de gravação: (de, para).
+/// Merges in write order: (from, into).
 pub(crate) struct Merges(Vec<(EntityId, EntityId)>);
 
 impl Merges {
@@ -16,7 +16,8 @@ impl Merges {
         Ok(Self(v))
     }
 
-    /// A cadeia a partir de `id`, ele incluso; vale a fusão mais recente de cada um; para ao revisitar.
+    /// The chain starting at `id`, itself included; the latest merge of each one wins; stops on a
+    /// revisit.
     pub(crate) fn chain(&self, mut id: EntityId) -> Vec<EntityId> {
         let mut seen = vec![id];
         while let Some(&(_, into)) = self.0.iter().rev().find(|(from, _)| *from == id) {
@@ -34,10 +35,10 @@ impl Merges {
     }
 }
 
-/// Apaga a entidade sem desfazer fusões entre as que ficam: se ela estava fundida em T,
-/// quem apontava para ela passa a apontar para T; se era raiz, a fonte da fusão mais antiga
-/// vira a raiz e as outras fontes apontam para ela. As linhas que a citam são apagadas e
-/// as novas, inseridas (o purge é o único lugar com DELETE).
+/// Deletes the entity without undoing merges among the ones that remain: if it was merged into
+/// T, whatever pointed to it now points to T; if it was a root, the source of the oldest merge
+/// becomes the root and the other sources point to it. The rows that cite it are deleted and
+/// the new ones inserted (purge is the only place with DELETE).
 pub(crate) fn drop_entity(c: &Connection, device: DeviceId, e: EntityId) -> R<()> {
     let mut st =
         c.prepare_cached("SELECT seq, from_id, into_id, at FROM entity_merges ORDER BY seq")?;
@@ -51,7 +52,7 @@ pub(crate) fn drop_entity(c: &Connection, device: DeviceId, e: EntityId) -> R<()
             ))
         })?
         .collect::<Result<_, _>>()?;
-    // Só a última fusão de cada um vale.
+    // Only the last merge of each one counts.
     let last = |from: EntityId| rows.iter().rev().find(|r| r.1 == from).map(|r| r.0);
     let target = rows.iter().rev().find(|r| r.1 == e).map(|r| r.2);
     let sources: Vec<&(i64, EntityId, EntityId, String)> = rows
@@ -65,7 +66,7 @@ pub(crate) fn drop_entity(c: &Connection, device: DeviceId, e: EntityId) -> R<()
     let (root, rest) = match (target, sources.split_first()) {
         (Some(t), _) => (t, &sources[..]),
         (None, Some((first, rest))) => {
-            // A nova raiz não aponta para ninguém (nem por fusões antigas, já vencidas).
+            // The new root points to no one (not even through old, already superseded merges).
             c.execute("DELETE FROM entity_merges WHERE from_id = ?1", [first.1.0])?;
             (first.1, rest)
         }

@@ -15,19 +15,19 @@ ibid-github = { version = "0.1.0", path = "../github" }
 ibid-providers = { version = "0.1.0", path = "../providers" }
 ibid-store-sqlite = { version = "0.1.0", path = "../store-sqlite" }
 pollster.workspace = true
-# O seletor de arquivos de "Anexar" (o portal do XDG, pelo D-Bus que o Rune já usa).
+# The file picker of "Anexar" (the XDG portal, over the D-Bus that Rune already uses).
 rune = { workspace = true, features = ["native-file-dialog"] }
 
 [dev-dependencies]
 ibid-core = { version = "0.1.0", path = "../core", features = ["testing"] }
-# Uma segunda conexão que trava o banco de teste: a nota que não foi guardada fica no campo.
+# A second connection that locks the test database: the note that was not saved stays in the field.
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 tempfile.workspace = true
 
 [features]
-# As cenas `padrao` e `estados` de `--snap` gravam notas de exemplo no `MemStore` do core
-# (`sample.rs`): só com `--features scenes`, para os dublês de teste não irem no app.
-# `rune/tooling`: sem ela, um `--snap` de release abre uma janela de verdade em vez da foto.
+# The `padrao` and `estados` scenes of `--snap` write sample notes into the core's `MemStore`
+# (`sample.rs`): only with `--features scenes`, so the test doubles do not go into the app.
+# `rune/tooling`: without it, a release `--snap` opens a real window instead of the picture.
 scenes = ["ibid-core/testing", "rune/tooling"]
 
 [lints]

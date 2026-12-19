@@ -1,5 +1,5 @@
-//! As cenas do painel do item (`--snap --scene item…`, board `item/01`): sobre a página do site
-//! de `sample::project_01`, ou sobre o chat de `sample::board_09`.
+//! The scenes of the item panel (`--snap --scene item…`, board `item/01`): over the site page of
+//! `sample::project_01`, or over the chat of `sample::board_09`.
 
 use ibid_core::card::CardLine;
 use ibid_core::ids::ClaimId;
@@ -19,11 +19,11 @@ use crate::worker::JobError;
 
 const ANALYTICS: &str = "Remover o Google Analytics de todas as páginas";
 
-/// O painel aberto no item `id`, já lido, com o foco voltando a `back_to` ao fechar.
+/// The panel open on item `id`, already read, with focus returning to `back_to` on close.
 fn painel(s: &mut State, notes: &Notes, id: ClaimId, back_to: String) {
     let page = block_on(item_page(notes.store(), id))
-        .expect("ler o item de exemplo")
-        .expect("o item de exemplo existe");
+        .expect("read the sample item")
+        .expect("the sample item exists");
     s.panel = Some(ItemPanel {
         id,
         page: Some(page),
@@ -36,10 +36,10 @@ fn painel(s: &mut State, notes: &Notes, id: ClaimId, back_to: String) {
     });
 }
 
-/// A linha do item `text` na página aberta, em qualquer lista da seção.
+/// The line of item `text` on the open page, in any list of the section.
 fn achar(s: &mut State, text: &str) -> CardLine {
     let p = pagina_mut(s);
-    let page = p.page.as_ref().expect("a página lida");
+    let page = p.page.as_ref().expect("the page read");
     page.sections
         .iter()
         .flat_map(|x| {
@@ -52,11 +52,11 @@ fn achar(s: &mut State, text: &str) -> CardLine {
         })
         .find(|l| l.claim.text == text)
         .cloned()
-        .expect("o item de exemplo na página")
+        .expect("the sample item on the page")
 }
 
-/// A página do site com o item `text` escolhido e aberto no painel; `notes` muda as notas
-/// antes de a página ser lida.
+/// The site page with item `text` chosen and open in the panel; `notes` changes the notes before
+/// the page is read.
 fn no_site(s: &mut State, text: &str, notes: impl FnOnce(&Notes)) -> (Notes, ClaimId) {
     let (n, project) = crate::sample::project_01();
     notes(&n);
@@ -67,12 +67,12 @@ fn no_site(s: &mut State, text: &str, notes: impl FnOnce(&Notes)) -> (Notes, Cla
     (n, line.claim.id)
 }
 
-/// Board `item/01`, primeira tela: a tarefa possivelmente vencida aberta ao lado da lista.
+/// Board `item/01`, first screen: the possibly overdue task open beside the list.
 pub(super) fn item(s: &mut State) {
     no_site(s, ANALYTICS, |_| {});
 }
 
-/// Board `item/01`, terceira tela: o painel aberto pelo texto da linha do cartão, no chat.
+/// Board `item/01`, third screen: the panel opened by the text of the card line, in the chat.
 pub(super) fn item_no_chat(s: &mut State) {
     let notes = crate::sample::board_09();
     let chat = notes.chat();
@@ -94,7 +94,7 @@ pub(super) fn item_no_chat(s: &mut State) {
     painel(s, &notes, line.claim.id, key);
 }
 
-/// Atual, em dois projetos (notas e api).
+/// Current, in two projects (notas and api).
 pub(super) fn item_dois_projetos(s: &mut State) {
     let notes = crate::sample::board_09();
     let chat = notes.chat();
@@ -104,28 +104,28 @@ pub(super) fn item_dois_projetos(s: &mut State) {
     painel(s, &notes, line.claim.id, "field".into());
 }
 
-/// Substituída: aponta para a que vale agora.
+/// Replaced: points to the one that holds now.
 pub(super) fn item_substituida(s: &mut State) {
     no_site(s, "Lançamento em fevereiro", |_| {});
 }
 
-/// Concluída pela nota "certificado SSL trocado".
+/// Concluded by the note "certificado SSL trocado".
 pub(super) fn item_concluida(s: &mut State) {
     no_site(s, "Trocar o certificado SSL do site", |_| {});
 }
 
-/// Desfeita: o item não vale; «Refazer» o traz de volta.
+/// Undone: the item does not hold; «Refazer» brings it back.
 pub(super) fn item_desfeita(s: &mut State) {
     no_site(s, "Contratar um fotógrafo para a assembleia", |_| {});
 }
 
-/// Pendente: espera a resposta a uma pergunta; nenhuma ação.
+/// Pending: waits for the answer to a question; no action.
 pub(super) fn item_pendente(s: &mut State) {
     no_site(s, "Prazo do jurídico passa para 22/01", |_| {});
 }
 
-/// O item de 600 letras: a pessoa de nome longo, o projeto de 38, a nota de origem longa e 30
-/// passos no histórico. O corpo rola; a barra e o pé ficam.
+/// The 600-letter item: the person with a long name, the 38-letter project, the long origin note
+/// and 30 steps in the history. The body scrolls; the bar and the foot stay.
 pub(super) const LONGO: &str = "Conferir com a Maria Fernanda de Albuquerque Santos se as autorizações de imagem da assembleia de 2025 valem para o site novo ou se precisam ser assinadas de novo, porque o termo antigo falava só em \"material impresso e murais da sede\" e o jurídico acha que isso não cobre publicação na internet, principalmente das fotos com crianças, que pedem a assinatura dos dois responsáveis; se for preciso assinar de novo, combinar com a secretaria uma mesa na entrada da próxima assembleia, imprimir os termos novos com antecedência, separar as fotos por família e só publicar no site as que tiverem a autorização nova digitalizada e guardada na pasta do jurídico";
 
 pub(super) fn item_longo(s: &mut State) {
@@ -151,7 +151,7 @@ pub(super) fn item_longo(s: &mut State) {
             .cards
             .iter()
             .find(|c| c.message.id == msg)
-            .expect("a nota")
+            .expect("the note")
             .lines[0]
             .claim
             .id;
@@ -159,17 +159,17 @@ pub(super) fn item_longo(s: &mut State) {
     });
 }
 
-/// Desfaz e refaz o item `times` vezes, um minuto entre cada uma.
+/// Undoes and redoes item `times` times, one minute between each.
 fn idas_e_voltas(n: &Notes, id: ClaimId, times: usize) {
     for _ in 0..times {
         n.clock().advance(60);
-        block_on(retract_item(n.store(), n.clock(), id)).expect("desfazer exemplo");
+        block_on(retract_item(n.store(), n.clock(), id)).expect("undo sample");
         n.clock().advance(60);
-        block_on(restore_item(n.store(), n.clock(), id)).expect("refazer exemplo");
+        block_on(restore_item(n.store(), n.clock(), id)).expect("redo sample");
     }
 }
 
-/// Histórico com oito passos: o mais novo em cima, « · 8 passos» no título.
+/// History with eight steps: the newest on top, « · 8 passos» in the title.
 pub(super) fn item_historico(s: &mut State) {
     const DOMINIO: &str = "O domínio continua coopsul.com.br";
     let (n, project) = crate::sample::project_01();
@@ -179,7 +179,7 @@ pub(super) fn item_historico(s: &mut State) {
     no_site_de(s, &n, project, id);
 }
 
-/// A página relida depois de mudar as notas, com o item `id` aberto.
+/// The page re-read after changing the notes, with item `id` open.
 fn no_site_de(s: &mut State, n: &Notes, project: ibid_core::ids::EntityId, id: ClaimId) {
     pagina_do_site(s, n, project);
     let line = pagina_mut(s)
@@ -192,13 +192,13 @@ fn no_site_de(s: &mut State, n: &Notes, project: ibid_core::ids::EntityId, id: C
                 .find(|l| l.claim.id == id)
                 .cloned()
         })
-        .expect("o item na página");
+        .expect("the item on the page");
     let key = escolher(s, &line);
     painel(s, n, id, key);
 }
 
-/// Escolhe a linha do item na página, com a lista dele aberta até ela e rolada até a vista;
-/// devolve a chave da linha.
+/// Chooses the item's line on the page, with its list open up to it and scrolled into view; returns
+/// the line's key.
 fn escolher(s: &mut State, line: &CardLine) -> String {
     use crate::screens::project::listed;
     use ibid_core::project_page::SECTION_FIRST;
@@ -227,22 +227,22 @@ fn escolher(s: &mut State, line: &CardLine) -> String {
 const DOMINIO_RENOVAR: &str =
     "Renovar o domínio coopsul.com.br no registro.br (o boleto vai para o email antigo)";
 
-/// O item movido para «financeiro»: o original diz para onde foi, nunca «substituído por ele
+/// The item moved to «financeiro»: the original says where it went, never «substituído por ele
 /// mesmo».
 pub(super) fn item_movida(s: &mut State) {
     let (n, project) = crate::sample::project_01();
     let copy = mover(&n);
     let page = block_on(item_page(n.store(), copy))
-        .expect("ler a cópia de exemplo")
-        .expect("a cópia de exemplo");
+        .expect("read the sample copy")
+        .expect("the sample copy");
     let original = ibid_core::item_page::moved_from(&page.line)
-        .expect("o original")
+        .expect("the original")
         .id;
     pagina_do_site(s, &n, project);
     painel(s, &n, original, "field".into());
 }
 
-/// A cópia movida, no painel: «Desfazer o movimento».
+/// The moved copy, in the panel: «Desfazer o movimento».
 pub(super) fn item_copia_movida(s: &mut State) {
     let (n, project) = crate::sample::project_01();
     let copy = mover(&n);
@@ -251,19 +251,19 @@ pub(super) fn item_copia_movida(s: &mut State) {
     painel(s, &n, copy, "field".into());
 }
 
-/// Depois de «Desfazer o movimento» na cópia: o painel no item, de volta ao site.
+/// After «Desfazer o movimento» on the copy: the panel on the item, back on the site.
 pub(super) fn item_movimento_desfeito(s: &mut State) {
     let (n, project) = crate::sample::project_01();
     let copy = mover(&n);
     n.clock().advance(60);
-    block_on(retract_item(n.store(), n.clock(), copy)).expect("desfazer o movimento exemplo");
+    block_on(retract_item(n.store(), n.clock(), copy)).expect("undo the sample move");
     pagina_do_site(s, &n, project);
     let line = achar(s, DOMINIO_RENOVAR);
     let key = escolher(s, &line);
     painel(s, &n, line.claim.id, key);
 }
 
-/// Move a renovação do domínio do site para «financeiro»; devolve a cópia.
+/// Moves the site's domain renewal to «financeiro»; returns the copy.
 fn mover(n: &Notes) -> ClaimId {
     use crate::sample::{SITE, project_id};
     use ibid_core::ports::Clock;
@@ -275,13 +275,13 @@ fn mover(n: &Notes) -> ClaimId {
         site,
         n.clock().now(),
     ))
-    .expect("a página de exemplo")
-    .expect("o projeto de exemplo")
+    .expect("the sample page")
+    .expect("the sample project")
     .sections
     .iter()
     .flat_map(|x| x.current.iter())
     .find(|l| l.claim.text == DOMINIO_RENOVAR)
-    .expect("a renovação")
+    .expect("the renewal")
     .claim
     .id;
     n.clock().advance(60);
@@ -292,19 +292,19 @@ fn mover(n: &Notes) -> ClaimId {
         site,
         to,
     ))
-    .expect("mover exemplo")
+    .expect("move sample")
 }
 
-/// O histórico de oito passos visto no ano seguinte: as datas levam o ano.
+/// The eight-step history seen in the following year: the dates carry the year.
 pub(super) fn item_historico_ano_que_vem(s: &mut State) {
     item_historico(s);
     let next_year = chrono::DateTime::parse_from_rfc3339("2027-01-04T10:00:00Z")
-        .expect("data de exemplo")
+        .expect("sample date")
         .to_utc();
     s.chat.shell.now = next_year;
 }
 
-/// «Mover» aberto: a mesma lista do board 09, presa ao botão.
+/// «Mover» open: the same list as board 09, attached to the button.
 pub(super) fn item_mover(s: &mut State) {
     no_site(
         s,
@@ -316,11 +316,11 @@ pub(super) fn item_mover(s: &mut State) {
         .as_ref()
         .and_then(|p| p.page.as_ref())
         .map(|p| p.line.clone())
-        .expect("o item no painel");
+        .expect("the item in the panel");
     s.picker = picker::new(&line, &action_key(ItemAction::Move));
 }
 
-/// Não deu para concluir: o item fica como estava, e «Concluir» vira «Tentar de novo».
+/// Could not conclude: the item stays as it was, and «Concluir» becomes «Tentar de novo».
 pub(super) fn item_nao_concluida(s: &mut State) {
     no_site(s, ANALYTICS, |_| {});
     if let Some(p) = &mut s.panel {
@@ -331,13 +331,13 @@ pub(super) fn item_nao_concluida(s: &mut State) {
     }
 }
 
-/// Logo depois de concluir: «Desfazer» fica 8 s no lugar das ações.
+/// Right after concluding: «Desfazer» stays 8 s in place of the actions.
 pub(super) fn item_concluida_agora(s: &mut State) {
     let (n, project) = crate::sample::project_01();
     pagina_do_site(s, &n, project);
     let id = achar(s, ANALYTICS).claim.id;
     n.clock().advance(60);
-    block_on(conclude_item(n.store(), n.clock(), id)).expect("concluir exemplo");
+    block_on(conclude_item(n.store(), n.clock(), id)).expect("conclude sample");
     no_site_de(s, &n, project, id);
     s.moved = Some(Moved {
         was: id,

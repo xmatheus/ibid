@@ -1,4 +1,4 @@
-//! Tipos do GitHub (só leitura) e a regra do aviso "possivelmente vencido".
+//! Types for GitHub (read-only) and the rule of the "possivelmente vencido" warning.
 
 use crate::model::{Entity, EntityKind};
 use chrono::{DateTime, Utc};
@@ -14,8 +14,8 @@ pub enum HostRefError {
     Item,
 }
 
-/// "dono/nome": duas partes não vazias de letras ASCII, dígitos, `-`, `_`, `.`; nenhuma é `.` ou `..`.
-/// Forma canônica em minúsculas (o GitHub não diferencia caixa): uma grafia só por repositório.
+/// "dono/nome": two non-empty parts of ASCII letters, digits, `-`, `_`, `.`; neither is `.` or
+/// `..`. Canonical lowercase form (GitHub is case-insensitive): a single spelling per repository.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct RepoRef(String);
@@ -40,7 +40,7 @@ impl FromStr for RepoRef {
     type Err = HostRefError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        // `.` e `..` são reservados pelo GitHub (e viajariam num caminho como `repos/../user`).
+        // `.` and `..` are reserved by GitHub (and would travel in a path like `repos/../user`).
         let part_ok = |p: &str| {
             !p.is_empty()
                 && p != "."
@@ -68,7 +68,7 @@ impl From<RepoRef> for String {
     }
 }
 
-/// "dono/nome#12"; número > 0.
+/// "dono/nome#12"; number > 0.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ItemRef {
@@ -87,7 +87,7 @@ impl FromStr for ItemRef {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (repo, number) = s.split_once('#').ok_or(HostRefError::Item)?;
-        // Só dígitos ASCII, sem sinal e sem zero à esquerda.
+        // ASCII digits only, without sign and without leading zero.
         if number.starts_with('0') || !number.bytes().all(|b| b.is_ascii_digit()) {
             return Err(HostRefError::Item);
         }
@@ -133,7 +133,7 @@ impl HostItemKind {
 pub enum HostState {
     Open,
     Closed,
-    /// Só para PullRequest.
+    /// Only for PullRequest.
     Merged,
 }
 
@@ -145,17 +145,17 @@ pub struct HostItem {
     pub state: HostState,
     pub url: String,
     pub updated_at: DateTime<Utc>,
-    /// Some quando `state` != Open.
+    /// Some when `state` != Open.
     pub closed_at: Option<DateTime<Utc>>,
 }
 
-/// Aviso "possivelmente vencido": o item do GitHub não está aberto e fechou depois de
-/// `claim_created` (ou não se sabe quando fechou).
+/// "Possivelmente vencido" warning: the GitHub item is not open and closed after `claim_created`
+/// (or it is not known when it closed).
 pub fn stale(item: &HostItem, claim_created: DateTime<Utc>) -> bool {
     item.state != HostState::Open && item.closed_at.is_none_or(|c| c > claim_created)
 }
 
-/// O item que a entidade cita: Issue ou PullRequest com nome "dono/repo#número".
+/// The item an entity refers to: Issue or PullRequest named "dono/repo#número".
 pub fn item_ref_of(e: &Entity) -> Option<ItemRef> {
     match e.kind {
         EntityKind::Issue | EntityKind::PullRequest => e.name.parse().ok(),
@@ -165,8 +165,8 @@ pub fn item_ref_of(e: &Entity) -> Option<ItemRef> {
 
 pub const HOST_ITEM_CAP: usize = 40;
 
-/// Até `cap` itens para o prompt: primeiro os citados no texto (`mentioned`), depois os abertos do
-/// atualizado por último para o primeiro; sem repetição.
+/// Up to `cap` items for the prompt: first those mentioned in the text (`mentioned`), then the open
+/// ones, from the last updated to the first; no repeats.
 pub fn pick_host_items(cached: Vec<HostItem>, mentioned: &[ItemRef], cap: usize) -> Vec<HostItem> {
     let (mut first, mut rest): (Vec<HostItem>, Vec<HostItem>) =
         cached.into_iter().partition(|i| mentioned.contains(&i.at));
@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(json, "\"acme/site\"");
         assert_eq!(serde_json::from_str::<RepoRef>(&json).unwrap(), r);
         assert!(serde_json::from_str::<RepoRef>("\"acme/si te\"").is_err());
-        // Uma grafia só: minúsculas, também vindo do JSON.
+        // A single spelling: lowercase, also when coming from JSON.
         let upper: RepoRef = "Acme/Site".parse().unwrap();
         assert_eq!(upper, r);
         assert_eq!(upper.to_string(), "acme/site");
@@ -352,7 +352,7 @@ mod tests {
         let got = pick_host_items(items, &[], HOST_ITEM_CAP);
         assert_eq!(got.len(), HOST_ITEM_CAP);
         assert_eq!(refs(&got), refs(&expected));
-        // O mencionado entra mesmo sendo o mais antigo; o teto continua valendo.
+        // The mentioned one gets in even though it is the oldest; the cap still holds.
         let oldest = expected.last().unwrap().at.clone();
         let got = pick_host_items(expected.clone(), std::slice::from_ref(&oldest), 3);
         assert_eq!(refs(&got)[0], oldest.to_string());

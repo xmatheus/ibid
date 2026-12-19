@@ -1,7 +1,7 @@
-//! Leitura das respostas JSON do `gh api` (formato da API REST do GitHub).
+//! Reading of the JSON responses of `gh api` (GitHub REST API format).
 //!
-//! Com `--paginate` (sem `--slurp`) o `gh` escreve um array JSON por página, um depois do outro.
-//! Um elemento que não dá para mapear falha a chamada inteira: nada é pulado em silêncio.
+//! With `--paginate` (without `--slurp`) `gh` writes one JSON array per page, one after another.
+//! An element that cannot be mapped fails the whole call: nothing is silently skipped.
 
 use chrono::{DateTime, Utc};
 use ibid_core::host::{HostItem, HostItemKind, HostState, ItemRef, RepoRef};
@@ -26,10 +26,10 @@ struct RawPr {
     merged_at: Option<DateTime<Utc>>,
 }
 
-/// Um elemento do endpoint `issues`: issue ou, com `pull_request`, PR.
+/// An element of the `issues` endpoint: an issue or, with `pull_request`, a PR.
 #[derive(Deserialize)]
 struct RawItem {
-    /// `https://api.github.com/repos/{dono}/{nome}`: diz de que repositório o item é.
+    /// `https://api.github.com/repos/{owner}/{name}`: says which repository the item belongs to.
     repository_url: String,
     number: u64,
     title: String,
@@ -57,8 +57,9 @@ pub(crate) fn items(out: &str, repo: &RepoRef) -> Result<Vec<HostItem>, HostErro
         .collect()
 }
 
-/// Uma resposta de outro repositório é Renamed (o gh segue o redirecionamento de um repositório
-/// renomeado); de outro número no mesmo repositório (issue transferida) não é o item pedido: NotFound.
+/// A response from another repository is Renamed (gh follows the redirect of a renamed
+/// repository); one with another number in the same repository (a transferred issue) is not the
+/// requested item: NotFound.
 pub(crate) fn item(out: &str, at: &ItemRef) -> Result<HostItem, HostError> {
     let r: RawItem = serde_json::from_str(out).map_err(|_| HostError::BadResponse)?;
     belongs(&r, &at.repo)?;
@@ -68,7 +69,7 @@ pub(crate) fn item(out: &str, at: &ItemRef) -> Result<HostItem, HostError> {
     to_item(r, &at.repo)
 }
 
-/// Ok se o item é de `repo`; Renamed com o repositório de onde ele veio, se é de outro.
+/// Ok if the item belongs to `repo`; Renamed with the repository it came from, if from another.
 fn belongs(r: &RawItem, repo: &RepoRef) -> Result<(), HostError> {
     let from: RepoRef = r
         .repository_url
@@ -84,14 +85,14 @@ fn belongs(r: &RawItem, repo: &RepoRef) -> Result<(), HostError> {
     }
 }
 
-/// Controles e marcas de direção do texto (bidi) não chegam a um terminal.
+/// Control characters and text-direction marks (bidi) do not reach a terminal.
 fn shown(c: char) -> char {
     let bidi =
         matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}');
     if c.is_control() || bidi { ' ' } else { c }
 }
 
-/// Todas as páginas, em ordem; zero páginas (saída vazia) é falha.
+/// All the pages, in order; zero pages (empty output) is a failure.
 fn pages<T: DeserializeOwned>(out: &str) -> Result<Vec<T>, HostError> {
     let mut all = Vec::new();
     let mut n = 0;

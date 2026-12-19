@@ -1,5 +1,5 @@
-//! A thread de organizar: procura o modelo, decide o que vai a ele e organiza a fila, uma
-//! mensagem por vez. É a única que chama o modelo.
+//! The organizer thread: looks for the model, decides what goes to it and organizes the queue, one
+//! message at a time. It is the only one that calls the model.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -22,20 +22,20 @@ use super::host::Health;
 use super::{Backend, Event, JobError, Poke, RETRY_SCAN, Report, Running, take};
 use crate::health::{Plan, Poked, give_up, keep_draining, plan, recovered};
 
-/// O que a thread de organizar divide com as outras.
+/// What the organizer thread shares with the others.
 pub(super) struct Lanes<'a> {
     pub(super) turn: &'a Mutex<()>,
-    /// Um ajuste de modelo mudou: esquece o modelo antes da próxima nota.
+    /// A model setting changed: forget the model before the next note.
     pub(super) forget: &'a AtomicBool,
-    /// A nota com o modelo agora e a bandeira de cortar a chamada.
+    /// The note with the model now, and the flag to cut the call.
     pub(super) running: &'a Running,
-    /// A janela está fechando: nenhuma chamada nova ao modelo começa.
+    /// The window is closing: no new call to the model starts.
     pub(super) closing: &'a AtomicBool,
 }
 
-/// A thread de organizar: a cada aviso, procura o modelo se ainda não achou, decide (`plan`) o
-/// que vai ao modelo e organiza a fila até ela acabar ou o modelo cair. Um erro do banco para a
-/// volta; o próximo aviso (um trabalho ou o pedido de 60 s) começa outra.
+/// The organizer thread: on each wake-up, looks for the model if it has not found it yet, decides
+/// (`plan`) what goes to the model and organizes the queue until it ends or the model goes down. A
+/// database error stops the round; the next wake-up (a job or the 60 s request) starts another.
 pub(super) fn organizer<D: Backend>(
     deps: &D,
     report: &Report,
@@ -49,7 +49,7 @@ pub(super) fn organizer<D: Backend>(
     let mut errors: HashMap<MessageId, u32> = HashMap::new();
     let mut health = Health::default();
     while let Ok(first) = woken.recv() {
-        // Vários avisos juntos valem um.
+        // Several wake-ups together count as one.
         let mut retry = false;
         let mut asked = Vec::new();
         for p in std::iter::once(first).chain(woken.try_iter()) {
@@ -65,12 +65,12 @@ pub(super) fn organizer<D: Backend>(
         if !asked.is_empty() {
             tries.clear();
         }
-        // O programa ou o modelo foi trocado nos ajustes: procura de novo antes desta nota.
+        // The program or the model was changed in the settings: search again before this note.
         if forget.swap(false, Ordering::SeqCst) {
             model = None;
         }
         if model.is_none() {
-            // Um «Cancelar» que ficou de pé não corta o `--version` da procura; o fechar, sim.
+            // A «Cancelar» left standing does not cut the search's `--version`; closing does.
             {
                 let _current = lanes
                     .running
@@ -98,9 +98,8 @@ pub(super) fn organizer<D: Backend>(
         health.tell(report, model.is_some());
         if let Some(m) = &model {
             let round = catch_unwind(AssertUnwindSafe(|| -> Result<(), StoreError> {
-                // Nenhuma nota parada por falta de resposta (apagadas): a faixa não teria o que
-                // mostrar.
-                // (Fora do ar por outra causa, as que demoraram não contam.)
+                // No note stalled for lack of an answer (deleted): the banner would have nothing to
+                // show. (Down for another reason, the ones that took too long do not count.)
                 let st = stalled(deps)?;
                 let only_down = !health.slow();
                 if health.down() && st.iter().all(|(_, slow)| only_down && *slow) {
@@ -114,8 +113,8 @@ pub(super) fn organizer<D: Backend>(
                     waiting: block_on(deps.store().oldest_waiting())?.is_some(),
                     stalled: &parked,
                     retry,
-                    // Fora do ar, a pessoa pede na hora; o pedido de 60 s espera 1, 2, 5 e
-                    // depois 15 minutos.
+                    // Down, the person asks right away; the 60 s request waits 1, 2, 5 and then 15
+                    // minutes.
                     probe: retry && health.down() && health.try_one(!asked.is_empty(), now),
                 };
                 let mut probe = false;
@@ -129,14 +128,14 @@ pub(super) fn organizer<D: Backend>(
                 }
                 loop {
                     let was_down = health.down();
-                    // Trocado no meio: esta volta para; o aviso que veio junto começa outra.
+                    // Changed midway: this round stops; the wake-up that came along starts another.
                     while keep_draining(health.down(), probe)
                         && !forget.load(Ordering::SeqCst)
                         && organize_one(deps, m, report, lanes, &mut health, &mut errors)?
                     {
                         probe = false;
                     }
-                    // Voltou: as que desistiram são organizadas agora, sem esperar.
+                    // Back: the ones that gave up are organized now, without waiting.
                     if !(was_down && !health.down()) {
                         break;
                     }
@@ -153,8 +152,8 @@ pub(super) fn organizer<D: Backend>(
                 Ok(Err(e)) => report(Event::Failed(None, JobError::Store(e))),
                 Err(_) => report(Event::Failed(None, JobError::Panicked)),
             }
-            // Indisponível: o programa pode ter sido desinstalado ou trocado pela CLI; o próximo
-            // aviso procura de novo (e, sem ele, a faixa diz que falta).
+            // Unavailable: the program may have been uninstalled or swapped by the CLI; the next
+            // wake-up searches again (and, without it, the banner says it is missing).
             if health.unavailable() {
                 model = None;
             }
@@ -165,8 +164,8 @@ pub(super) fn organizer<D: Backend>(
     }
 }
 
-/// As recentes que ficaram sem resposta do modelo, da mais antiga para a mais nova, e se a falha
-/// mais recente de cada uma foi demorar demais.
+/// The recent ones left without an answer from the model, oldest to newest, and whether the most
+/// recent failure of each was taking too long.
 fn stalled<D: Backend>(deps: &D) -> Result<Vec<(MessageId, bool)>, StoreError> {
     Ok(block_on(upkeep_stalled(deps.store(), RETRY_SCAN))?
         .into_iter()
@@ -174,8 +173,8 @@ fn stalled<D: Backend>(deps: &D) -> Result<Vec<(MessageId, bool)>, StoreError> {
         .collect())
 }
 
-/// Estas voltam para a fila, e os cartões delas dizem isso (na vez da janela, para ela ouvir o
-/// `Changed` antes do `Started`).
+/// These go back to the queue, and their cards say so (on the window's turn, so it hears `Changed`
+/// before `Started`).
 fn back_to_queue<D: Backend>(
     deps: &D,
     report: &Report,
@@ -193,10 +192,10 @@ fn back_to_queue<D: Backend>(
     Ok(())
 }
 
-/// Organiza a mais antiga na fila; `false` se não havia nenhuma (ou a janela está fechando). Se
-/// a organização quebra, ou o banco falha duas vezes ao guardar a resposta (`give_up`), a
-/// mensagem fica "Não organizada" por um erro do ibid e sai da fila. Cancelada pela pessoa, fica
-/// "Não organizada" porque ela cancelou; cortada pelo fechar, fica na fila.
+/// Organizes the oldest in the queue; `false` if there was none (or the window is closing). If
+/// organizing breaks, or the database fails twice saving the answer (`give_up`), the message stays
+/// "Não organizada" because of an ibid error and leaves the queue. Cancelled by the person, it
+/// stays "Não organizada" because they cancelled; cut by closing, it stays in the queue.
 fn organize_one<D: Backend>(
     deps: &D,
     model: &D::Model,
@@ -213,12 +212,12 @@ fn organize_one<D: Backend>(
         let next = block_on(store.oldest_waiting())?;
         if let Some(m) = &next {
             let mut current = current();
-            // Fechando: a nota fica na fila, para a próxima abertura.
+            // Closing: the note stays in the queue, for the next start.
             if lanes.closing.load(Ordering::SeqCst) {
                 return Ok(false);
             }
-            // Antes do `Started`: um «Cancelar» da janela já acha a nota. Um de uma chamada
-            // anterior não vale para esta.
+            // Before `Started`: a «Cancelar» from the window already finds the note. One from an
+            // earlier call does not apply to this one.
             running.model.clear();
             *current = Some(m.id);
             report(Event::Started(m.id));
@@ -237,10 +236,10 @@ fn organize_one<D: Backend>(
         block_on(structure_message(store, model, clock, next))
     }));
     let took = began.elapsed();
-    // Daqui em diante um «Cancelar» não faz nada: a resposta (ou a falha) já chegou.
+    // From here on a «Cancelar» does nothing: the answer (or the failure) has already arrived.
     *current() = None;
     match done {
-        // Apagada enquanto o modelo pensava: não é erro, a fila segue.
+        // Deleted while the model was thinking: not an error, the queue goes on.
         Ok(Err(StoreError::NotFound)) if matches!(block_on(gone(store, id)), Ok(true)) => {
             return Ok(true);
         }
@@ -254,13 +253,13 @@ fn organize_one<D: Backend>(
             StructureOutcome::Failed { why, .. } => health.failed(why, clock.now()),
             StructureOutcome::Stored { .. } => health.answered(),
             StructureOutcome::Nothing => {}
-            // Não conta para a saúde de quem organiza: o modelo não falhou.
+            // Does not count toward the organizer's health: the model did not fail.
             StructureOutcome::Cancelled { .. } => {
                 if lanes.closing.load(Ordering::SeqCst) {
                     return Ok(false);
                 }
                 match block_on(mark_cancelled(store, clock, id)) {
-                    // Apagada enquanto o modelo pensava: não é erro, a fila segue.
+                    // Deleted while the model was thinking: not an error, the queue goes on.
                     Err(StoreError::NotFound) if matches!(block_on(gone(store, id)), Ok(true)) => {
                         return Ok(true);
                     }
@@ -279,7 +278,7 @@ fn organize_one<D: Backend>(
             report(Event::Finished(card, took));
         }
     }
-    // Os itens novos podem citar um item que já fechou.
+    // The new items may cite an item that has already closed.
     report(Event::Stale(block_on(stale_notes(store))?));
     health.tell(report, true);
     let (inbox, rows) = block_on(sidebar(store))?;

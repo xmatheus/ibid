@@ -1,5 +1,5 @@
-//! Casos de uso centrais: capturar, organizar com o modelo, responder perguntas, desfazer e refazer,
-//! ligar repositórios e ler issues e PRs.
+//! Core use cases: capture, organize with the model, answer questions, undo and redo, link
+//! repositories and read issues and PRs.
 
 mod batch;
 mod capture;

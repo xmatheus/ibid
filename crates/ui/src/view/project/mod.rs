@@ -1,6 +1,6 @@
-//! A página de um projeto (boards `projeto/01` e `projeto/02`, opção A): o cabeçalho com o nome,
-//! quando foi criado, os repositórios e o que vale; a nota que ficou sem organizar; as seções por
-//! tipo e, por último, as issues e PRs abertos.
+//! A project's page (boards `projeto/01` and `projeto/02`, option A): the header with the name,
+//! when it was created, the repositories and what is valid; the note left unorganized; the sections
+//! by kind and, last, the open issues and PRs.
 
 mod host;
 pub(crate) mod row;
@@ -53,7 +53,7 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
                 .wrap(),
         );
     }
-    // Sem item nenhum; "Notas sem projeto" que ainda não existe no banco também.
+    // No item at all; "Notas sem projeto" that does not exist in the database yet too.
     let no_items = match &p.page {
         Some(page) => page.sections.iter().all(|s| {
             s.current.is_empty()
@@ -69,7 +69,7 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
     } else if no_items && !p.failed {
         column = column.child(empty(p, t, tr));
     }
-    // `.page`: 24 dos lados, a coluna de 640 no meio; rola e esmaece na borda de onde rola.
+    // `.page`: 24 on the sides, the 640 column in the middle; scrolls and fades at the scroll edge.
     col()
         .key("page")
         .grow(1.0)
@@ -86,9 +86,9 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
         )
 }
 
-/// A lista da página: a linha das notas sem organizar, as seções e as issues e PRs. É uma parada
-/// só do Tab, na linha escolhida (ou na primeira); as setas andam pelas linhas (`on_key`), e o
-/// Tab sai pelos controles da linha escolhida e pelos links fora das linhas.
+/// The page list: the row of unorganized notes, the sections and the issues and PRs. It is a single
+/// Tab stop, on the chosen row (or the first); the arrows move through the rows (`on_key`), and
+/// Tab leaves through the chosen row's controls and the links outside the rows.
 fn list(
     s: &State,
     p: &ProjectScreen,
@@ -125,8 +125,8 @@ fn list(
     list.children(host::section(s, p, page, t, tr, active.as_ref()))
 }
 
-/// A nota (ou as notas) marcada com o projeto que não foi organizada: a etiqueta, o começo dela
-/// e «ver no chat», na mais nova.
+/// The note (or notes) tagged with the project that was not organized: the label, its start
+/// and «ver no chat», on the newest.
 fn unorganized(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T) -> El {
     let at = RowKey::Unorganized;
     let says = match page.unorganized.as_slice() {
@@ -180,15 +180,15 @@ fn unorganized(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T) -> El {
     sections::focusable(line, at, label)
 }
 
-/// A dica de teclas do campo quando a página tem linhas e as teclas dela agem (o foco numa linha,
-/// ou em lugar nenhum): andar e abrir, ou, numa issue ou PR, os itens que a citam e abrir no
-/// navegador.
+/// The field's key hint when the page has rows and its keys act (focus on a row,
+/// or nowhere): move and open, or, on an issue or PR, the items that cite it and open in the
+/// browser.
 pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El> {
     if s.chat.composer.field.focused || !p.keys_act || rows(p).is_empty() {
         return None;
     }
     let pairs: &[(&str, &str)] = match p.selected {
-        // Com o painel aberto, as setas trocam o item dele.
+        // With the panel open, the arrows switch its item.
         Some(RowKey::Item(_)) if s.panel.is_some() => &[
             (tr.up_down(), tr.hint_panel_follows()),
             (tr.esc(), tr.hint_closes()),
@@ -202,8 +202,8 @@ pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<E
     Some(key_hints(t, "page-hint", pairs))
 }
 
-/// `.page-head`: o ícone (livro com repositório ligado, pasta sem) e o nome, em até duas linhas;
-/// embaixo, quando foi criado e cada repositório, que abre a página dele no navegador.
+/// `.page-head`: the icon (book with a linked repository, folder without) and the name, in up to
+/// two lines; below, when it was created and each repository, which opens its page in the browser.
 fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     let inbox = p.inbox();
     let repos = p.page.as_ref().map_or(&[][..], |page| &page.repos[..]);
@@ -225,7 +225,7 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
             icon(ic, size::PAGE_ICON)
                 .key(which)
                 .color(t.text_muted)
-                // No meio da primeira linha de 32.
+                // In the middle of the first 32 line.
                 .mt((type_::TITLE.line_height - size::PAGE_ICON) / 2.0),
         )
         .child(
@@ -244,7 +244,7 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
         .pt(space::S32)
         .pb(space::S16)
         .child(title);
-    // "Notas sem projeto" não tem data nem repositório.
+    // "Notas sem projeto" has no date or repository.
     if let (Some(page), false) = (&p.page, inbox) {
         let tz = s.chat.shell.tz;
         let today = s.chat.shell.now.with_timezone(&tz).date_naive();
@@ -262,7 +262,7 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
                     .color(t.text_muted),
             )
             .children(repos.iter().enumerate().map(|(i, (repo, _))| {
-                // Só o dono e o nome guardados; abrir a página não escreve nada no GitHub.
+                // Only the stored owner and name; opening the page writes nothing to GitHub.
                 let url = format!("https://github.com/{}/{}", repo.owner(), repo.name());
                 link(t, &format!("page-repo-{i}"), repo.to_string(), false).on_press(
                     move |s: &mut State| {
@@ -270,7 +270,7 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
                     },
                 )
             }));
-        // Ligar: sem repositório, «Ligar a um repositório do GitHub»; com, «Ligar outro».
+        // Link: without a repository, «Ligar a um repositório do GitHub»; with one, «Ligar outro».
         let to_link = p.id.map(|project| {
             let name = p.stored_name().to_owned();
             let (key, label) = if repos.is_empty() {
@@ -286,7 +286,7 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
                 crate::screens::new_project::open(s, tx, purpose);
             })
         });
-        // Na janela estreita, só a segunda linha (e o link de ligar).
+        // In the narrow window, only the second line (and the link to link).
         if !narrow {
             head = head.child(meta.children(to_link));
         } else if let Some(l) = to_link {
@@ -297,10 +297,10 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     head
 }
 
-/// A segunda linha do cabeçalho: quantos itens as seções listam, as issues e PRs abertos (leva à seção) e
-/// quando foram lidos.
+/// The header's second line: how many items the sections list, the open issues and PRs (leads to
+/// the section) and when they were read.
 fn standing(s: &State, page: &ProjectPage, t: &Theme, tr: &T) -> El {
-    // O que as seções listam (o que vale e o que espera): a soma dos números delas.
+    // What the sections list (what is valid and what waits): the sum of their numbers.
     let listed: usize = page.sections.iter().map(|s| s.listed().len()).sum();
     let issues = page
         .host_items
@@ -343,12 +343,12 @@ fn standing(s: &State, page: &ProjectPage, t: &Theme, tr: &T) -> El {
     line
 }
 
-/// `.empty`: o projeto sem item, e onde escrever para ele ter.
+/// `.empty`: the project with no item, and where to write for it to have one.
 fn empty(p: &ProjectScreen, t: &Theme, tr: &T) -> El {
     let body = if p.inbox() {
         text(tr.no_items_inbox())
     } else {
-        // A marcação como no fluxo: `#água viva`, sem as aspas.
+        // The tag as in the flow: `#água viva`, without the quotes.
         let tag = format!("#{}", p.stored_name());
         let sentence = tr.no_items_body(&tag);
         let at = sentence.find(&tag).unwrap_or(0);
@@ -382,7 +382,7 @@ mod tests {
     use crate::state::{Screen, State};
     use crate::testing::{chat_state, click, el, opened, rt_sized, text_of};
 
-    /// A página de `id` já lida, numa janela de `size`.
+    /// The page of `id` already read, in a window of `size`.
     fn at(
         notes: &crate::sample::Notes,
         id: ibid_core::ids::EntityId,
@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(text_of(&rt, "page-name"), PORTAL);
         assert!(
             rt.find("page-icon-book").is_some(),
-            "livro: tem repositório"
+            "book: has a repository"
         );
         assert_eq!(text_of(&rt, "page-created"), "Criado em 18/12");
         let repo = el(&rt, "page-repo-0");
@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(
             opened(),
             [format!("https://github.com/cooperativa-sul/{PORTAL}")],
-            "abre a página dele no navegador, pelo `open_url` (aqui, só anotado)"
+            "opens its page in the browser, through `open_url` (here, only recorded)"
         );
     }
 
@@ -459,17 +459,17 @@ mod tests {
             let name = el(&rt, "page-name");
             let column = el(&rt, "page-col").rect;
             let lh = crate::theme::type_::TITLE.line_height;
-            assert_eq!(name.rect[3], 2.0 * lh, "{size:?}: duas linhas");
-            assert!(name.text_cut, "{size:?}: o resto cortado");
+            assert_eq!(name.rect[3], 2.0 * lh, "{size:?}: two lines");
+            assert!(name.text_cut, "{size:?}: the rest cut");
             assert!(
                 name.rect[0] >= column[0]
                     && name.rect[0] + name.rect[2] <= column[0] + column[2] + 0.5,
-                "{size:?}: dentro da coluna {:?} {column:?}",
+                "{size:?}: inside column {:?} {column:?}",
                 name.rect
             );
             assert!(
                 name.rect[0] + name.rect[2] <= size.0,
-                "{size:?}: dentro da janela"
+                "{size:?}: inside the window"
             );
         }
     }
@@ -489,11 +489,7 @@ mod tests {
         );
         let (worker, inbox) = crate::worker::Worker::idle();
         rt.update(|s, _| s.worker = Some(worker));
-        assert_eq!(
-            text_of(&rt, "page-name"),
-            RELATORIOS,
-            "o nome da barra lateral"
-        );
+        assert_eq!(text_of(&rt, "page-name"), RELATORIOS, "the sidebar's name");
         assert_eq!(text_of(&rt, "page-error"), "Erro");
         assert_eq!(
             text_of(&rt, "page-error-why"),
@@ -512,7 +508,7 @@ mod tests {
             })
             .collect();
         assert_eq!(asked, [crate::worker::Job::Project(id)]);
-        assert!(rt.find("page-error").is_none(), "pedindo de novo");
+        assert!(rt.find("page-error").is_none(), "asking again");
     }
 
     #[test]

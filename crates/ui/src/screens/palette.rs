@@ -1,6 +1,6 @@
-//! A busca (`Ctrl K`, board `busca/01`): uma lista presa no alto da janela, sobre qualquer tela
-//! menos a de erro. Busca itens, projetos e pessoas na thread de buscar (só a consulta mais nova
-//! roda); uma pessoa escolhida vira filtro, não uma tela.
+//! The search (`Ctrl K`, board `busca/01`): a list pinned to the top of the window, over any
+//! screen except the error one. It searches items, projects and people on the search thread (only
+//! the newest query runs); a chosen person becomes a filter, not a screen.
 
 use ibid_core::card::CardLine;
 use ibid_core::ids::{ClaimId, EntityId};
@@ -12,48 +12,48 @@ use crate::nav::{Dest, go};
 use crate::state::{Recent, State};
 use crate::worker::{Job, Seq};
 
-/// A chave do campo da busca.
+/// The key of the search field.
 pub const FIELD: &str = "palette-field";
 
-/// Quantos abertos pela busca a seção «Recentes» guarda.
+/// How many items opened through the search the «Recentes» section keeps.
 const RECENTS: usize = 5;
 
 pub struct Palette {
     pub field: TextEdit,
-    /// A pessoa do filtro: só os itens que a citam.
+    /// The filter's person: only the items that cite them.
     pub person: Option<(EntityId, String)>,
-    /// A última resposta que valeu; fica à mostra enquanto a próxima não chega.
+    /// The last answer that counted; it stays in view while the next one does not arrive.
     pub found: Option<Found>,
-    /// O texto que achou `found`: os trechos em negrito saem dele, não do que se digita agora.
+    /// The text that found `found`: the bold stretches come from it, not from what is typed now.
     pub found_for: String,
-    /// A busca pedida por último, ainda sem resposta.
+    /// The search requested last, still without an answer.
     pub asked: Option<Seq>,
     pub selected: usize,
-    /// Quem tinha o foco ao abrir: recebe de volta ao fechar.
+    /// Who had the focus on opening: gets it back on closing.
     pub back_to: Option<String>,
-    /// A última busca pedida não deu: a lista diz isso no lugar das linhas.
+    /// The last search requested failed: the list says so in place of the rows.
     pub failed: bool,
 }
 
-/// Uma linha da lista.
+/// A row of the list.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
-    /// «Ir para»: o destino e o nome.
+    /// «Ir para»: the destination and the name.
     Go(Dest, String),
     Project(EntityId, String),
-    /// A pessoa e quantos itens em vigor a citam.
+    /// The person and how many items in force cite them.
     Person(EntityId, String, usize),
     Item(Box<CardLine>),
     Recent(Recent),
 }
 
-/// A chave da linha `i`.
+/// The key of row `i`.
 pub fn row_key(i: usize) -> String {
     format!("palette-row-{i}")
 }
 
-/// Abre a busca com o campo vazio e o foco nele. Fecha o que estava aberto por cima (barra
-/// lateral, menus); com o diálogo de apagar aberto, não abre: a confirmação fica na frente.
+/// Opens the search with the field empty and the focus on it. Closes what was open on top (the
+/// sidebar, menus); with the delete dialog open, it does not open: the confirmation stays in front.
 pub fn open(s: &mut State, tx: &mut Tx) {
     if !s.screen.live() || s.palette.is_some() || s.chat.stream.purge.is_some() {
         return;
@@ -77,20 +77,20 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     tx.focus_when_shown(FIELD, false);
 }
 
-/// Fecha a busca e devolve o foco a quem o tinha ao abrir (ou ao campo de escrever).
+/// Closes the search and returns the focus to whoever had it on opening (or to the composer).
 pub fn close(s: &mut State, tx: &mut Tx) {
     if let Some(p) = s.palette.take() {
         tx.focus(p.back_to.as_deref().unwrap_or("field"), false);
     }
 }
 
-/// O texto mudou: pede a busca. A lista continua mostrando a resposta anterior até a nova chegar.
+/// The text changed: asks for the search. The list keeps the earlier answer until the new arrives.
 pub fn changed(s: &mut State) {
     ask(s);
 }
 
-/// Pede a busca do texto e da pessoa de agora; sem nenhum dos dois, a lista volta às seções do
-/// campo vazio sem pedir nada.
+/// Asks for the search of the current text and person; with neither, the list goes back to the
+/// empty-field sections without asking for anything.
 fn ask(s: &mut State) {
     let Some(p) = &mut s.palette else {
         return;
@@ -112,8 +112,8 @@ fn ask(s: &mut State) {
     }
 }
 
-/// A resposta da busca `seq`: entra só se é a do último pedido, e o leitor de tela ouve o total
-/// (ou que nada foi achado). As mais antigas não respondem mais (a thread de buscar as pulou).
+/// The answer to search `seq`: only the last request's goes in, and the screen reader hears the
+/// total (or that nothing was found). Older ones no longer reply (the search thread skipped them).
 pub fn landed(s: &mut State, tx: &mut Tx, seq: Seq, found: Found) {
     s.finds.retain(|&f| f > seq);
     let tr = T(s.lang);
@@ -130,7 +130,7 @@ pub fn landed(s: &mut State, tx: &mut Tx, seq: Seq, found: Found) {
     }
 }
 
-/// A busca `seq` não deu: a lista sai e diz que a busca falhou. Nunca vira erro no campo.
+/// Search `seq` failed: the list goes away and says so. It never becomes an error in the field.
 pub fn failed(s: &mut State, seq: Seq) {
     s.finds.retain(|&f| f > seq);
     if let Some(p) = &mut s.palette
@@ -142,7 +142,7 @@ pub fn failed(s: &mut State, seq: Seq) {
     }
 }
 
-/// O que foi buscado, para «Nada com …»: o texto, ou `@pessoa` quando só ela filtra.
+/// What was searched, for «Nada com …»: the text, or `@pessoa` when only they filter.
 pub fn searched(p: &Palette) -> String {
     match (&p.person, p.found_for.is_empty()) {
         (Some((_, name)), true) => format!("@{name}"),
@@ -150,7 +150,7 @@ pub fn searched(p: &Palette) -> String {
     }
 }
 
-/// O total do pé («8 resultados», «mais de 200 resultados»); `None` sem resultado nenhum.
+/// The footer total («8 resultados», «mais de 200 resultados»); `None` with no result at all.
 pub fn total_text(p: &Palette, tr: &T) -> Option<String> {
     let f = p.found.as_ref()?;
     if f.items.is_empty() && f.projects.is_empty() && f.people.is_empty() {
@@ -165,7 +165,7 @@ pub fn total_text(p: &Palette, tr: &T) -> Option<String> {
     })
 }
 
-/// As linhas na ordem da lista, cada uma com o título da seção que começa nela.
+/// The rows in list order, each with the title of the section that starts at it.
 pub fn rows(p: &Palette, s: &State, tr: &T) -> Vec<(Option<String>, Row)> {
     let mut out = Vec::new();
     let mut section = |title: String, rows: Vec<Row>| {
@@ -225,7 +225,7 @@ pub fn rows(p: &Palette, s: &State, tr: &T) -> Vec<(Option<String>, Row)> {
     out
 }
 
-/// Tab: a primeira linha da próxima seção (`back`: da anterior), dando a volta.
+/// Tab: the first row of the next section (`back`: of the previous), wrapping around.
 pub fn next_section(rows: &[(Option<String>, Row)], from: usize, back: bool) -> usize {
     let starts: Vec<usize> = rows
         .iter()
@@ -250,11 +250,11 @@ pub fn next_section(rows: &[(Option<String>, Row)], from: usize, back: bool) -> 
     }
 }
 
-/// As teclas com a busca aberta (`App::on_key_capture`, antes do campo): ↑ ↓ escolhem dando a
-/// volta, Enter abre, Tab pula de seção (Shift Tab volta) e nunca sai da busca, Backspace no
-/// texto vazio tira a pessoa do filtro. O resto vai para o campo.
+/// The keys with the search open (`App::on_key_capture`, before the field): ↑ ↓ choose, wrapping
+/// around, Enter opens, Tab jumps sections (Shift Tab goes back) and never leaves the search,
+/// Backspace on empty text takes the person off the filter. The rest goes to the field.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    // A tela de erro não tem busca: uma que ficou aberta sai sem pegar a tecla.
+    // The error screen has no search: one left open goes away without taking the key.
     if !s.screen.live() {
         s.palette = None;
         return false;
@@ -297,7 +297,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Um clique na linha `i`.
+/// A click on row `i`.
 pub fn pick(s: &mut State, tx: &mut Tx, i: usize) {
     let Some(p) = &s.palette else {
         return;
@@ -307,12 +307,13 @@ pub fn pick(s: &mut State, tx: &mut Tx, i: usize) {
     }
 }
 
-/// Abre a linha: um destino ou um projeto vai para a tela dele; uma pessoa vira o filtro; um
-/// item abre (`open_item`). Projetos, pessoas e itens entram nos recentes.
+/// Opens the row: a destination or a project goes to its screen; a person becomes the filter; an
+/// item opens (`open_item`). Projects, people and items go into the recents.
 pub fn choose(s: &mut State, tx: &mut Tx, row: Row) {
     match row {
         Row::Go(dest, _) => {
-            // «Novo projeto» abre por cima: fechado, ele devolve o foco a quem abriu a busca.
+            // «Novo projeto» opens on top: closed, it returns the focus to whoever opened the
+            // search.
             let opener = s.palette.as_ref().and_then(|p| p.back_to.clone());
             close(s, tx);
             go(s, tx, dest);
@@ -331,7 +332,7 @@ pub fn choose(s: &mut State, tx: &mut Tx, row: Row) {
                 p.person = Some((id, name));
                 p.field.clear();
                 p.selected = 0;
-                // Nada da consulta anterior fica sob o título da pessoa.
+                // Nothing from the previous query stays under the person's title.
                 p.found = None;
                 p.found_for.clear();
             }
@@ -339,7 +340,7 @@ pub fn choose(s: &mut State, tx: &mut Tx, row: Row) {
         }
         Row::Item(line) | Row::Recent(Recent::Item(line)) => {
             let id = line.claim.id;
-            // Ao fechar o painel, o foco volta a quem o tinha antes da busca.
+            // On closing the panel, the focus goes back to whoever had it before the search.
             let back = s.palette.as_ref().and_then(|p| p.back_to.clone());
             remember(s, Recent::Item(line));
             close(s, tx);
@@ -348,12 +349,12 @@ pub fn choose(s: &mut State, tx: &mut Tx, row: Row) {
     }
 }
 
-/// Abre o item `claim` no painel do item, sobre a tela atual; ao fechar, o foco vai a `back_to`.
+/// Opens item `claim` in the item panel over the current screen; on close, focus goes to `back_to`.
 pub fn open_item(s: &mut State, tx: &mut Tx, claim: ClaimId, back_to: &str) {
     crate::screens::item::open(s, tx, claim, back_to);
 }
 
-/// A mensagem do cartão mudou: os itens dela nos recentes ficam como estão agora.
+/// The card's message changed: its items in the recents stay as they are now.
 pub fn refresh_recent(s: &mut State, card: &ibid_core::card::Card) {
     for r in &mut s.recent {
         if let Recent::Item(l) = r
@@ -368,9 +369,9 @@ pub fn refresh_recent(s: &mut State, card: &ibid_core::card::Card) {
     }
 }
 
-/// O item `was` foi movido: o recente passa a abrir a cópia `now`, a que vale.
-// shortcut: o texto e os projetos do recente ficam os de antes até a busca achar a cópia de
-// novo; o painel aberto por ele lê a cópia inteira.
+/// Item `was` was moved: the recent now opens the copy `now`, the one that holds.
+// shortcut: the recent's text and projects stay as they were until the search finds the copy
+// again; the panel opened from it reads the whole copy.
 pub fn moved_recent(s: &mut State, was: ClaimId, now: ClaimId) {
     for r in &mut s.recent {
         if let Recent::Item(l) = r
@@ -381,15 +382,15 @@ pub fn moved_recent(s: &mut State, was: ClaimId, now: ClaimId) {
     }
 }
 
-/// A mensagem `id` foi apagada: os itens dela saem dos recentes.
+/// Message `id` was deleted: its items leave the recents.
 pub fn forget_message(s: &mut State, id: ibid_core::ids::MessageId) {
     s.recent
         .retain(|r| !matches!(r, Recent::Item(l) if l.claim.message == id));
 }
 
-/// A barra lateral mudou: os projetos que saíram dela saem dos recentes.
-// shortcut: uma pessoa só some do banco numa junção de entidades, que a janela não faz; se a
-// janela passar a juntar pessoas, os recentes delas saem aqui também.
+/// The sidebar changed: the projects that left it leave the recents.
+// shortcut: a person only disappears from the database in an entity merge, which the window does
+// not do; if the window starts merging people, their recents leave here too.
 pub fn forget_gone_projects(s: &mut State) {
     let projects = &s.chat.shell.projects;
     s.recent.retain(|r| match r {
@@ -398,7 +399,7 @@ pub fn forget_gone_projects(s: &mut State) {
     });
 }
 
-/// Põe `r` no começo dos recentes, sem repetir, no máximo `RECENTS`.
+/// Puts `r` at the start of the recents, without repeating, at most `RECENTS`.
 fn remember(s: &mut State, r: Recent) {
     let id = |r: &Recent| match r {
         Recent::Project(id, _) | Recent::Person(id, _) => id.0,
@@ -409,8 +410,8 @@ fn remember(s: &mut State, r: Recent) {
     s.recent.truncate(RECENTS);
 }
 
-/// As notas da busca do board: projetos, duas pessoas e itens com «mar», dois deles que não
-/// valem mais (um substituído, um concluído). Para as cenas e os testes.
+/// The search notes of the board: projects, two people and items with «mar», two of them that no
+/// longer hold (one replaced, one completed). For the scenes and the tests.
 #[cfg(any(test, feature = "scenes"))]
 pub(crate) mod sample {
     use ibid_core::ids::MessageId;
@@ -424,7 +425,7 @@ pub(crate) mod sample {
     pub(crate) const MARIA: &str = "Maria Fernanda de Albuquerque Santos";
     pub(crate) const MARCOS: &str = "Marcos Tavares";
 
-    /// As notas e a mensagem de «Lançamento passa para março de 2027».
+    /// The notes and the message of «Lançamento passa para março de 2027».
     pub(crate) fn notes() -> (Notes, MessageId) {
         let n = Notes::new();
         for p in [SITE, MARKETING, RELATORIOS, "infra"] {
@@ -535,21 +536,21 @@ pub(crate) mod sample {
         (n, launch)
     }
 
-    /// O que a busca acha nas notas, como a thread de buscar responderia.
+    /// What the search finds in the notes, as the search thread would answer.
     pub(crate) fn found(n: &Notes, text: &str, person: Option<&str>) -> Found {
         let person = person.map(|name| {
             use ibid_core::model::EntityKind;
             use ibid_core::ports::Store;
             block_on(n.store().entity_by_name(EntityKind::Person, name))
-                .expect("ler a pessoa de exemplo")
-                .expect("a pessoa de exemplo existe")
+                .expect("read the sample person")
+                .expect("the sample person exists")
                 .id
         });
         let q = PaletteQuery {
             text: text.into(),
             person,
         };
-        block_on(find(n.store(), &q)).expect("buscar nas notas de exemplo")
+        block_on(find(n.store(), &q)).expect("search the sample notes")
     }
 }
 
@@ -637,7 +638,7 @@ mod tests {
             ]
         );
         assert!(matches!(&all[0].1, Row::Project(_, name) if name == MARKETING));
-        // Por nome: «Marcos» antes de «Maria».
+        // By name: «Marcos» before «Maria».
         assert!(matches!(&all[1].1, Row::Person(_, name, 1) if name == MARCOS));
         assert!(
             matches!(&all[2].1, Row::Person(_, name, 3) if name == MARIA),
@@ -646,7 +647,7 @@ mod tests {
         );
         assert_eq!(all.len(), 3 + f.items.len());
 
-        // Mais itens do que os mostrados: o total no título.
+        // More items than shown: the total in the title.
         let mut more = f;
         more.total = 46;
         let all = rows(&palette("mar", Some(more)), &s, &T(Lang::Pt));
@@ -662,13 +663,13 @@ mod tests {
             &s,
             &T(Lang::Pt),
         );
-        // Projetos em 0, Pessoas em 1, Itens em 3.
+        // Projects at 0, People at 1, Items at 3.
         assert_eq!(next_section(&all, 0, false), 1);
         assert_eq!(next_section(&all, 2, false), 3);
-        assert_eq!(next_section(&all, 5, false), 0, "dá a volta");
+        assert_eq!(next_section(&all, 5, false), 0, "wraps around");
         assert_eq!(next_section(&all, 5, true), 1);
         assert_eq!(next_section(&all, 2, true), 0);
-        assert_eq!(next_section(&all, 0, true), 3, "dá a volta para trás");
+        assert_eq!(next_section(&all, 0, true), 3, "wraps around backwards");
         assert_eq!(next_section(&[], 0, false), 0);
     }
 
@@ -726,7 +727,7 @@ mod tests {
         .1
         {
             Row::Person(id, ..) => *id,
-            r => panic!("esperava a pessoa, veio {r:?}"),
+            r => panic!("expected the person, got {r:?}"),
         };
         p.person = Some((id, MARIA.into()));
         let all = rows(&p, &s, &T(Lang::Pt));
@@ -734,7 +735,7 @@ mod tests {
             titles(&all),
             [(0, format!("Itens de {MARIA} · {}", f.total))]
         );
-        assert!(f.total >= 4, "os itens dela, também os que não valem mais");
+        assert!(f.total >= 4, "her items, also those that no longer hold");
         assert!(all.iter().all(|(_, r)| matches!(r, Row::Item(_))));
     }
 }

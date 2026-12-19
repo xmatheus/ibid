@@ -1,5 +1,5 @@
-//! A lista de `#` e `@` (board 07): flutua acima do cursor, as setas escolhem, Enter ou Tab
-//! marcam, Escape fecha até a consulta mudar.
+//! The `#` and `@` list (board 07): floats above the cursor, the arrows choose, Enter or Tab
+//! tag, Escape closes it until the query changes.
 
 use ibid_core::fold::fold;
 use ibid_core::host::{HostItemKind, RepoRef};
@@ -17,7 +17,7 @@ use crate::state::{Chat, PopupState, SendError, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 use crate::worker::{Job, Worker};
 
-/// As opções na ordem em que aparecem: projetos, issues, PRs, pessoas e, no fim, criar.
+/// The options in the order they appear: projects, issues, PRs, people and, at the end, create.
 pub(crate) fn rows(o: &Offers) -> Vec<&Offer> {
     o.projects
         .iter()
@@ -28,8 +28,8 @@ pub(crate) fn rows(o: &Offers) -> Vec<&Offer> {
         .collect()
 }
 
-/// A lista à mostra: aberta para o `#` ou `@` onde o cursor está agora, sem Escape nesta
-/// consulta e com algo a oferecer.
+/// The list on show: open for the `#` or `@` where the cursor is now, without Escape on this
+/// query and with something to offer.
 pub(crate) fn shown(chat: &Chat) -> Option<&PopupState> {
     let p = chat.composer.popup.as_ref()?;
     let f = &chat.composer.field;
@@ -41,14 +41,14 @@ pub(crate) fn shown(chat: &Chat) -> Option<&PopupState> {
         .then_some(p)
 }
 
-/// A caixa da nota do GitHub embaixo da lista de `#`.
+/// The GitHub note's box below the `#` list.
 const NOTE: &str = "popup-host-notes";
 
-/// A leitura do GitHub tem uma nota para a lista de `#`.
-/// O teto da nota do GitHub na lista: três linhas da lista.
+/// The GitHub read has a note for the `#` list.
+/// The ceiling of the GitHub note in the list: three lines of the list.
 const NOTE_MAX: f32 = 3.0 * size::ROW;
 
-/// A nota do GitHub está na lista e passa do teto: Page Up e Page Down a rolam.
+/// The GitHub note is in the list and goes past the ceiling: Page Up and Page Down scroll it.
 pub(crate) fn note_scrolls(c: &Chat) -> bool {
     host_note(&c.shell.host) && c.composer.popup_note_h > NOTE_MAX + 0.5
 }
@@ -60,7 +60,7 @@ fn host_note(h: &HostHealth) -> bool {
     )
 }
 
-/// As teclas do campo com a lista à mostra; sem ela, seguem para o campo.
+/// The field's keys with the list on show; without it, they go on to the field.
 pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     with_field(s, |c, w| {
         let Some(p) = shown(c) else {
@@ -96,9 +96,9 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     .unwrap_or(false)
 }
 
-/// Marca a opção `i`: troca o `#consulta` pela marcação, seguida de um espaço. "Criar" pede ao
-/// trabalhador e marca quando ele contar que criou (`created`); se não deu, nada muda no campo e
-/// o erro aparece no lugar da dica.
+/// Tags option `i`: swaps the `#query` for the tag, followed by a space. "Criar" asks the worker
+/// and tags when it reports it created it (`created`); if it did not work, nothing changes in the
+/// field and the error appears in place of the hint.
 pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
     let Some(p) = c.composer.popup.clone() else {
         return;
@@ -138,7 +138,7 @@ pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
     mark(c, &p, &label);
 }
 
-/// Troca o `#consulta` de `p` pela marcação `label` e um espaço; a lista fecha.
+/// Swaps `p`'s `#query` for the tag `label` and a space; the list closes.
 fn mark(c: &mut Chat, p: &PopupState, label: &str) {
     let caret = c.composer.field.focus;
     c.composer.field.undo_group(|e| {
@@ -148,8 +148,8 @@ fn mark(c: &mut Chat, p: &PopupState, label: &str) {
     c.composer.popup = None;
 }
 
-/// O trabalhador criou o projeto ou a pessoa de "Criar": marca no campo, se a lista ainda está
-/// nessa consulta. Se a pessoa já escreveu outra coisa, o nome fica para a próxima lista.
+/// The worker created the project or the person of "Criar": tags in the field, if the list is still
+/// on that query. If the person already wrote something else, the name waits for the next list.
 pub(crate) fn created(c: &mut Chat, offer: &Offer) {
     c.composer.send_error = None;
     let Some(p) = shown(c).cloned() else {
@@ -166,8 +166,8 @@ pub(crate) fn created(c: &mut Chat, offer: &Offer) {
     mark(c, &p, &label);
 }
 
-/// `.popup.is-floating`: 320 de largura, acima do cursor, a lista rolando depois de 272.
-/// `at`: onde a lista se apoia, no x do cursor e na borda de cima do campo.
+/// `.popup.is-floating`: 320 wide, above the cursor, the list scrolling after 272.
+/// `at`: where the list rests, at the cursor's x and the top edge of the field.
 pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32; 4]) -> El {
     let all = rows(&p.offers);
     let selected = p.selected.min(all.len().saturating_sub(1));
@@ -177,7 +177,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
         .role("listbox")
         .label(tr.popup_list())
         .w_full()
-        // Três linhas sempre; a nota do GitHub encolhe antes.
+        // Always three lines; the GitHub note shrinks first.
         .min_h((3.0 * size::ROW).min(size::ROW * all.len() as f32))
         .shrink()
         .max_h(size::POPUP_LIST)
@@ -266,7 +266,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
         _ => None,
     };
     if let Some((label, none)) = create {
-        // Nada mais casa: a frase diz isso acima de "Criar".
+        // Nothing else matches: the sentence says so above "Criar".
         if all.len() == 1 {
             body = body.child(
                 text(none)
@@ -284,8 +284,8 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
         );
     }
     let mut list_and_note = body.min_h(0.0).shrink().child(list);
-    // Board 07, "# com o GitHub fora do ar": as issues e PRs do cache são de antes.
-    // Sem `gh` ou sem repositório ligado, a seção de issues diz por que está vazia.
+    // Board 07, "# with GitHub down": the cached issues and PRs are from before.
+    // Without `gh` or without a linked repository, the issues section says why it is empty.
     let note = match &chat.shell.host {
         _ if p.at.sigil != '#' => None,
         HostHealth::Failed { failed, last, .. } => {
@@ -305,8 +305,8 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
         HostHealth::NotYet | HostHealth::Reading | HostHealth::Read { .. } => None,
     };
     if let Some(mut note) = note {
-        // Um comando para rodar fora do ibid não cabe na lista: a nota diz o que houve, sem a
-        // frase do comando, e onde ele está.
+        // A command to run outside ibid does not fit in the list: the note says what
+        // happened, without the command's sentence, and where it is.
         if !super::parts::commands_in(&note).is_empty() {
             note = format!(
                 "{} {}",
@@ -314,8 +314,9 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
                 tr.see_settings_github()
             );
         }
-        // Todas as frases (a barra lateral mostra só a primeira), até três linhas da lista; o
-        // resto rola, com a roda ou com Page Up e Page Down no campo, que guarda o foco.
+        // All the sentences (the sidebar shows only the first), up to three lines of the
+        // list; the rest scrolls, with the wheel or with Page Up and Page Down in the
+        // field, which keeps focus.
         list_and_note = list_and_note.child(
             col()
                 .key(NOTE)
@@ -341,9 +342,11 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
     }
     col()
         .key("popup")
-        // Clicar numa opção não tira o foco do campo: a marcação entra e a escrita continua.
+        // Clicking an option does not take focus from the field: the tag goes in and the
+        // writing continues.
         .preserve_focus_on_press(true)
-        // Um aperto no título de uma seção ou na borda não passa para o fluxo atrás da lista.
+        // A press on a section title or on the edge does not pass through to the flow
+        // behind the list.
         .on_press(|_: &mut State| {})
         .w(size::POPUP)
         .padding(space::S4)
@@ -351,7 +354,8 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
         .fill(t.surface)
         .border(size::STROKE, t.shadow_ring)
         .shadow(shadow::STRONG_Y, shadow::STRONG_BLUR, t.shadow_strong)
-        // Sem lugar acima, a lista encolhe e rola; nunca vira para baixo, sobre o campo.
+        // With no room above, the list shrinks and scrolls; it never flips below, over the
+        // field.
         .anchored_rect_fit(at, Side::Top, Align::Start, space::S4)
         .anchored_flip(false)
         .child(list_and_note)
@@ -364,7 +368,7 @@ fn repo_of(o: &Offer) -> Option<&RepoRef> {
     }
 }
 
-/// Os projetos marcados no campo que existem, com o nome como está gravado.
+/// The projects tagged in the field that exist, with the name as it is stored.
 fn tagged_here(chat: &Chat) -> Vec<String> {
     tagged_projects(&note_of(chat))
         .into_iter()
@@ -379,8 +383,9 @@ fn tagged_here(chat: &Chat) -> Vec<String> {
         .collect()
 }
 
-/// De onde vêm as issues e os PRs: os projetos marcados que existem; sem nenhum, para cada
-/// repositório dos itens listados, o projeto dele quando é um só, senão o próprio repositório.
+/// Where the issues and PRs come from: the tagged projects that exist; with none, for each
+/// repository of the listed items, its project when there is only one, otherwise the repository
+/// itself.
 fn place(tagged: &[String], linked: &[(RepoRef, String)], items: &[Offer], tr: &T) -> String {
     let mut names: Vec<String> = tagged.to_vec();
     if names.is_empty() {
@@ -402,8 +407,8 @@ fn place(tagged: &[String], linked: &[(RepoRef, String)], items: &[Offer], tr: &
     names.join(tr.list_sep())
 }
 
-/// `.popup .sec`: 11/16, caixa alta, cinza; o nome que vem depois (`place`) fica como está
-/// gravado (`acme/site`, não `ACME/SITE`).
+/// `.popup .sec`: 11/16, uppercase, gray; the name that comes after (`place`) stays as it is
+/// stored (`acme/site`, not `ACME/SITE`).
 fn section(t: &Theme, key: &str, label: &'static str, place: Option<String>) -> El {
     let head = row()
         .key(key)
@@ -431,7 +436,7 @@ fn section(t: &Theme, key: &str, label: &'static str, place: Option<String>) -> 
     }
 }
 
-/// `.popup .opt`: o ícone, o nome cortado com "…" e, à direita, o número ou a contagem.
+/// `.popup .opt`: the icon, the name cut with "…" and, on the right, the number or the count.
 pub(crate) fn option(
     t: &Theme,
     ic: &'static rune::Icon,

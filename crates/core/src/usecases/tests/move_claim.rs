@@ -4,12 +4,13 @@ use crate::project_view::load_project;
 use crate::usecases::standings;
 use crate::usecases::{MoveError, create_project, merge, move_claim, undo_message};
 
-/// Uma tarefa com prazo ligada a "inbox" e a uma pessoa; devolve a mensagem, o item e os projetos.
+/// A task with a due date linked to "inbox" and to a person; returns the message, the item and the
+/// projects.
 fn in_inbox() -> (MemStore, FixedClock, MessageId, Claim, Entity, Entity) {
     in_projects(&["inbox"])
 }
 
-/// Como `in_inbox`, mas ligada aos projetos dados (que já existem, ou são criados aqui).
+/// Like `in_inbox`, but linked to the given projects (which already exist, or are created here).
 fn in_projects(names: &[&str]) -> (MemStore, FixedClock, MessageId, Claim, Entity, Entity) {
     let (store, clock) = setup();
     let inbox = Entity {
@@ -54,7 +55,7 @@ fn moving_from_inbox_supersedes_with_user_as_author() {
         (new.kind, new.text.as_str(), new.due),
         (ClaimKind::Task, old.text.as_str(), old.due)
     );
-    // Só o projeto trocou; a pessoa fica, na mesma posição.
+    // Only the project changed; the person stays, in the same position.
     let expected: Vec<EntityId> = old
         .entities
         .iter()
@@ -109,7 +110,7 @@ fn move_refuses_same_project_not_current_and_non_project_target() {
     );
     assert_eq!(claims_before(), 1);
 
-    // Substituído: o original deixou de ser vigente.
+    // Replaced: the original is no longer in force.
     clock.advance(60);
     block_on(move_claim(&store, &clock, old.id, inbox.id, notas.id)).unwrap();
     clock.advance(60);
@@ -149,7 +150,8 @@ fn move_replaces_only_the_source_project_and_keeps_the_others() {
     let (store, clock, _, old, inbox, notas) = in_projects(&["inbox", "notas"]);
     let c = block_on(create_project(&store, &clock, "migração")).unwrap();
     clock.advance(60);
-    // O item está em inbox e notas; sai de inbox para migração. Notas e a pessoa ficam, em ordem.
+    // The item is in inbox and notas; it leaves inbox for migração. Notas and the person stay, in
+    // order.
     let new = block_on(move_claim(&store, &clock, old.id, inbox.id, c)).unwrap();
     let new = block_on(store.claim(new)).unwrap().unwrap();
     let expected: Vec<EntityId> = old
@@ -183,10 +185,10 @@ fn move_into_a_project_the_claim_is_already_in_leaves_no_duplicate() {
 #[test]
 fn move_requires_the_claim_to_be_in_the_source_project() {
     let (store, clock, msg, old, _, notas) = in_inbox();
-    let outro = block_on(create_project(&store, &clock, "migração")).unwrap();
+    let other = block_on(create_project(&store, &clock, "migração")).unwrap();
     clock.advance(60);
     assert_eq!(
-        block_on(move_claim(&store, &clock, old.id, notas.id, outro)),
+        block_on(move_claim(&store, &clock, old.id, notas.id, other)),
         Err(MoveError::NotInProject)
     );
     assert_eq!(block_on(store.claims_of_message(msg)).unwrap().len(), 1);
@@ -198,7 +200,7 @@ fn move_follows_merges_for_same_project_and_for_the_target() {
     clock.advance(60);
     let alias = block_on(create_project(&store, &clock, "caixa")).unwrap();
     block_on(merge(&store, &clock, alias, inbox.id)).unwrap();
-    // `alias` virou `inbox`: o item já está lá.
+    // `alias` became `inbox`: the item is already there.
     assert_eq!(
         block_on(move_claim(&store, &clock, old.id, inbox.id, alias)),
         Err(MoveError::SameProject)
@@ -207,7 +209,7 @@ fn move_follows_merges_for_same_project_and_for_the_target() {
         block_on(move_claim(&store, &clock, old.id, alias, inbox.id)),
         Err(MoveError::SameProject)
     );
-    // Destino fundido em `notas`: grava `notas`, não o nome antigo.
+    // Destination merged into `notas`: saves `notas`, not the old name.
     let velho = block_on(create_project(&store, &clock, "velho")).unwrap();
     block_on(merge(&store, &clock, velho, notas.id)).unwrap();
     clock.advance(60);
@@ -225,17 +227,17 @@ fn move_refuses_a_pending_claim() {
         .unwrap()
         .into_iter()
         .find(|c| c.pending_on.is_some())
-        .expect("item pendente");
+        .expect("pending item");
     let notas = project(&store, "notas");
-    let outro = block_on(create_project(&store, &clock, "migração")).unwrap();
+    let other = block_on(create_project(&store, &clock, "migração")).unwrap();
     assert_eq!(
-        block_on(move_claim(&store, &clock, pending.id, notas.id, outro)),
+        block_on(move_claim(&store, &clock, pending.id, notas.id, other)),
         Err(MoveError::NotCurrent)
     );
 }
 
-/// Finding 5 (lista de projetos): o projeto do item fundido em outro aparece no cartão com o id
-/// do que sobrou, para a janela marcar «está aqui» no lugar certo.
+/// Finding 5 (project list): the project of the item merged into another shows on the card with the
+/// id of the one that remained, so the window marks «está aqui» in the right place.
 #[test]
 fn the_card_line_gives_the_surviving_project_ids_of_a_merged_project() {
     let (store, clock, msg, _old, _inbox, notas) = in_projects(&["migração"]);

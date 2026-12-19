@@ -1,10 +1,10 @@
-//! O que a lista de `#` e `@` do campo de texto oferece. Regra pura: sem I/O.
+//! What the `#` and `@` list of the text field offers. Pure rule: no I/O.
 
 use crate::fold::fold;
 use crate::host::{HostItem, HostItemKind, ItemRef, RepoRef};
 use crate::model::INBOX_NAME;
 
-/// Itens por seção.
+/// Items per section.
 pub const SECTION_CAP: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,18 +31,18 @@ pub struct Offers {
     pub create: Option<Offer>,
 }
 
-/// O que existe para oferecer: projetos (nome, itens abertos, veio do GitHub), issues e PRs
-/// abertos do cache e pessoas.
+/// What exists to offer: projects (name, open items, came from GitHub), open issues and PRs
+/// from the cache, and people.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MentionSource {
     pub projects: Vec<(String, usize, bool)>,
     pub items: Vec<HostItem>,
     pub people: Vec<String>,
-    /// Cada repositório ligado com o nome de um projeto a que ele pertence (um par por ligação).
+    /// Each linked repository with the name of a project it belongs to (one pair per link).
     pub linked: Vec<(RepoRef, String)>,
 }
 
-/// Ordem de uma oferta: 0 começa pela consulta, 1 contém, None não casa.
+/// Rank of an offer: 0 starts with the query, 1 contains it, None does not match.
 fn rank(text: &str, q: &str) -> Option<u8> {
     let t = fold(text);
     if t.starts_with(q) {
@@ -52,7 +52,7 @@ fn rank(text: &str, q: &str) -> Option<u8> {
     }
 }
 
-/// Os que casam, os que começam pela consulta antes; a ordem de entrada decide os empates.
+/// Those that match, the ones starting with the query first; input order breaks ties.
 fn pick<T>(all: impl Iterator<Item = T>, q: &str, key: impl Fn(&T) -> Option<u8>) -> Vec<T> {
     let mut hits: Vec<(u8, T)> = all
         .filter_map(|x| key(&x).or(q.is_empty().then_some(0)).map(|r| (r, x)))
@@ -61,9 +61,9 @@ fn pick<T>(all: impl Iterator<Item = T>, q: &str, key: impl Fn(&T) -> Option<u8>
     hits.into_iter().take(SECTION_CAP).map(|(_, x)| x).collect()
 }
 
-/// `sigil` é `#` (projetos, issues e PRs) ou `@` (pessoas). A consulta casa sem caixa e sem
-/// acento, no começo ou no meio. Uma consulta `14` ou `dono/repo#14` põe o item citado primeiro.
-/// `create` só aparece com consulta não vazia e sem nome igual já existente.
+/// `sigil` is `#` (projects, issues and PRs) or `@` (people). The query matches ignoring case
+/// and accents, at the start or in the middle. A query `14` or `dono/repo#14` puts the cited item
+/// first. `create` only appears with a non-empty query and no already existing equal name.
 pub fn offers(sigil: char, query: &str, src: &MentionSource) -> Offers {
     let query = query.trim();
     let q = fold(query);
@@ -78,7 +78,7 @@ pub fn offers(sigil: char, query: &str, src: &MentionSource) -> Offers {
         }
         return out;
     }
-    // Como a Store compara o nome reservado: "ÍNBOX" é um projeto comum.
+    // How the Store compares the reserved name: "ÍNBOX" is an ordinary project.
     let projects = || {
         src.projects
             .iter()

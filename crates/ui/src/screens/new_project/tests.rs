@@ -1,5 +1,5 @@
-//! «Novo projeto» e «Ligar repositórios» sem janela: o trabalhador parado (`Worker::idle`) para
-//! ver o que é pedido e dar as respostas, ou um de verdade sobre o GitHub de mentira.
+//! «Novo projeto» and «Ligar repositórios» without a window: the idle worker (`Worker::idle`) to
+//! see what is requested and give the answers, or a real one over the fake GitHub.
 
 use std::sync::mpsc::Receiver;
 
@@ -34,7 +34,7 @@ fn project_named(rt: &Runtime<State>, name: &str) -> EntityId {
         .projects
         .iter()
         .find(|p| p.name == name)
-        .unwrap_or_else(|| panic!("sem o projeto {name}"))
+        .unwrap_or_else(|| panic!("no project {name}"))
         .id
 }
 
@@ -43,7 +43,7 @@ fn tell(rt: &mut Runtime<State>, ev: Event) {
     rt.frame(0.016);
 }
 
-/// O chat do board 01 com o trabalhador parado, numa janela de `size`.
+/// The board 01 chat with the idle worker, in a window of `size`.
 fn idle_at(size: (f32, f32)) -> (Runtime<State>, Inbox) {
     let mut rt = rt_sized(crate::testing::chat_state(board_01().chat()), size, false);
     let (worker, inbox) = Worker::idle();
@@ -60,8 +60,8 @@ fn open(rt: &mut Runtime<State>) {
     rt.frame(0.016);
 }
 
-/// Os pedidos do diálogo feitos desde a última olhada (os da janela, como ler o GitHub no
-/// primeiro quadro, ficam de fora).
+/// The dialog's requests made since the last look (the window's own, like reading GitHub in the
+/// first frame, are left out).
 fn asked(inbox: &Inbox) -> Vec<(Seq, Job)> {
     inbox
         .try_iter()
@@ -89,7 +89,7 @@ fn repo(s: &str) -> RepoRef {
     s.parse().unwrap()
 }
 
-/// O diálogo no segundo jeito, com a lista do board lida.
+/// The dialog in the second mode, with the board's list read.
 fn listed(rt: &mut Runtime<State>, inbox: &Inbox) {
     open(rt);
     click(rt, "np-way-repos");
@@ -102,7 +102,7 @@ fn dialog(rt: &Runtime<State>) -> &super::NewProject {
     rt.state.new_project.as_ref().expect("o diálogo aberto")
 }
 
-/// A caixa da linha `i` está marcada (o visto desenhado nela).
+/// Row `i`'s box is marked (the check drawn in it).
 fn row_is_on(rt: &Runtime<State>, i: usize) -> bool {
     rt.find(&format!("np-row-{i}-on")).is_some()
 }
@@ -111,7 +111,7 @@ fn row_is_on(rt: &Runtime<State>, i: usize) -> bool {
 fn board_novo_projeto_by_hand() {
     let (mut rt, inbox) = idle();
     open(&mut rt);
-    assert!(asked(&inbox).is_empty(), "abrir não pede nada");
+    assert!(asked(&inbox).is_empty(), "opening asks for nothing");
     assert_eq!(text_of(&rt, "np-title"), "Novo projeto");
     assert_eq!(el(&rt, "np-dialog").rect[2], 640.0);
     assert_eq!(el(&rt, "np-ways").rect[3], 40.0);
@@ -134,8 +134,8 @@ fn board_novo_projeto_by_hand() {
     );
     assert!(!el(&rt, "np-create").disabled);
     assert_eq!(text_of(&rt, "np-create"), "Criar projeto");
-    assert!(el(&rt, "field").inert, "o campo atrás não recebe nada");
-    // Um só principal na janela: o do diálogo (o «Enviar» atrás está inerte).
+    assert!(el(&rt, "field").inert, "the field behind receives nothing");
+    // Only one primary in the window: the dialog's (the «Enviar» behind it is inert).
     let primary = crate::theme::theme(false).primary;
     let primaries: Vec<_> = rt
         .elements()
@@ -158,7 +158,7 @@ fn the_ways_are_one_tab_stop_switched_by_the_arrows() {
     press(&mut rt, Key::Left, Mods::default());
     assert_eq!(dialog(&rt).way, Way::ByHand);
     press(&mut rt, Key::Right, Mods::default());
-    assert!(asked(&inbox).is_empty(), "a lista é pedida uma vez só");
+    assert!(asked(&inbox).is_empty(), "the list is requested only once");
 }
 
 #[test]
@@ -169,13 +169,13 @@ fn escape_closes_and_gives_the_focus_back_and_no_key_reaches_the_page() {
         rt.state.new_project.is_some(),
         "a linha da barra lateral abre"
     );
-    // Ctrl K não abre a busca por cima do diálogo.
+    // Ctrl K does not open the search on top of the dialog.
     press(&mut rt, Key::Command('k'), CTRL);
     assert!(rt.state.palette.is_none());
     press(&mut rt, Key::Escape, Mods::default());
     assert!(rt.state.new_project.is_none());
     assert_eq!(focused(&rt).as_deref(), Some("nav-new-project"));
-    // «Cancelar» também fecha.
+    // «Cancelar» also closes.
     open(&mut rt);
     click(&mut rt, "np-cancel");
     assert!(rt.state.new_project.is_none());
@@ -192,8 +192,8 @@ fn a_name_starting_with_hash_says_why_and_disables_create() {
     );
     assert!(el(&rt, "np-create").disabled);
     press(&mut rt, Key::Enter, Mods::default());
-    assert!(asked(&inbox).is_empty(), "Enter não cria");
-    // Aspas: a frase que já existe.
+    assert!(asked(&inbox).is_empty(), "Enter does not create");
+    // Quotes: the sentence that already exists.
     rt.update(|s, _| {
         s.new_project.as_mut().unwrap().name = rune::TextEdit::new("sede \"nova\"");
         super::name_edited(s);
@@ -230,7 +230,7 @@ fn a_name_taken_between_typing_and_pressing_says_so_and_nothing_is_shown_in_the_
         .into_iter()
         .filter(|(_, j)| matches!(j, Job::CreateProject(_)))
         .collect();
-    assert_eq!(creates.len(), 1, "um aperto duplo pede uma vez");
+    assert_eq!(creates.len(), 1, "a double press asks once");
     assert_eq!(creates[0].1, Job::CreateProject("reforma da sede".into()));
     assert!(el(&rt, "np-create-spin").key.is_some(), "carregando");
     assert!(el(&rt, "np-name").disabled, "o campo travado");
@@ -241,7 +241,11 @@ fn a_name_taken_between_typing_and_pressing_says_so_and_nothing_is_shown_in_the_
     );
     assert_eq!(dialog(&rt).name_error, Some(NameError::Taken));
     assert!(el(&rt, "np-create").disabled);
-    assert_eq!(chat_of(&rt).composer.send_error, None, "nada no campo");
+    assert_eq!(
+        chat_of(&rt).composer.send_error,
+        None,
+        "nothing in the field"
+    );
 }
 
 #[test]
@@ -299,7 +303,7 @@ fn board_novo_projeto_the_repo_list() {
         Some("Filtrar 81 repositórios")
     );
     click(&mut rt, "np-filter");
-    // O já ligado: marcado, travado, e o ↓ passa por cima.
+    // The already linked one: marked, locked, and ↓ steps over it.
     assert!(row_is_on(&rt, 0) && el(&rt, "np-row-0").disabled);
     assert_eq!(
         text_of(&rt, "np-row-0-meta"),
@@ -310,15 +314,19 @@ fn board_novo_projeto_the_repo_list() {
     assert_eq!(
         dialog(&rt).selected,
         4,
-        "passa pelo ligado e pelo de mesmo nome"
+        "steps over the linked one and the one with the same name"
     );
     press(&mut rt, Key::Up, Mods::default());
     press(&mut rt, Key::Up, Mods::default());
-    assert_eq!(dialog(&rt).selected, 1, "o primeiro já ligado não é parada");
-    // O de mesmo nome de um projeto diz qual e oferece ligar a ele.
+    assert_eq!(
+        dialog(&rt).selected,
+        1,
+        "the first already linked one is not a stop"
+    );
+    // The one with the same name as a project says which and offers to link to it.
     assert_eq!(text_of(&rt, "np-row-3-meta"), "já existe o projeto «api»");
     assert_eq!(text_of(&rt, "np-row-3-link"), "Ligar a api");
-    // A linha escolhida: só o fundo (depois da transição).
+    // The chosen row: only the background (after the transition).
     rt.frame(0.5);
     let sel = el(&rt, "np-row-1");
     assert_eq!(sel.fill, crate::theme::theme(false).tint_selected);
@@ -375,7 +383,7 @@ fn space_marks_and_the_button_counts() {
     assert_eq!(text_of(&rt, "np-create"), "Criar 1 projeto");
     press(&mut rt, Key::Down, Mods::default());
     press(&mut rt, Key::Text(" ".into()), Mods::default());
-    // Um clique na linha também marca.
+    // A click on the row also marks.
     click(&mut rt, "np-row-5");
     assert_eq!(text_of(&rt, "np-chosen"), "3 escolhidos");
     assert_eq!(text_of(&rt, "np-create"), "Criar 3 projetos");
@@ -383,9 +391,9 @@ fn space_marks_and_the_button_counts() {
     assert_eq!(
         text_of(&rt, "np-filter"),
         "",
-        "o Espaço não entra no filtro"
+        "Space does not go into the filter"
     );
-    // De novo desmarca; o já ligado não marca.
+    // Again unmarks; the already linked one does not mark.
     click(&mut rt, "np-row-5");
     click(&mut rt, "np-row-0");
     assert_eq!(text_of(&rt, "np-chosen"), "2 escolhidos");
@@ -407,7 +415,7 @@ fn ctrl_enter_creates_and_opens_the_first() {
     let mut rt = crate::testing::worker_rt(chat, backend);
     open(&mut rt);
     typ(&mut rt, "nada disso vai ao gh");
-    assert!(host.fake.calls().is_empty(), "nada no gh antes de pedir");
+    assert!(host.fake.calls().is_empty(), "nothing on gh before asking");
     click(&mut rt, "np-way-repos");
     settle(&mut rt, "a lista", |rt| {
         matches!(
@@ -417,7 +425,7 @@ fn ctrl_enter_creates_and_opens_the_first() {
     });
     assert_eq!(host.fake.calls(), ["repos"]);
     click(&mut rt, "np-filter");
-    // Marca a segunda linha e depois a primeira: a primeira marcada abre.
+    // Marks the second row and then the first: the first one marked opens.
     press(&mut rt, Key::Down, Mods::default());
     press(&mut rt, Key::Text(" ".into()), Mods::default());
     press(&mut rt, Key::Up, Mods::default());
@@ -451,7 +459,10 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
     assert_eq!(job, Job::Import(vec![a.clone(), b.clone(), c.clone()]));
     assert!(el(&rt, "np-row-1").disabled, "a lista travada");
     press(&mut rt, Key::Escape, Mods::default());
-    assert!(rt.state.new_project.is_some(), "não fecha enquanto cria");
+    assert!(
+        rt.state.new_project.is_some(),
+        "does not close while creating"
+    );
     let a_id = EntityId::new(chrono::Utc::now());
     let c_id = EntityId::new(chrono::Utc::now());
     tell(
@@ -480,12 +491,13 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
         text_of(&rt, "np-fail-0-why"),
         "Já existe um projeto com o mesmo nome."
     );
-    // O nome tomado: tentar de novo nunca daria, então sai dos marcados e não é oferecido.
+    // The taken name: trying again would never work, so it leaves the marked ones and is not
+    // offered.
     assert!(dialog(&rt).marked.is_empty(), "{:?}", dialog(&rt).marked);
     assert_ne!(text_of(&rt, "np-create"), "Tentar de novo");
     assert!(el(&rt, "np-create").disabled);
     let _ = b;
-    // Uma falha de leitura diz a frase do GitHub.
+    // A read failure says the GitHub sentence.
     click(&mut rt, "np-row-4");
     press(&mut rt, Key::Enter, CTRL);
     let (seq, _) = asked(&inbox).pop().unwrap();
@@ -570,7 +582,7 @@ fn the_list_without_an_account_says_how_to_log_in_and_looks_again() {
 #[test]
 fn a_failed_list_says_why_and_when_and_tries_again_when_it_helps() {
     let (mut rt, inbox) = idle();
-    // 17h20 em UTC: 14h20 no fuso das notas.
+    // 5:20 pm in UTC: 2:20 pm in the notes' time zone.
     rt.update(|s, _| s.chat.shell.wall = "2026-12-18T17:20:00Z".parse().unwrap());
     open(&mut rt);
     click(&mut rt, "np-way-repos");
@@ -591,7 +603,10 @@ fn a_failed_list_says_why_and_when_and_tries_again_when_it_helps() {
         &mut rt,
         Event::Repos(seq, Err(ReposError::Host(HostError::NotFound))),
     );
-    assert!(rt.find("np-again").is_none(), "tentar de novo não muda");
+    assert!(
+        rt.find("np-again").is_none(),
+        "trying again does not change"
+    );
 }
 
 #[test]
@@ -616,7 +631,7 @@ fn closing_during_the_read_drops_the_reply_and_a_read_does_not_block_creating_by
     open(&mut rt);
     click(&mut rt, "np-way-repos");
     let first = repos_seq(&inbox);
-    // Com a lista ainda sendo lida, criar à mão segue.
+    // With the list still being read, creating by hand goes on.
     click(&mut rt, "np-way-hand");
     click(&mut rt, "np-name");
     typ(&mut rt, "reforma da sede");
@@ -626,14 +641,18 @@ fn closing_during_the_read_drops_the_reply_and_a_read_does_not_block_creating_by
     press(&mut rt, Key::Escape, Mods::default());
     assert!(rt.state.new_project.is_none());
     tell(&mut rt, Event::Repos(first, Ok(repo_rows(None))));
-    assert!(rt.state.new_project.is_none(), "a resposta não reabre nada");
-    // Outra leitura, fechada antes de responder: a falha dela não diz nada no campo.
+    assert!(rt.state.new_project.is_none(), "the answer reopens nothing");
+    // Another read, closed before answering: its failure says nothing in the field.
     open(&mut rt);
     click(&mut rt, "np-way-repos");
     let second = repos_seq(&inbox);
     press(&mut rt, Key::Escape, Mods::default());
     tell(&mut rt, Event::Failed(Some(second), JobError::Panicked));
-    assert_eq!(chat_of(&rt).composer.send_error, None, "nada no campo");
+    assert_eq!(
+        chat_of(&rt).composer.send_error,
+        None,
+        "nothing in the field"
+    );
     assert!(!rt.state.new_project_asks.contains(&second));
 }
 
@@ -674,10 +693,10 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     let mut rows = repo_rows(None);
     rows[1].taken = Some(ibid_core::usecases::Taken::Here);
     tell(&mut rt, Event::Repos(jobs[0].0, Ok(rows.clone())));
-    // O já ligado vem marcado e pode ser desmarcado (para desligar deste projeto).
+    // The already linked one comes marked and can be unmarked (to unlink from this project).
     assert!(row_is_on(&rt, 1) && !el(&rt, "np-row-1").disabled);
     assert_eq!(text_of(&rt, "np-row-1-meta"), "já ligado");
-    // Ligado a outro projeto também pode ser ligado aqui.
+    // Linked to another project can also be linked here.
     assert!(!el(&rt, "np-row-0").disabled);
     click(&mut rt, "np-row-4");
     assert_eq!(text_of(&rt, "np-create"), "Ligar 1 repositório");
@@ -738,7 +757,7 @@ fn in_the_narrow_window_the_dialog_and_its_foot_stay_inside_and_the_list_shrinks
     assert_eq!(
         el(&rt, "np-dialog").rect[2],
         640.0,
-        "cabe nos 688 que sobram"
+        "fits in the 688 left over"
     );
     let list = el(&rt, "np-list").rect[3];
     assert!(
@@ -774,20 +793,23 @@ fn the_search_go_to_row_opens_it_over_the_screen() {
             .position(|(_, r)| {
                 *r == crate::screens::palette::Row::Go(Dest::NewProject, "Novo projeto".into())
             })
-            .expect("a linha «Novo projeto» em «Ir para»");
+            .expect("the «Novo projeto» row in «Ir para»");
         crate::screens::palette::pick(s, tx, i);
     });
     rt.frame(0.016);
     assert!(rt.state.palette.is_none());
     assert!(rt.state.new_project.is_some());
-    assert!(matches!(rt.state.screen, Screen::Chat), "a tela não muda");
+    assert!(
+        matches!(rt.state.screen, Screen::Chat),
+        "the screen does not change"
+    );
     assert!(asked(&inbox).is_empty());
 }
 
 // ---- Fix round 1 ----
 
-/// O diálogo com a lista do board lida e `n` repositórios que não viraram projeto: metade com o
-/// nome já usado, um terço que o GitHub não respondeu e o resto não encontrado.
+/// The dialog with the board's list read and `n` repositories that did not become a project: half
+/// with the name already used, a third that GitHub did not answer and the rest not found.
 fn failing(rt: &mut Runtime<State>, inbox: &Inbox, n: usize) {
     listed(rt, inbox);
     let rows = repo_rows(None);
@@ -828,11 +850,11 @@ fn six_and_thirty_failures_are_grouped_by_reason_and_the_foot_stays_visible() {
         for n in [6, 30] {
             let (mut rt, inbox) = idle_at(size);
             failing(&mut rt, &inbox, n);
-            // O diálogo entra crescendo: as medidas valem depois da entrada.
+            // The dialog enters growing: the measurements hold after the entrance.
             rt.frame(1.0);
             rt.frame(1.0);
             let what = format!("{n} falhas em {size:?}");
-            // Um bloco por motivo, nunca um por repositório.
+            // One block per reason, never one per repository.
             for g in 0..3 {
                 assert!(
                     rt.find(&format!("np-fail-{g}")).is_some(),
@@ -885,7 +907,7 @@ fn each_failure_names_the_repository_once_and_the_sentence_has_no_backtick() {
         why,
         "Não foi possível ler este repositório: o GitHub não respondeu. Confira a internet e tente de novo."
     );
-    // Dentro de «Novo projeto» nada foi criado: a frase diz só o que houve.
+    // Inside «Novo projeto» nothing was created: the sentence says only what happened.
     assert_eq!(
         text_of(&rt, "np-fail-2-why"),
         "Este repositório não foi encontrado ou a conta não tem acesso."
@@ -968,7 +990,7 @@ fn when_every_failure_is_the_missing_account_the_list_says_how_to_log_in() {
     assert_eq!(text_of(&rt, "np-login-text"), "gh auth login");
 }
 
-/// Nenhum texto do diálogo mostra uma crase: os comandos vão no bloco de copiar.
+/// No dialog text shows a backtick: the commands go in the copy block.
 #[test]
 fn no_backtick_reaches_the_dialog_in_any_state_or_language() {
     use crate::boards_test::scene;
@@ -1000,8 +1022,8 @@ fn choosing_the_repositories_with_a_click_puts_the_keys_on_the_filter() {
         "o foco no filtro"
     );
     press(&mut rt, Key::Text(" ".into()), Mods::default());
-    assert!(row_is_on(&rt, 1), "o Espaço marca sem clicar no filtro");
-    // Volta e vem: com a lista já lida, o foco vai direto ao filtro.
+    assert!(row_is_on(&rt, 1), "Space marks without clicking the filter");
+    // Back and forth: with the list already read, focus goes straight to the filter.
     click(&mut rt, "np-way-hand");
     click(&mut rt, "np-way-repos");
     assert_eq!(focused(&rt).as_deref(), Some("np-filter"));
@@ -1037,7 +1059,7 @@ fn linked_but_not_read_says_so_and_keeps_the_dialog() {
     );
     assert!(
         rt.state.new_project.is_some(),
-        "fica para dizer o que não foi lido"
+        "stays to say what was not read"
     );
     assert_eq!(text_of(&rt, "np-unread"), "Ligado, ainda não lido");
     assert_eq!(
@@ -1085,7 +1107,7 @@ fn created_not_created_and_the_list_read_are_announced() {
     );
 }
 
-/// Dois marcados: um vira projeto, o outro não.
+/// Two marked: one becomes a project, the other does not.
 fn failing_again(rt: &mut Runtime<State>, inbox: &Inbox) {
     let rows = repo_rows(None);
     for i in [11, 12] {
@@ -1111,8 +1133,8 @@ fn failing_again(rt: &mut Runtime<State>, inbox: &Inbox) {
 fn a_repo_named_like_a_project_or_reserved_is_drawn_unmarked() {
     let (mut rt, inbox) = idle();
     listed(&mut rt, &inbox);
-    // 3: «cooperativa-sul/api», com o nome do projeto api.
-    assert!(!row_is_on(&rt, 3), "ligado a nada: sem visto");
+    // 3: «cooperativa-sul/api», with the name of project api.
+    assert!(!row_is_on(&rt, 3), "linked to nothing: no check");
     assert!(row_is_on(&rt, 0), "o já ligado fica marcado");
 }
 
@@ -1144,7 +1166,7 @@ fn a_stale_list_does_not_reach_a_reopened_dialog() {
     assert_eq!(
         dialog(&rt).repos,
         Some(Repos::Asking(new)),
-        "a velha não vale"
+        "the old one does not count"
     );
 }
 
@@ -1174,7 +1196,8 @@ fn clicking_a_row_chooses_it() {
     assert_eq!(dialog(&rt).selected, 6);
 }
 
-/// «Ligar repositórios» de um projeto à mão, com a lista lida (`rows[1]` já ligado a ele).
+/// «Ligar repositórios» of a hand-made project, with the list read (`rows[1]` already linked to
+/// it).
 fn link_mode() -> (Runtime<State>, Inbox, EntityId, Vec<RepoRow>) {
     let (notes, id) = crate::sample::by_hand();
     let mut p = crate::screens::project::ProjectScreen::new(Some(id), String::new());
@@ -1216,7 +1239,7 @@ fn in_link_mode_a_linked_repository_can_be_unmarked_to_unlink_it() {
             unlink: vec![rows[1].repo.clone()],
         }
     );
-    // Nada sugere que o GitHub muda (só a frase que diz que nada é apagado).
+    // Nothing suggests GitHub changes (only the sentence that says nothing is deleted).
     for e in rt.elements() {
         let t = e
             .text
@@ -1255,7 +1278,7 @@ fn the_live_name_check_is_the_rule_of_the_core() {
     assert_eq!(dialog(&rt).name_error, None, "acento conta, como no core");
 }
 
-/// O que «Ligar repositórios» leu, para os pedidos falsos: só `failed` conta para o diálogo.
+/// What «Ligar repositórios» read, for the fake requests: only `failed` counts for the dialog.
 fn read_of(failed: Vec<(RepoRef, HostError)>) -> crate::health::ProjectRead {
     crate::health::ProjectRead {
         failed,
@@ -1264,8 +1287,8 @@ fn read_of(failed: Vec<(RepoRef, HostError)>) -> crate::health::ProjectRead {
     }
 }
 
-/// O projeto «site» ligado a `old`, num banco de verdade, com o GitHub de mentira listando só
-/// `listed` e `old` falhando com `why`; a janela já na página do projeto.
+/// The project «site» linked to `old`, on a real database, with the fake GitHub listing only
+/// `listed` and `old` failing with `why`; the window already on the project page.
 fn stale_link(
     old: &RepoRef,
     listed: Vec<RepoRef>,
@@ -1314,7 +1337,7 @@ fn a_renamed_repository_is_cured_through_the_dialog() {
             now: new.to_string(),
         },
     );
-    // O GitHub lista só o nome novo; o velho, ligado, vem no fim, marcado, e diz por quê.
+    // GitHub lists only the new name; the old one, linked, comes at the end, marked, and says why.
     assert_eq!(text_of(&rt, "np-row-0-name"), new.to_string());
     assert_eq!(text_of(&rt, "np-row-1-name"), old.to_string());
     assert!(row_is_on(&rt, 1) && !el(&rt, "np-row-1").disabled);
@@ -1341,7 +1364,7 @@ fn a_renamed_repository_is_cured_through_the_dialog() {
         Some(site),
     ))
     .unwrap();
-    assert!(next.failed.is_empty(), "a próxima leitura não falha");
+    assert!(next.failed.is_empty(), "the next read does not fail");
 }
 
 #[test]
@@ -1356,7 +1379,7 @@ fn a_repository_not_found_is_unlinked_through_the_dialog() {
         "1 a desligar",
         "o pé conta as mudanças"
     );
-    // Só desliga: a dica do Ctrl ↵ segue o verbo do botão.
+    // Only unlinks: the Ctrl ↵ hint follows the button's verb.
     assert!(
         text_of(&rt, "np-hints-2") == "desligar",
         "{}",
@@ -1406,19 +1429,19 @@ fn two_repositories_with_the_same_name_make_one_project_and_the_other_is_not_sho
         },
     );
     assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a reforma");
-    // O segundo não virou projeto: nada de «já ligado»; o nome agora é de um projeto.
+    // The second did not become a project: no «já ligado»; the name now belongs to a project.
     assert_eq!(
         text_of(&rt, "np-row-1-meta"),
         "já existe o projeto «reforma»"
     );
     assert!(!row_is_on(&rt, 1));
     assert!(dialog(&rt).marked.is_empty());
-    // Tentar de novo nunca daria: não é oferecido.
+    // Trying again would never work: it is not offered.
     assert_ne!(text_of(&rt, "np-create"), "Tentar de novo");
     assert!(el(&rt, "np-create").disabled);
 }
 
-/// `n` repositórios que não viraram projeto, cada um por um motivo diferente.
+/// `n` repositories that did not become a project, each for a different reason.
 fn failing_apart(rt: &mut Runtime<State>, inbox: &Inbox, n: usize) {
     listed(rt, inbox);
     let rows = repo_rows(None);
@@ -1457,7 +1480,7 @@ fn thirty_distinct_reasons_stay_in_a_bounded_box_and_the_foot_stays_visible() {
         let what = format!("30 motivos em {size:?}");
         assert!(
             rt.find("np-fail-29").is_some(),
-            "{what}: um bloco por motivo"
+            "{what}: one block per reason"
         );
         let dialog = el(&rt, "np-dialog").rect;
         let foot = el(&rt, "np-foot").rect;
@@ -1520,7 +1543,7 @@ fn in_the_low_window_the_first_line_of_a_failure_carries_the_reason() {
             r[0] + r[2] <= b[0] + b[2] + 0.5,
             "{lang:?}: o motivo cabe na largura {r:?} {b:?}"
         );
-        // A caixa recebe o foco e rola pelo teclado.
+        // The box receives focus and scrolls by keyboard.
         let fails = el(&rt, "np-fails");
         assert!(fails.focusable, "{lang:?}: a caixa recebe o foco");
     }
@@ -1550,7 +1573,7 @@ fn the_foot_counts_the_changes_in_link_mode() {
     let (mut rt, _inbox, _id, _rows) = link_mode();
     assert!(
         rt.find("np-chosen").is_none(),
-        "nada a mudar: o pé não conta"
+        "nothing to change: the footer does not count"
     );
     click(&mut rt, "np-row-1");
     assert_eq!(text_of(&rt, "np-chosen"), "1 a desligar");
@@ -1682,11 +1705,11 @@ fn inside_link_mode_a_renamed_repository_says_to_mark_it_in_this_list() {
     );
 }
 
-/// Nenhum texto do diálogo mostra uma crase, também nas falhas que as cenas não têm.
+/// No dialog text shows a backtick, also in the failures the scenes do not have.
 #[test]
 fn no_backtick_in_any_failure_of_the_dialog() {
     let errors = [
-        // As crases do próprio gh voltam como crases (o detalhe dele): fora daqui.
+        // gh's own backticks come back as backticks (its detail): outside here.
         HostError::Failed("erro estranho do gh".into()),
         HostError::Failed(String::new()),
         HostError::BadResponse,
@@ -1696,7 +1719,7 @@ fn no_backtick_in_any_failure_of_the_dialog() {
     ];
     for lang in [crate::i18n::Lang::Pt, crate::i18n::Lang::En] {
         for e in &errors {
-            // Criar a partir de repositórios.
+            // Creating from repositories.
             let (mut rt, inbox) = idle();
             rt.update(move |s, _| s.lang = lang);
             listed(&mut rt, &inbox);
@@ -1718,7 +1741,7 @@ fn no_backtick_in_any_failure_of_the_dialog() {
                 let t = el.text.unwrap_or_default();
                 assert!(!t.contains('`'), "{lang:?} {e:?}: «{t}»");
             }
-            // Ligar, com o que não foi lido e o que não foi ligado.
+            // Linking, with what was not read and what was not linked.
             let (mut rt, inbox, _id, rows) = link_mode();
             rt.update(move |s, _| s.lang = lang);
             click(&mut rt, "np-row-4");
@@ -1760,9 +1783,9 @@ fn while_reading_the_list_shows_waiting_rows_and_keeps_its_height() {
             text_of(&rt, "np-state-text"),
             "Lendo seus repositórios no GitHub"
         );
-        assert!(el(&rt, "np-filter").disabled, "nada a filtrar");
+        assert!(el(&rt, "np-filter").disabled, "nothing to filter");
         let waiting = el(&rt, "np-list").rect;
-        // A frase alinha com o nome das linhas.
+        // The sentence lines up with the rows' name.
         let line = el(&rt, "np-state-text").rect;
         tell(&mut rt, Event::Repos(seq, Ok(repo_rows(None))));
         rt.frame(1.0);
@@ -1770,9 +1793,9 @@ fn while_reading_the_list_shows_waiting_rows_and_keeps_its_height() {
             rt.find("np-skel-0").is_none(),
             "{size:?}: as de espera somem"
         );
-        assert_eq!(el(&rt, "np-list").rect, waiting, "{size:?}: sem pulo");
+        assert_eq!(el(&rt, "np-list").rect, waiting, "{size:?}: no jump");
         assert_eq!(line[0], el(&rt, "np-row-0-name").rect[0], "{size:?}");
-        // Pedida de novo («Tentar de novo»): as mesmas linhas.
+        // Requested again («Tentar de novo»): the same rows.
         rt.update(|s, _| super::ask(s));
         rt.frame(0.016);
         assert!(rt.find("np-skel-0").is_some());

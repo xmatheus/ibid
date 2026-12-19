@@ -1,5 +1,5 @@
-//! «Criar à mão»: o nome, a ajuda que diz como marcar o projeto numa nota e, conferido enquanto
-//! a pessoa escreve, o que impede criar.
+//! «Criar à mão»: the name, the help that says how to tag the project in a note and, checked while
+//! the person types, what prevents creating it.
 
 use ibid_core::fold::fold;
 use ibid_core::usecases::NameError;
@@ -62,7 +62,7 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         Some(NameError::Invalid) => under.child(help(tr.name_invalid().into(), true)),
         Some(NameError::Reserved) => under.child(help(tr.name_reserved().into(), true)),
         Some(NameError::Taken) => {
-            // O projeto como está gravado, se a barra lateral o tem: o link leva a ele.
+            // The project as it is stored, if the sidebar has it: the link leads to it.
             let typed = fold(n.typed());
             let found = s
                 .chat

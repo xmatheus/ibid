@@ -1,4 +1,4 @@
-//! O que a barra lateral e a lista de `#` e `@` leem do que está gravado.
+//! What the sidebar and the `#` and `@` list read from what is stored.
 
 use crate::fold::fold;
 use crate::host::{HostItem, HostState, RepoRef};
@@ -13,23 +13,22 @@ use crate::usecases::standings;
 pub struct SidebarRow {
     pub id: EntityId,
     pub name: String,
-    /// Tarefas e perguntas vigentes.
+    /// Standing tasks and questions.
     pub open: usize,
-    /// Tem ao menos um repositório ligado.
+    /// Has at least one linked repository.
     pub from_host: bool,
 }
 
-/// Abertos nas notas sem projeto e os projetos por nome (sem caixa e sem acento). A caixa de
-/// notas é a entidade que a Store devolve para `INBOX_NAME`, não qualquer nome parecido.
-/// Lê todos os projetos (os itens de cada um): carregue uma vez por atualização da tela, não a
-/// cada tecla.
+/// Open items in the notes with no project and the projects by name (ignoring case and accents).
+/// The notes box is the entity the Store returns for `INBOX_NAME`, not any similar name. Reads all
+/// projects (the items of each): load once per screen refresh, not on every keystroke.
 pub async fn sidebar<S: Store + Repos>(store: &S) -> Result<(usize, Vec<SidebarRow>), StoreError> {
     let (inbox, rows, _) = projects_and_repos(store).await?;
     Ok((inbox, rows))
 }
 
-/// O que `sidebar` devolve e, de cada projeto (o inbox também), os repositórios ligados: uma
-/// leitura de `repos_of_project` por projeto.
+/// What `sidebar` returns and, for each project (the inbox too), the linked repositories: one
+/// `repos_of_project` read per project.
 async fn projects_and_repos<S: Store + Repos>(
     store: &S,
 ) -> Result<(usize, Vec<SidebarRow>, Vec<(RepoRef, String)>), StoreError> {
@@ -53,7 +52,7 @@ async fn projects_and_repos<S: Store + Repos>(
     Ok((inbox, rows, linked))
 }
 
-/// A linha de um projeto na barra lateral.
+/// A project's line in the sidebar.
 pub(crate) async fn sidebar_row<S: Store + Repos>(
     store: &S,
     e: &Entity,
@@ -61,12 +60,12 @@ pub(crate) async fn sidebar_row<S: Store + Repos>(
     Ok(row_and_repos(store, e).await?.0)
 }
 
-/// A linha de um projeto e os repositórios ligados a ele.
+/// A project's line and the repositories linked to it.
 async fn row_and_repos<S: Store + Repos>(
     store: &S,
     e: &Entity,
 ) -> Result<(SidebarRow, Vec<RepoRef>), StoreError> {
-    // Como `load_project` conta tarefas e perguntas, sem ler as issues e PRs do projeto.
+    // As `load_project` counts tasks and questions, without reading the project's issues and PRs.
     let claims = store.claims_of_entity(e.id).await?;
     let st = standings(store, &claims).await?;
     let open = claims
@@ -84,13 +83,13 @@ async fn row_and_repos<S: Store + Repos>(
     Ok((row, repos))
 }
 
-/// Fonte das ofertas: projetos (como `sidebar`), pessoas por nome sem caixa e sem acento, de
-/// que projetos é cada repositório ligado (`linked`), e as
-/// issues e PRs abertos do cache, do atualizado por último para o primeiro. Os itens vêm dos
-/// repositórios ligados aos projetos marcados (`tagged`, por nome), cada repositório uma vez.
-/// Se nenhum nome marcado existe como projeto (marca pela metade, erro de digitação), vale como
-/// sem marca: todos os repositórios ligados. Se ao menos um existe, só os dele(s), talvez nenhum.
-/// Lê todos os projetos como `sidebar`: carregue uma vez por atualização, não a cada tecla.
+/// Source of the suggestions: projects (as `sidebar`), people by name ignoring case and accents,
+/// which projects each linked repository belongs to (`linked`), and the open issues and PRs from
+/// the cache, from the most recently updated to the least. The items come from the repositories
+/// linked to the tagged projects (`tagged`, by name), each repository once. If no tagged name
+/// exists as a project (half-typed tag, typo), it counts as untagged: all linked repositories. If
+/// at least one exists, only the repositories of the existing ones, maybe none. Reads all projects
+/// like `sidebar`: load once per refresh, not on every keystroke.
 pub async fn mention_source<S: Store + Repos>(
     store: &S,
     tagged: &[String],
@@ -105,7 +104,7 @@ pub async fn mention_source<S: Store + Repos>(
     for name in tagged {
         if let Some(p) = store.entity_by_name(EntityKind::Project, name).await? {
             resolved = true;
-            // Os repositórios já lidos por projeto: nenhuma leitura a mais.
+            // The repositories already read per project: no extra reads.
             for (r, _) in linked.iter().filter(|(_, owner)| *owner == p.name) {
                 if !repos.contains(r) {
                     repos.push(r.clone());

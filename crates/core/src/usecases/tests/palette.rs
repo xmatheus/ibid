@@ -15,7 +15,7 @@ fn entity(store: &MemStore, clock: &FixedClock, kind: EntityKind, name: &str) ->
     e.id
 }
 
-/// Uma nota organizada com estes itens (texto, entidades), um lote só.
+/// A note organized with these items (text, entities), a single batch.
 fn items(store: &MemStore, clock: &FixedClock, list: &[(String, Vec<EntityId>)]) -> Vec<Claim> {
     clock.advance(60);
     let now = clock.now();
@@ -81,7 +81,7 @@ fn find_over_10_000_items_stops_at_the_scan_cap() {
     assert_eq!(
         *spy.search_limits.lock().unwrap(),
         [PALETTE_SCAN + 1],
-        "um a mais para saber se cortou"
+        "one more to know whether it cut"
     );
     assert_eq!(spy.searches(), ["mi"]);
 }

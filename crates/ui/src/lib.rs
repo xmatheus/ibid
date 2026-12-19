@@ -1,4 +1,4 @@
-//! A janela do ibid em Rune. `main.rs` só liga as peças e abre a janela.
+//! The ibid window in Rune. `main.rs` only wires the pieces together and opens the window.
 
 pub mod app;
 pub mod attach;
@@ -27,8 +27,8 @@ pub mod worker;
 
 #[cfg(test)]
 mod tests {
-    /// O código fora dos testes de cada arquivo de `src`, com o caminho relativo, menos os
-    /// módulos que só existem nos testes ou nas cenas.
+    /// The code outside the tests of each `src` file, with the relative path, except the modules
+    /// that exist only in tests or scenes.
     fn window_code() -> Vec<(String, String)> {
         const SKIP: &[&str] = &[
             "sample.rs",
@@ -61,12 +61,12 @@ mod tests {
                 }
             }
         }
-        assert!(files.len() > 3, "leu os arquivos de src: {}", files.len());
+        assert!(files.len() > 3, "read the src files: {}", files.len());
         files
     }
 
-    /// As regras da Store são casos de uso do core: fora dos testes, a janela não chama estes
-    /// métodos da porta direto.
+    /// The Store's rules are core use cases: outside the tests, the window does not call these port
+    /// methods directly.
     #[test]
     fn the_window_applies_no_store_rule_of_its_own() {
         const RULES: &[&str] = &[
@@ -79,12 +79,15 @@ mod tests {
         ];
         for (rel, code) in window_code() {
             for rule in RULES {
-                assert!(!code.contains(rule), "{rel} chama «{rule}» fora dos testes");
+                assert!(
+                    !code.contains(rule),
+                    "{rel} calls «{rule}» outside the tests"
+                );
             }
         }
     }
 
-    /// Só `nav.rs` troca a tela (e `state.rs`, ao abrir o banco).
+    /// Only `nav.rs` changes the screen (and `state.rs`, when opening the database).
     #[test]
     fn only_nav_changes_the_screen() {
         for (rel, code) in window_code() {
@@ -95,12 +98,12 @@ mod tests {
             let assigns = squeezed
                 .match_indices(".screen=")
                 .any(|(i, m)| !squeezed[i + m.len()..].starts_with('='));
-            assert!(!assigns, "{rel} troca a tela");
+            assert!(!assigns, "{rel} changes the screen");
         }
     }
 
-    /// Botões e links saem de `view/parts.rs` (e `view/button.rs`): nenhuma outra vista os monta à
-    /// mão.
+    /// Buttons and links come from `view/parts.rs` (and `view/button.rs`): no other view builds
+    /// them by hand.
     #[test]
     fn buttons_and_links_come_from_parts() {
         for (rel, code) in window_code() {
@@ -108,7 +111,7 @@ mod tests {
                 continue;
             }
             for role in [r#".role("button")"#, r#".role("link")"#] {
-                assert!(!code.contains(role), "{rel} monta «{role}» à mão");
+                assert!(!code.contains(role), "{rel} builds «{role}» by hand");
             }
         }
     }

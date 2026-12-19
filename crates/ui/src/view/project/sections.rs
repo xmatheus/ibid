@@ -1,5 +1,6 @@
-//! As seções por tipo (`.group`): o título, quantos itens a seção lista e os links do que não
-//! vale mais; as primeiras linhas, «Mostrar mais» / «Mostrar menos» e, aberto, «Não valem mais».
+//! The sections by kind (`.group`): the title, how many items the section lists and the links for
+//! what is no longer valid; the first rows, «Mostrar mais» / «Mostrar menos» and, open, «Não valem
+//! mais».
 
 use ibid_core::project_page::{ProjectPage, SECTION_FIRST, Section};
 use ibid_core::state::Standing;
@@ -12,27 +13,27 @@ use crate::state::{Screen, State};
 use crate::theme::{Theme, size, space, type_};
 use crate::view::parts::{link, outside_tab, strong};
 
-/// Um controle dentro da lista da página que não é uma linha: uma parada do Tab só dele, fora
-/// das setas.
+/// A control inside the page's list that is not a row: a Tab stop of its own, outside
+/// the arrows.
 pub(super) fn aside(e: El) -> El {
     e.focus_group_item(false)
 }
 
-/// Muda a página aberta (o que a pessoa abriu nela).
+/// Changes the open page (what the person opened on it).
 pub(super) fn with_page(s: &mut State, f: impl FnOnce(&mut ProjectScreen)) {
     if let Screen::Project(p) = &mut s.screen {
         f(p);
     }
 }
 
-/// Uma linha da página: um item da lista (as setas andam por elas), escolhida pelo clique ou
-/// pelo foco; Enter e o clique fazem o que `enter` diz.
+/// A page row: an item of the list (the arrows move through them), chosen by click or
+/// by focus; Enter and click do what `enter` says.
 pub(super) fn focusable(e: El, at: RowKey, label: String) -> El {
     let (on_press, on_focus) = (at.clone(), at);
     e.role("listitem")
         .label(label)
         .focusable(true)
-        // O fundo de escolhida já diz onde o foco está.
+        // The chosen background already says where the focus is.
         .no_focus_ring()
         .on_press(move |s: &mut State, tx: &mut Tx| enter(s, tx, on_press.clone(), false))
         .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
@@ -42,7 +43,8 @@ pub(super) fn focusable(e: El, at: RowKey, label: String) -> El {
         })
 }
 
-/// `.group-head`: o título em 13 forte, o número em mono (sem número, nada) e, no fim, os links.
+/// `.group-head`: the title in 13 strong, the number in mono (no number, nothing) and, at the end,
+/// the links.
 pub(super) fn head(t: &Theme, key: &str, title: &str, count: Option<usize>, end: Vec<El>) -> El {
     row()
         .key(key)
@@ -67,15 +69,15 @@ pub(super) fn head(t: &Theme, key: &str, title: &str, count: Option<usize>, end:
         .children(end)
 }
 
-/// Aperta um link que some no lugar de outro (`to`): se o foco estava nele (o teclado), passa
-/// para o que fica no lugar, e o Tab segue de onde estava.
+/// Presses a link that disappears in place of another (`to`): if focus was on it (keyboard), it
+/// passes to the one that stays in its place, and Tab continues from where it was.
 fn swap_focus(tx: &mut Tx, from: &str, to: String) {
     if tx.focused() == Some(from) {
         tx.focus(to, true);
     }
 }
 
-/// A linha de um item da página, com o fundo de escolhida e o aviso de vencido.
+/// The row of a page item, with the chosen background and the overdue notice.
 pub(super) fn page_row(
     s: &State,
     p: &ProjectScreen,
@@ -93,7 +95,8 @@ pub(super) fn page_row(
         .iter()
         .find(|(id, _)| *id == line.claim.id)
         .map(|(_, item)| tr.stale_item(item, page.repos.len() > 1));
-    // A pergunta respondida (o cartão no chat sem pergunta aberta): o pendente não diz que a espera.
+    // The answered question (the card in the chat with no open question): the pending one does
+    // not say it waits.
     let asks = s
         .chat
         .stream
@@ -113,7 +116,7 @@ pub(super) fn page_row(
     focusable(item_row(t, tr, &key, line, look), at, label)
 }
 
-/// A seção `sec`, se ela tem alguma linha em alguma lista.
+/// Section `sec`, if it has any row in any list.
 pub(super) fn section(
     s: &State,
     p: &ProjectScreen,
@@ -131,8 +134,8 @@ pub(super) fn section(
     }
     let k = |part: &str| format!("section-{}-{part}", kind_key(kind));
     let open = p.past_open.contains(&kind);
-    // Abre ou fecha o que não vale mais; o foco do link apertado passa para o que fica no
-    // lugar dele: «Esconder», ou, fechando, o primeiro link da seção.
+    // Opens or closes what is no longer valid; the focus of the pressed link passes to the one
+    // that stays in its place: «Esconder», or, when closing, the first link of the section.
     let first_link = [
         ("replaced", sec.replaced.len()),
         ("completed", sec.concluded.len()),
@@ -205,7 +208,7 @@ pub(super) fn section(
     let (more_key, less_key) = (k("more"), k("less"));
     let more = if hidden > 0 {
         let add = more_step(hidden);
-        // Mostrando o resto, «Mostrar mais» vira «Mostrar menos»: o foco vai junto.
+        // Showing the rest, «Mostrar mais» becomes «Mostrar menos»: the focus goes along.
         let to = if add == hidden {
             less_key
         } else {
@@ -251,7 +254,7 @@ pub(super) fn section(
     Some(group)
 }
 
-/// O tipo na chave das peças da seção.
+/// The kind in the key of the section's pieces.
 fn kind_key(k: ibid_core::model::ClaimKind) -> &'static str {
     use ibid_core::model::ClaimKind::*;
     match k {

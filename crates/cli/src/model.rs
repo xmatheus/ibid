@@ -1,4 +1,4 @@
-//! Qual `Model` o CLI usa: o claude de verdade ou, nos testes, um arquivo no lugar do modelo.
+//! Which `Model` the CLI uses: the real claude or, in tests, a file standing in for the model.
 
 use crate::messages;
 use ibid_core::ports::Store;
@@ -6,7 +6,7 @@ use ibid_core::usecases as settings;
 use ibid_providers::{CliStructurer, detect};
 pub use ibid_providers::{DEFAULT_MODEL, Model, kind_named};
 
-/// O modelo a usar, ou o motivo (em pt-BR) de não haver um.
+/// The model to use, or the reason (in pt-BR) why there is none.
 pub async fn load<S: Store>(store: &S) -> Result<Model, String> {
     #[cfg(debug_assertions)]
     if let Some(text) = std::env::var_os("IBID_FAKE_ERROR") {

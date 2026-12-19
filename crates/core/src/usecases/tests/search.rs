@@ -30,7 +30,7 @@ fn search_hides_superseded_unless_asked() {
     assert_eq!(current[0].standing, Standing::Current);
 
     let all = block_on(search(&store, "POSTGRES", true, 10)).unwrap();
-    // Mais novo primeiro; o antigo aparece marcado como substituído.
+    // Newest first; the old one shows marked as replaced.
     assert_eq!(
         texts(&all),
         [
@@ -89,7 +89,7 @@ fn search_needs_every_word_of_the_query() {
             .map(|h| h.claim.text)
             .collect()
     };
-    // "de" é prefixo de "Decisão", mas o segundo item não tem "banco" nem "dados".
+    // "de" is a prefix of "Decisão", but the second item has neither "banco" nor "dados".
     assert_eq!(texts("banco de dados"), ["Banco de dados: SQLite"]);
     assert_eq!(texts("MIGRACAO decisão"), ["Decisão do prazo da migração"]);
     assert!(texts("banco migração").is_empty());

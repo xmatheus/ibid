@@ -1,6 +1,6 @@
-//! O painel do item, pelo trabalhador: a leitura (`Job::Item`) e cada ação do pé
-//! (`Job::ItemAct`), que grava pelo caso de uso dela — uma vez só, ou uma recusa que não grava
-//! nada.
+//! The item panel, through the worker: the read (`Job::Item`) and each footer action
+//! (`Job::ItemAct`), which writes through its use case — once only, or a refusal that writes
+//! nothing.
 
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::channel;
@@ -21,7 +21,7 @@ use super::{Event, Job, JobError, Seq};
 use crate::sample::{Notes, item, reply};
 use crate::testing::{SlowSearch, TestBackend};
 
-/// O próximo evento do pedido (ou da barra lateral), sem os do começo do trabalhador.
+/// The next event of the request (or of the sidebar), without the ones at the worker's start.
 fn next(events: &std::sync::mpsc::Receiver<Event>) -> Event {
     loop {
         match events.recv_timeout(Duration::from_secs(5)) {
@@ -33,18 +33,18 @@ fn next(events: &std::sync::mpsc::Receiver<Event>) -> Event {
                 | Event::Stale(_),
             ) => {}
             Ok(ev) => return ev,
-            Err(_) => panic!("nenhum evento em 5 s"),
+            Err(_) => panic!("no event within 5 s"),
         }
     }
 }
 
-/// O que o trabalhador conta ao começar fica para trás.
+/// What the worker reports on start is left behind.
 fn drained(r: Rig) -> Rig {
     while r.events.recv_timeout(Duration::from_millis(150)).is_ok() {}
     r
 }
 
-/// Uma tarefa em notas e, depois, uma nota que troca a decisão do banco.
+/// A task in notes and, afterwards, a note that swaps the database decision.
 fn notes() -> (Notes, ClaimId, MessageId) {
     let n = Notes::new();
     n.project("notas");
@@ -60,7 +60,7 @@ fn notes() -> (Notes, ClaimId, MessageId) {
     (n, id, msg)
 }
 
-/// "Banco: Postgres" e a nota que o troca por SQLite: o item antigo e as duas mensagens.
+/// "Banco: Postgres" and the note that swaps it for SQLite: the old item and the two messages.
 fn replaced() -> (Notes, ClaimId, MessageId, MessageId) {
     let n = Notes::new();
     n.project("notas");
@@ -91,7 +91,7 @@ fn send(r: &Rig, job: Job) -> Seq {
 fn changed(ev: Event) -> Card {
     match ev {
         Event::Changed(c) => c,
-        ev => panic!("esperava Changed, veio {}", super::tests::name(&ev)),
+        ev => panic!("expected Changed, got {}", super::tests::name(&ev)),
     }
 }
 
@@ -104,9 +104,9 @@ fn standing(c: &Card, id: ClaimId) -> Standing {
         .standing
 }
 
-/// A ação `a` deu certo: o cartão do item mudou, a barra lateral veio e o pedido terminou.
+/// Action `a` succeeded: the item's card changed, the sidebar came and the request finished.
 fn acted(r: &Rig, id: ClaimId, a: ItemAction) -> Card {
-    // Cada aperto num instante seu, como na janela.
+    // Each press at its own instant, as in the window.
     r.clock.advance(60);
     let seq = send(r, Job::ItemAct(id, a));
     let card = changed(next(&r.events));
@@ -126,7 +126,7 @@ fn acted(r: &Rig, id: ClaimId, a: ItemAction) -> Card {
 fn failed(r: &Rig, seq: Seq) -> JobError {
     match next(&r.events) {
         Event::Failed(Some(s), e) if s == seq => e,
-        ev => panic!("esperava Failed, veio {}", super::tests::name(&ev)),
+        ev => panic!("expected Failed, got {}", super::tests::name(&ev)),
     }
 }
 
@@ -150,13 +150,16 @@ fn the_panel_reads_the_item_and_nothing_after_its_note_is_deleted_forever() {
             assert_eq!(page.origin.id, msg);
             assert_eq!(page.actions[0], ItemAction::Complete);
         }
-        ev => panic!("esperava Item, veio {}", super::tests::name(&ev)),
+        ev => panic!("expected Item, got {}", super::tests::name(&ev)),
     }
     block_on(purge(n.store(), n.clock(), msg)).unwrap();
     let seq = send(&r, Job::Item(id));
     match next(&r.events) {
         Event::Item(s, None) => assert_eq!(s, seq),
-        ev => panic!("esperava Item sem página, veio {}", super::tests::name(&ev)),
+        ev => panic!(
+            "expected Item without a page, got {}",
+            super::tests::name(&ev)
+        ),
     }
 }
 
@@ -167,7 +170,7 @@ fn completing_writes_once_then_reports_the_card_and_the_sidebar() {
     let card = acted(&r, id, ItemAction::Complete);
     assert!(matches!(standing(&card, id), Standing::ConcludedBy(_)));
     assert_eq!(concludes(&n, id), 1);
-    // Apertado de novo (o painel ainda não leu): uma recusa, nenhuma relação a mais.
+    // Pressed again (the panel has not read yet): a refusal, no extra relation.
     let seq = send(&r, Job::ItemAct(id, ItemAction::Complete));
     assert!(matches!(failed(&r, seq), JobError::Item(_)));
     assert_eq!(concludes(&n, id), 1);
@@ -194,7 +197,7 @@ fn undoing_the_replacement_redraws_both_notes() {
     let card = changed(next(&r.events));
     assert_eq!(card.message.id, old);
     assert_eq!(standing(&card, old_id), Standing::Current);
-    // A nota que o substituía muda junto: a linha dela não troca mais nada.
+    // The note that replaced it changes along: its row no longer swaps anything.
     let other = changed(next(&r.events));
     assert_eq!(other.message.id, new);
     loop {
@@ -239,7 +242,7 @@ fn a_failing_store_reports_the_item_error_and_writes_nothing() {
         match next(&events) {
             Event::Failed(Some(s), JobError::Item(ItemError::Store(_))) => assert_eq!(s, seq),
             ev => panic!(
-                "esperava a falha do banco, veio {}",
+                "expected the database failure, got {}",
                 super::tests::name(&ev)
             ),
         }
@@ -248,7 +251,7 @@ fn a_failing_store_reports_the_item_error_and_writes_nothing() {
     assert!(block_on(n.store().retractions()).unwrap().is_empty());
 }
 
-/// `spawned`, sobre qualquer banco.
+/// `spawned`, over any database.
 fn spawned_on<S>(
     backend: TestBackend<S>,
     tx: std::sync::mpsc::Sender<Event>,
@@ -265,8 +268,8 @@ where
     (worker, events)
 }
 
-/// Finding 11: um item apagado para sempre não é falha do banco (o painel fecha quieto), e uma
-/// leitura que falha antes de gravar é «nada gravado», não «gravou e a leitura falhou».
+/// Finding 11: an item deleted for good is not a database failure (the panel closes quietly), and a
+/// read that fails before writing is «nada gravado», not «gravou e a leitura falhou».
 #[test]
 fn a_purged_item_and_a_read_failure_before_writing_are_told_apart() {
     let (n, id, msg) = notes();
@@ -280,21 +283,22 @@ fn a_purged_item_and_a_read_failure_before_writing_are_told_apart() {
     let seq = worker.send(Job::ItemAct(id, ItemAction::Complete)).unwrap();
     match next(&events) {
         Event::Failed(Some(s), JobError::Item(ItemError::Store(_))) => assert_eq!(s, seq),
-        ev => panic!("esperava «nada gravado», veio {}", super::tests::name(&ev)),
+        ev => panic!("expected «nada gravado», got {}", super::tests::name(&ev)),
     }
-    assert_eq!(concludes(&n, id), 0, "nada gravado");
+    assert_eq!(concludes(&n, id), 0, "nothing written");
     slow.fail_reads.store(false, Ordering::SeqCst);
     block_on(purge(n.store(), n.clock(), msg)).unwrap();
     let seq = worker.send(Job::ItemAct(id, ItemAction::Complete)).unwrap();
     match next(&events) {
         Event::Failed(Some(s), e) => {
             assert_eq!(s, seq);
-            // O mesmo «não existe» do core: a janela fecha o painel sem dizer falha.
+            // The same «não existe» as the core: the window closes the panel without reporting a
+            // failure.
             assert_eq!(
                 e,
                 JobError::Item(ItemError::Store(ibid_core::ports::StoreError::NotFound))
             );
         }
-        ev => panic!("esperava Failed, veio {}", super::tests::name(&ev)),
+        ev => panic!("expected Failed, got {}", super::tests::name(&ev)),
     }
 }

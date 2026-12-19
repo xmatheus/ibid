@@ -1,4 +1,4 @@
-//! Repositórios ligados a projetos e leitura de issues e PRs do GitHub (só leitura).
+//! Repositories linked to projects and reading of GitHub issues and PRs (read-only).
 
 use crate::fold::fold;
 use crate::host::{HostItem, HostState, RepoRef};
@@ -9,14 +9,14 @@ use crate::usecases::{NameError, create_project};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoError {
-    /// O id não existe ou não é de um projeto.
+    /// The id does not exist or is not a project's.
     NotAProject,
-    /// Já há projeto com o nome do repositório (ou o nome é reservado).
+    /// A project with the repository's name already exists (or the name is reserved).
     NameTaken,
     Store(StoreError),
 }
 
-// Aqui só as ligações devolvem NotFound: o projeto não existe ou não é projeto.
+// Here only the links return NotFound: the project does not exist or is not a project.
 impl From<StoreError> for RepoError {
     fn from(e: StoreError) -> Self {
         match e {
@@ -28,9 +28,9 @@ impl From<StoreError> for RepoError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ReadReport {
-    /// Repositório e quantos itens abertos, na ordem de leitura.
+    /// Repository and how many open items, in reading order.
     pub read: Vec<(RepoRef, usize)>,
-    /// Estavam abertos no cache e agora não estão.
+    /// Were open in the cache and are not now.
     pub closed: Vec<HostItem>,
     pub failed: Vec<(RepoRef, HostError)>,
 }
@@ -57,8 +57,9 @@ pub async fn unlink_repo<S: Store + Repos, C: Clock>(
         .await?)
 }
 
-/// Cria um projeto com o nome do repositório (a parte depois da barra) e liga. NameTaken se já há
-/// projeto com esse nome. Duas gravações: se a ligação falhar, o projeto criado fica.
+/// Creates a project named after the repository (the part after the slash) and links it. NameTaken
+/// if a project with that name already exists. Two writes: if the link fails, the created project
+/// stays.
 pub async fn import_repo<S: Store + Repos, C: Clock>(
     store: &S,
     clock: &C,
@@ -68,7 +69,7 @@ pub async fn import_repo<S: Store + Repos, C: Clock>(
         .await
         .map_err(|e| match e {
             NameError::Store(e) => RepoError::Store(e),
-            // Um RepoRef nunca tem nome vazio; "inbox" é reservado.
+            // A RepoRef never has an empty name; "inbox" is reserved.
             NameError::Empty | NameError::Reserved | NameError::Taken | NameError::Invalid => {
                 RepoError::NameTaken
             }
@@ -77,9 +78,10 @@ pub async fn import_repo<S: Store + Repos, C: Clock>(
     Ok(id)
 }
 
-/// Lê os repositórios ligados (todos, ou só os de `project`). Para cada um: itens abertos; os que
-/// estavam abertos no cache e não vieram são lidos um a um para saber como fecharam. Um repositório
-/// que falha não interrompe os outros e mantém o cache como estava. Nunca escreve no GitHub.
+/// Reads the linked repositories (all, or only those of `project`). For each: open items; those
+/// that were open in the cache and did not come back are read one by one to learn how they closed.
+/// A repository that fails does not interrupt the others and keeps the cache as it was. Never
+/// writes to GitHub.
 pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
     host: &H,
@@ -95,7 +97,7 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     'repos: for repo in repos {
         let open = match host.open_items(&repo).await {
             Ok(open) => open,
-            // Cortada (a janela fechando): nenhum outro repositório é lido.
+            // Cut short (the window closing): no other repository is read.
             Err(HostError::Cancelled) => {
                 report.failed.push((repo, HostError::Cancelled));
                 break;
@@ -113,7 +115,7 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
             }
             let now_item = match host.item(&cached.at).await {
                 Ok(item) => item,
-                // Transferido ou apagado: saiu do repositório agora.
+                // Transferred or deleted: it is out of the repository now.
                 Err(HostError::NotFound) => HostItem {
                     state: HostState::Closed,
                     closed_at: Some(now),
@@ -141,30 +143,31 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     Ok(report)
 }
 
-/// Um repositório que a conta lê, e por que já está tomado (`None`: livre).
+/// A repository the account reads, and why it is already taken (`None`: free).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoRow {
     pub repo: RepoRef,
     pub taken: Option<Taken>,
-    /// Ligado ao projeto do pedido, mas fora da lista do GitHub (mudou de nome, de lugar, ou
-    /// foi apagado): vem no fim, para poder ser desligado.
+    /// Linked to the request's project, but outside GitHub's list (renamed, moved, or deleted):
+    /// comes at the end, so it can be unlinked.
     pub gone: bool,
 }
 
-/// Por que um repositório não vira um projeto novo. O primeiro que vale, nesta ordem.
+/// Why a repository does not become a new project. The first that applies, in this order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Taken {
-    /// Já ligado ao projeto do pedido (`importable` com `project`).
+    /// Already linked to the request's project (`importable` with `project`).
     Here,
-    /// Já ligado a um projeto: qual (o primeiro) e os nomes dos outros, se a mais de um.
+    /// Already linked to a project: which one (the first) and the names of the others, if more than
+    /// one.
     Linked {
         project: EntityId,
         name: String,
         also: Vec<String>,
     },
-    /// Um projeto já tem o nome do repositório: ele pode ser ligado a esse projeto.
+    /// A project already has the repository's name: it can be linked to that project.
     Name { project: EntityId, name: String },
-    /// O nome do repositório é o reservado.
+    /// The repository's name is the reserved one.
     Reserved,
 }
 
@@ -174,8 +177,8 @@ pub enum ListError {
     Store(StoreError),
 }
 
-/// Os repositórios da conta, na ordem do GitHub, para criar projetos a partir deles ou ligá-los a
-/// `project`, com o motivo de cada um já tomado.
+/// The account's repositories, in GitHub's order, for creating projects from them or linking them
+/// to `project`, with the reason each one is already taken.
 pub async fn importable<S: Store + Repos, H: CodeHost>(
     store: &S,
     host: &H,
@@ -187,7 +190,7 @@ pub async fn importable<S: Store + Repos, H: CodeHost>(
         Some(p) => store.repos_of_project(p).await.map_err(ListError::Store)?,
         None => Vec::new(),
     };
-    // A qual projeto cada repositório ligado está ligado (seguindo fusões).
+    // Which project each linked repository is linked to (following merges).
     let mut owner: Vec<(RepoRef, EntityId, String, Vec<String>)> = Vec::new();
     if !linked.is_empty() {
         for p in store
@@ -250,15 +253,15 @@ pub async fn importable<S: Store + Repos, H: CodeHost>(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportError {
-    /// Já há projeto com o nome do repositório (ou o nome é reservado).
+    /// A project with the repository's name already exists (or the name is reserved).
     NameTaken,
-    /// A primeira leitura falhou: nada foi criado.
+    /// The first read failed: nothing was created.
     Read(HostError),
     Repo(RepoError),
 }
 
-/// Cria um projeto a partir do repositório e o lê, na ordem da CLI: o nome está livre → uma
-/// leitura (um nome errado não deixa projeto para trás) → cria e liga → lê para o cache.
+/// Creates a project from the repository and reads it, in the CLI's order: the name is free → one
+/// read (a wrong name leaves no project behind) → create and link → read into the cache.
 pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
     host: &H,
@@ -280,7 +283,8 @@ pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     Ok((id, report))
 }
 
-/// Liga o repositório ao projeto (ligar o já ligado não grava) e lê os repositórios do projeto.
+/// Links the repository to the project (linking one already linked writes nothing) and reads the
+/// project's repositories.
 pub async fn link_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
     host: &H,
@@ -296,7 +300,7 @@ pub async fn link_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
         .map_err(|e| ImportError::Repo(RepoError::Store(e)))
 }
 
-/// Um projeto já tem o nome do repositório, ou o nome é o reservado.
+/// A project already has the repository's name, or the name is the reserved one.
 async fn name_taken<S: Store>(store: &S, repo: &RepoRef) -> Result<bool, StoreError> {
     Ok(fold(repo.name()) == INBOX_NAME
         || store

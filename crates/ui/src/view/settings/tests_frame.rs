@@ -1,4 +1,4 @@
-//! Os ajustes ocupam a janela inteira: sem o campo de escrever, que é do chat e das páginas.
+//! Settings take up the whole window: no compose field, which belongs to the chat and the pages.
 
 use rune::{Key, Mods, Runtime};
 
@@ -9,7 +9,7 @@ use crate::state::State;
 use crate::testing::{click, el, press, tab_to, typ};
 use crate::theme::size::MIN_WINDOW;
 
-/// As peças do campo de escrever: o campo, «Anexar», «Enviar», as teclas e o botão do modelo.
+/// The compose-field pieces: the field, «Anexar», «Enviar», the keys and the model button.
 const COMPOSER: &[&str] = &[
     "composer",
     "field",
@@ -40,7 +40,7 @@ fn the_settings_screen_has_no_writing_field_in_both_sizes() {
                     !COMPOSER
                         .iter()
                         .any(|c| k == *c || k.starts_with(&format!("{c}-"))),
-                    "«{k}» do campo nos ajustes, a {size:?}"
+                    "«{k}» of the field in settings, at {size:?}"
                 );
             }
         }
@@ -54,7 +54,7 @@ fn the_settings_page_takes_the_full_height_and_the_last_section_scrolls_into_vie
         let page = el(&rt, "page").rect;
         assert!(
             (page[1] + page[3] - size.1).abs() < 0.5,
-            "a página vai até o fim da janela, a {size:?}: {page:?}"
+            "the page goes to the end of the window, at {size:?}: {page:?}"
         );
         rt.update(|_, tx| tx.scroll_into_view("settings-data"));
         for _ in 0..30 {
@@ -64,7 +64,7 @@ fn the_settings_page_takes_the_full_height_and_the_last_section_scrolls_into_vie
         let last = el(&rt, "settings-data").rect;
         assert!(
             last[1] + last[3] <= page[1] + page[3] + 0.5,
-            "Dados inteira à vista, a {size:?}: {last:?} em {page:?}"
+            "Dados whole in view, at {size:?}: {last:?} in {page:?}"
         );
     }
 }
@@ -78,7 +78,7 @@ fn opening_settings_focuses_its_first_control_not_the_field() {
     rt.frame(0.016);
     rt.frame(0.016);
     assert_eq!(focused(&rt).as_deref(), Some("program-claude"));
-    // Esc com o foco na barra lateral volta à página, não a um campo que não está lá.
+    // Esc with focus in the sidebar goes back to the page, not to a field that isn't there.
     tab_to(&mut rt, "nav-chat");
     press(&mut rt, Key::Escape, Mods::default());
     rt.frame(0.016);
@@ -97,7 +97,7 @@ fn a_draft_typed_in_the_chat_is_still_there_after_settings() {
     rt.frame(0.016);
     assert_eq!(
         rt.state.chat.composer.field.text, "rascunho da migração",
-        "o rascunho ficou"
+        "the draft stayed"
     );
     assert_eq!(focused(&rt).as_deref(), Some("field"));
 }

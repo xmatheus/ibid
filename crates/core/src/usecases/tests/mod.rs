@@ -21,7 +21,7 @@ const QUESTION: &str = include_str!("../../../tests/fixtures/responses/ok_questi
 const EMPTY: &str = include_str!("../../../tests/fixtures/responses/bad_empty.json");
 const NOT_JSON: &str = include_str!("../../../tests/fixtures/responses/bad_not_json.json");
 
-/// Resposta com um item só, opcionalmente ligado a um projeto.
+/// Reply with a single item, optionally linked to a project.
 fn one_claim(kind: &str, text: &str, project: Option<&str>) -> String {
     let entities = project
         .map(|p| format!(r#"{{"kind":"project","name":"{p}"}}"#))
@@ -35,7 +35,7 @@ fn replying(replies: &[Result<&str, StructurerError>]) -> FakeStructurer {
     FakeStructurer::replying(replies.to_vec())
 }
 
-/// Store com o projeto `notas` já criado.
+/// Store with the project `notas` already created.
 fn setup() -> (MemStore, FixedClock) {
     let clock = FixedClock::at("2026-12-18T14:02:00Z");
     let store = MemStore::new(DeviceId::new(clock.now()));
@@ -76,7 +76,7 @@ mod undo;
 mod upkeep;
 mod view;
 
-/// Textos dos itens vigentes do projeto `notas`.
+/// Texts of the items in force of the project `notas`.
 fn current_of_notas(store: &MemStore) -> Vec<String> {
     let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
         .unwrap()
@@ -91,7 +91,7 @@ fn current_of_notas(store: &MemStore) -> Vec<String> {
         .collect()
 }
 
-/// Standing de cada item da mensagem, pelo texto.
+/// Standing of each item of the message, by text.
 fn standing_by_text<S: Store>(store: &S, id: MessageId) -> HashMap<String, Standing> {
     let claims = block_on(store.claims_of_message(id)).unwrap();
     let ids: Vec<_> = claims.iter().map(|c| c.id).collect();
@@ -100,15 +100,16 @@ fn standing_by_text<S: Store>(store: &S, id: MessageId) -> HashMap<String, Stand
     claims.iter().map(|c| (c.text.clone(), st[&c.id])).collect()
 }
 
-/// MemStore com espiões: registra buscas, pode perder anexos e criar uma entidade logo antes do commit.
+/// MemStore with spies: records searches, can lose attachments and create an entity right before
+/// the commit.
 struct SpyStore {
     inner: MemStore,
     searches: std::sync::Mutex<Vec<String>>,
-    /// O `limit` de cada `search_text`, na ordem.
+    /// The `limit` of each `search_text`, in order.
     search_limits: std::sync::Mutex<Vec<usize>>,
     sneak_in: std::sync::Mutex<Option<Entity>>,
     lose_blobs: bool,
-    /// Liga para simular queda em qualquer `set_message_state`.
+    /// Turn on to simulate a crash in any `set_message_state`.
     state_writes_fail: std::sync::atomic::AtomicBool,
 }
 
@@ -327,7 +328,7 @@ fn fake_author() -> Author {
     }
 }
 
-/// Organiza a mensagem com QUESTION e devolve (mensagem, pergunta).
+/// Organizes the message with QUESTION and returns (message, question).
 fn asked<S: Store + Repos>(
     store: &S,
     clock: &FixedClock,

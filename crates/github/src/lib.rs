@@ -1,8 +1,9 @@
-//! Adaptador da porta `CodeHost` que lê o GitHub pelo `gh` já instalado e logado. Só Unix.
+//! Adapter of the `CodeHost` port that reads GitHub through the already-installed, logged-in `gh`.
+//! Unix only.
 //!
-//! A configuração do próprio `gh` vale: com `GH_HOST`/`GH_ENTERPRISE_TOKEN` as leituras vão para
-//! aquele host. Os métodos da porta são `async` só na assinatura: cada um bloqueia a thread que
-//! chama por até o prazo (`with_timeout`, padrão 30 s).
+//! `gh`'s own configuration applies: with `GH_HOST`/`GH_ENTERPRISE_TOKEN` the reads go to that
+//! host. The port's methods are `async` only in their signature: each one blocks the calling
+//! thread for up to the deadline (`with_timeout`, default 30 s).
 
 mod parse;
 mod run;
@@ -21,8 +22,8 @@ pub struct GhHost {
 }
 
 impl GhHost {
-    /// Procura `gh` nos diretórios dados (o chamador passa o PATH). None se não há. Entradas vazias
-    /// ou relativas são ignoradas, e só vale um arquivo executável.
+    /// Looks for `gh` in the given directories (the caller passes the PATH). None if there is
+    /// none. Empty or relative entries are ignored, and only an executable file counts.
     pub fn find_in(dirs: &[PathBuf]) -> Option<Self> {
         let program = dirs
             .iter()
@@ -39,19 +40,19 @@ impl GhHost {
         })
     }
 
-    /// Prazo de cada chamada ao `gh` (padrão 30 s).
+    /// Deadline of each call to `gh` (default 30 s).
     pub fn with_timeout(self, timeout: Duration) -> Self {
         Self { timeout, ..self }
     }
 
-    /// A bandeira que corta a leitura em curso (a janela fechando): o grupo do `gh` é morto.
+    /// The flag that cuts the read in progress (the window closing): the `gh` group is killed.
     pub fn with_cancel(self, cancel: Cancel) -> Self {
         Self { cancel, ..self }
     }
 
-    /// `gh auth status --active`: Ok(true) o gh confirmou o login da conta ativa; Ok(false) o gh
-    /// não confirmou (sem login, token vencido ou falha de rede: qualquer saída ≠ 0). Não condicione
-    /// leituras a isto: o sinal real é `Unavailable` vindo de uma leitura.
+    /// `gh auth status --active`: Ok(true) gh confirmed the active account's login; Ok(false) gh
+    /// did not confirm (no login, expired token or network failure: any exit code ≠ 0). Do not
+    /// make reads depend on this: the real signal is `Unavailable` coming from a read.
     pub fn logged_in(&self) -> Result<bool, HostError> {
         Ok(run::run(
             &self.program,
@@ -62,7 +63,8 @@ impl GhHost {
         .ok)
     }
 
-    /// `gh api` em GET: parâmetros só na URL, nunca `-f`/`-F`/`--input`/`-X` (mudariam o método).
+    /// `gh api` as GET: parameters only in the URL, never `-f`/`-F`/`--input`/`-X` (they would
+    /// change the method).
     fn api(&self, path: &str, paginate: bool) -> Result<String, HostError> {
         let args: &[&str] = if paginate {
             &["api", "--paginate", path]

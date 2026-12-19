@@ -1,4 +1,4 @@
-//! Escolha pura das afirmações antigas oferecidas ao modelo como candidatas.
+//! Pure choice of the old claims offered to the model as candidates.
 
 use crate::ids::MessageId;
 use crate::model::Claim;
@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet};
 
 pub const CANDIDATE_CAP: usize = 40;
 
-/// Primeiro os de `by_entity` que também estão em `by_text`, depois o resto de `by_entity`,
-/// depois o resto de `by_text`; cada grupo da mensagem mais nova para a mais antiga (empate: a
-/// ordem recebida). Sem repetir; só itens de mensagens anteriores a `before`; no máximo `cap`:
-/// o que fica de fora é o mais antigo.
+/// First those of `by_entity` that are also in `by_text`, then the rest of `by_entity`,
+/// then the rest of `by_text`; each group from the newest message to the oldest (tie: the
+/// order received). No repeats; only items from messages earlier than `before`; at most `cap`:
+/// what is left out is the oldest.
 pub fn pick_candidates(
     by_entity: Vec<Claim>,
     by_text: Vec<Claim>,

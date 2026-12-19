@@ -36,10 +36,10 @@ fn project_names_are_unique_ignoring_case_and_inbox_is_reserved() {
             Err(NameError::Reserved)
         );
     }
-    // Nome de um projeto fundido também está tomado.
+    // The name of a merged project is taken too.
     clock.advance(60);
-    let outro = block_on(create_project(&store, &clock, "Ação")).unwrap();
-    block_on(merge(&store, &clock, outro, id)).unwrap();
+    let other_project = block_on(create_project(&store, &clock, "Ação")).unwrap();
+    block_on(merge(&store, &clock, other_project, id)).unwrap();
     assert_eq!(
         block_on(create_project(&store, &clock, "ação")),
         Err(NameError::Taken)
@@ -54,7 +54,7 @@ fn merged_project_shows_claims_of_both() {
     let model = replying(&[Ok(&first), Ok(&second)]);
     send(&store, &clock, "Banco do #notas: Postgres.");
     send(&store, &clock, "#migração. Plano da migração");
-    // O modelo não cria projetos: o usuário cria "migração" antes de organizar.
+    // The model does not create projects: the user creates "migração" before organizing.
     clock.advance(60);
     let mig = block_on(create_project(&store, &clock, "migração")).unwrap();
     for _ in 0..2 {
@@ -98,7 +98,7 @@ fn merge_refuses_different_kinds_unknown_entities_and_self_merge() {
         Err(MergeError::Store(StoreError::NotFound))
     );
     block_on(merge(&store, &clock, maria.id, joao.id)).unwrap();
-    // Já fundida: nos dois lados.
+    // Already merged: on both sides.
     for (a, b) in [(joao.id, maria.id), (maria.id, joao.id)] {
         assert_eq!(
             block_on(merge(&store, &clock, a, b)),
@@ -151,8 +151,8 @@ fn a_name_cannot_have_quotes_or_line_breaks() {
     );
 }
 
-/// A regra que a janela confere enquanto a pessoa escreve é a mesma que `create_project` usa:
-/// igual sem contar caixa (acento conta), reservado, marcação.
+/// The rule the window checks while the person types is the same one `create_project` uses:
+/// equal ignoring case (accents count), reserved, markup.
 #[test]
 fn the_project_name_rule_is_one_pure_function() {
     use crate::usecases::project_name_problem;
@@ -171,7 +171,7 @@ fn the_project_name_rule_is_one_pure_function() {
         project_name_problem("ação social", &taken),
         Some(NameError::Taken)
     );
-    // «acao social» não é o mesmo nome para o core: pode ser criado.
+    // «acao social» is not the same name for the core: it can be created.
     assert_eq!(project_name_problem("acao social", &taken), None);
     let (store, clock) = setup();
     block_on(create_project(&store, &clock, "Ação Social")).unwrap();

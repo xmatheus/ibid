@@ -1,5 +1,5 @@
-//! O que o modelo fez com a mensagem: o cartão aberto (`.result`) ou a linha compacta
-//! (`.result.compact`) das mensagens antigas.
+//! What the model did with the message: the open card (`.result`) or the compact row
+//! (`.result.compact`) of old messages.
 
 use std::ops::Range;
 
@@ -20,13 +20,13 @@ use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::worker::{Job, JobError};
 
-/// O que o apagado do cartão desfeito usa: `.result.is-undone .what, .diff { opacity: .5 }`.
+/// What the dimmed state of the undone card uses: `.result.is-undone .what, .diff { opacity: .5 }`.
 const UNDONE_OPACITY: f32 = 0.5;
 
-/// Com mais itens que isso, o cartão mostra os primeiros e "Mostrar mais N itens".
+/// With more items than this, the card shows the first ones and "Mostrar mais N itens".
 const FIRST_ITEMS: usize = 3;
 
-/// O nome de um projeto como a pessoa o vê: o reservado é "Notas sem projeto".
+/// The name of a project as the person sees it: the reserved one is "Notas sem projeto".
 fn project_name<'a>(tr: &T, name: &'a str) -> &'a str {
     if name == INBOX_NAME { tr.inbox() } else { name }
 }
@@ -48,9 +48,10 @@ impl Days {
     }
 }
 
-/// O cartão aberto: cada item com seu tipo, onde ficou e o que trocou; no pé, quem organizou e
-/// "Desfazer". Desfeito, os itens apagados, quando, o que voltou a valer e "Refazer". Devolve
-/// também se o pé já disse o erro do último pedido (desfazer que não deu).
+/// The open card: each item with its kind, where it ended up and what it swapped; in the foot, who
+/// organized and "Desfazer". Undone, the dimmed items, when, what became valid again and "Refazer".
+/// It also returns whether the foot already said the error of the last request (an undo that did
+/// not work).
 pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> (El, bool) {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
@@ -77,7 +78,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
         };
         result = result.child(claim(t, tr, &days, &k, line, at));
     }
-    // Organizada nesta sessão: quanto o modelo levou ("Sonnet via Claude Code · 4 s").
+    // Organized in this session: how long the model took ("Sonnet via Claude Code · 4 s").
     let via = card.lines.iter().find_map(|l| match &l.claim.author {
         Author::Model { provider, model } => Some(match chat.stream.took.get(&id) {
             Some(d) => format!(
@@ -103,7 +104,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
         foot = foot.border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider);
     }
     if card.undone {
-        // Board 07: "Desfeita às 14h06", o que voltou a valer e "Refazer".
+        // Board 07: "Desfeita às 14h06", what became valid again and "Refazer".
         if let Some(at) = card.undone_at {
             foot = foot.child(
                 text(tr.undone_at(at.with_timezone(&chat.shell.tz).time()))
@@ -112,7 +113,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
                     .color(t.text),
             );
         }
-        // Só o que vale agora: o que outra nota trocou depois não "voltou a valer".
+        // Only what is valid now: what another note swapped later did not "become valid again".
         let back: Vec<&str> = card.holds_again.iter().map(|c| c.text.as_str()).collect();
         if !back.is_empty() {
             foot = foot.child(
@@ -141,7 +142,8 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
         );
         return (result.child(foot), told || told_on_line);
     }
-    // Board 07: desfazer que não deu fica no pé, no lugar de quem organizou e de "Desfazer".
+    // Board 07: an undo that did not work stays in the foot, in place of who organized and of
+    // "Desfazer".
     if let Some(e @ (_, JobError::Undo(_))) = chat.stream.card_errors.get(&id) {
         return (
             result.child(foot.children(card_error(chat, card, e, t, tr).parts(t))),
@@ -174,24 +176,24 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
     let mut undo = Button::new(&undo_key, tr.undo()).on_press(move |s: &mut State| {
         act(s, id, Job::Undo(id));
     });
-    // O atalho só aparece no cartão que ele desfaz, e só quando a tecla age.
+    // The shortcut only appears on the card it undoes, and only when the key acts.
     if undo_key_acts(chat) && !on.open && undo_target(chat).is_some_and(|c| c.message.id == id) {
         undo = undo.cap(tr.ctrl_z());
     }
     (result.child(foot.child(undo.el(t))), told_on_line)
 }
 
-/// Os itens como o cartão os mostra: a cópia movida no lugar do item de onde veio (com o que ele
-/// substituía ou concluía), e o item movido não aparece de novo. Um cartão desfeito, os itens
-/// como eram.
+/// The items as the card shows them: the moved copy in place of the item it came from (with what it
+/// replaced or concluded), and the moved item does not appear again. An undone card, the items
+/// as they were.
 pub(crate) fn shown_lines(card: &Card) -> Vec<CardLine> {
     let lines = if card.undone {
         &card.undone_lines
     } else {
         &card.lines
     };
-    // A cópia de um movimento substitui um item da própria nota (o modelo só substitui itens de
-    // notas anteriores): pela relação, não pelo estado, que numa nota desfeita é «retratado».
+    // A move's copy replaces an item of its own note (the model only replaces items of
+    // earlier notes): by the relation, not by the state, which in an undone note is «retratado».
     let copy_of = |l: &CardLine| {
         lines.iter().find(|c| {
             c.claim.message == l.claim.message && c.replaces.iter().any(|r| r.id == l.claim.id)
@@ -219,9 +221,9 @@ pub(crate) fn shown_lines(card: &Card) -> Vec<CardLine> {
         .collect()
 }
 
-/// `.result .claim`: a cabeça (tipo e onde) e o texto, ou a troca `−antigo` / `+novo`.
-/// Onde a linha está no cartão e o que vai nela além do item: o link ou botão da cabeça e a
-/// linha de erro embaixo.
+/// `.result .claim`: the head (kind and where) and the text, or the `−old` / `+new` swap. Where the
+/// row is in the card and what goes in it besides the item: the head's link or button and the error
+/// line below.
 struct At {
     i: usize,
     undone: bool,
@@ -259,8 +261,8 @@ fn claim(
     if !line.concludes.is_empty() {
         meta.push(tr.concludes(&dated(&line.concludes), days.today));
     }
-    // Num cartão antigo aberto, o item que já não vale leva a etiqueta quieta do seu estado.
-    // O dia em que deixou de valer, o mesmo da página do projeto e do painel.
+    // In an open old card, the item that is no longer valid carries the quiet label of its state.
+    // The day it stopped being valid, the same as on the project page and in the panel.
     let ended = line
         .ended_at
         .map_or(days.today, |at| at.with_timezone(&days.tz).date_naive());
@@ -268,7 +270,7 @@ fn claim(
     let state = match line.standing {
         Standing::SupersededBy(_) => Some(tr.superseded_on(kind, ended, days.today)),
         Standing::ConcludedBy(_) => Some(tr.concluded_on(ended, days.today)),
-        // O core tira do cartão os itens desfeitos: `Retracted` não chega aqui.
+        // The core removes undone items from the card: `Retracted` does not get here.
         Standing::Current | Standing::Pending(_) | Standing::Retracted => None,
     };
     let dim = if undone { UNDONE_OPACITY } else { 1.0 };
@@ -317,8 +319,9 @@ fn claim(
             part("what"),
         ))
     } else {
-        // `.diff`: mono 13/20; o antigo riscado sobre o vermelho, o novo sobre o verde.
-        // `.diff > div { gap: 8px }`: o sinal e o texto lado a lado; só o texto é riscado.
+        // `.diff`: mono 13/20; the old one struck through over the red, the new one over the green.
+        // `.diff > div { gap: 8px }`: the sign and the text side by side; only the text is struck
+        // through.
         let diff_row = |key: String, sign: &'static str, body: &str, fill, ink, struck: bool| {
             let mut words = text(body.to_owned())
                 .key(format!("{key}-text"))
@@ -378,18 +381,18 @@ fn claim(
     item.children(error)
 }
 
-/// O texto do item no cartão abre o item no painel (papel `link`, no Tab, Enter aperta); ao
-/// fechar, o foco volta a ele.
+/// The item's text on the card opens the item in the panel (role `link`, in Tab, Enter presses); on
+/// closing, focus goes back to it.
 fn opens(t: &Theme, el: El, id: ClaimId, key: String) -> El {
     as_link(t, el)
         .on_press(move |s: &mut State, tx: &mut Tx| crate::screens::item::open(s, tx, id, &key))
 }
 
-/// O que a nota virou, em poucas palavras: "Guardada como tarefa", "Guardada como 12 itens".
+/// What the note turned into, in a few words: "Guardada como tarefa", "Guardada como 12 itens".
 pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
     match shown_lines(card).as_slice() {
         _ if card.undone => tr.undone().to_owned(),
-        // Board 07: descartar a pergunta não é desfazer; sem "Refazer".
+        // Board 07: dismissing the question is not an undo; no "Refazer".
         [] if card.dismissed => format!(
             "{}{}{}",
             tr.saved_no_items(),
@@ -405,8 +408,8 @@ pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
     }
 }
 
-/// A frase da linha compacta: o que aconteceu, onde (os projetos como chips) e o que a pessoa
-/// respondeu. "Guardada como tarefa em notas".
+/// The compact row's sentence: what happened, where (the projects as chips) and what the person
+/// answered. "Guardada como tarefa em notas".
 pub(crate) fn summary(card: &Card, t: &Theme, tr: &T) -> (String, Vec<(Range<usize>, PillStyle)>) {
     let what = what_saved(card, tr);
     let mut names: Vec<&str> = Vec::new();
@@ -429,14 +432,14 @@ pub(crate) fn summary(card: &Card, t: &Theme, tr: &T) -> (String, Vec<(Range<usi
             summary.push_str(n);
         }
     }
-    // Board 07: a pergunta respondida fica na linha, com o que a pessoa respondeu.
+    // Board 07: the answered question stays on the row, with what the person answered.
     if let (false, Some((_, said))) = (card.undone, card.answered.last()) {
         summary.push_str(&tr.you_answered(said));
     }
     (summary, pills)
 }
 
-/// `.result.compact`: uma linha que diz o que aconteceu e onde, e "abrir".
+/// `.result.compact`: a row that says what happened and where, and "abrir".
 pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
@@ -470,7 +473,7 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
             new.message,
             tr.superseded_on(l.claim.kind, ended, days.today),
         );
-        // Board 07: a substituída leva à nova, aberta e à vista.
+        // Board 07: the replaced one leads to the new one, open and in view.
         return line
             .child(tag(t, Tag::Neutral, &k("superseded"), when))
             .child(link(t, &k("open"), tr.open_new().into(), false).on_press(
@@ -513,7 +516,7 @@ mod tests {
         card(rt, id).lines[0].standing
     }
 
-    /// O campo de escrever em foco, pelo clique.
+    /// The compose field in focus, by click.
     fn focus_field(rt: &mut Runtime<State>) {
         let (x, y) = rt.find("field").unwrap();
         rt.pointer_down(x, y);
@@ -534,7 +537,7 @@ mod tests {
         });
         assert!(
             rt.find(&key("result", new)).is_some(),
-            "o cartão continua aberto"
+            "the card stays open"
         );
         assert_eq!(text_of(&rt, &key("undone-at", new)), "Desfeita às 14h06");
         assert_eq!(
@@ -543,10 +546,7 @@ mod tests {
         );
         assert!(el(&rt, &format!("{}-0", key("claim", new))).opacity >= 0.99);
         let diff = el(&rt, &format!("{}-0", key("diff", new)));
-        assert!(
-            (diff.opacity - 0.5).abs() < 0.01,
-            "o que foi desfeito, apagado"
-        );
+        assert!((diff.opacity - 0.5).abs() < 0.01, "what was undone, dimmed");
         assert!(rt.find(&key("undo", new)).is_none());
         click(&mut rt, &key("redo", new));
         settle(&mut rt, "refeita", |rt| !card(rt, new).undone);
@@ -577,12 +577,12 @@ mod tests {
             text_of(&rt, &key("blocked-why", task)),
             "outra nota já concluiu esta tarefa"
         );
-        assert!(!card(&rt, task).undone, "nada mudou");
+        assert!(!card(&rt, task).undone, "nothing changed");
         assert!(matches!(standing_of(&rt, task), Standing::ConcludedBy(_)));
         click(&mut rt, &key("see-note", task));
         assert!(
             chat_of(&rt).stream.expanded.contains(&done),
-            "a nota que concluiu, aberta"
+            "the note that concluded, open"
         );
     }
 
@@ -615,11 +615,11 @@ mod tests {
             text_of(&rt, &key("blocked-why", new)),
             "outra nota já substituiu o item que esta substituía"
         );
-        assert!(card(&rt, new).undone, "nada mudou");
+        assert!(card(&rt, new).undone, "nothing changed");
         click(&mut rt, &key("see-note", new));
         assert!(
             chat_of(&rt).stream.expanded.contains(&duck),
-            "a nota mais nova, aberta"
+            "the newest note, open"
         );
     }
 
@@ -645,7 +645,7 @@ mod tests {
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
             chat_of(&rt).stream.acting.is_empty(),
-            "com imagem anexada, nada"
+            "with an attached image, nothing"
         );
         rt.update(|s, _| {
             if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
@@ -656,7 +656,7 @@ mod tests {
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
             chat_of(&rt).stream.acting.is_empty(),
-            "lendo uma imagem, nada"
+            "reading an image, nothing"
         );
         rt.update(move |s, _| {
             if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
@@ -673,7 +673,7 @@ mod tests {
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
             chat_of(&rt).stream.acting.is_empty(),
-            "com um rascunho de resposta, nada"
+            "with a draft answer, nothing"
         );
         assert!(!card(&rt, new).undone);
     }
@@ -690,12 +690,12 @@ mod tests {
         });
         assert!(
             rt.find(&format!("{}-cap", key("undo", new))).is_none(),
-            "sem o atalho num cartão antigo"
+            "no shortcut on an old card"
         );
         press(&mut rt, Key::Command('z'), CTRL);
         std::thread::sleep(std::time::Duration::from_millis(100));
         rt.frame(0.016);
-        assert!(!card(&rt, new).undone, "o cartão anterior ficou");
+        assert!(!card(&rt, new).undone, "the previous card stayed");
         model
             .send(crate::testing::Reply::Ok(reply(&[], &[], None)))
             .unwrap();
@@ -705,7 +705,7 @@ mod tests {
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
             !chat_of(&rt).stream.acting.is_empty(),
-            "organizada, Ctrl Z volta a desfazer"
+            "organized, Ctrl Z undoes again"
         );
     }
 
@@ -721,18 +721,15 @@ mod tests {
         assert_eq!(
             chat_of(&rt).composer.field.text,
             "",
-            "Ctrl Z tirou o que se escreveu"
+            "Ctrl Z removed what was written"
         );
         assert!(!card(&rt, new).undone);
-        // O campo vazio ainda tem o histórico desta nota: o próximo Ctrl Z continua sendo dele.
+        // The empty field still has this note's history: the next Ctrl Z is still its own.
         press(&mut rt, Key::Command('z'), CTRL);
         std::thread::sleep(std::time::Duration::from_millis(150));
         rt.frame(0.016);
-        assert!(!card(&rt, new).undone, "o cartão ficou");
-        assert!(
-            chat_of(&rt).stream.acting.is_empty(),
-            "nenhum pedido de desfazer"
-        );
+        assert!(!card(&rt, new).undone, "the card stayed");
+        assert!(chat_of(&rt).stream.acting.is_empty(), "no undo request");
     }
 
     #[test]
@@ -751,7 +748,8 @@ mod tests {
             },
         );
         settle(&mut rt, "refeita", |rt| !card(rt, new).undone);
-        // Enviar limpa o campo e o histórico dele: o Ctrl Z seguinte volta a ser do cartão.
+        // Submitting clears the field and its history: the next Ctrl Z goes back to being the
+        // card's.
         typ(&mut rt, "nota nova");
         press(&mut rt, Key::Enter, Mods::default());
         settle(&mut rt, "guardada", |rt| {
@@ -773,13 +771,13 @@ mod tests {
         let (mut rt, model) = with_model(&notes);
         assert!(
             rt.find(&format!("{}-cap", key("undo", new))).is_some(),
-            "nada escrito: o atalho age"
+            "nothing written: the shortcut acts"
         );
         focus_field(&mut rt);
         typ(&mut rt, "nota nova: revisar a migração");
         assert!(
             rt.find(&format!("{}-cap", key("undo", new))).is_none(),
-            "escrevendo, o Ctrl Z é do campo"
+            "writing, Ctrl Z belongs to the field"
         );
         press(&mut rt, Key::Enter, Mods::default());
         settle(&mut rt, "guardada", |rt| {
@@ -798,7 +796,7 @@ mod tests {
         let newest = chat_of(&rt).stream.cards[2].message.id;
         assert!(
             rt.find(&format!("{}-cap", key("undo", newest))).is_some(),
-            "campo vazio de novo: o atalho volta, no cartão mais novo"
+            "field empty again: the shortcut comes back, on the newest card"
         );
     }
 }

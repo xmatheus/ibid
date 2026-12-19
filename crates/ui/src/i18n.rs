@@ -1,5 +1,5 @@
-//! Todo texto visível na janela, em português do Brasil e em inglês. Nenhum outro arquivo do
-//! crate escreve texto para a pessoa.
+//! All text visible in the window, in Brazilian Portuguese and in English. No other file in the
+//! crate writes text for the person.
 
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
@@ -16,8 +16,8 @@ pub enum Lang {
     En,
 }
 
-/// `LC_ALL`, depois `LC_MESSAGES`, depois `LANG`: o primeiro não vazio decide. `pt*` é
-/// português; qualquer outro valor, ou nenhum, é inglês.
+/// `LC_ALL`, then `LC_MESSAGES`, then `LANG`: the first non-empty one decides. `pt*` is Portuguese;
+/// any other value, or none, is English.
 pub fn lang_from_env(get: impl Fn(&str) -> Option<String>) -> Lang {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
@@ -29,7 +29,7 @@ pub fn lang_from_env(get: impl Fn(&str) -> Option<String>) -> Lang {
     }
 }
 
-/// `pt` seguido do fim ou de `_`, `-`, `.` ou `@`, sem olhar maiúsculas: `ptx` não é português.
+/// `pt` followed by the end or by `_`, `-`, `.` or `@`, ignoring case: `ptx` is not Portuguese.
 fn is_pt(locale: &str) -> bool {
     locale
         .to_ascii_lowercase()
@@ -39,7 +39,7 @@ fn is_pt(locale: &str) -> bool {
 
 pub struct T(pub Lang);
 
-/// O tipo de item como aparece na cabeça de uma linha do cartão.
+/// The item kind as it appears at the head of a card line.
 pub fn kind_name(lang: Lang, k: ClaimKind) -> &'static str {
     match (lang, k) {
         (Lang::Pt, ClaimKind::Decision) => "Decisão",
@@ -55,7 +55,7 @@ pub fn kind_name(lang: Lang, k: ClaimKind) -> &'static str {
     }
 }
 
-/// O tipo em minúsculas, com o artigo: "a decisão", "o fato" / "the decision".
+/// The kind in lowercase, with the article: "a decisão", "o fato" / "the decision".
 fn kind_the(lang: Lang, k: ClaimKind) -> String {
     let lower = kind_name(lang, k).to_lowercase();
     match (lang, k) {
@@ -65,8 +65,8 @@ fn kind_the(lang: Lang, k: ClaimKind) -> String {
     }
 }
 
-/// O tipo em minúsculas, com o demonstrativo: "esta tarefa", "este fato" / "this task".
-/// O fim do particípio no gênero do tipo: só "fato" é masculino.
+/// The kind in lowercase, with the demonstrative: "esta tarefa", "este fato" / "this task". The
+/// participle ending takes the kind's gender: only "fato" is masculine.
 pub(crate) fn gender(k: ClaimKind) -> &'static str {
     if k == ClaimKind::Fact { "o" } else { "a" }
 }
@@ -80,7 +80,8 @@ fn kind_this(lang: Lang, k: ClaimKind) -> String {
     }
 }
 
-/// O tipo em minúsculas, com artigo indefinido: "uma tarefa", "um fato" / "a task", "an idea".
+/// The kind in lowercase, with the indefinite article: "uma tarefa", "um fato" / "a task", "an
+/// idea".
 fn kind_a(lang: Lang, k: ClaimKind) -> String {
     let lower = kind_name(lang, k).to_lowercase();
     match (lang, k) {
@@ -91,7 +92,7 @@ fn kind_a(lang: Lang, k: ClaimKind) -> String {
     }
 }
 
-/// O nome do programa que organiza, como a pessoa o conhece.
+/// The name of the program that organizes, as the person knows it.
 fn provider_name(provider: &str) -> &str {
     match provider {
         "claude" => "Claude Code",
@@ -101,8 +102,8 @@ fn provider_name(provider: &str) -> &str {
     }
 }
 
-/// O nome de um arquivo como aparece numa linha: sem caracteres de controle nem de direção do
-/// texto (trocados por �) e, passando de 40 letras, cortado no meio.
+/// A file name as it appears on a line: without control characters or text-direction characters
+/// (replaced by �) and, past 40 letters, cut in the middle.
 fn shown_name(name: &str) -> String {
     const MAX: usize = 40;
     let bidi = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
@@ -139,7 +140,7 @@ impl T {
         }
     }
 
-    /// `18/12` e `Dec 18`; com o ano quando não é o de `today`.
+    /// `18/12` and `Dec 18`; with the year when it is not that of `today`.
     pub fn date(&self, d: NaiveDate, today: NaiveDate) -> String {
         let other_year = d.year() != today.year();
         match (self.0, other_year) {
@@ -155,7 +156,7 @@ impl T {
         }
     }
 
-    /// O divisor de dia: "Hoje · 18/12", "Ontem · 17/12", "Ter · 02/12".
+    /// The day divider: "Hoje · 18/12", "Ontem · 17/12", "Ter · 02/12".
     pub fn day(&self, d: NaiveDate, today: NaiveDate) -> String {
         let name = if d == today {
             self.today()
@@ -167,7 +168,7 @@ impl T {
         format!("{name} · {}", self.date(d, today))
     }
 
-    /// A hora na margem, 24 h nos dois idiomas: `14h02` e `14:02`.
+    /// The time in the margin, 24 h in both languages: `14h02` and `14:02`.
     pub fn time(&self, t: NaiveTime) -> String {
         match self.0 {
             Lang::Pt => format!("{:02}h{:02}", t.hour(), t.minute()),
@@ -175,8 +176,8 @@ impl T {
         }
     }
 
-    /// "até sex 25/12" / "due Fri, Dec 25".
-    /// O dia da semana só nos próximos 7 dias, quando ajuda: "até sex 25/12", "até 15/01".
+    /// "até sex 25/12" / "due Fri, Dec 25". The weekday only within the next 7 days, when it helps:
+    /// "até sex 25/12", "até 15/01".
     pub fn due(&self, d: NaiveDate, today: NaiveDate) -> String {
         let date = self.date(d, today);
         let soon = (0..=7).contains(&(d - today).num_days());
@@ -196,7 +197,7 @@ impl T {
         }
     }
 
-    /// " em " / " in ", entre o que aconteceu e os projetos da linha compacta.
+    /// " em " / " in ", between what happened and the projects on the compact line.
     pub fn in_word(&self) -> &'static str {
         match self.0 {
             Lang::Pt => " em ",
@@ -204,7 +205,7 @@ impl T {
         }
     }
 
-    /// "substitui a decisão de 02/12"; com mais de um, "substitui 2 itens".
+    /// "substitui a decisão de 02/12"; with more than one, "substitui 2 itens".
     pub fn replaces(&self, old: &[(ClaimKind, NaiveDate)], today: NaiveDate) -> String {
         match (self.0, old) {
             (Lang::Pt, [(k, d)]) => format!(
@@ -222,7 +223,7 @@ impl T {
         }
     }
 
-    /// "conclui a tarefa de 02/12"; com mais de um, "conclui 2 itens".
+    /// "conclui a tarefa de 02/12"; with more than one, "conclui 2 itens".
     pub fn concludes(&self, old: &[(ClaimKind, NaiveDate)], today: NaiveDate) -> String {
         match (self.0, old) {
             (Lang::Pt, [(k, d)]) => format!(
@@ -240,7 +241,7 @@ impl T {
         }
     }
 
-    /// A linha compacta de uma mensagem com um item: "Guardada como decisão".
+    /// The compact line of a message with one item: "Guardada como decisão".
     pub fn saved_as(&self, k: ClaimKind) -> String {
         match self.0 {
             Lang::Pt => format!("Guardada como {}", kind_name(self.0, k).to_lowercase()),
@@ -248,7 +249,7 @@ impl T {
         }
     }
 
-    /// A linha compacta de uma mensagem com vários itens: "Guardada como 12 itens".
+    /// The compact line of a message with several items: "Guardada como 12 itens".
     pub fn saved_items(&self, n: usize) -> String {
         match self.0 {
             Lang::Pt => format!("Guardada como {n} itens"),
@@ -256,7 +257,7 @@ impl T {
         }
     }
 
-    /// A linha compacta de uma mensagem cujo item concluiu outro: "Concluiu uma tarefa".
+    /// The compact line of a message whose item concluded another: "Concluiu uma tarefa".
     pub fn concluded(&self, k: ClaimKind) -> String {
         match self.0 {
             Lang::Pt => format!("Concluiu {}", kind_a(self.0, k)),
@@ -264,7 +265,7 @@ impl T {
         }
     }
 
-    /// "Substituída em 18/12" / "Substituído em 18/12" (fato) / "Replaced on Dec 18".
+    /// "Substituída em 18/12" / "Substituído em 18/12" (fact) / "Replaced on Dec 18".
     pub fn superseded_on(&self, k: ClaimKind, d: NaiveDate, today: NaiveDate) -> String {
         match self.0 {
             Lang::Pt => format!("Substituíd{} em {}", gender(k), self.date(d, today)),
@@ -272,7 +273,7 @@ impl T {
         }
     }
 
-    /// "Desfeita em 14/12" / "Desfeito em 14/12" (fato) / "Undone on Dec 14".
+    /// "Desfeita em 14/12" / "Desfeito em 14/12" (fact) / "Undone on Dec 14".
     pub fn undone_on(&self, k: ClaimKind, d: NaiveDate, today: NaiveDate) -> String {
         match self.0 {
             Lang::Pt => format!("Desfeit{} em {}", gender(k), self.date(d, today)),
@@ -280,7 +281,7 @@ impl T {
         }
     }
 
-    /// "Organizando · 3 s"; depois de um tempo, "Ainda organizando · 12 s".
+    /// "Organizando · 3 s"; after a while, "Ainda organizando · 12 s".
     pub fn organizing_for(&self, secs: u64, still: bool) -> String {
         let what = match (self.0, still) {
             (Lang::Pt, false) => "Organizando",
@@ -291,7 +292,7 @@ impl T {
         format!("{what}{}{}", self.meta_sep(), self.seconds(secs))
     }
 
-    /// "4 s": quanto o modelo levou, igual nos dois idiomas.
+    /// "4 s": how long the model took, the same in both languages.
     pub fn seconds(&self, secs: u64) -> String {
         format!("{secs} s")
     }
@@ -316,11 +317,11 @@ impl T {
         }
     }
 
-    /// Por que a mensagem não foi organizada, depois da etiqueta "Não organizada".
-    /// Por que não organizou. Com o programa conhecido, como no board 07: "sem resposta do
-    /// Claude Code"; uma resposta ilegível foi uma resposta, então guarda a frase própria.
+    /// Why the message was not organized, after the "Não organizada" label. Why it did not
+    /// organize. With the program known, as on board 07: "sem resposta do Claude Code"; an
+    /// unreadable answer was an answer, so it keeps its own sentence.
     pub fn failure(&self, why: StructureFailure, provider: Option<&str>) -> String {
-        // A resposta ilegível foi uma resposta, e o erro interno não é do programa do modelo.
+        // The unreadable answer was an answer, and the internal error is not the model program's.
         let read = matches!(
             why,
             StructureFailure::InvalidResponse
@@ -362,13 +363,13 @@ impl T {
         plain.into()
     }
 
-    /// O rodapé do cartão: "Sonnet via Claude Code". Nomes de produto, iguais nos dois idiomas;
-    /// um modelo que não é da família do Claude aparece como foi gravado.
+    /// The card footer: "Sonnet via Claude Code". Product names, the same in both languages; a
+    /// model that is not of the Claude family appears as it was recorded.
     pub fn via(&self, provider: &str, model: &str) -> String {
         format!("{} via {}", self.model_name(model), provider_name(provider))
     }
 
-    /// "Concluída em 18/12" / "Completed on Dec 18": o item que outro concluiu.
+    /// "Concluída em 18/12" / "Completed on Dec 18": the item that another one concluded.
     pub fn concluded_on(&self, d: NaiveDate, today: NaiveDate) -> String {
         match self.0 {
             Lang::Pt => format!("Concluída em {}", self.date(d, today)),
@@ -376,7 +377,7 @@ impl T {
         }
     }
 
-    /// `.popup .opt .meta` de um projeto: tarefas e perguntas abertas.
+    /// `.popup .opt .meta` of a project: open tasks and questions.
     pub fn open_items(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "1 aberta".into(),
@@ -393,7 +394,7 @@ impl T {
         }
     }
 
-    /// O que voltou a valer depois de desfazer: "\"Banco: Postgres\" voltou a valer".
+    /// What became valid again after undoing: "\"Banco: Postgres\" voltou a valer".
     pub fn holds_again(&self, texts: &[&str]) -> String {
         let quoted = self.quoted_list(texts);
         match (self.0, texts.len()) {
@@ -418,7 +419,7 @@ impl T {
         }
     }
 
-    /// Por que não deu para desfazer: outra nota já trocou ou concluiu um item desta.
+    /// Why it could not be undone: another note already replaced or concluded an item of this one.
     pub fn undo_blocked(&self, k: ClaimKind, concluded: bool) -> String {
         let this = kind_this(self.0, k);
         match (self.0, concluded) {
@@ -429,7 +430,7 @@ impl T {
         }
     }
 
-    /// Por que não deu para desfazer, quando o item bloqueado não está no cartão.
+    /// Why it could not be undone, when the blocked item is not on the card.
     pub fn undo_blocked_any(&self) -> &'static str {
         match self.0 {
             Lang::Pt => "outra nota já substituiu ou concluiu um item desta",
@@ -437,7 +438,7 @@ impl T {
         }
     }
 
-    /// Por que não deu para desfazer: a nota espera a resposta de uma pergunta.
+    /// Why it could not be undone: the note is waiting for the answer to a question.
     pub fn undo_awaits_answer(&self) -> &'static str {
         match self.0 {
             Lang::Pt => "a nota espera a resposta da pergunta; responda ou descarte antes",
@@ -445,7 +446,8 @@ impl T {
         }
     }
 
-    /// Por que não deu para refazer: outra nota já trocou ou concluiu o item que esta trocava.
+    /// Why it could not be redone: another note already replaced or concluded the item this one
+    /// replaced.
     pub fn redo_blocked(&self, concluded: bool) -> &'static str {
         match (self.0, concluded) {
             (Lang::Pt, true) => "outra nota já concluiu o item que esta concluía",
@@ -455,12 +457,12 @@ impl T {
         }
     }
 
-    /// " · você respondeu \"muda só em api\"", a resposta cortada depois de 24 letras.
+    /// " · você respondeu \"muda só em api\"", the answer cut after 24 letters.
     pub fn you_answered(&self, answer: &str) -> String {
         const MAX: usize = 24;
         let one_line = answer.split_whitespace().collect::<Vec<_>>().join(" ");
         let short = if one_line.chars().count() > MAX {
-            // Corta numa palavra inteira: a que passa das 24 letras sai.
+            // Cuts at a whole word: the one that goes past 24 letters drops out.
             let cut: String = one_line.chars().take(MAX + 1).collect();
             let cut = cut
                 .rsplit_once(' ')
@@ -476,12 +478,13 @@ impl T {
         }
     }
 
-    /// A resposta inteira, citada no cartão de pergunta: "\"só até o Rafael…\"".
+    /// The whole answer, quoted on the question card: "\"só até o Rafael…\"".
     pub fn said(&self, answer: &str) -> String {
         format!("\"{answer}\"")
     }
 
-    /// O diálogo de apagar: o que sai do banco, o que volta a valer e que não dá para desfazer.
+    /// The erase dialog: what leaves the database, what becomes valid again and that it cannot be
+    /// undone.
     pub fn purge_body(&self, items: usize, images: usize, back: &[(ClaimKind, String)]) -> String {
         let pt = self.0 == Lang::Pt;
         let mut parts = vec![if pt { "A mensagem" } else { "The message" }.to_owned()];
@@ -563,7 +566,7 @@ impl T {
         }
     }
 
-    /// A lista de `#` sem nada que case com o que foi escrito.
+    /// The `#` list with nothing matching what was typed.
     pub fn no_match_hash(&self, query: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Nenhum projeto, issue ou PR com \"{query}\"."),
@@ -578,8 +581,8 @@ impl T {
         }
     }
 
-    /// "Nota com 1 imagem" / "Note with 1 image": o nome, para o leitor de tela, da nota sem
-    /// texto.
+    /// "Nota com 1 imagem" / "Note with 1 image": the name, for the screen reader, of the note with
+    /// no text.
     pub fn image_note(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "Nota com 1 imagem".into(),
@@ -589,7 +592,8 @@ impl T {
         }
     }
 
-    /// "2 imagens · 1,4 MB" / "2 images · 1.4 MB": quantas vão com a nota e quanto somam.
+    /// "2 imagens · 1,4 MB" / "2 images · 1.4 MB": how many go with the note and how much they add
+    /// up to.
     pub fn images_hint(&self, n: usize, bytes: usize) -> String {
         let count = match (self.0, n) {
             (Lang::Pt, 1) => "1 imagem".to_owned(),
@@ -600,8 +604,8 @@ impl T {
         format!("{count} · {}", self.size(bytes))
     }
 
-    /// "1,4 MB", "812 KB" / "1.4 MB", "812 KB" (1 MB = 1024 KB, como o limite de 20 MB); até
-    /// "999 KB", e daí "1,0 MB".
+    /// "1,4 MB", "812 KB" / "1.4 MB", "812 KB" (1 MB = 1024 KB, like the 20 MB limit); up to "999
+    /// KB", and from there "1,0 MB".
     fn size(&self, bytes: usize) -> String {
         const KB: usize = 1024;
         const MB: usize = KB * KB;
@@ -617,7 +621,7 @@ impl T {
         format!("{}{sep}{} MB", tenths / 10, tenths % 10)
     }
 
-    /// "Lendo 1 imagem" / "Reading 2 images": Enviar espera a leitura.
+    /// "Lendo 1 imagem" / "Reading 2 images": Enviar waits for the read.
     pub fn reading_images(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "Lendo 1 imagem".into(),
@@ -627,11 +631,11 @@ impl T {
         }
     }
 
-    /// Por que não foi anexado: "relatório.pdf: só imagens por enquanto"; com vários da mesma
-    /// vez e o mesmo motivo, "3 arquivos: …"; com motivos diferentes (`why` vazio), só quantos.
+    /// Why it was not attached: "relatório.pdf: só imagens por enquanto"; with several at once and
+    /// the same reason, "3 arquivos: …"; with different reasons (`why` empty), only how many.
     pub fn not_attached_why(&self, name: Option<&str>, count: usize, why: Option<Why>) -> String {
         let pt = self.0 == Lang::Pt;
-        // Motivos diferentes na mesma vez: nenhum motivo vale para todos.
+        // Different reasons at once: no reason holds for all of them.
         let Some(why) = why else {
             return match self.0 {
                 Lang::Pt => format!("{count} arquivos não entraram"),
@@ -669,7 +673,7 @@ impl T {
         format!("{who}: {reason}")
     }
 
-    /// "A imagem ficou guardada; o modelo não a leu.", no plural com mais de uma.
+    /// "A imagem ficou guardada; o modelo não a leu.", in the plural with more than one.
     pub fn images_not_read(&self, n: usize) -> &'static str {
         match (self.0, n) {
             (Lang::Pt, 1) => "A imagem ficou guardada; o modelo não a leu.",
@@ -679,11 +683,10 @@ impl T {
         }
     }
 
-    /// O que deu errado ao ler `repos` ("dono/nome", ou vários já juntados) e o que fazer, numa
-    /// frase inteira, como a CLI diz: toda frase sobre um `HostError` vem daqui. Para o GitHub,
-    /// só "ler": nada sugere que o ibid escreve lá.
-    /// `projects`: os projetos a que o repositório está ligado, para os comandos de renomear
-    /// (sem eles, `<projeto>`).
+    /// What went wrong reading `repos` ("dono/nome", or several already joined) and what to do, in
+    /// a whole sentence, as the CLI says it: every sentence about a `HostError` comes from here.
+    /// For GitHub, only "read": nothing suggests the ibid writes there. `projects`: the projects
+    /// the repository is linked to, for the rename commands (without them, `<projeto>`).
     pub fn host_sentence(&self, repos: &str, e: &HostError) -> String {
         const RETRY_PT: &str = "Tente de novo; se continuar, rode `gh auth status`.";
         const RETRY_EN: &str = "Try again; if it keeps happening, run `gh auth status`.";
@@ -705,11 +708,12 @@ impl T {
                 "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde."
                     .to_owned()
             }
-            // «Ligar outro», no cabeçalho do projeto: marcar liga, desmarcar desliga deste projeto.
+            // «Ligar outro», in the project header: checking links, unchecking unlinks from this
+            // project.
             (Lang::Pt, HostError::Renamed { now }) => format!(
                 "ele mudou de nome para {now}. No projeto dele, em «Ligar outro», marque {now} e desmarque {repos}."
             ),
-            // Só ao fechar a janela; a frase não chega a ser mostrada.
+            // Only when closing the window; the sentence never gets shown.
             (Lang::Pt, HostError::Cancelled) => {
                 "a leitura foi interrompida. Tente de novo.".to_owned()
             }
@@ -754,8 +758,8 @@ impl T {
         }
     }
 
-    /// As frases dos repositórios que não deram: uma por motivo, na ordem da leitura, com os
-    /// repositórios daquele motivo juntos.
+    /// The sentences of the repositories that failed: one per reason, in read order, with the
+    /// repositories of that reason together.
     pub fn host_sentences(&self, failed: &[(RepoRef, HostError)]) -> String {
         let mut groups: Vec<(&HostError, Vec<String>)> = Vec::new();
         for (repo, e) in failed {
@@ -783,8 +787,8 @@ impl T {
             .join(" ")
     }
 
-    /// Sob a primeira frase do rodapé, quantos outros repositórios não deram (a lista de `#`
-    /// tem todas as frases).
+    /// Under the first sentence of the footer, how many other repositories failed (the `#` list has
+    /// all the sentences).
     pub fn host_more(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "e mais 1 repositório".into(),
@@ -794,8 +798,8 @@ impl T {
         }
     }
 
-    /// O rótulo curto da linha de estado, que sempre cabe na barra lateral: quantos foram lidos,
-    /// se algum foi; "O GitHub não respondeu" para rede e demora; senão "Issues e PRs não lidos".
+    /// The short label of the status line, which always fits in the sidebar: how many were read, if
+    /// any was; "O GitHub não respondeu" for network and delay; otherwise "Issues e PRs não lidos".
     pub fn host_label(&self, failed: &[(RepoRef, HostError)], of: usize) -> String {
         let read = of.saturating_sub(failed.len());
         let quiet = failed
@@ -811,7 +815,7 @@ impl T {
         }
     }
 
-    /// O argumento que `ibid-ui` não aceita: nada abre.
+    /// The argument `ibid-ui` does not accept: nothing opens.
     pub fn bad_args(&self, bad: &str) -> String {
         match self.0 {
             Lang::Pt => format!(
@@ -823,7 +827,7 @@ impl T {
         }
     }
 
-    /// "Issues e PRs lidos há 2 min"; de um dia para trás, a data (`on`): "lidos em 17/12".
+    /// "Issues e PRs lidos há 2 min"; from a day back, the date (`on`): "lidos em 17/12".
     pub fn host_read(&self, minutes: i64, on: &str) -> String {
         match (self.0, minutes) {
             (Lang::Pt, ..1) => "Issues e PRs lidos agora".into(),
@@ -837,8 +841,8 @@ impl T {
         }
     }
 
-    /// A nota da lista de `#` quando a última leitura não deu: as frases inteiras e, se houve,
-    /// a última leitura (`when`, de `read_at`).
+    /// The note of the `#` list when the last read failed: the whole sentences and, if there was
+    /// one, the last read (`when`, from `read_at`).
     pub fn host_note(&self, failed: &[(RepoRef, HostError)], when: Option<String>) -> String {
         let why = self.host_sentences(failed);
         match (self.0, when) {
@@ -848,7 +852,7 @@ impl T {
         }
     }
 
-    /// "às 14h18" no mesmo dia, senão "em 17/12" / "at 14:18", "on Dec 17".
+    /// "às 14h18" on the same day, otherwise "em 17/12" / "at 14:18", "on Dec 17".
     pub fn read_at(&self, at: chrono::NaiveDateTime, today: NaiveDate) -> String {
         let same = at.date() == today;
         match (self.0, same) {
@@ -859,8 +863,8 @@ impl T {
         }
     }
 
-    /// "Issue 14 foi fechada: 2 notas possivelmente vencidas". `with_repo`: outro repositório tem o
-    /// mesmo número, e a etiqueta diz qual ("Issue cooperativa-sul/api#14 foi fechada").
+    /// "Issue 14 foi fechada: 2 notas possivelmente vencidas". `with_repo`: another repository has
+    /// the same number, and the label says which ("Issue cooperativa-sul/api#14 foi fechada").
     pub fn stale_tag(&self, item: &HostItem, notes: usize, with_repo: bool) -> String {
         let what = self.closed_what(item, with_repo);
         let count = match (self.0, notes) {
@@ -872,8 +876,8 @@ impl T {
         format!("{what}: {count}")
     }
 
-    /// A etiqueta de um item que cita `item`, fechado depois dele: "PR 43 foi mesclado:
-    /// possivelmente vencido".
+    /// The label of an item that cites `item`, closed after it: "PR 43 foi mesclado: possivelmente
+    /// vencido".
     pub fn stale_item(&self, item: &HostItem, with_repo: bool) -> String {
         let what = self.closed_what(item, with_repo);
         match self.0 {
@@ -882,7 +886,8 @@ impl T {
         }
     }
 
-    /// "Issue 14 foi fechada", "PR 43 foi mesclado"; com `with_repo`, o repositório junto.
+    /// "Issue 14 foi fechada", "PR 43 foi mesclado"; with `with_repo`, the repository along with
+    /// it.
     pub fn closed_what(&self, item: &HostItem, with_repo: bool) -> String {
         let n = if with_repo {
             item.at.to_string()
@@ -903,7 +908,7 @@ impl T {
         }
     }
 
-    /// "sem rede desde 14h20", ao lado do "Na fila".
+    /// "sem rede desde 14h20", beside the "Na fila".
     pub fn offline_since(&self, t: NaiveTime) -> String {
         match self.0 {
             Lang::Pt => format!("sem rede desde {}", self.time(t)),
@@ -911,7 +916,7 @@ impl T {
         }
     }
 
-    /// "sem resposta desde 14h20", ao lado do "Na fila", quando não se sabe a causa.
+    /// "sem resposta desde 14h20", beside the "Na fila", when the cause is not known.
     pub fn no_answer_since(&self, t: NaiveTime) -> String {
         match self.0 {
             Lang::Pt => format!("sem resposta desde {}", self.time(t)),
@@ -919,7 +924,7 @@ impl T {
         }
     }
 
-    /// Depois de "Tentar agora", se o modelo continuou sem responder, pela causa de agora.
+    /// After "Tentar agora", if the model kept not answering, by the cause of now.
     pub fn retried(&self, t: NaiveTime, h: &ProviderHealth) -> String {
         let t = self.time(t);
         let still = match (self.0, h) {
@@ -936,7 +941,7 @@ impl T {
         }
     }
 
-    /// A faixa do programa configurado que não está neste computador.
+    /// The banner for the configured program that is not on this computer.
     pub fn banner_missing(&self, provider: &str) -> String {
         let p = provider_name(provider);
         match self.0 {
@@ -949,7 +954,7 @@ impl T {
         }
     }
 
-    /// O que fazer com o programa que falta: instalar. Só o Claude Code organiza hoje.
+    /// What to do about the missing program: install it. Only Claude Code organizes today.
     pub fn missing_hint(&self, provider: &str) -> String {
         let p = provider_name(provider);
         match self.0 {
@@ -962,7 +967,7 @@ impl T {
         }
     }
 
-    /// A faixa de quem organiza sem login, com o nome do programa quando se sabe.
+    /// The banner for the organizer without login, with the program's name when known.
     pub fn banner_logged_out(&self, provider: Option<&str>) -> String {
         match (self.0, provider.map(provider_name)) {
             (Lang::Pt, Some(p)) => {
@@ -981,7 +986,7 @@ impl T {
         }
     }
 
-    /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
+    /// The folder did not open in the file manager: where it is, to copy.
     pub fn folder_not_opened(&self, dir: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Não foi possível abrir a pasta. Ela fica em {dir}"),
@@ -1011,8 +1016,8 @@ mod picker;
 mod project;
 mod settings;
 
-/// Uma crase escrita pelo `gh`, não pelo ibid: `parts::with_commands` a mostra como veio, sem
-/// abrir um comando. Só dentro das frases da leitura do GitHub.
+/// A backtick written by `gh`, not by the ibid: `parts::with_commands` shows it as it came, without
+/// opening a command. Only inside the sentences of the GitHub read.
 pub(crate) const GH_TICK: char = '\u{E000}';
 
 fn gh_text(t: &str) -> String {
@@ -1020,7 +1025,7 @@ fn gh_text(t: &str) -> String {
 }
 
 strings! {
-    // barra lateral
+    // sidebar
     brand: "ibid", "ibid";
     chat: "Chat", "Chat";
     inbox: "Notas sem projeto", "Notes without a project";
@@ -1030,7 +1035,7 @@ strings! {
     open_sidebar: "Abrir a barra lateral", "Open the sidebar";
     open_sidebar_unread: "Abrir a barra lateral: issues e PRs não lidos", "Open the sidebar: issues and PRs not read";
     close_sidebar: "Fechar a barra lateral", "Close the sidebar";
-    // campo de escrever
+    // the writing field
     placeholder: "Escreva uma nota", "Write a note";
     attach: "Anexar", "Attach";
     attach_title: "Anexar imagens", "Attach images";
@@ -1047,7 +1052,7 @@ strings! {
     hint_newline: "nova linha", "new line";
     send: "Enviar", "Send";
     enter: "↵", "↵";
-    // o que o campo não conseguiu gravar; o texto continua no campo
+    // what the field could not save; the text stays in the field
     not_saved: "Não guardada", "Not saved";
     project_not_created: "Projeto não criado", "Project not created";
     person_not_created: "Pessoa não criada", "Person not created";
@@ -1066,10 +1071,10 @@ strings! {
     person_taken: "Já existe uma pessoa com esse nome.", "A person with that name already exists.";
     name_invalid: "O nome não pode começar com # nem com @, nem ter aspas ou quebra de linha.", "The name cannot start with # or @, or have quotes or line breaks.";
     popup_list: "Sugestões para marcar", "Suggestions to tag";
-    // lista de # e @: "Issues em notas", com o nome como está gravado depois
+    // `#` and `@` list: "Issues em notas", with the name as recorded after it
     issues_in: "Issues em", "Issues in";
     pulls_in: "PRs em", "PRs in";
-    // chat vazio
+    // empty chat
     empty_title: "Escreva como você escreveria no Slack", "Write the way you would in Slack";
     empty_body:
         "O ibid guarda a mensagem e organiza o que ela diz em decisões, tarefas, dúvidas e fatos. Quando uma nota contradiz outra, ele mostra o que mudou.",
@@ -1080,7 +1085,7 @@ strings! {
     example_project: "#notas", "#notas";
     tag_project: " marca um projeto, issue ou PR. ", " tags a project, issue or PR. ";
     tag_person: " marca uma pessoa. Sem marcar nada também funciona.", " tags a person. Tagging nothing works too.";
-    // banco que não abre
+    // database that does not open
     error_tag: "Erro", "Error";
     fatal_title: "Não foi possível abrir o banco de notas", "The notes database could not be opened";
     fatal_not_a_database:
@@ -1098,7 +1103,7 @@ strings! {
     try_again: "Tentar de novo", "Try again";
     open_folder: "Abrir a pasta", "Open the folder";
     copy_error: "Copiar o erro", "Copy the error";
-    // fluxo de mensagens
+    // message flow
     today: "Hoje", "Today";
     yesterday: "Ontem", "Yesterday";
     not_organized: "Não organizada", "Not organized";
@@ -1140,7 +1145,7 @@ strings! {
     purge_no_answer: "o banco de notas não respondeu. A mensagem continua.", "the notes database did not respond. The message stays.";
     saved_no_items: "Guardada sem itens", "Saved with no items";
     jump_latest: "Ir para a última", "Jump to the latest";
-    // GitHub (o ibid só lê) e as faixas do app inteiro
+    // GitHub (the ibid only reads) and the banners of the whole app
     host_reading: "Lendo issues e PRs do GitHub", "Reading GitHub issues and PRs";
     host_try: "Tentar", "Retry";
     host_not_read: "Issues e PRs não lidos", "Issues and PRs not read";
@@ -1157,7 +1162,7 @@ strings! {
     list_sep: ", ", ", ";
     removed_sign: "−", "−";
     added_sign: "+", "+";
-    // Cancelar a organização de uma nota (board 08)
+    // Cancel the organizing of a note (board 08)
     cancel_organizing: "Cancelar", "Cancel";
     cancelling: "Cancelando…", "Cancelling…";
     you_cancelled: "você cancelou", "you cancelled";
@@ -1169,7 +1174,7 @@ strings! {
 mod tests {
     use super::*;
 
-    /// Textos iguais nos dois idiomas de propósito: nomes, teclas e símbolos.
+    /// Texts that are the same in both languages on purpose: names, keys and symbols.
     const SAME: &[&str] = &[
         "brand",
         "chat",
@@ -1203,10 +1208,10 @@ mod tests {
         "caixa de entrada",
     ];
 
-    /// Só nos textos da janela (o código tem `ImportError`): o radical, em qualquer forma.
+    /// Only in the window's texts (the code has `ImportError`): the stem, in any form.
     const FORBIDDEN_VISIBLE: &[&str] = &["import", "sincroniz"];
 
-    /// O mesmo em inglês: o GitHub só é lido, nada sugere que o ibid escreve lá.
+    /// The same in English: GitHub is only read, nothing suggests the ibid writes there.
     const FORBIDDEN_EN: &[&str] = &["sync", "refresh", "updat", "upload", "push", "import"];
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -1265,7 +1270,7 @@ mod tests {
         {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),
-                "{name} vazio"
+                "{name} is empty"
             );
             assert_eq!(pt == en, SAME.contains(name), "{name}: «{pt}» / «{en}»");
         }
@@ -1284,7 +1289,7 @@ mod tests {
                     .chain(item::ALL)
                     .chain(settings::ALL)
                     .any(|(n, _, _)| n == name),
-                "SAME cita {name}, que não existe"
+                "SAME cites {name}, which does not exist"
             );
         }
     }
@@ -1310,8 +1315,16 @@ mod tests {
         assert_eq!(en.due(d(12, 25), today), "due Fri, Dec 25");
         let next_year = NaiveDate::from_ymd_opt(2027, 1, 15).unwrap();
         assert_eq!(pt.due(next_year, today), "até 15/01/2027");
-        assert_eq!(pt.due(d(12, 26), today), "até 26/12", "8 dias: só a data");
-        assert_eq!(pt.due(d(12, 10), today), "até 10/12", "vencida: só a data");
+        assert_eq!(
+            pt.due(d(12, 26), today),
+            "até 26/12",
+            "8 days: only the date"
+        );
+        assert_eq!(
+            pt.due(d(12, 10), today),
+            "até 10/12",
+            "overdue: only the date"
+        );
         assert_eq!(en.due(d(12, 26), today), "due Dec 26");
         assert_eq!(kind_name(Lang::En, ClaimKind::Question), "Open question");
         assert_eq!(
@@ -1496,7 +1509,7 @@ mod tests {
             "o item continua em Notas sem projeto"
         );
         assert_eq!(en.still_in("notas"), "the item is still in notas");
-        // O «Desfazer» de 8 s não se confunde com o «Desfazer» da nota, no mesmo cartão.
+        // The 8 s «Desfazer» is not confused with the note's «Desfazer», on the same card.
         assert_eq!(pt.undo_move(), "Desfazer o movimento");
         assert_eq!(en.undo_move(), "Undo the move");
         assert_eq!(pt.item_not_undone(), "Não desfeito");
@@ -1661,7 +1674,7 @@ mod tests {
             for b in [0, 4_404_019, 50_331_648] {
                 add("db_size", &|t| t.db_size(b));
             }
-            // A página de projeto.
+            // The project page.
             for n in [1, 3] {
                 add("completed_n", &|t| t.completed_n(n));
                 add("left_unorganized_n", &|t| t.left_unorganized_n(n));
@@ -1712,7 +1725,7 @@ mod tests {
             add("switch_note", &|t| t.switch_note("sonnet"));
             add("first_chosen", &|t| t.first_chosen("claude", "sonnet"));
             add("no_network_read_at", &|t| t.no_network_read_at("às 14h18"));
-            // A lista de projetos que move um item.
+            // The project list that moves an item.
             add("no_project_with", &|t| t.no_project_with("relat"));
             add("leaves_which", &|t| t.leaves_which(&["notas", "api"]));
             add("leaves_which", &|t| {
@@ -1725,7 +1738,7 @@ mod tests {
                 t.failed_because(t.not_moved(), &t.still_in("Notas sem projeto"))
             });
             add("project_created", &|t| t.project_created("relat"));
-            // O painel do item.
+            // The item panel.
             let mut pr = crate::sample::host_item(
                 "cooperativa-sul/site#43",
                 HostItemKind::PullRequest,
@@ -1777,7 +1790,7 @@ mod tests {
         add("total", &|t| t.total(200, true));
         add("results_over", &|t| t.results_over());
         add("nothing_with", &|t| t.nothing_with("orçamento hostgator"));
-        // «Novo projeto» e «Ligar repositórios».
+        // «Novo projeto» and «Ligar repositórios».
         for n in [0, 1, 3] {
             add("create_n", &|t| t.create_n(n));
             add("link_n", &|t| t.link_n(n));
@@ -1862,27 +1875,27 @@ mod tests {
         for (name, pt, en) in fixed.chain(built) {
             let lower = pt.to_lowercase();
             for word in FORBIDDEN.iter().chain(FORBIDDEN_VISIBLE) {
-                assert!(!lower.contains(word), "{name}: «{pt}» usa «{word}»");
+                assert!(!lower.contains(word), "{name}: «{pt}» uses «{word}»");
             }
             let lower = en.to_lowercase();
             for word in FORBIDDEN_EN {
                 assert!(!lower.contains(word), "{name}: «{en}» uses «{word}»");
             }
             for text in [&pt, &en] {
-                assert!(!text.contains('!'), "{name}: sem exclamação: «{text}»");
-                // Nada da janela manda a pessoa ao terminal para mexer no ibid: os ajustes
-                // ficam na própria janela.
+                assert!(!text.contains('!'), "{name}: no exclamation mark: «{text}»");
+                // Nothing in the window sends the person to the terminal to change the ibid: the
+                // settings stay in the window itself.
                 for sub in IBID_SUBCOMMANDS {
                     assert!(
                         !text.contains(&format!("ibid {sub}")),
-                        "{name}: comando do ibid na janela: «{text}»"
+                        "{name}: ibid command in the window: «{text}»"
                     );
                 }
             }
         }
     }
 
-    /// Os comandos da linha de comando `ibid` (crates/cli).
+    /// The commands of the `ibid` command line (crates/cli).
     const IBID_SUBCOMMANDS: &[&str] = &[
         "project",
         "note",
@@ -1916,12 +1929,12 @@ mod tests {
                     seen += 1;
                     let text = std::fs::read_to_string(&path).unwrap().to_lowercase();
                     for word in FORBIDDEN {
-                        assert!(!text.contains(word), "{} usa «{word}»", path.display());
+                        assert!(!text.contains(word), "{} uses «{word}»", path.display());
                     }
                 }
             }
         }
-        assert!(seen > 3, "leu os arquivos de src: {seen}");
+        assert!(seen > 3, "read the files of src: {seen}");
     }
 
     #[test]
@@ -2060,8 +2073,8 @@ mod tests {
         assert_eq!(tr.host_more(1), "e mais 1 repositório");
         assert_eq!(T(Lang::En).host_more(2), "and 2 more repositories");
         assert_eq!(T(Lang::En).host_more(1), "and 1 more repository");
-        // Renomeado e não achado: o que houve e onde ligar o novo, na janela («Ligar outro», no
-        // cabeçalho do projeto). Desligar não existe: nenhuma frase manda fazer isso.
+        // Renamed and not found: what happened and where to link the new one, in the window («Ligar
+        // outro», in the project header). Unlinking does not exist: no sentence says to do that.
         let renamed = [(
             repo.clone(),
             HostError::Renamed {
@@ -2093,7 +2106,7 @@ mod tests {
             T(Lang::En).no_repos_linked(),
             "No repository linked. To link one, open a project and choose “Link to a GitHub repository”."
         );
-        // Só a rede e a demora «não responderam».
+        // Only the network and the delay «did not answer».
         assert_eq!(
             tr.repo_failed("às 18h00", Some("às 16h48"), &HostError::NotFound),
             "não lido às 18h00 · lido às 16h48"

@@ -1,5 +1,4 @@
-//! A thread dos trabalhos curtos: guardar, responder, desfazer, apagar, criar e ler, na ordem
-//! em que chegam.
+//! The thread of short jobs: save, answer, undo, delete, create and read, in the order they arrive.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,27 +23,27 @@ use super::{Backend, Event, Job, JobError, MoveTo, Poke, Report, Seq, Setting, t
 use crate::load::{PAGE, load_chat, load_older};
 use crate::screens::settings::SettingsData;
 
-/// A thread dos trabalhos curtos.
+/// The thread of short jobs.
 pub(super) struct Quick<'a, D: Backend> {
-    /// Compartilhado: as miniaturas leem o banco numa tarefa à parte.
+    /// Shared: the thumbnails read the database in a separate task.
     pub(super) deps: &'a Arc<D>,
     pub(super) report: &'a Report,
     pub(super) turn: &'a Mutex<()>,
-    /// Acorda a thread de organizar.
+    /// Wakes the organizer thread.
     pub(super) wake: Sender<Poke>,
     pub(super) closing: &'a AtomicBool,
-    /// Ligado ao guardar o programa ou o modelo: quem organiza esquece o que achou.
+    /// Set when the program or the model is saved: the organizer forgets what it found.
     pub(super) forget: &'a Arc<AtomicBool>,
 }
 
 impl<D: Backend> Quick<'_, D> {
     pub(super) fn run(&self, seq: Seq, job: Job) {
-        // Fechando: o que só lê não serve a mais ninguém; o que grava (a nota, a resposta,
-        // desfazer, apagar…) a pessoa pediu e é feito.
+        // Closing: what only reads serves no one any more; what writes (the note, the answer, undo,
+        // delete…) the person asked for and is done.
         if self.closing.load(Ordering::SeqCst) && job.reads() {
             return;
         }
-        // Quebrou no meio: a nota não foi guardada, as anteriores não vieram.
+        // Broke midway: the note was not saved, the earlier ones did not arrive.
         let broke = match &job {
             Job::Send { .. } => JobError::Note,
             Job::LoadOlder(_) => JobError::Older,
@@ -76,15 +75,15 @@ impl<D: Backend> Quick<'_, D> {
         };
         match job {
             Job::Send { text, images } => {
-                // O campo ainda segura os bytes (para a nota voltar se não for guardada): a cópia
-                // para o `capture` dura só até a gravação.
+                // The field still holds the bytes (so the note comes back if it is not saved): the
+                // copy for `capture` lasts only until the write.
                 let images = images
                     .into_iter()
                     .map(|p| (p.mime.to_owned(), Arc::unwrap_or_clone(p.bytes)))
                     .collect();
                 let id =
                     block_on(capture(store, clock, &text, images)).map_err(|_| JobError::Note)?;
-                // Guardada: daqui em diante, nada volta ao campo.
+                // Saved: from here on, nothing goes back to the field.
                 let shown = catch_unwind(AssertUnwindSafe(|| card(id)))
                     .ok()
                     .and_then(Result::ok);
@@ -119,7 +118,8 @@ impl<D: Backend> Quick<'_, D> {
                     block_on(redo_message(store, clock, id)).map_err(JobError::Undo)?;
                 }
                 let changed = card(id)?;
-                // As que ela substituía ou concluía mudam junto: voltam a valer, ou deixam.
+                // The ones it replaced or concluded change along: they count again, or stop
+                // counting.
                 let touched: Vec<MessageId> = changed
                     .lines
                     .iter()
@@ -133,12 +133,12 @@ impl<D: Backend> Quick<'_, D> {
                 sidebar_now()
             }
             Job::Purge(id) => {
-                // Os cartões que apontam para os itens dela (substituem ou concluem) e os que
-                // voltam a valer também mudam: sem isso, mostrariam o texto apagado até recarregar.
+                // The cards that point to its items (replace or conclude) and the ones that count
+                // again also change: without this, they would show the deleted text until reload.
                 let touched = block_on(purge_touches(store, id)).map_err(JobError::Store)?;
                 block_on(purge(store, clock, id)).map_err(JobError::Store)?;
                 report(Event::Removed(id));
-                // Era a nota que mostrava o modelo fora do ar? Quem organiza confere.
+                // Was it the note that showed the model as down? The organizer checks.
                 self.organize(Poke::Organize);
                 self.redraw(touched, id)?;
                 self.stale_again()?;
@@ -165,7 +165,7 @@ impl<D: Backend> Quick<'_, D> {
                 Ok(())
             }
             Job::LoadSource(tagged) => {
-                // Sem resposta, a lista fica com o que já tinha.
+                // Without an answer, the list keeps what it had.
                 if let Ok(src) = block_on(mention_source(store, &tagged)) {
                     report(Event::Source(src));
                 }
@@ -179,21 +179,22 @@ impl<D: Backend> Quick<'_, D> {
                 self.organize(Poke::Now(seq));
                 Ok(())
             }
-            // Vai direto para a thread de ler (`Worker::send`); aqui não chega.
+            // Goes straight to the read thread (`Worker::send`); does not arrive here.
             Job::ReadHost | Job::Repos(_) | Job::Import(_) | Job::Link { .. } => Ok(()),
-            // Feito pela própria alça (`Worker::send`); aqui não chega.
+            // Done by the handle itself (`Worker::send`); does not arrive here.
             Job::Cancel(_) => Ok(()),
-            // Vai direto para a thread de buscar (`Worker::send`); aqui não chega.
+            // Goes straight to the search thread (`Worker::send`); does not arrive here.
             Job::Find(_) => Ok(()),
             Job::Project(id) => super::pages::project(store, clock, report, seq, Some(id)),
             Job::Inbox => super::pages::project(store, clock, report, seq, None),
             Job::Thumbs(shas) => {
-                // Ler e desenhar leva tempo: uma tarefa só lê e desenha todas, na ordem, fora
-                // desta thread que guarda as notas e sem segurar a vez da janela.
+                // Reading and drawing takes time: a single task reads and draws them all, in order,
+                // outside this thread that saves the notes and without holding up the window's
+                // turn.
                 let (deps, report) = (self.deps.clone(), report.clone());
                 let _ = rune::task::spawn("ibid-miniaturas", move || {
                     for sha in shas {
-                        // Sem os bytes, fica o ícone no lugar da miniatura.
+                        // Without the bytes, the icon stays in place of the thumbnail.
                         let bytes = block_on(deps.store().attachment(&sha)).ok();
                         let thumb = bytes.and_then(|b| crate::attach::thumb(&b));
                         report(Event::Thumb(sha, thumb));
@@ -223,14 +224,14 @@ impl<D: Backend> Quick<'_, D> {
                 let refused = JobError::Setting(Setting::Provider);
                 provider_choice(&name).map_err(|_| refused.clone())?;
                 block_on(save_provider(store, clock, &name)).map_err(|_| refused)?;
-                // Primeiro o «guardado», depois quem organiza acorda: a janela ouve nessa ordem.
+                // First the «guardado», then the organizer wakes: the window listens in that order.
                 report(Event::Saved(seq, Setting::Provider));
                 self.model_changed();
                 Ok(())
             }
             Job::SaveModel(name) => {
                 let refused = JobError::Setting(Setting::Model);
-                // Um modelo do programa guardado (sem nenhum, o Claude Code, o padrão).
+                // A model of the saved program (with none, Claude Code, the default).
                 let kind = block_on(provider(store))
                     .map_err(|_| refused.clone())?
                     .and_then(|p| kind_named(&p))
@@ -242,7 +243,7 @@ impl<D: Backend> Quick<'_, D> {
                 Ok(())
             }
             Job::SaveGuidance(text) => {
-                // Quem organiza lê as orientações a cada nota: nada a avisar.
+                // The organizer reads the guidelines on every note: nothing to announce.
                 let saved = match text {
                     Some(t) => block_on(save_guidance(store, clock, &t)).map_err(|_| ()),
                     None => block_on(reset_guidance(store, clock)).map_err(|_| ()),
@@ -258,10 +259,10 @@ impl<D: Backend> Quick<'_, D> {
                     .ok_or(refused(StoreError::NotFound))?;
                 let to = match to {
                     MoveTo::Project(id) => id,
-                    // O reservado nasce aqui se nenhuma nota caiu nele ainda.
+                    // The reserved one is born here if no note has landed in it yet.
                     MoveTo::Inbox => block_on(inbox_or_new(store, clock)).map_err(refused)?,
-                    // A pessoa cria o projeto; se o movimento falhar depois, ele continua
-                    // existindo (a barra lateral já o mostra) e a linha diz isso.
+                    // The person creates the project; if the move fails afterwards, it keeps
+                    // existing (the sidebar already shows it) and the line says so.
                     MoveTo::New(name) => {
                         let id = block_on(create_project(store, clock, &name))
                             .map_err(JobError::Project)?;
@@ -285,7 +286,7 @@ impl<D: Backend> Quick<'_, D> {
                     .ok_or(JobError::Item(ItemError::Store(StoreError::NotFound)))?;
                 block_on(retract_item(store, clock, id)).map_err(JobError::Item)?;
                 let changed = card(copy.message)?;
-                // As que ela substituía ou concluía mudam junto, como em desfazer a nota.
+                // The ones it replaced or concluded change along, as in undoing the note.
                 let touched: Vec<MessageId> = changed
                     .lines
                     .iter()
@@ -302,15 +303,15 @@ impl<D: Backend> Quick<'_, D> {
                 let copy = block_on(store.claim(id))
                     .map_err(|e| JobError::Item(ItemError::Store(e)))?
                     .ok_or(JobError::Item(ItemError::Store(StoreError::NotFound)))?;
-                // Nada foi gravado ainda: uma leitura que falha aqui é «não gravou».
+                // Nothing has been written yet: a read that fails here is «não gravou».
                 let before = card(copy.message).map_err(|e| match e {
                     JobError::Store(e) => JobError::Item(ItemError::Store(e)),
                     e => e,
                 })?;
                 super::pages::item_act(store, clock, id, act)?;
                 let changed = card(copy.message)?;
-                // As notas na outra ponta do item, antes e depois (a troca desfeita some do
-                // cartão), mudam junto.
+                // The notes at the other end of the item, before and after (the undone swap
+                // disappears from the card), change along.
                 let message = copy.message;
                 let touched: Vec<MessageId> = [&before, &changed]
                     .into_iter()
@@ -340,7 +341,7 @@ impl<D: Backend> Quick<'_, D> {
         }
     }
 
-    /// Conta de novo os cartões destas mensagens (sem repetir, e sem `except`).
+    /// Counts the cards of these messages again (without repeats, and without `except`).
     fn redraw(&self, mut ids: Vec<MessageId>, except: MessageId) -> Result<(), JobError> {
         ids.sort_by_key(|m| m.0);
         ids.dedup();
@@ -352,22 +353,22 @@ impl<D: Backend> Quick<'_, D> {
         Ok(())
     }
 
-    /// Desfazer, refazer e apagar mudam o que vale: o aviso "possivelmente vencido" é refeito.
+    /// Undo, redo and delete change what counts: the "possivelmente vencido" notice is redone.
     fn stale_again(&self) -> Result<(), JobError> {
         let all = block_on(stale_notes(self.deps.store())).map_err(JobError::Store)?;
         (self.report)(Event::Stale(all));
         Ok(())
     }
 
-    /// O programa ou o modelo mudou: quem organiza troca antes da próxima nota; a que está sendo
-    /// organizada continua com o de antes.
+    /// The program or the model changed: the organizer switches before the next note; the one being
+    /// organized continues with the earlier one.
     fn model_changed(&self) {
         self.forget.store(true, Ordering::SeqCst);
         self.organize(Poke::Organize);
     }
 
-    /// O que os ajustes mostram: o que está guardado, cada repositório ligado com a última
-    /// leitura dele e o tamanho do arquivo de notas.
+    /// What the settings show: what is saved, each linked repository with its last read and the
+    /// size of the notes file.
     fn settings(&self) -> Result<SettingsData, StoreError> {
         let store = self.deps.store();
         let mut repos = Vec::new();

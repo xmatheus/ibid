@@ -12,20 +12,21 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-/// `Store` em memória, para testes. Só acrescenta, exceto em `purge_message`.
+/// In-memory `Store`, for tests. Append-only, except in `purge_message`.
 #[derive(Debug)]
 pub struct MemStore {
     device: DeviceId,
     db: Mutex<Db>,
-    /// Quantas das próximas `oldest_waiting` falham: um banco que não respondeu.
+    /// How many of the next `oldest_waiting` calls fail: a database that did not respond.
     queue_failures: AtomicUsize,
-    /// Quantos dos próximos `commit_batch` falham: o banco não guardou o que o modelo respondeu.
+    /// How many of the next `commit_batch` calls fail: the database did not store what the model
+    /// answered.
     commit_failures: AtomicUsize,
-    /// Quantos dos próximos `add_message` falham: a nota não foi guardada.
+    /// How many of the next `add_message` calls fail: the note was not stored.
     message_failures: AtomicUsize,
-    /// Quantas vezes `repos_of_project` foi chamada.
+    /// How many times `repos_of_project` was called.
     repo_reads: AtomicUsize,
-    /// Quantos dos próximos `set_setting` falham: o banco não guardou um ajuste.
+    /// How many of the next `set_setting` calls fail: the database did not store a setting.
     setting_failures: AtomicUsize,
 }
 
@@ -41,10 +42,10 @@ struct Db {
     retractions: Vec<Retraction>,
     questions: Vec<Question>,
     answers: Vec<(QuestionId, Option<String>, DateTime<Utc>)>,
-    /// Perguntas já completadas por um lote com `answers`.
+    /// Questions already completed by a batch with `answers`.
     followups: Vec<QuestionId>,
     settings: Vec<(String, String, DateTime<Utc>)>,
-    /// Registro só de inserção: (projeto, repositório, ligado?).
+    /// Insert-only log: (project, repository, linked?).
     repo_links: Vec<(EntityId, RepoRef, bool)>,
     host_items: HashMap<ItemRef, HostItem>,
     last_reads: HashMap<RepoRef, DateTime<Utc>>,
@@ -63,27 +64,27 @@ impl MemStore {
         }
     }
 
-    /// As próximas `times` leituras da fila (`oldest_waiting`) devolvem `StoreError::Backend`.
+    /// The next `times` reads of the queue (`oldest_waiting`) return `StoreError::Backend`.
     pub fn fail_queue(&self, times: usize) {
         self.queue_failures.store(times, Ordering::SeqCst);
     }
 
-    /// Os próximos `times` `commit_batch` devolvem `StoreError::Backend`.
+    /// The next `times` `commit_batch` calls return `StoreError::Backend`.
     pub fn fail_commits(&self, times: usize) {
         self.commit_failures.store(times, Ordering::SeqCst);
     }
 
-    /// Os próximos `times` `add_message` devolvem `StoreError::Backend`, sem gravar.
+    /// The next `times` `add_message` calls return `StoreError::Backend`, without storing.
     pub fn fail_messages(&self, times: usize) {
         self.message_failures.store(times, Ordering::SeqCst);
     }
 
-    /// Os próximos `times` `set_setting` devolvem `StoreError::Backend`, sem gravar.
+    /// The next `times` `set_setting` calls return `StoreError::Backend`, without storing.
     pub fn fail_settings(&self, times: usize) {
         self.setting_failures.store(times, Ordering::SeqCst);
     }
 
-    /// Quantas vezes `repos_of_project` foi chamada até agora.
+    /// How many times `repos_of_project` has been called so far.
     pub fn repo_reads(&self) -> usize {
         self.repo_reads.load(Ordering::SeqCst)
     }
@@ -101,7 +102,7 @@ impl Db {
             .ok_or(StoreError::NotFound)
     }
 
-    /// O último registro gravado vale (ordem de inserção, não `at`).
+    /// The last stored record wins (insertion order, not `at`).
     fn state(&self, id: MessageId) -> MessageState {
         self.status
             .iter()
@@ -109,7 +110,7 @@ impl Db {
             .map_or(MessageState::Waiting, |(_, s, _)| *s)
     }
 
-    /// Mesmo id, ou mesmo tipo e nome sem caixa.
+    /// Same id, or same kind and name ignoring case.
     fn entity_taken(&self, e: &Entity) -> bool {
         let name = e.name.to_lowercase();
         self.entities
@@ -117,7 +118,8 @@ impl Db {
             .any(|x| x.id == e.id || (x.kind == e.kind && x.name.to_lowercase() == name))
     }
 
-    /// A cadeia de fusões a partir de `id`, ele incluso; para ao revisitar (defesa contra ciclo).
+    /// The merge chain starting at `id`, including it; stops on revisiting (defense against a
+    /// cycle).
     fn chain(&self, mut id: EntityId) -> Vec<EntityId> {
         let mut seen = vec![id];
         while let Some(&(_, into)) = self.merges.iter().rev().find(|(from, _)| *from == id) {
@@ -130,8 +132,8 @@ impl Db {
         seen
     }
 
-    /// Regra única das retratações: Conflict se um id já existe ou se repete na lista;
-    /// NotFound se um alvo não está gravado nem é criado no mesmo `batch`.
+    /// Single rule for retractions: Conflict if an id already exists or repeats in the list;
+    /// NotFound if a target is neither stored nor created in the same `batch`.
     fn check_retractions(
         &self,
         rs: &[Retraction],
@@ -165,11 +167,11 @@ impl Db {
         }
     }
 
-    /// Apaga a entidade sem desfazer fusões entre as que ficam: se ela estava fundida em T,
-    /// quem apontava para ela passa a apontar para T; se era raiz, a fonte da fusão mais
-    /// antiga vira a raiz e as outras fontes apontam para ela.
+    /// Deletes the entity without undoing merges among those that remain: if it was merged into T,
+    /// whatever pointed to it now points to T; if it was a root, the source of the oldest merge
+    /// becomes the root and the other sources point to it.
     fn drop_entity(&mut self, e: EntityId) {
-        // Só a última fusão de cada um vale.
+        // Only the last merge of each counts.
         let last = |from: EntityId| self.merges.iter().rposition(|(f, _)| *f == from);
         let target = last(e).map(|i| self.merges[i].1);
         let sources: Vec<EntityId> = self
@@ -183,7 +185,7 @@ impl Db {
         let (root, rest) = match (target, sources.split_first()) {
             (Some(t), _) => (t, &sources[..]),
             (None, Some((&first, rest))) => {
-                // A nova raiz não aponta para ninguém (nem por fusões antigas, já vencidas).
+                // The new root points to no one (not even through old merges, already superseded).
                 self.merges.retain(|&(f, _)| f != first);
                 (first, rest)
             }
@@ -195,8 +197,8 @@ impl Db {
         self.entities.retain(|x| x.id != e);
     }
 
-    /// Repositórios hoje ligados, em ordem da linha que os ligou; vale a última linha por
-    /// (projeto fundido, repositório). `only` limita a um projeto (já resolvido).
+    /// Repositories currently linked, in the order of the row that linked them; the last row per
+    /// (merged project, repository) wins. `only` limits to one project (already resolved).
     fn linked(&self, only: Option<EntityId>) -> Vec<RepoRef> {
         let mut out: Vec<(EntityId, RepoRef, bool)> = Vec::new();
         for (p, repo, on) in &self.repo_links {
@@ -204,7 +206,7 @@ impl Db {
             if only.is_some_and(|o| o != p) {
                 continue;
             }
-            // A posição é a da última linha do par.
+            // The position is that of the pair's last row.
             out.retain(|(q, r, _)| !(*q == p && r == repo));
             out.push((p, repo.clone(), *on));
         }
@@ -220,7 +222,7 @@ impl Db {
     }
 }
 
-/// Palavras = trechos alfanuméricos do texto dobrado.
+/// Words = alphanumeric runs of the folded text.
 fn words(s: &str) -> Vec<String> {
     crate::fold::fold(s)
         .split(|c: char| !c.is_alphanumeric())
@@ -248,7 +250,7 @@ impl Store for MemStore {
         if db.message(m.id).is_ok() {
             return Err(StoreError::Conflict);
         }
-        // Anexo citado precisa dos bytes: agora ou de uma mensagem anterior.
+        // A cited attachment needs its bytes: now or from an earlier message.
         let has_bytes = |sha: &str| {
             db.blobs.contains_key(sha) || attachments.iter().any(|(a, _)| a.sha256 == sha)
         };
@@ -278,7 +280,7 @@ impl Store for MemStore {
             .filter(|q| !db.answers.iter().any(|(a, ..)| *a == q.id))
             .cloned()
             .collect();
-        // Estável: no empate de envio, fica a ordem de gravação.
+        // Stable: on a send-time tie, the order of storage stays.
         open.sort_by_key(|q| db.message(q.message).map(|m| m.sent_at).ok());
         Ok(open)
     }
@@ -312,7 +314,7 @@ impl Store for MemStore {
             return Err(StoreError::Backend("banco de teste fora do ar".into()));
         }
         let db = self.db();
-        // min_by_key devolve o primeiro no empate: ordem de inserção.
+        // min_by_key returns the first on a tie: insertion order.
         Ok(db
             .messages
             .iter()
@@ -327,7 +329,7 @@ impl Store for MemStore {
         limit: usize,
     ) -> Result<Vec<Message>, StoreError> {
         let mut all = self.db().messages.clone();
-        all.sort_by_key(|m| m.sent_at); // estável: empate fica na ordem de gravação
+        all.sort_by_key(|m| m.sent_at); // stable: a tie stays in storage order
         if let Some(b) = before {
             let at = all
                 .iter()
@@ -350,7 +352,7 @@ impl Store for MemStore {
         let structured = db.claims.iter().any(|c| c.message == b.message)
             || db.questions.iter().any(|q| q.message == b.message);
         let allowed = match b.answers {
-            // Lote comum não retrata: retratações só no complemento de uma resposta.
+            // An ordinary batch does not retract: retractions only in the complement of an answer.
             None => !structured && b.retractions.is_empty(),
             Some(q) => {
                 let asked = db
@@ -368,7 +370,7 @@ impl Store for MemStore {
         };
         let foreign = b.claims.iter().any(|c| c.message != b.message)
             || b.question.iter().any(|q| q.message != b.message);
-        // Entidade nova que nenhum item do lote cita não tem razão de existir.
+        // A new entity that no item of the batch cites has no reason to exist.
         let uncited = b
             .new_entities
             .iter()
@@ -383,7 +385,7 @@ impl Store for MemStore {
         let known_entity = |id: EntityId| {
             b.new_entities.iter().any(|e| e.id == id) || db.entities.iter().any(|e| e.id == id)
         };
-        // Valida tudo antes de gravar qualquer coisa: tudo ou nada.
+        // Validates everything before storing anything: all or nothing.
         if !b
             .relations
             .iter()
@@ -396,7 +398,7 @@ impl Store for MemStore {
         {
             return Err(StoreError::NotFound);
         }
-        // Id de item ou de relação repetido no lote, ou já gravado.
+        // Item or relation id repeated in the batch, or already stored.
         let repeated = b.claims.iter().enumerate().any(|(i, c)| {
             b.claims[..i].iter().any(|x| x.id == c.id) || db.claims.iter().any(|x| x.id == c.id)
         }) || b.relations.iter().enumerate().any(|(i, r)| {
@@ -443,7 +445,7 @@ impl Store for MemStore {
         Ok(db.entities.iter().find(|e| e.id == id).cloned())
     }
 
-    /// Sem as que foram fundidas em outra.
+    /// Without those that were merged into another.
     async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError> {
         let db = self.db();
         Ok(db
@@ -512,7 +514,7 @@ impl Store for MemStore {
                 return Err(StoreError::NotFound);
             }
         }
-        // Ciclo: a cadeia a partir de `into` já chega em `from` (inclui from == into).
+        // Cycle: the chain starting at `into` already reaches `from` (includes from == into).
         if db.chain(into).contains(&from) {
             return Err(StoreError::Conflict);
         }
@@ -667,7 +669,7 @@ impl Store for MemStore {
         let left = self.setting_failures.load(Ordering::SeqCst);
         if left > 0 {
             self.setting_failures.store(left - 1, Ordering::SeqCst);
-            return Err(StoreError::Backend("o banco não guardou o ajuste".into()));
+            return Err(StoreError::Backend("database lost the setting".into()));
         }
         self.db()
             .settings
@@ -698,7 +700,7 @@ impl Store for MemStore {
             .flat_map(|c| c.entities.iter().copied())
             .collect();
         db.claims.retain(|c| c.message != id);
-        // Pessoas, tópicos, issues e PRs citados só pelos itens apagados vão junto; projetos nunca.
+        // People, topics, issues and PRs cited only by the deleted items go too; projects never.
         let mut alone: Vec<EntityId> = db
             .entities
             .iter()
@@ -721,7 +723,7 @@ impl Store for MemStore {
             }
             !touches
         });
-        // Em cascata: some também a retratação que mirava outra retratação apagada.
+        // Cascading: the retraction that targeted another deleted retraction goes away too.
         let mut retractions: HashSet<RetractionId> = HashSet::new();
         loop {
             let before = retractions.len();

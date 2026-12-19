@@ -1,6 +1,6 @@
-//! O que toda tela além da de erro mostra: a barra lateral (ou a faixa de cima, na janela
-//! estreita), a faixa do modelo, a tela e o campo de escrever, um só para a janela. Os ajustes
-//! não têm o campo: a página vai até o fim da janela.
+//! What every screen other than the error one shows: the sidebar (or the top strip, in the
+//! narrow window), the model strip, the screen and the compose field, one for the window. Settings
+//! do not have the field: the page goes to the end of the window.
 
 use rune::{Cx, El, col, row};
 
@@ -9,19 +9,20 @@ use crate::i18n::T;
 use crate::state::{Screen, State};
 use crate::theme::{Theme, size, space};
 
-/// Quantos caracteres do nome do projeto a dica do campo mostra: com a frase, cabe numa linha
-/// do campo na janela mais estreita (720).
+/// How many characters of the project name the field's hint shows: with the sentence, it fits on
+/// one line of the field in the narrowest window (720).
 const NAME_IN_HINT: usize = 40;
 
 pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) -> El {
     let chat = &s.chat;
     let narrow = cx.window_width() < size::NARROW;
-    // Numa página de projeto, a nota vai marcada com ele, e o campo diz isso.
-    // O leitor de tela ouve o nome inteiro; a dica corta o nome longo para caber numa linha.
+    // On a project page, the note goes tagged with it, and the field says so.
+    // The screen reader hears the whole name; the hint cuts a long name to fit on one line.
     let (label, placeholder) = match &s.screen {
         Screen::Project(p) if !p.inbox() => {
             let name = p.stored_name();
-            // shortcut: corta por caracteres, não pela largura medida; trocar se a dica quebrar.
+            // shortcut: cuts by characters, not by measured width; change it if the
+            // hint wraps.
             let short = if name.chars().count() > NAME_IN_HINT {
                 format!(
                     "{}…",
@@ -34,8 +35,8 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         }
         _ => (tr.placeholder().to_owned(), tr.placeholder().to_owned()),
     };
-    // Numa página de projeto: o resultado da nota escrita nela e, com o foco fora do campo, as
-    // teclas das linhas no lugar das de marcar.
+    // On a project page: the result of the note written on it and, with focus outside the
+    // field, the line keys in place of the tagging ones.
     let (sent, hints) = match &s.screen {
         Screen::Project(p) => (
             super::project::sent::line(s, p, t, tr),
@@ -49,8 +50,8 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .h_full()
         .min_w(0.0)
         .children(narrow.then(|| sidebar::topbar(t, tr, chat)))
-        // Nos ajustes, ou com o cartão da primeira abertura no chat, a faixa de configurar
-        // repetiria o que já está na tela.
+        // In settings, or with the first-run card in the chat, the setup strip
+        // would repeat what is already on screen.
         .children(banner::view(
             chat,
             t,
@@ -74,7 +75,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                     super::model_menu::button(s, t, tr),
                 ))
         }));
-    // Arquivos soltos em qualquer lugar da janela vão para o campo (nos ajustes, não há campo).
+    // Files dropped anywhere in the window go to the field (in settings, there is no field).
     let mut frame = row().w_full().h_full();
     if !settings {
         frame = frame
@@ -84,7 +85,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
     frame
         .children((!narrow).then(|| sidebar::view(t, tr, s, false, cx.window_size().1)))
         .child(column)
-        // `.split`: o painel do item, na janela larga, numa coluna de 384 à direita.
+        // `.split`: the item panel, in the wide window, in a 384 column on the right.
         .children(
             s.panel
                 .as_ref()

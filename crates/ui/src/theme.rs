@@ -1,31 +1,31 @@
-//! Cores, espaços e letras de `design/guia/tokens.css`. Nenhum outro arquivo do crate escreve
-//! uma cor: todas saem de `theme(dark)`.
+//! Colours, spaces and type from `design/guia/tokens.css`. No other file in the crate writes
+//! a colour: all of them come out of `theme(dark)`.
 
 use rune::Color;
 use rune::tok::TextStyle;
 
 macro_rules! roles {
     ($($field:ident = $light:literal, $dark:literal;)*) => {
-        /// Um campo por papel `--color-*` de `tokens.css`, com o mesmo nome, e a cor da sombra.
+        /// One field per `--color-*` role in `tokens.css`, same name, and the shadow colour.
         #[derive(Clone, Copy, Debug)]
         pub struct Theme {
             $(pub $field: Color,)*
-            /// A cor da primeira camada de `--shadow`; o anel de 1 px fica com a borda.
+            /// The colour of the first layer of `--shadow`; the 1 px ring takes the border colour.
             pub shadow: Color,
-            /// A de `--shadow-strong`, das camadas que flutuam (a lista de `#` e `@`).
+            /// That of `--shadow-strong`, for the layers that float (the `#` and `@` list).
             pub shadow_strong: Color,
-            /// O anel de 1 px das duas sombras (`0 0 0 1px <cor>`).
+            /// The 1 px ring of both shadows (`0 0 0 1px <colour>`).
             pub shadow_ring: Color,
         }
 
         pub fn theme(dark: bool) -> Theme {
             let c = |light: &str, dark_hex: &str| {
-                rune::hex(if dark { dark_hex } else { light }).expect("cor válida em tokens")
+                rune::hex(if dark { dark_hex } else { light }).expect("valid colour in tokens")
             };
             Theme { $($field: c($light, $dark),)* shadow: c(SHADOW.0, SHADOW.1), shadow_strong: c(SHADOW_STRONG.0, SHADOW_STRONG.1), shadow_ring: c(SHADOW_RING.0, SHADOW_RING.1) }
         }
 
-        /// (campo, claro, escuro), para o teste comparar com `tokens.css`.
+        /// (field, light, dark), so the test can compare with `tokens.css`.
         #[cfg(test)]
         const ROLES: &[(&str, &str, &str)] = &[$((stringify!($field), $light, $dark)),*];
     };
@@ -67,16 +67,16 @@ roles! {
     added_bg = "#e4f3ea", "#13291e";
 }
 
-/// `--shadow: 0 4px 8px <cor>, …` de `tokens.css`, claro e escuro.
+/// `--shadow: 0 4px 8px <colour>, …` from `tokens.css`, light and dark.
 const SHADOW: (&str, &str) = ("#1b1c1d1f", "#00000066");
 
-/// `--shadow` e `--shadow-strong` terminam no mesmo anel: `0 0 0 1px <cor>`.
+/// `--shadow` and `--shadow-strong` end in the same ring: `0 0 0 1px <colour>`.
 const SHADOW_RING: (&str, &str) = ("#1b1c1d14", "#ecedee1a");
 
-/// `--shadow-strong: 0 16px 32px <cor>, …`.
+/// `--shadow-strong: 0 16px 32px <colour>, …`.
 const SHADOW_STRONG: (&str, &str) = ("#1b1c1d33", "#00000099");
 
-/// `--shadow` e `--shadow-strong`: deslocamento e desfoque da primeira camada.
+/// `--shadow` and `--shadow-strong`: offset and blur of the first layer.
 pub mod shadow {
     pub const Y: f32 = 4.0;
     pub const BLUR: f32 = 8.0;
@@ -84,7 +84,7 @@ pub mod shadow {
     pub const STRONG_BLUR: f32 = 32.0;
 }
 
-/// `--space-1` a `--space-7`.
+/// `--space-1` to `--space-7`.
 pub mod space {
     pub const S4: f32 = 4.0;
     pub const S8: f32 = 8.0;
@@ -102,7 +102,7 @@ pub mod radius {
     pub const FULL: f32 = 999.0;
 }
 
-/// Medidas de `tokens.css`, e abaixo as que não são tokens (ditas de onde vêm).
+/// Measures from `tokens.css`, then those that are not tokens (each says where it is from).
 pub mod size {
     pub const CONTROL: f32 = 32.0;
     pub const ROW: f32 = 32.0;
@@ -111,28 +111,28 @@ pub mod size {
     pub const PANEL: f32 = 384.0;
     pub const STROKE: f32 = 1.0;
     pub const FOCUS_RING: f32 = 2.0;
-    // Não são tokens:
-    /// `.is-focus { outline-offset: 2px }` de `components.css`.
+    // Not tokens:
+    /// `.is-focus { outline-offset: 2px }` from `components.css`.
     pub const FOCUS_OFFSET: f32 = 2.0;
-    /// `.ibid svg.ic` de `components.css`.
+    /// `.ibid svg.ic` from `components.css`.
     pub const ICON: f32 = 16.0;
-    /// `.sidebar .brand svg` de `components.css`.
+    /// `.sidebar .brand svg` from `components.css`.
     pub const BRAND: f32 = 24.0;
-    /// `.nav-item { margin-bottom: 2px }` de `components.css`.
+    /// `.nav-item { margin-bottom: 2px }` from `components.css`.
     pub const NAV_GAP: f32 = 2.0;
-    /// `.composer .input { min-height: 48px }` de `components.css`.
+    /// `.composer .input { min-height: 48px }` from `components.css`.
     pub const INPUT_MIN: f32 = 48.0;
-    /// `.empty { max-width: 56ch }` medido na Atkinson a 15 px.
+    /// `.empty { max-width: 56ch }` measured in Atkinson at 15 px.
     pub const EMPTY: f32 = 544.0;
-    /// `.popup { width: 320px }` de `components.css`.
+    /// `.popup { width: 320px }` from `components.css`.
     pub const POPUP: f32 = 320.0;
     /// `.popup .list.is-scroll { max-height: 272px }`.
     pub const POPUP_LIST: f32 = 272.0;
-    /// `.composer` cresce até 8 linhas e depois rola.
+    /// `.composer` grows up to 8 lines and then scrolls.
     pub const FIELD_LINES: usize = 8;
-    /// `.btn.sm { height: 24px }` de `components.css`.
+    /// `.btn.sm { height: 24px }` from `components.css`.
     pub const CONTROL_SM: f32 = 24.0;
-    /// `.msg { grid-template-columns: 48px … }`: a coluna da hora.
+    /// `.msg { grid-template-columns: 48px … }`: the time column.
     pub const TIME: f32 = 48.0;
     /// `.nav-item .count { width: 32px }`.
     pub const COUNT: f32 = 32.0;
@@ -141,56 +141,56 @@ pub mod size {
     /// `.thumb { width: 96px; height: 64px }`.
     pub const THUMB_W: f32 = 96.0;
     pub const THUMB_H: f32 = 64.0;
-    /// `.thumb .x { width: 20px; top: -8px; right: -8px }`, com o × de 12.
+    /// `.thumb .x { width: 20px; top: -8px; right: -8px }`, with the × at 12.
     pub const THUMB_X: f32 = 20.0;
     pub const THUMB_X_OUT: f32 = 8.0;
     pub const THUMB_X_ICON: f32 = 12.0;
-    /// `.sidebar .status { line-height: 24px }`: a linha de estado.
+    /// `.sidebar .status { line-height: 24px }`: the status line.
     pub const STATUS: f32 = 24.0;
-    /// `.banner`: altura mínima.
+    /// `.banner`: minimum height.
     pub const BANNER: f32 = 40.0;
     /// `.diff > div { padding: 2px … }`.
     pub const DIFF_PAD: f32 = 2.0;
-    /// `.topbar { height: 48px }`: a faixa de cima da janela estreita.
+    /// `.topbar { height: 48px }`: the top strip of the narrow window.
     pub const TOPBAR: f32 = 48.0;
-    /// Abaixo desta largura a barra lateral vira a faixa de cima (plano 3, etapa 10).
+    /// Below this width the sidebar turns into the top strip (plan 3, step 10).
     pub const NARROW: f32 = 960.0;
-    /// A menor janela: 720×480.
+    /// The smallest window: 720×480.
     pub const MIN_WINDOW: (f32, f32) = (720.0, 480.0);
-    /// `.scrim.is-top { padding-top: 96px }`: a lista de busca presa no alto.
+    /// `.scrim.is-top { padding-top: 96px }`: the search list pinned to the top.
     pub const SCRIM_TOP: f32 = 96.0;
-    /// `.field.is-area { height: 192px }`: a área de texto.
+    /// `.field.is-area { height: 192px }`: the text area.
     pub const AREA: f32 = 192.0;
-    /// `.page-head h1 .ic`: o ícone ao lado do nome do projeto.
+    /// `.page-head h1 .ic`: the icon next to the project name.
     pub const PAGE_ICON: f32 = 20.0;
-    /// `.item .meta { max-width: 40% }`: o fim de uma linha de item.
+    /// `.item .meta { max-width: 40% }`: the end of an item row.
     pub const ITEM_META: f32 = 0.4;
-    /// A coluna do tipo sob uma issue aberta (`.item .kindw`, 56 no board `projeto/02`).
+    /// The kind column under an open issue (`.item .kindw`, 56 on board `projeto/02`).
     pub const KIND_COL: f32 = 56.0;
-    /// `.pick .list { height: 320px }`: a lista de repositórios de «Novo projeto».
+    /// `.pick .list { height: 320px }`: the repository list of «Novo projeto».
     pub const PICK_LIST: f32 = 320.0;
-    /// `.seg { height: 40px }`: o controle dos dois jeitos de «Novo projeto».
+    /// `.seg { height: 40px }`: the control for the two ways of «Novo projeto».
     pub const SEG: f32 = 40.0;
-    /// A caixa do que não deu em «Novo projeto»: rola depois disto, e a lista fica à vista.
+    /// The box for what failed in «Novo projeto»: scrolls past this, and the list stays in view.
     pub const FAILS: f32 = 120.0;
-    /// `.popup.is-palette .filter { height: 48px }`: o campo da busca.
+    /// `.popup.is-palette .filter { height: 48px }`: the search field.
     pub const PALETTE_FILTER: f32 = 48.0;
     /// `.popup.is-palette .list.is-scroll { max-height: 416px }`.
     pub const PALETTE_LIST: f32 = 416.0;
-    /// `.popup.is-palette .opt .kindw { width: 64px }`: a coluna do tipo do item.
+    /// `.popup.is-palette .opt .kindw { width: 64px }`: the item kind column.
     pub const KIND_W: f32 = 64.0;
-    /// `.popup.is-palette .opt .meta { max-width: 200px }`: os projetos de um item.
+    /// `.popup.is-palette .opt .meta { max-width: 200px }`: the projects of an item.
     pub const PALETTE_META: f32 = 200.0;
 }
 
-/// `--motion-*`, em milissegundos (o runtime zera com "reduzir movimento").
+/// `--motion-*`, in milliseconds (the runtime zeroes them under "reduce motion").
 pub mod motion {
     pub const QUICK: f32 = 89.0;
     pub const FAST: f32 = 144.0;
     pub const MEDIUM: f32 = 233.0;
 }
 
-/// Tamanho/entrelinha; pesos só 400 e 600.
+/// Size/line height; weights only 400 and 600.
 pub mod type_ {
     use super::TextStyle;
     pub const REGULAR: f32 = 400.0;
@@ -200,7 +200,7 @@ pub mod type_ {
     pub const TITLE: TextStyle = TextStyle::new(20.0, STRONG).lh(32.0);
     pub const DISPLAY: TextStyle = TextStyle::new(32.0, STRONG).lh(40.0);
     pub const MONO: TextStyle = TextStyle::new(13.0, REGULAR).mono().lh(20.0);
-    // Tamanhos próprios de `components.css`.
+    // Sizes specific to `components.css`.
     /// `.kbd`, `.nav-item .count`: 11/16 mono.
     pub const KBD: TextStyle = TextStyle::new(11.0, REGULAR).mono().lh(16.0);
     /// `.tag`: 12/20.
@@ -213,11 +213,11 @@ pub mod type_ {
     pub const NUM: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(20.0);
     /// `.msg .time`: 12/24 mono.
     pub const TIME: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(24.0);
-    /// `.nav-group`: 11/16, caixa alta, espaçamento .04em.
+    /// `.nav-group`: 11/16, upper case, .04em spacing.
     pub const GROUP: TextStyle = TextStyle::new(11.0, REGULAR).lh(16.0);
-    /// `.nav-group` em caixa alta: `letter-spacing: .04em` de 11 px.
+    /// `.nav-group` in upper case: `letter-spacing: .04em` at 11 px.
     pub const GROUP_UPPER: TextStyle = GROUP.tracking(11.0 * 0.04);
-    /// `.item .meta`, `.item .kindw`: 13 na linha de 24 do texto ao lado.
+    /// `.item .meta`, `.item .kindw`: 13 on the 24 line of the text next to them.
     pub const ITEM_META: TextStyle = TextStyle::new(13.0, REGULAR).lh(24.0);
     /// `.item .num`: 12/24 mono.
     pub const ITEM_NUM: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(24.0);
@@ -229,7 +229,7 @@ pub mod type_ {
 mod tests {
     use super::*;
 
-    /// Cada `--nome: valor;` de um trecho de `tokens.css`, sem comentários.
+    /// Each `--name: value;` of a stretch of `tokens.css`, without comments.
     fn decls(block: &str) -> Vec<(String, String)> {
         let mut plain = String::new();
         let mut rest = block;
@@ -248,7 +248,7 @@ mod tests {
             .collect()
     }
 
-    /// `--color-x-y: #hex;` de um bloco, como (`x_y`, `#hex`).
+    /// `--color-x-y: #hex;` of a block, as (`x_y`, `#hex`).
     fn colors(block: &str) -> Vec<(String, String)> {
         decls(block)
             .into_iter()
@@ -293,7 +293,7 @@ mod tests {
         ];
         let mut css: Vec<(String, f32)> = Vec::new();
         for (name, value) in decls(include_str!("../../../design/guia/tokens.css")) {
-            // A primeira vez vale: a segunda é o bloco de "reduzir movimento".
+            // The first one counts: the second is the "reduce motion" block.
             if prefixes.iter().any(|p| name.starts_with(p)) && !css.iter().any(|(n, _)| *n == name)
             {
                 let number = value.trim_end_matches("px").trim_end_matches("ms");
@@ -301,22 +301,22 @@ mod tests {
                     name,
                     number
                         .parse()
-                        .unwrap_or_else(|_| panic!("número em {value}")),
+                        .unwrap_or_else(|_| panic!("number in {value}")),
                 ));
             }
         }
-        assert_eq!(css.len(), ours.len(), "tokens no CSS: {css:?}");
+        assert_eq!(css.len(), ours.len(), "tokens in the CSS: {css:?}");
         for (name, value) in &css {
             let mine = ours
                 .iter()
                 .find(|(n, _)| n == name)
-                .unwrap_or_else(|| panic!("sem constante para --{name}"));
+                .unwrap_or_else(|| panic!("no constant for --{name}"));
             assert_eq!(mine.1, *value, "--{name}");
         }
     }
 
-    /// O padrão de cor que o código escreve, se escreve. `from_rgba(` e `raster_rgba_contain(`
-    /// são bytes de imagem, não cor: saem antes de procurar.
+    /// The colour pattern the code writes, if it writes one. `from_rgba(` and
+    /// `raster_rgba_contain(` are image bytes, not colour: they are removed before searching.
     fn writes_colour(code: &str) -> Option<&'static str> {
         let code = code
             .replace("from_rgba(", "")
@@ -366,36 +366,36 @@ mod tests {
                     let text = std::fs::read_to_string(&path).unwrap();
                     let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
                     if let Some(pattern) = writes_colour(code) {
-                        panic!("{} escreve uma cor ({pattern})", path.display());
+                        panic!("{} writes a colour ({pattern})", path.display());
                     }
                 }
             }
         }
-        assert!(seen > 3, "leu os arquivos de src: {seen}");
+        assert!(seen > 3, "read the files in src: {seen}");
     }
 
     #[test]
     fn every_colour_role_of_tokens_css_is_a_field_with_the_same_value() {
         let css = include_str!("../../../design/guia/tokens.css");
-        let dark_at = css.find("[data-theme=\"dark\"]").expect("bloco escuro");
+        let dark_at = css.find("[data-theme=\"dark\"]").expect("dark block");
         let (light, dark) = css.split_at(dark_at);
         let dark = &dark[..dark.find('}').unwrap()];
         let (light, dark) = (colors(light), colors(dark));
-        assert_eq!(light.len(), ROLES.len(), "papéis no claro: {light:?}");
-        assert_eq!(dark.len(), ROLES.len(), "papéis no escuro: {dark:?}");
+        assert_eq!(light.len(), ROLES.len(), "roles in light: {light:?}");
+        assert_eq!(dark.len(), ROLES.len(), "roles in dark: {dark:?}");
         for (role, hex) in &light {
             let field = ROLES
                 .iter()
                 .find(|r| r.0 == role)
-                .unwrap_or_else(|| panic!("sem campo para --color-{role}"));
-            assert_eq!(field.1, hex, "claro: {role}");
+                .unwrap_or_else(|| panic!("no field for --color-{role}"));
+            assert_eq!(field.1, hex, "light: {role}");
         }
         for (role, hex) in &dark {
             let field = ROLES
                 .iter()
                 .find(|r| r.0 == role)
-                .unwrap_or_else(|| panic!("sem campo para --color-{role}"));
-            assert_eq!(field.2, hex, "escuro: {role}");
+                .unwrap_or_else(|| panic!("no field for --color-{role}"));
+            assert_eq!(field.2, hex, "dark: {role}");
         }
     }
 
@@ -424,7 +424,7 @@ mod tests {
                 .trim_end_matches(',')
                 .to_owned()
         };
-        // O anel, a última cor de cada uma, no claro e no escuro.
+        // The ring, the last colour of each, in light and dark.
         for name in ["--shadow:", "--shadow-strong:"] {
             for (from, want) in [(0, SHADOW_RING.0), (dark_at, SHADOW_RING.1)] {
                 let at = from + css[from..].find(name).unwrap();

@@ -1,4 +1,4 @@
-//! `ibid`: a linha de comando que liga o banco SQLite, o modelo e os casos de uso do núcleo.
+//! `ibid`: the command line that wires the SQLite database, the model and the core use cases.
 
 mod messages;
 mod model;
@@ -217,11 +217,11 @@ impl Clock for SystemClock {
 
 type Res<T> = Result<T, String>;
 
-// ---- saída ----
+// ---- output ----
 
-/// Toda saída passa por aqui. Cano fechado: o programa termina sem barulho (a menos que
-/// `tolerate_closed`, para quem já gravou o que importa e ainda tem trabalho a fazer);
-/// qualquer outro erro de escrita vira uma frase em stderr e código 1.
+/// All output goes through here. Closed pipe: the program exits quietly (unless
+/// `tolerate_closed`, for callers that already saved what matters and still have work to do);
+/// any other write error becomes one sentence on stderr and exit code 1.
 fn write_out(text: &str, tolerate_closed: bool) {
     let mut out = std::io::stdout().lock();
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
@@ -250,14 +250,15 @@ fn store_err(e: StoreError) -> String {
     messages::store(&e)
 }
 
-// ---- linha de comando em português ----
+// ---- command line in Portuguese ----
 
 const HELP_ROOT: &str = "{about}\n\nUso: {usage}\n\nComandos:\n{subcommands}\n\nOpções:\n{options}";
 const HELP_LEAF: &str =
     "{about}\n\nUso: {usage}\n\nArgumentos:\n{positionals}\n\nOpções:\n{options}";
 const HELP_PLAIN: &str = "{about}\n\nUso: {usage}\n\nOpções:\n{options}";
 
-/// `ibid note [OPÇÕES] [TEXTO]`: o clap só sabe escrever "[OPTIONS]" e "<COMMAND>", então a linha de uso é montada aqui.
+/// `ibid note [OPÇÕES] [TEXTO]`: clap only knows how to write "[OPTIONS]" and "<COMMAND>", so the
+/// usage line is built here.
 fn usage_of(cmd: &clap::Command, path: &str) -> String {
     let mut u = format!("{path} [OPÇÕES]");
     for a in cmd.get_positionals() {
@@ -337,7 +338,7 @@ fn parse() -> Cli {
     }
 }
 
-// ---- banco ----
+// ---- database ----
 
 fn db_path() -> Res<PathBuf> {
     if let Some(p) = std::env::var_os("IBID_DB").filter(|p| !p.is_empty()) {
@@ -426,7 +427,7 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
     }
 }
 
-// ---- códigos: os 8 últimos caracteres hexadecimais do UUID (os iniciais são o horário) ----
+// ---- codes: the last 8 hexadecimal characters of the UUID (the leading ones are the time) ----
 
 fn code_of(simple: &str) -> String {
     simple[simple.len().saturating_sub(8)..].to_owned()
@@ -440,7 +441,7 @@ fn qcode(id: QuestionId) -> String {
     code_of(&id.0.simple().to_string())
 }
 
-/// Aceita o id inteiro (com ou sem hífens) ou um final de pelo menos 8 caracteres hexadecimais.
+/// Accepts the whole id (with or without hyphens) or a suffix of at least 8 hexadecimal characters.
 fn pick<T: Copy>(items: &[(String, T)], given: &str, what: &str) -> Res<T> {
     let clean: String = given
         .trim()
@@ -489,7 +490,7 @@ async fn find_question(s: &SqliteStore, given: &str) -> Res<QuestionId> {
     pick(&items, given, messages::QUESTION_WORD)
 }
 
-/// O começo do texto, numa linha só.
+/// The start of the text, on a single line.
 fn start(text: &str) -> String {
     let flat: String = text
         .chars()
@@ -502,10 +503,10 @@ fn start(text: &str) -> String {
     }
 }
 
-// ---- notas ----
+// ---- notes ----
 
-/// Confere o arquivo e o tamanho antes de ler tudo, e o tipo pelos bytes (como a janela); o motivo
-/// sai em português.
+/// Checks the file and its size before reading it all, and the type by its bytes (like the
+/// window); the reason is returned in Portuguese.
 fn read_image(path: &Path) -> Result<(String, Vec<u8>), &'static str> {
     use std::io::ErrorKind::{NotFound, PermissionDenied};
     let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
@@ -532,17 +533,17 @@ fn read_image(path: &Path) -> Result<(String, Vec<u8>), &'static str> {
     Ok((mime.to_owned(), bytes))
 }
 
-/// O que a organização imprime, guardado até a nota estar mesmo organizada: se quem lê a saída
-/// fechou o cano, a nota não pode ter ficado esperando por causa disso.
+/// What the structuring prints, held until the note is really structured: if whoever reads the
+/// output closed the pipe, the note must not be left waiting because of that.
 #[derive(Default)]
 struct Organized {
-    /// Outras notas que estavam esperando e foram tratadas antes.
+    /// Other notes that were waiting and were handled before.
     others: Vec<String>,
-    /// O que aconteceu com a nota pedida.
+    /// What happened to the requested note.
     target: Vec<String>,
-    /// A nota pedida foi organizada, mas sem nenhum item.
+    /// The requested note was structured, but with no items.
     zero_items: bool,
-    /// Motivo (em pt-BR), se a própria nota pedida falhou.
+    /// Reason (in pt-BR), if the requested note itself failed.
     failed: Option<String>,
 }
 
@@ -586,11 +587,13 @@ async fn note(s: &SqliteStore, text: Option<&str>, images: &[PathBuf]) -> Res<u8
             usecases::CaptureError::Store(e) => store_err(e),
         })?;
     let code = mcode(id);
-    // A primeira linha sai já: quem interromper durante a chamada do modelo sabe que a nota está
-    // salva. Cano fechado aqui não impede de organizar; o resto só é escrito depois.
+    // saved. A closed pipe here does not stop the structuring; the rest is only written
+    // afterwards.
+    // saved. A closed pipe here does not stop the structuring; the rest is only written afterwards.
     write_out(&format!("{}\n", messages::note_saved(&code)), true);
     let done = organize_with(s, &code, model::load(s).await, id).await?;
-    // O modelo não lê imagens: só imagem não tem o que organizar, e com texto a imagem não foi lida.
+    // The model does not read images: an image alone has nothing to structure, and with text the
+    // image was not read.
     let image_only = text.unwrap_or("").trim().is_empty() && !images.is_empty();
     if image_only {
         done.print(false);
@@ -618,13 +621,14 @@ async fn retry(s: &SqliteStore, given: &str) -> Res<u8> {
     let state = s.message_state(id).await.map_err(store_err)?;
     match state {
         MessageState::AwaitingAnswer => return Err(messages::AWAITS_ANSWER.into()),
-        // Organizada com zero itens ainda pode ser tentada de novo.
+        // Structured with zero items can still be tried again.
         MessageState::Structured if !usecases::retryable(s, id).await.map_err(store_err)? => {
             return Err(messages::ALREADY_ORGANIZED.into());
         }
         MessageState::Structured | MessageState::Waiting | MessageState::Unstructured(_) => {}
     }
-    // Sem modelo, nada muda: o estado e o motivo da falha anterior continuam como estavam.
+    // Without a model nothing changes: the state and the reason of the earlier failure stay as
+    // they were.
     let m = model::load(s)
         .await
         .map_err(|reason| messages::not_organized(&reason, &code))?;
@@ -632,7 +636,7 @@ async fn retry(s: &SqliteStore, given: &str) -> Res<u8> {
         usecases::retry(s, &SystemClock, id)
             .await
             .map_err(|e| match e {
-                // Outra execução organizou entre a leitura do estado e agora.
+                // Another run structured it between reading the state and now.
                 StoreError::Conflict => messages::ALREADY_ORGANIZED.to_owned(),
                 e => store_err(e),
             })?;
@@ -669,7 +673,7 @@ async fn answer(s: &SqliteStore, given: &str, text: &str) -> Res<u8> {
     Ok(0)
 }
 
-/// Organiza as notas que esperam, da mais antiga até a `target`.
+/// Structures the waiting notes, from the oldest up to `target`.
 async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<Organized> {
     let mut names = Names::default();
     let mut done = Organized::default();
@@ -679,7 +683,7 @@ async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<Orga
             .map_err(store_err)?
         {
             StructureOutcome::Nothing => {
-                // Outra execução pode ter organizado a nota pedida: mostra o que ficou gravado.
+                // Another run may have structured the requested note: show what was saved.
                 let state = s.message_state(target).await.map_err(store_err)?;
                 if matches!(
                     state,
@@ -706,7 +710,7 @@ async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<Orga
                 let (lines, _) = stored_lines(s, &mut names, message, head).await?;
                 done.others.extend(lines);
             }
-            // O modelo da linha de comando não tem bandeira de cancelar: não acontece.
+            // The command-line model has no cancel flag: this does not happen.
             StructureOutcome::Cancelled { .. } => return Ok(done),
             StructureOutcome::Failed {
                 message,
@@ -729,7 +733,7 @@ async fn organize(s: &SqliteStore, model: &Model, target: MessageId) -> Res<Orga
     }
 }
 
-/// Nomes dos projetos, buscados uma vez cada.
+/// Project names, each looked up once.
 #[derive(Default)]
 struct Names(HashMap<EntityId, Option<String>>);
 
@@ -751,13 +755,13 @@ impl Names {
         Ok(out.join(", "))
     }
 
-    /// `decisão · notas · texto (prazo …)`.
+    /// `decision · notes · text (deadline …)`.
     async fn line(&mut self, s: &SqliteStore, c: &Claim) -> Res<String> {
         Ok(render(c, &self.projects(s, c).await?))
     }
 }
 
-/// `decisão · notas · texto (prazo …)`, com os projetos já em texto.
+/// `decision · notes · text (deadline …)`, with the projects already as text.
 fn render(c: &Claim, projects: &str) -> String {
     let mut out = format!("{} · {projects} · {}", messages::kind(c.kind), c.text);
     if let Some(d) = c.due {
@@ -766,13 +770,13 @@ fn render(c: &Claim, projects: &str) -> String {
     out
 }
 
-/// `decisão · notas · texto (prazo …)` de uma linha já montada pelo núcleo.
+/// `decision · notes · text (deadline …)` from a line already built by the core.
 fn render_line(l: &CardLine) -> String {
     let projects: Vec<String> = l.projects.iter().map(|n| project_label(n)).collect();
     render(&l.claim, &projects.join(", "))
 }
 
-/// O nome de projeto como a pessoa lê.
+/// The project name as the person reads it.
 fn project_label(name: &str) -> String {
     if name.eq_ignore_ascii_case(INBOX_NAME) {
         messages::INBOX_LABEL.to_owned()
@@ -781,7 +785,7 @@ fn project_label(name: &str) -> String {
     }
 }
 
-/// As linhas que contam o que saiu de uma nota, e se ela ficou sem nenhum item nem pergunta.
+/// The lines that tell what came out of a note, and whether it ended up with no item or question.
 async fn stored_lines(
     s: &SqliteStore,
     names: &mut Names,
@@ -793,8 +797,10 @@ async fn stored_lines(
         .await
         .map_err(store_err)?
         .ok_or_else(|| store_err(StoreError::NotFound))?;
-    // O cartão sabe o estado de cada item no banco todo; a saída conta só o que esta nota fez:
-    // item trocado ou concluído por outra nota ainda aparece como estava (e some o já trocado por esta).
+    // The card knows the state of each item across the whole database; the output counts only
+    // what this note did:
+    // an item replaced or completed by another note still shows as it was (and one already
+    // replaced by this one disappears).
     let live: Vec<_> = card
         .lines
         .iter()
@@ -832,7 +838,7 @@ async fn stored_lines(
     Ok((out, empty))
 }
 
-// ---- consultas ----
+// ---- queries ----
 
 async fn log(s: &SqliteStore, count: u32, full: bool) -> Res<u8> {
     let list = timeline(s, None, count as usize).await.map_err(store_err)?;
@@ -894,7 +900,7 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
     if groups.iter().all(|g| g.is_empty()) {
         say!("{}", messages::project_empty(shown));
     }
-    // As linhas como o núcleo as monta: os nomes dos projetos vêm daí.
+    // The lines as the core builds them: the project names come from there.
     let shown_claims: Vec<Claim> = groups
         .iter()
         .flat_map(|g| g.iter())
@@ -941,7 +947,7 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
     Ok(0)
 }
 
-/// A linha de um item na visão do projeto, com as marcas de "possivelmente vencido" e o código da nota.
+/// The line of an item in the project view, with the "possibly overdue" marks and the note code.
 fn shown_line(l: &CardLine, stale: &[(ClaimId, HostItem)]) -> String {
     let c = &l.claim;
     let mut out = render_line(l);
@@ -996,7 +1002,7 @@ async fn purge(s: &SqliteStore, given: &str, yes: bool) -> Res<u8> {
         say!("{}", messages::purge_preview(&begin, items));
         return Ok(3);
     }
-    // Os arquivos órfãos que a Store devolve já foram apagados por ela: aqui é só informação.
+    // The orphan files the Store returns were already deleted by it: here it is just information.
     usecases::purge(s, &SystemClock, id)
         .await
         .map_err(store_err)?;
@@ -1004,7 +1010,7 @@ async fn purge(s: &SqliteStore, given: &str, yes: bool) -> Res<u8> {
     Ok(0)
 }
 
-// ---- provedores e configuração ----
+// ---- providers and settings ----
 
 async fn providers(s: &SqliteStore) -> Res<u8> {
     let found = detect();
@@ -1086,7 +1092,8 @@ async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
     Ok(0)
 }
 
-/// A frase de uma escolha recusada: `value` é o programa ou, com `of`, o modelo desse programa.
+/// The sentence for a refused choice: `value` is the program or, with `of`, the model of that
+/// program.
 fn choice_err(e: ChoiceError, value: &str, of: Option<ProviderKind>) -> String {
     match e {
         ChoiceError::Unknown => messages::unknown_provider(value),
@@ -1098,7 +1105,7 @@ fn choice_err(e: ChoiceError, value: &str, of: Option<ProviderKind>) -> String {
     }
 }
 
-// ---- GitHub (só leitura, pelo gh) ----
+// ---- GitHub (read-only, through gh) ----
 
 fn find_gh() -> Option<GhHost> {
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -1109,7 +1116,7 @@ fn need_gh(gh: Option<GhHost>) -> Res<GhHost> {
     gh.ok_or_else(|| messages::NO_GH.to_owned())
 }
 
-/// `dono/repo` da linha de comando; inválido é erro de uso (frase no stderr, código 2).
+/// `owner/repo` from the command line; invalid is a usage error (sentence on stderr, code 2).
 fn repo_arg(given: &str) -> Option<RepoRef> {
     let repo = given.trim().parse().ok();
     if repo.is_none() {
@@ -1118,7 +1125,7 @@ fn repo_arg(given: &str) -> Option<RepoRef> {
     repo
 }
 
-/// Um projeto que pode ter repositórios ligados (as Notas sem projeto não podem): id e nome.
+/// A project that can have linked repositories (Notes without a project cannot): id and name.
 async fn repo_project(s: &SqliteStore, given: &str) -> Res<(EntityId, String)> {
     let name = given.trim();
     if name.eq_ignore_ascii_case(INBOX_NAME) || name.eq_ignore_ascii_case(messages::INBOX_LABEL) {
@@ -1135,7 +1142,7 @@ async fn repo_project(s: &SqliteStore, given: &str) -> Res<(EntityId, String)> {
 fn repo_err(e: RepoError) -> String {
     match e {
         RepoError::Store(e) => store_err(e),
-        // O projeto sumiu entre a busca pelo nome e a gravação.
+        // The project vanished between the lookup by name and the write.
         RepoError::NotAProject | RepoError::NameTaken => store_err(StoreError::NotFound),
     }
 }
@@ -1169,8 +1176,8 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                 return Ok(2);
             };
             let gh = need_gh(gh)?;
-            // O nome livre, uma leitura (um nome errado não deixa projeto para trás), criar e
-            // ligar, e a segunda leitura, que grava o cache e a data.
+            // The free name, one read (a wrong name leaves no project behind), create and
+            // link, and the second read, which writes the cache and the date.
             let report = match usecases::import_and_read(s, &gh, &SystemClock, &repo).await {
                 Ok((_, report)) => report,
                 Err(ImportError::NameTaken) => {
@@ -1207,7 +1214,7 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
             } else {
                 messages::linked(&repo, &name)
             };
-            // Ligar não precisa do gh; só a leitura que vem depois.
+            // Linking does not need gh; only the read that comes after.
             let Some(gh) = gh else {
                 usecases::link_repo(s, &SystemClock, id, &repo)
                     .await
@@ -1219,7 +1226,7 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                 .await
                 .map_err(|e| match e {
                     ImportError::Repo(e) => repo_err(e),
-                    // Ligar a um projeto que existe não lê antes nem confere o nome.
+                    // Linking to an existing project neither reads first nor checks the name.
                     ImportError::NameTaken | ImportError::Read(_) => {
                         store_err(StoreError::NotFound)
                     }
@@ -1251,7 +1258,8 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
             Ok(0)
         }
         GithubAction::Read { project } => {
-            // O nome vem antes: read_host com um id que não é projeto devolve um relatório vazio.
+            // The name comes first: read_host with an id that is not a project returns an empty
+            // report.
             let project = match project {
                 Some(p) => Some(repo_project(s, &p).await?),
                 None => None,
@@ -1275,7 +1283,8 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
     }
 }
 
-/// `ibid github`: o gh, o login e os repositórios ligados. Sai com 0 mesmo sem gh: é só um retrato.
+/// `ibid github`: gh, the login and the linked repositories. Exits 0 even without gh: it is
+/// only a snapshot.
 async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
     match gh.map(GhHost::logged_in) {
         None => say!("{}", messages::NO_GH),
@@ -1286,7 +1295,7 @@ async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
         }
         Some(Err(e)) => say!("{}", messages::gh_status_failed(&e)),
     }
-    // `entities` já deixa de fora os projetos fundidos: uma linha por (projeto, repositório).
+    // `entities` already leaves out merged projects: one line per (project, repository).
     let mut projects = s.entities(EntityKind::Project).await.map_err(store_err)?;
     projects.sort_by_cached_key(|p| sort_key(&p.name));
     let mut lines = Vec::new();
@@ -1308,12 +1317,12 @@ async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
     Ok(0)
 }
 
-/// Chave de ordem de nomes: sem caixa e sem acento.
+/// Name sort key: case-insensitive and accent-insensitive.
 fn sort_key(name: &str) -> String {
     ibid_core::fold::fold(name)
 }
 
-/// Lê e conta o que leu; um repositório que falhou vai para o stderr e o código sai 1.
+/// Reads and counts what was read; a repository that failed goes to stderr and the exit code is 1.
 async fn read_and_report(
     s: &SqliteStore,
     gh: &GhHost,
@@ -1326,14 +1335,15 @@ async fn read_and_report(
     report_read(s, &report, asked).await
 }
 
-/// Conta o que uma leitura leu; um repositório que falhou vai para o stderr e o código sai 1.
+/// Counts what a read read; a repository that failed goes to stderr and the exit code is 1.
 async fn report_read(
     s: &SqliteStore,
     report: &usecases::ReadReport,
     asked: messages::Asked<'_>,
 ) -> Res<u8> {
     for (repo, _) in &report.read {
-        // O relatório só tem o total; issues e PRs separados vêm do cache que acabou de ser gravado.
+        // The report has only the total; issues and PRs separately come from the cache just
+        // written.
         let open: Vec<HostItem> = s
             .host_items(repo)
             .await

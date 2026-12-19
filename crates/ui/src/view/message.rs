@@ -1,4 +1,4 @@
-//! Uma mensagem do fluxo: a hora na margem, o texto com as marcações e o que aconteceu com ela.
+//! A message of the flow: the time in the margin, the text with its tags and what happened to it.
 
 use std::ops::Range;
 
@@ -17,16 +17,16 @@ use crate::state::{Chat, STILL_AFTER, State};
 use crate::theme::{Theme, size, space, type_};
 use crate::worker::Job;
 
-/// Acima disso o texto chega cortado, com "Mostrar tudo (N linhas)": 12 linhas, ou o tanto de
-/// letras que 12 linhas de 80 levam (um parágrafo sem quebras também é longo).
+/// Above this the text arrives cut, with "Mostrar tudo (N linhas)": 12 lines, or as many
+/// letters as 12 lines of 80 take (a paragraph with no breaks is long too).
 const CLAMP_OVER: usize = 12;
 const CLAMP_CHARS: usize = CLAMP_OVER * 80;
-/// `.msg .text.is-clamped { max-height: 72px }`: três linhas de 24.
+/// `.msg .text.is-clamped { max-height: 72px }`: three lines of 24.
 const CLAMP_LINES: usize = 3;
 
-/// O texto como aparece, com as marcações (`#projeto`, `@pessoa`, `dono/repo#12`) que o core lê
-/// e onde desenhar cada uma. Um nome entre aspas (`#"água viva"`) aparece sem elas. `#14`
-/// sozinho fica como texto: depende do projeto. Sobrepostas, vale a primeira.
+/// The text as it appears, with the tags (`#projeto`, `@pessoa`, `dono/repo#12`) the core reads
+/// and where to draw each one. A quoted name (`#"água viva"`) appears without them. A lone `#14`
+/// stays as text: it depends on the project. Overlapping ones, the first wins.
 pub(crate) fn chips(text: &str) -> (String, Vec<Range<usize>>) {
     let mut shown = String::with_capacity(text.len());
     let mut out: Vec<Range<usize>> = Vec::new();
@@ -90,14 +90,14 @@ pub(crate) fn view(
     if clamped {
         message = message.max_lines(CLAMP_LINES);
     }
-    // O anel do foco da mensagem fica em volta do corpo, não da linha com a hora.
+    // The message's focus ring goes around the body, not the line with the time.
     let mut body = col().key(k("body")).grow(1.0).min_w(0.0).focus_ring_for(
         k("msg"),
         size::FOCUS_RING,
         size::FOCUS_OFFSET,
         t.focus,
     );
-    // Uma nota só de imagens não tem linha de texto.
+    // An images-only note has no text line.
     if !full.is_empty() {
         body = body.child(message);
     }
@@ -110,7 +110,7 @@ pub(crate) fn view(
     }
     let images = &card.message.attachments;
     if !images.is_empty() {
-        // `.msg .attach`: as miniaturas, entre o texto e o que aconteceu.
+        // `.msg .attach`: the thumbnails, between the text and what happened.
         let shown = images.iter().enumerate().map(|(i, a)| {
             let px = chat.stream.thumbs.get(&a.sha256).and_then(Option::as_ref);
             thumb(t, &format!("{}-{i}", k("msg-thumb")), tr.image(), px)
@@ -121,8 +121,8 @@ pub(crate) fn view(
         }
         body = body.child(row_);
     }
-    // O erro do último pedido deste cartão: dentro da pergunta ou no pé do cartão aberto, se
-    // eles o mostram; senão, numa linha logo abaixo.
+    // The error of this card's last request: inside the question or in the open card's foot, if
+    // they show it; otherwise, on a line right below.
     let err = chat.stream.card_errors.get(&id);
     let (shown_outcome, told) = outcome(chat, card, open, on, t, tr);
     body = body.child(shown_outcome);
@@ -133,7 +133,7 @@ pub(crate) fn view(
                 .mt(space::S8),
         );
     }
-    // Itens do GitHub que fecharam depois desta nota: talvez ela tenha vencido.
+    // GitHub items that closed after this note: it may have become overdue.
     let closed: Vec<El> = chat
         .shell
         .stale
@@ -163,8 +163,9 @@ pub(crate) fn view(
                 .children(closed),
         );
     }
-    // Uma linha só, mesmo com várias imagens; nem enquanto espera nem sob a nota que não foi
-    // organizada (lá o aviso de falha já diz o que houve). Só nesta sessão: não fica gravado.
+    // A single line, even with several images; not while waiting nor under the note that was not
+    // organized (there the failure notice already says what happened). Only in this session: it is
+    // not stored.
     let organized = matches!(
         card.state,
         MessageState::Structured | MessageState::AwaitingAnswer
@@ -179,8 +180,8 @@ pub(crate) fn view(
                 .wrap(),
         );
     }
-    // Um item do fluxo: as setas andam entre as mensagens, Enter abre ou fecha o cartão
-    // (`nav::keys`). Só pelo teclado: um clique no texto seleciona, não põe o foco.
+    // An item of the flow: the arrows move between messages, Enter opens or closes the card
+    // (`nav::keys`). Only by keyboard: a click on the text selects, it does not set focus.
     let mut msg = row()
         .key(k("msg"))
         .role("listitem")
@@ -215,7 +216,8 @@ pub(crate) fn view(
         })
         .gap(space::S8)
         .mb(space::S24)
-        // O "mais" fica sob a hora: dentro da coluna, sem tomar largura do texto nem cobri-lo.
+        // The "mais" sits under the time: inside the column, without taking width from the text or
+        // covering it.
         .child(
             col()
                 .w(size::TIME)
@@ -230,8 +232,8 @@ pub(crate) fn view(
     msg
 }
 
-/// Pede ao trabalhador um trabalho de um cartão: um por mensagem de cada vez (um segundo
-/// aperto não faz nada até o primeiro responder). Sem trabalhador (cenas), nada acontece.
+/// Asks the worker for a card's job: one per message at a time (a second
+/// press does nothing until the first answers). Without a worker (scenes), nothing happens.
 pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
     let State {
         screen,
@@ -255,7 +257,8 @@ pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
     true
 }
 
-/// O que aconteceu com a mensagem, abaixo do texto, e se já disse o erro do último pedido.
+/// What happened to the message, below the text, and whether it already said the error of the last
+/// request.
 fn outcome(
     chat: &Chat,
     card: &Card,
@@ -266,7 +269,7 @@ fn outcome(
 ) -> (El, bool) {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
-    // `.msg .status`: 13/20, cinza, 24 de altura mínima, com espaço de 8 entre as peças.
+    // `.msg .status`: 13/20, gray, 24 minimum height, with 8 spacing between the pieces.
     let status = || {
         row()
             .min_h(size::STATUS)
@@ -278,14 +281,15 @@ fn outcome(
     let small = |key: String, s: String| text(s).key(key).font(type_::SMALL).color(t.text_muted);
     let err = chat.stream.card_errors.get(&id);
     let shown = match (&card.state, &card.question) {
-        // Sem quem organize, a nota espera guardada, sem o anel (board 04: a etiqueta).
+        // With nobody to organize, the note waits stored, without the ring (board 04: the label).
         (MessageState::Waiting, _)
             if chat.shell.queued && !chat.stream.started.contains_key(&id) =>
         {
             status().child(tag(t, Tag::Neutral, &k("waiting"), tr.queued().into()))
         }
-        // Sem resposta do modelo porque a rede (ou o login) caiu: espera a volta, "Na fila"; a
-        // faixa do topo tem o "Tentar agora". Também a que chegou na queda e ainda não foi.
+        // No model answer because the network (or the login) went down: it waits for the return,
+        // "Na fila"; the top strip has the "Tentar agora". The one that arrived during the drop and
+        // has not gone yet too.
         (
             MessageState::Unstructured(
                 StructureFailure::ProviderUnavailable
@@ -313,8 +317,8 @@ fn outcome(
         (MessageState::Waiting, _) => status()
             .child(spinner(t, &k("spin")))
             .children(organizing_parts(chat, id, k("waiting"), t, tr)),
-        // Cancelada pela pessoa: não é erro (etiqueta neutra) e só volta a ser organizada
-        // quando ela pede.
+        // Cancelled by the person: it is not an error (neutral label) and it is only organized
+        // again when they ask.
         (MessageState::Unstructured(StructureFailure::Cancelled), _) => {
             let keys = [k("failed"), k("reason"), k("organize")];
             status().children(cancelled_parts(id, keys, t, tr))
@@ -341,22 +345,22 @@ fn outcome(
         (MessageState::AwaitingAnswer, Some(q)) => {
             return (ask::question(chat, card, q, err, t, tr), true);
         }
-        // Sem itens (nada a guardar) não há cartão a abrir: só a linha compacta. O desfeito
-        // abre apagado, com "Refazer".
+        // With no items (nothing to save) there is no card to open: only the compact row. The
+        // undone one opens dimmed, with "Refazer".
         _ if open && (!card.lines.is_empty() || card.undone) => {
             return result::card(chat, card, on, t, tr);
         }
         _ => return (result::compact(chat, card, t, tr), false),
     };
-    // Respondida e esperando (ou não organizada): a pergunta, a resposta e o estado.
+    // Answered and waiting (or not organized): the question, the answer and the state.
     let told = !card.answered.is_empty();
     (ask::answered(chat, card, shown, t, tr), told)
 }
 
-/// Depois do anel, enquanto o modelo organiza: os segundos e, depois de `STILL_AFTER`,
-/// «Cancelar» (board 08), só na nota com o modelo (`started`). Apertado, «Cancelando…» com o
-/// botão desligado no mesmo lugar: o texto de antes fica invisível, guardando a largura. Serve ao
-/// fluxo e à linha da página de projeto; `label_key` é a chave do texto.
+/// After the ring, while the model organizes: the seconds and, after `STILL_AFTER`, «Cancelar»
+/// (board 08), only on the note with the model (`started`). Pressed, «Cancelando…» with the button
+/// disabled in the same place: the earlier text stays invisible, keeping the width. Serves the flow
+/// and the project page row; `label_key` is the text's key.
 pub(crate) fn organizing_parts(
     chat: &Chat,
     id: MessageId,
@@ -403,8 +407,8 @@ pub(crate) fn organizing_parts(
     parts
 }
 
-/// A nota que a pessoa cancelou: etiqueta neutra «Não organizada», «você cancelou» e «Organizar»
-/// (`Job::Retry`). `keys`: a da etiqueta, a do texto e a do botão.
+/// The note the person cancelled: neutral label «Não organizada», «você cancelou» and «Organizar»
+/// (`Job::Retry`). `keys`: the label's, the text's and the button's.
 pub(crate) fn cancelled_parts(id: MessageId, keys: [String; 3], t: &Theme, tr: &T) -> Vec<El> {
     let [tag_key, reason_key, organize_key] = keys;
     vec![
@@ -423,7 +427,7 @@ pub(crate) fn cancelled_parts(id: MessageId, keys: [String; 3], t: &Theme, tr: &
     ]
 }
 
-/// Muda o que o fluxo mostra: o fluxo é montado de novo.
+/// Changes what the flow shows: the flow is mounted again.
 pub(crate) fn with_chat<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) -> R {
     let c = &mut s.chat;
     c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
@@ -446,8 +450,8 @@ mod tests {
 
         const SLOW: &str = "o cache do build quebrou de novo, terceira vez na semana";
 
-        /// Duas notas na fila, a primeira com o modelo (sem trabalhador: o teste conta os
-        /// eventos).
+        /// Two notes in the queue, the first with the model (without a worker: the test counts the
+        /// events).
         fn two_waiting() -> (Notes, MessageId, MessageId, Runtime<State>) {
             let notes = Notes::new();
             let a = notes.note(SLOW, None);
@@ -467,11 +471,14 @@ mod tests {
             let (_notes, a, b, mut rt) = two_waiting();
             rt.frame(9.9);
             assert!(text_of(&rt, &key("waiting", a)).starts_with("Organizando · 9 s"));
-            assert!(rt.find(&key("cancel", a)).is_none(), "até 10 s, sem botão");
+            assert!(
+                rt.find(&key("cancel", a)).is_none(),
+                "up to 10 s, no button"
+            );
             rt.frame(0.2);
             assert_eq!(text_of(&rt, &key("waiting", a)), "Ainda organizando · 10 s");
             assert_eq!(text_of(&rt, &key("cancel", a)), "Cancelar");
-            assert!(rt.find(&key("cancel", b)).is_none(), "nunca na fila");
+            assert!(rt.find(&key("cancel", b)).is_none(), "never in the queue");
             assert_eq!(text_of(&rt, &key("waiting", b)), "Organizando");
         }
 
@@ -492,18 +499,18 @@ mod tests {
             assert_eq!(
                 (before[2], before[3]),
                 (after[2], after[3]),
-                "o mesmo tamanho"
+                "the same size"
             );
-            assert_eq!(before[0], after[0], "o botão não sai do lugar");
+            assert_eq!(before[0], after[0], "the button does not move");
             let now = rt.presented(&key("waiting", a)).unwrap().0;
-            assert_eq!(line[1], now[1], "a linha não pula");
-            // Os segundos andam e a frase fica até o trabalhador contar o fim.
+            assert_eq!(line[1], now[1], "the line does not jump");
+            // The seconds advance and the sentence stays until the worker reports the end.
             rt.frame(3.0);
             assert_eq!(text_of(&rt, &key("waiting", a)), "Cancelando…");
         }
 
-        /// Um «Cancelar» apertado quando a nota já tinha terminado não vale para a próxima vez
-        /// dela.
+        /// A «Cancelar» pressed when the note had already finished does not carry over to its next
+        /// time.
         #[test]
         fn a_late_cancel_does_not_carry_over_to_the_next_time_the_note_is_organized() {
             let notes = Notes::new();
@@ -526,7 +533,7 @@ mod tests {
             rt.frame(12.0);
             click(&mut rt, &key("cancel", a));
             assert_eq!(text_of(&rt, &key("waiting", a)), "Cancelando…");
-            // A resposta chegou antes do corte: a nota foi organizada.
+            // The answer arrived before the cutoff: the note was organized.
             let model = ibid_core::testing::FakeStructurer::replying(vec![Ok(&reply(
                 &[item("task", "Limpar o cache do build", &[])],
                 &[],
@@ -600,7 +607,7 @@ mod tests {
                 heard.iter().any(|(t, _)| t == "Organização cancelada"),
                 "{heard:?}"
             );
-            // «Organizar»: volta para a fila e o modelo organiza.
+            // «Organizar»: goes back to the queue and the model organizes.
             click(&mut rt, &key("organize", a));
             settle(&mut rt, "o anel de novo", |rt| {
                 rt.find(&key("spin", a)).is_some()
@@ -623,7 +630,7 @@ mod tests {
         ranges.into_iter().map(|r| shown[r].to_owned()).collect()
     }
 
-    /// Uma nota só com imagem tem nome para o leitor de tela.
+    /// An images-only note has a name for the screen reader.
     #[test]
     fn an_image_only_note_has_an_accessible_label() {
         let notes = crate::sample::Notes::new();
@@ -662,7 +669,7 @@ mod tests {
             assert!(shown(text).is_empty(), "{text}: {:?}", shown(text));
         }
         assert_eq!(shown("fim de frase #notas."), ["#notas"]);
-        // Duas marcações que se sobrepõem: fica a primeira.
+        // Two overlapping tags: the first stays.
         assert_eq!(shown("#a/b#12"), ["#a"]);
     }
 
@@ -682,7 +689,7 @@ mod tests {
             chips(text).0,
             "reunião do #água viva com @Maria Fernanda de Albuquerque Santos e #notas"
         );
-        // Sem a aspa que fecha, nada vira marcação e o texto fica como foi escrito.
+        // Without the closing quote, nothing becomes a tag and the text stays as written.
         assert_eq!(chips(r#"#"água viva"#).0, r#"#"água viva"#);
         assert!(shown(r#"#"água viva"#).is_empty());
     }

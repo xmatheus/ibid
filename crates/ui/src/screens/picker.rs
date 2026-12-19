@@ -1,6 +1,6 @@
-//! «escolher projeto» / «Mover» (board `chat/09`): a lista de projetos que move um item, aberta
-//! de um cartão de resultado (e, depois, do painel do item). O filtro tem o foco; ↑ ↓ escolhem,
-//! Enter move, Esc fecha (ou volta ao primeiro passo). Depois de mover, «Desfazer» fica 8 s.
+//! «escolher projeto» / «Mover» (board `chat/09`): the project list that moves an item, opened
+//! from a result card (and, later, from the item panel). The filter has the focus; ↑ ↓ choose,
+//! Enter moves, Esc closes (or goes back to the first step). After moving, «Desfazer» stays 8 s.
 
 use ibid_core::card::CardLine;
 use ibid_core::ids::{ClaimId, EntityId, MessageId};
@@ -12,45 +12,46 @@ use crate::i18n::T;
 use crate::state::{Shell, State};
 use crate::worker::{Job, MoveTo, Seq};
 
-/// A lista aberta sobre um item.
+/// The list opened over an item.
 pub struct Picker {
     pub claim: ClaimId,
-    /// A mensagem do item: o pedido de mover é dela (um por vez, e o erro aparece sob ela).
+    /// The item's message: the move request is its (one at a time, and the error appears under it).
     pub message: MessageId,
-    /// A chave do elemento de onde a lista pende (o link da linha), que recebe o foco de volta.
+    /// The key of the element the list hangs from (the row's link), which gets the focus back.
     pub anchor: String,
     pub step: Step,
     pub filter: TextEdit,
     pub selected: usize,
-    /// O pedido de mover enviado e ainda sem resposta: outro Enter não manda de novo.
+    /// The move request sent and still without an answer: another Enter does not send it again.
     pub asked: Option<Seq>,
-    /// Os projetos em que o item está, na ordem dele (o reservado como `INBOX_NAME`).
+    /// The projects the item is in, in its order (the reserved one as `INBOX_NAME`).
     pub places: Vec<(EntityId, String)>,
 }
 
 pub enum Step {
-    /// O item está em mais de um projeto: de qual ele sai.
+    /// The item is in more than one project: which one it leaves.
     From { choices: Vec<(EntityId, String)> },
-    /// Para onde vai, saindo de `from`.
+    /// Where it goes, leaving `from`.
     To { from: (EntityId, String) },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
-    /// "Notas sem projeto". A janela não sabe o id do projeto reservado: o trabalhador acha.
+    /// "Notas sem projeto". The window does not know the id of the reserved project: the worker
+    /// finds it.
     Inbox { here: bool },
     Project {
         id: EntityId,
         name: String,
-        /// O item já está nele: aparece, sem poder ser escolhido.
+        /// The item is already in it: it appears, but cannot be chosen.
         here: bool,
     },
-    /// Nada casa com o filtro: cria o projeto com este nome e move o item para ele.
+    /// Nothing matches the filter: creates the project with this name and moves the item to it.
     Create(String),
 }
 
 impl Row {
-    /// Pode ser escolhida (não é onde o item já está).
+    /// Can be chosen (it is not where the item already is).
     pub fn open(&self) -> bool {
         !matches!(
             self,
@@ -59,15 +60,15 @@ impl Row {
     }
 }
 
-/// O tempo do «Desfazer» depois de mover ou concluir, em segundos do relógio dos quadros.
+/// The time of the «Desfazer» after moving or completing, in seconds of the frame clock.
 pub const UNDO_FOR: f64 = 8.0;
 
-/// Os 8 s depois de mover ou concluir: o que «Desfazer» retoma.
+/// The 8 s after moving or completing: what «Desfazer» takes back.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Moved {
     pub was: ClaimId,
     pub now: ClaimId,
-    /// Até quando (relógio dos quadros) o botão fica.
+    /// Until when (frame clock) the button stays.
     pub until: f64,
     pub what: Took,
 }
@@ -78,25 +79,25 @@ pub enum Took {
     Completion,
 }
 
-/// O que os cartões do fluxo sabem da lista: o «Desfazer» de 8 s e se ela está aberta (aberta,
-/// o `Ctrl Z` não age nos cartões e o botão do pé não mostra o atalho).
+/// What the flow's cards know about the list: the 8 s «Desfazer» and whether it is open (open,
+/// `Ctrl Z` does not act on the cards and the footer button does not show the shortcut).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OnCards<'a> {
     pub moved: Option<&'a Moved>,
     pub open: bool,
 }
 
-/// A chave do link «escolher projeto» / «Mover» da linha do item.
+/// The key of the «escolher projeto» / «Mover» link of the item's row.
 pub fn link_key(claim: ClaimId, message: MessageId) -> String {
     format!("move-{}-{}", claim.0, message.0)
 }
 
-/// A chave do «Desfazer» que fica no lugar do link depois de mover.
+/// The key of the «Desfazer» that takes the link's place after moving.
 pub fn undo_key(claim: ClaimId, message: MessageId) -> String {
     format!("move-undo-{}-{}", claim.0, message.0)
 }
 
-/// A lista sobre o item da linha, ou nada se o item não está em projeto nenhum.
+/// The list over the row's item, or nothing if the item is in no project.
 pub fn new(line: &CardLine, anchor: &str) -> Option<Picker> {
     let places: Vec<(EntityId, String)> = line
         .project_ids
@@ -123,8 +124,8 @@ pub fn new(line: &CardLine, anchor: &str) -> Option<Picker> {
     })
 }
 
-/// Abre a lista sobre o item da linha, pendendo de `anchor`, com o foco no filtro (ou na
-/// lista, no passo de escolher de qual projeto sai).
+/// Opens the list over the row's item, hanging from `anchor`, with the focus on the filter (or on
+/// the list, in the step of choosing which project it leaves).
 pub fn open(s: &mut State, tx: &mut Tx, line: &CardLine, anchor: &str) {
     let Some(mut p) = new(line, anchor) else {
         return;
@@ -141,10 +142,10 @@ fn focus(tx: &mut Tx, p: &Picker) {
     }
 }
 
-/// As linhas da lista. No primeiro passo, os projetos em que o item está. No segundo,
-/// "Notas sem projeto" e os projetos por nome (sem o de onde sai, quando o item está em mais de
-/// um), filtrados pelo começo de qualquer palavra, sem caixa e sem acento; sem nada que case,
-/// só «Criar o projeto».
+/// The rows of the list. In the first step, the projects the item is in. In the second,
+/// "Notas sem projeto" and the projects by name (without the one it leaves, when the item is in
+/// more than one), filtered by the start of any word, case- and accent-insensitive; with nothing
+/// that matches, only «Criar o projeto».
 pub fn rows(p: &Picker, shell: &Shell, tr: &T) -> Vec<Row> {
     let from = match &p.step {
         Step::From { choices } => {
@@ -163,7 +164,7 @@ pub fn rows(p: &Picker, shell: &Shell, tr: &T) -> Vec<Row> {
     let keep = |shown: &str| query.is_empty() || matches(shown, query);
     let mut out = Vec::new();
     let two = p.places.len() > 1;
-    // Saindo de um de dois projetos, o item fica no outro: «Notas sem projeto» não cabe.
+    // Leaving one of two projects, the item stays in the other: «Notas sem projeto» does not fit.
     if !two && keep(tr.inbox()) {
         out.push(Row::Inbox {
             here: p.places.iter().any(|(_, n)| n == INBOX_NAME),
@@ -181,7 +182,8 @@ pub fn rows(p: &Picker, shell: &Shell, tr: &T) -> Vec<Row> {
             });
         }
     }
-    // O nome de um projeto que já existe (até o de onde sai) não se cria: o core recusaria.
+    // The name of a project that already exists (even the one it leaves) is not created: the core
+    // would refuse.
     let taken = shell
         .projects
         .iter()
@@ -192,12 +194,12 @@ pub fn rows(p: &Picker, shell: &Shell, tr: &T) -> Vec<Row> {
     out
 }
 
-/// A primeira linha que pode ser escolhida (0 se nenhuma).
+/// The first row that can be chosen (0 if none).
 pub fn first_open(rows: &[Row]) -> usize {
     rows.iter().position(Row::open).unwrap_or(0)
 }
 
-/// A próxima linha que pode ser escolhida, para baixo ou para cima, dando a volta.
+/// The next row that can be chosen, downwards or upwards, wrapping around.
 fn step(rows: &[Row], from: usize, down: bool) -> usize {
     let n = rows.len();
     (1..=n)
@@ -212,14 +214,14 @@ fn step(rows: &[Row], from: usize, down: bool) -> usize {
         .unwrap_or(from)
 }
 
-/// As teclas com a lista aberta (`nav::keys`, antes de tudo): nenhuma chega à página atrás.
-/// ↑ ↓ escolhem, Enter move (ou segue), Esc volta ou fecha; o resto vai para o filtro.
+/// The keys with the list open (`nav::keys`, before everything): none reaches the page behind it.
+/// ↑ ↓ choose, Enter moves (or goes on), Esc goes back or closes; the rest goes to the filter.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(p) = &mut s.picker else {
         return false;
     };
     if ev.mods.ctrl || ev.mods.alt || ev.mods.cmd {
-        // `Ctrl Z` desfaz o que se escreveu no filtro, nunca um cartão.
+        // `Ctrl Z` undoes what was typed in the filter, never a card.
         return false;
     }
     let all = rows(p, &s.chat.shell, &T(s.lang));
@@ -239,8 +241,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// Esc: do segundo passo de um item em dois projetos, volta ao primeiro; senão, fecha e
-/// devolve o foco ao link.
+/// Esc: from the second step of an item in two projects, goes back to the first; otherwise closes
+/// and returns the focus to the link.
 pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     let Some(p) = &mut s.picker else {
         return false;
@@ -259,14 +261,14 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// Fecha a lista; o foco volta ao link de onde ela abriu.
+/// Closes the list; the focus goes back to the link it opened from.
 pub fn close(s: &mut State, tx: &mut Tx) {
     if let Some(p) = s.picker.take() {
         tx.focus(p.anchor, true);
     }
 }
 
-/// O filtro mudou: a primeira linha que sobra fica escolhida.
+/// The filter changed: the first remaining row becomes the chosen one.
 pub fn filtered(s: &mut State) {
     let tr = T(s.lang);
     if let Some(p) = &mut s.picker {
@@ -274,8 +276,8 @@ pub fn filtered(s: &mut State) {
     }
 }
 
-/// Escolhe a linha `i`: no primeiro passo, segue para o segundo; no segundo, manda mover (uma
-/// vez só, enquanto não houver resposta).
+/// Chooses row `i`: in the first step, goes on to the second; in the second, asks for the move
+/// (just once, while there is no answer).
 pub fn choose(s: &mut State, tx: &mut Tx, i: usize) {
     let tr = T(s.lang);
     let Some(p) = &mut s.picker else {
@@ -328,8 +330,9 @@ pub fn choose(s: &mut State, tx: &mut Tx, i: usize) {
     }
 }
 
-/// O trabalhador moveu o item: «Desfazer» por 8 s no lugar do link, a lista fecha e o foco vai
-/// para o «Desfazer». Uma resposta a um pedido que já não vale (a mensagem saiu) some.
+/// The worker moved the item: «Desfazer» for 8 s in the link's place, the list closes and the
+/// focus goes to the «Desfazer». An answer to a request that no longer holds (the message left)
+/// goes away.
 pub fn moved(s: &mut State, tx: &mut Tx, seq: Seq, was: ClaimId, now: ClaimId) {
     let Some((message, job)) = s.chat.stream.acting.get(&seq) else {
         return;
@@ -365,14 +368,15 @@ pub fn moved(s: &mut State, tx: &mut Tx, seq: Seq, was: ClaimId, now: ClaimId) {
     }
 }
 
-/// O pedido de mover respondeu (terminou ou não deu): a lista que esperava por ele fecha.
+/// The move request answered (finished or failed): the list that was waiting for it closes.
 pub fn answered(s: &mut State, tx: &mut Tx, seq: Seq) {
     if s.picker.as_ref().is_some_and(|p| p.asked == Some(seq)) {
         close(s, tx);
     }
 }
 
-/// A cada quadro: passados os 8 s, o «Desfazer» sai e o link volta. Diz se mudou e quanto falta.
+/// On every frame: after the 8 s, the «Desfazer» goes and the link returns. Says whether it changed
+/// and how much is left.
 pub fn tick(moved: &mut Option<Moved>, t: f64) -> (bool, Option<f64>) {
     match moved {
         Some(m) if t >= m.until => {
@@ -384,12 +388,12 @@ pub fn tick(moved: &mut Option<Moved>, t: f64) -> (bool, Option<f64>) {
     }
 }
 
-/// «Desfazer» depois de mover: retrata a cópia movida. O botão fica (desligado) até a resposta.
+/// «Desfazer» after moving: retracts the moved copy. The button stays (disabled) until the answer.
 pub fn undo(s: &mut State, message: MessageId, now: ClaimId) {
     crate::view::message::act(s, message, Job::UndoItem(now));
 }
 
-/// Um pedido da linha do item não deu: o leitor de tela ouve o mesmo que a linha diz.
+/// A request of the item's row failed: the screen reader hears the same as the row says.
 pub fn failed(s: &State, tx: &mut Tx, seq: Seq, e: &crate::worker::JobError) {
     let Some((_, job)) = s.chat.stream.acting.get(&seq) else {
         return;
@@ -402,7 +406,7 @@ pub fn failed(s: &State, tx: &mut Tx, seq: Seq, e: &crate::worker::JobError) {
     tx.announce(tr.failed_because(what, &why), rune::LiveRegion::Polite);
 }
 
-/// O «Desfazer» de 8 s respondeu (deu ou não): o botão sai; se não deu, a linha diz por quê.
+/// The 8 s «Desfazer» answered (succeeded or not): the button goes; if not, the row says why.
 pub fn undo_answered(s: &mut State, seq: Seq) {
     let Some((_, Job::UndoItem(now))) = s.chat.stream.acting.get(&seq) else {
         return;
@@ -412,8 +416,8 @@ pub fn undo_answered(s: &mut State, seq: Seq) {
     }
 }
 
-/// «Tentar de novo» de um movimento que não deu, para o mesmo destino. Se o projeto de «Criar»
-/// já foi criado (o movimento é que falhou), vai para ele, sem criar de novo.
+/// «Tentar de novo» of a move that failed, to the same destination. If the project of «Criar»
+/// was already created (the move is what failed), it goes to it, without creating again.
 pub fn retry(s: &mut State, message: MessageId, job: &Job) {
     let job =
         match job {
@@ -450,14 +454,14 @@ mod tests {
     use crate::sample::{Notes, item, project_id, reply};
     use crate::state::Chat;
 
-    /// A primeira linha do cartão `id` das notas.
+    /// The first row of card `id` of the notes.
     fn line_of(chat: &Chat, text: &str) -> CardLine {
         chat.stream
             .cards
             .iter()
             .flat_map(|c| &c.lines)
             .find(|l| l.claim.text == text)
-            .unwrap_or_else(|| panic!("sem o item {text}"))
+            .unwrap_or_else(|| panic!("no item {text}"))
             .clone()
     }
 
@@ -545,11 +549,11 @@ mod tests {
                 "site-institucional-da-cooperativa-2027"
             ]
         );
-        assert_eq!(first_open(&all), 1, "a primeira que pode ser escolhida");
+        assert_eq!(first_open(&all), 1, "the first that can be chosen");
         let p = picker(&chat, "Auth por device flow");
         let all = rows(&p, &chat.shell, &tr);
         assert_eq!(names(&all)[2], "api *");
-        assert_eq!(first_open(&all), 0, "Notas sem projeto pode ser escolhida");
+        assert_eq!(first_open(&all), 0, "Notas sem projeto can be chosen");
     }
 
     #[test]
@@ -572,7 +576,7 @@ mod tests {
         assert_eq!(
             names(&rows(&typed(base(), "viva"), &chat.shell, &tr)),
             ["água viva"],
-            "o começo de qualquer palavra"
+            "the start of any word"
         );
         assert_eq!(
             names(&rows(&typed(base(), "sem proj"), &chat.shell, &tr)),
@@ -586,7 +590,7 @@ mod tests {
             names(&rows(&typed(base(), "ite"), &chat.shell, &tr))
                 .iter()
                 .all(|r| r.starts_with('+')),
-            "o meio da palavra não casa"
+            "the middle of a word does not match"
         );
     }
 
@@ -611,9 +615,10 @@ mod tests {
                 "site-antigo-wordpress",
                 "site-institucional-da-cooperativa-2027"
             ],
-            "sem api, de onde sai, e sem Notas sem projeto (board 09); notas já está"
+            "no api (it leaves it) and no Notas sem projeto (board 09); notas is already there"
         );
-        // Finding 4: o nome de um projeto que existe (até o de onde sai) não vira «Criar».
+        // Finding 4: the name of a project that exists (even the one it leaves) does not become
+        // «Criar».
         for q in ["api", "API", "Notas"] {
             assert!(
                 !rows(
@@ -643,7 +648,7 @@ mod tests {
         );
     }
 
-    /// Finding 5: o item num projeto fundido em outro: o que sobrou aparece «está aqui».
+    /// Finding 5: the item in a project merged into another: what is left shows «está aqui».
     #[test]
     fn a_merged_project_marks_its_survivor_as_here() {
         let n = notes();

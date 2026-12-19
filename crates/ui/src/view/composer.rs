@@ -1,5 +1,5 @@
-//! O campo de escrever (boards 01 e 07): o texto com as marcações, a dica de teclas, enviar e a
-//! lista de `#` e `@` acima do cursor.
+//! The compose field (boards 01 and 07): the text with its tags, the key hint, submit and the
+//! `#` and `@` list above the cursor.
 
 use std::ops::Range;
 
@@ -17,8 +17,8 @@ use crate::state::{Chat, PopupState, Screen, SendError, State};
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::worker::{Job, Worker};
 
-/// Muda o chat pelo campo, sem montar o fluxo de novo (ao contrário de `with_chat`), com o
-/// trabalhador para pedir o que grava ou lê.
+/// Changes the chat from the field, without mounting the flow again (unlike `with_chat`), with the
+/// worker to ask for what it stores or reads.
 pub(crate) fn with_field<R>(
     s: &mut State,
     f: impl FnOnce(&mut Chat, Option<&Worker>) -> R,
@@ -26,17 +26,17 @@ pub(crate) fn with_field<R>(
     s.screen.live().then(|| f(&mut s.chat, s.worker.as_ref()))
 }
 
-/// As marcações escolhidas no campo: onde ficam e o nome com o sinal (`#água viva`).
+/// The tags chosen in the field: where they sit and the name with the sign (`#água viva`).
 pub(crate) fn pills(field: &TextEdit) -> Vec<(Range<usize>, String)> {
     field.pills().map(|(r, id)| (r, id.to_owned())).collect()
 }
 
-/// O texto que vai para o `capture`.
+/// The text that goes to `capture`.
 pub(crate) fn note_of(chat: &Chat) -> String {
     note_text(&chat.composer.field.text, &pills(&chat.composer.field))
 }
 
-/// Os projetos que a nota já marca, pelo nome.
+/// The projects the note already tags, by name.
 pub(crate) fn tagged_projects(note: &str) -> Vec<String> {
     tag_spans(note)
         .into_iter()
@@ -45,9 +45,9 @@ pub(crate) fn tagged_projects(note: &str) -> Vec<String> {
         .collect()
 }
 
-/// Abre, muda ou fecha a lista conforme o `#` ou `@` que o cursor está escrevendo. Um `#` novo
-/// pede ao trabalhador o que oferecer, só dos repositórios dos projetos já marcados; até chegar,
-/// a lista oferece o que já tinha.
+/// Opens, changes or closes the list according to the `#` or `@` the cursor is writing. A new `#`
+/// asks the worker what to offer, only from the repositories of the projects already tagged; until
+/// it arrives, the list offers what it already had.
 pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
     let f = &chat.composer.field;
     let ranges: Vec<Range<usize>> = f.pills().map(|(r, _)| r).collect();
@@ -66,7 +66,7 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
     if same.is_none()
         && let Some(w) = worker
     {
-        // Uma leitura por `#` ou `@` escrito, não por tecla.
+        // One read per `#` or `@` written, not per key.
         let _ = w.send(Job::LoadSource(tagged_projects(&note_of(chat))));
     }
     let (selected, closed_at) = match same {
@@ -74,7 +74,7 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
         Some(p) => (0, p.closed_at),
         None => (0, None),
     };
-    // Só nomes que uma marcação lê inteiros; "Criar" nunca para um nome que o core recusa.
+    // Only names that a tag reads whole; "Criar" never for a name the core refuses.
     let mut offers =
         ibid_core::mentions::offers(at.sigil, &at.query, &offerable(&chat.composer.source));
     if let Some(Offer::CreateProject(n) | Offer::CreatePerson(n)) = &offers.create
@@ -90,11 +90,12 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
     });
 }
 
-/// Uma nota que não foi guardada volta ao campo, com as marcações: depois das que já voltaram e
-/// antes do que se escreveu desde então em outra linha, numa linha só dela (começa uma linha e,
-/// se vem texto depois, termina com uma quebra). Nunca no meio de uma linha.
-// shortcut: `restored` é um tamanho em bytes; se a pessoa edita as notas que voltaram antes de a
-// próxima voltar, ela entra no ponto antigo (ajustado ao texto). Marcar o trecho no campo resolveria.
+/// A note that was not saved goes back to the field, with its tags: after the ones that already
+/// came back and before what was written since then on another line, on a line of its own (it
+/// starts a line and, if text follows, ends with a break). Never in the middle of a line.
+// shortcut: `restored` is a size in bytes; if the person edits the notes that came back before the
+// next one comes back, it enters at the old point (adjusted to the text). Marking the span in the
+// field would fix it.
 pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
     let f = &mut c.composer.field;
     let caret = f.focus;
@@ -102,8 +103,9 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
     while !f.text.is_char_boundary(at) {
         at -= 1;
     }
-    // Um ponto no meio de uma linha (a pessoa editou ou escreveu colado) vai para depois dela: a
-    // frase da pessoa não se parte, e a nota continua depois das que voltaram antes.
+    // A point in the middle of a line (the person edited or wrote pasted text) goes to after it:
+    // the person's sentence is not split, and the note continues after the ones that came back
+    // before.
     if at > 0 && !f.text[..at].ends_with('\n') {
         at = f.text[at..].find('\n').map_or(f.text.len(), |n| at + n + 1);
     }
@@ -122,24 +124,24 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
     if after > 0 {
         f.insert("\n");
     }
-    // A próxima que voltar começa aqui: no começo da linha do que se escreveu.
+    // The next one to come back starts here: at the start of the line of what was written.
     c.composer.restored = f.focus;
     let grew = f.text.len() - at - after;
     f.set_caret(if caret >= at { caret + grew } else { caret });
 }
 
-/// Enter ou "Enviar": a nota e as imagens vão para o trabalhador e o campo limpa na hora; se ela
-/// não for guardada, o texto e as imagens voltam ao campo. Campo vazio e sem imagem, ou imagem
-/// ainda sendo lida, não faz nada; sem banco ou sem trabalhador, tudo fica.
+/// Enter or "Enviar": the note and the images go to the worker and the field clears at once; if it
+/// is not saved, the text and the images go back to the field. An empty field with no image, or an
+/// image still being read, does nothing; without a database or without a worker, everything stays.
 pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
-    // Numa página de projeto, a nota vai marcada com ele.
+    // On a project page, the note goes tagged with it.
     let typed = note_of(&s.chat);
     let note = match &s.screen {
         Screen::Project(p) => p.tagged(&typed),
         _ => typed.clone(),
     };
     let sent = with_field(s, |c, w| {
-        // Com uma imagem ainda sendo lida, Enter espera: ela iria faltar na nota.
+        // With an image still being read, Enter waits: it would be missing from the note.
         if c.composer.reading > 0 || (typed.trim().is_empty() && c.composer.attached.is_empty()) {
             return None;
         }
@@ -167,7 +169,7 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
         Some(seq)
     });
     if let Some(seq) = sent.flatten() {
-        // A linha do resultado da nota anterior sai: a desta toma o lugar.
+        // The previous note's result line leaves: this one's takes its place.
         if let Screen::Project(p) = &mut s.screen {
             p.sending = Some(seq);
             p.sent_here = None;
@@ -176,8 +178,8 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// `label`: o nome do campo para o leitor de tela; `placeholder`: o que o campo vazio diz;
-/// `hints`: as teclas de outra coisa que a tela mostra, no lugar das de marcar.
+/// `label`: the field's name for the screen reader; `placeholder`: what the empty field says;
+/// `hints`: the keys of something else the screen shows, in place of the tagging ones.
 pub(crate) fn view(
     chat: &Chat,
     t: &Theme,
@@ -211,7 +213,8 @@ pub(crate) fn view(
         .pt(space::S16)
         .pb(space::S4)
         .min_h(size::INPUT_MIN);
-    // `.composer.is-drop`: no lugar do texto, onde soltar; o texto fica, escondido, para voltar.
+    // `.composer.is-drop`: in place of the text, where to drop; the text stays, hidden, to come
+    // back.
     input = if chat.composer.dropping {
         input
             .child(auto_grow(field, 1, size::FIELD_LINES).opacity(0.0).inert())
@@ -241,7 +244,7 @@ pub(crate) fn view(
         .child(attach::button(t, tr))
         .child(left)
         .child(el().grow(1.0))
-        // O menu de modelo (board 09): logo antes de «Enviar».
+        // The model menu (board 09): right before «Enviar».
         .children(model)
         .child(send(t, tr, ready));
     if chat.composer.dropping {
@@ -271,7 +274,8 @@ pub(crate) fn view(
     if !focused && !chat.composer.dropping {
         composer = composer.hover_border(t.border_hover);
     }
-    // A lista fica no x do cursor, acima da borda de cima do campo: não cobre o que se escreve.
+    // The list sits at the cursor's x, above the field's top edge: it does not cover what is being
+    // written.
     if let (Some(p), Some(caret), Some(edge)) =
         (popup::shown(chat), cx.caret("field"), cx.layout("composer"))
     {
@@ -281,7 +285,7 @@ pub(crate) fn view(
     composer
 }
 
-/// `.hint`: as teclas de marcar e de nova linha. Numa janela estreita é ela que encolhe.
+/// `.hint`: the tagging and new-line keys. In a narrow window it is the one that shrinks.
 fn hint(t: &Theme, tr: &T) -> El {
     key_hints(
         t,
@@ -294,7 +298,7 @@ fn hint(t: &Theme, tr: &T) -> El {
     )
 }
 
-/// A etiqueta e o porquê de `e`: os da janela e os que o leitor de tela ouve.
+/// The label and the why of `e`: the window's and the ones the screen reader hears.
 pub(crate) fn error_parts<'a>(tr: &'a T, e: &SendError) -> (&'a str, &'a str) {
     let why = |n: &NameError, taken| match n {
         NameError::Empty => tr.name_empty(),
@@ -313,7 +317,7 @@ pub(crate) fn error_parts<'a>(tr: &'a T, e: &SendError) -> (&'a str, &'a str) {
     }
 }
 
-/// No lugar da dica, o que não foi gravado e por quê (como "Não anexado" do board 07).
+/// In place of the hint, what was not stored and why (like "Não anexado" of board 07).
 fn error(t: &Theme, tr: &T, e: &SendError) -> El {
     let (what, why) = error_parts(tr, e);
     error_row(
@@ -333,7 +337,7 @@ fn error(t: &Theme, tr: &T, e: &SendError) -> El {
     .clip_x()
 }
 
-/// `.btn.primary` com o ↵: o único botão principal da tela; desabilitado com o campo vazio.
+/// `.btn.primary` with the ↵: the screen's only primary button; disabled with the field empty.
 fn send(t: &Theme, tr: &T, ready: bool) -> El {
     Button::new("send", tr.send())
         .kind(Kind::Primary)
@@ -354,18 +358,21 @@ mod tests {
     use crate::state::{Chat, SendError, State};
     use crate::testing::{Db, chat_of, chat_rt, db, el, on, settle, text_of};
 
-    /// O chat com o campo em foco: o clique foca, como a pessoa faz.
+    /// The chat with the field in focus: the click focuses, as the person does.
     fn focused(chat: Chat) -> Runtime<State> {
         let mut rt = chat_rt(chat);
         let (x, y) = rt.find("field").unwrap();
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.016);
-        assert!(chat_of(&rt).composer.field.focused, "o clique foca o campo");
+        assert!(
+            chat_of(&rt).composer.field.focused,
+            "the click focuses the field"
+        );
         rt
     }
 
-    /// Sem banco, com a lista de exemplo.
+    /// Without a database, with the sample list.
     fn offline() -> Runtime<State> {
         focused(Chat {
             composer: crate::state::Composer {
@@ -376,14 +383,14 @@ mod tests {
         })
     }
 
-    /// Com um banco numa pasta temporária e o trabalhador.
+    /// With a database in a temporary folder and the worker.
     fn with_db() -> (Db, Runtime<State>) {
         let db = db();
         let rt = on(&db);
         (db, rt)
     }
 
-    /// Espera as notas guardadas aparecerem no fluxo.
+    /// Waits for the saved notes to appear in the flow.
     fn stored_soon(rt: &mut Runtime<State>, n: usize) -> Vec<String> {
         settle(rt, "a nota guardada no fluxo", |rt| {
             chat_of(rt).stream.cards.len() >= n
@@ -438,7 +445,7 @@ mod tests {
     fn the_field_is_focused_when_the_chat_opens() {
         let mut rt = chat_rt(Chat::default());
         typ(&mut rt, "água");
-        assert_eq!(text(&rt), "água", "escreve sem clicar antes");
+        assert_eq!(text(&rt), "água", "writes without clicking first");
         let focus = crate::theme::theme(false).focus.hex();
         assert_eq!(el(&rt, "composer").border_color.unwrap().hex(), focus);
     }
@@ -462,27 +469,27 @@ mod tests {
         assert_eq!(
             text(&rt),
             "migração do banco\n",
-            "Shift+Enter só quebra a linha"
+            "Shift+Enter only breaks the line"
         );
         assert!(stored(&rt).is_empty());
         typ(&mut rt, "não é só trocar");
         hit(&mut rt, Key::Enter);
-        assert_eq!(text(&rt), "", "o campo limpa na hora");
+        assert_eq!(text(&rt), "", "the field clears at once");
         assert_eq!(
             stored_soon(&mut rt, 1),
             ["migração do banco\nnão é só trocar"]
         );
-        assert!(chat_of(&rt).composer.field.focused, "e fica em foco");
+        assert!(chat_of(&rt).composer.field.focused, "and stays focused");
         assert!(el(&rt, "send").disabled);
     }
 
     #[test]
     fn enter_on_an_empty_or_blank_field_does_nothing() {
         let (_dir, mut rt) = with_db();
-        assert!(el(&rt, "send").disabled, "vazio: Enviar desabilitado");
+        assert!(el(&rt, "send").disabled, "empty: Enviar disabled");
         hit(&mut rt, Key::Enter);
         typ(&mut rt, "   ");
-        assert!(el(&rt, "send").disabled, "só espaços: desabilitado");
+        assert!(el(&rt, "send").disabled, "only spaces: disabled");
         hit(&mut rt, Key::Enter);
         assert!(stored(&rt).is_empty());
         assert!(chat_of(&rt).composer.send_error.is_none());
@@ -504,7 +511,7 @@ mod tests {
             .into_iter()
             .filter(|e| e.fill.hex() == primary)
             .count();
-        assert_eq!(primaries, 1, "um só botão principal");
+        assert_eq!(primaries, 1, "a single primary button");
         rt.click("send");
         rt.frame(0.016);
         assert_eq!(text(&rt), "");
@@ -516,7 +523,7 @@ mod tests {
         let mut rt = offline();
         typ(&mut rt, "ação importante");
         hit(&mut rt, Key::Enter);
-        assert_eq!(text(&rt), "ação importante", "o texto não se perde");
+        assert_eq!(text(&rt), "ação importante", "the text is not lost");
         assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Note));
         assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
         assert_eq!(
@@ -525,12 +532,12 @@ mod tests {
         );
         assert!(
             rt.find("composer-hint").is_none(),
-            "o erro fica no lugar da dica"
+            "the error stays in place of the hint"
         );
         typ(&mut rt, "!");
         assert!(
             chat_of(&rt).composer.send_error.is_none(),
-            "escrever tira o aviso"
+            "writing removes the notice"
         );
     }
 
@@ -545,11 +552,11 @@ mod tests {
         assert_eq!(
             text_of(&rt, "popup-issues-place"),
             "notas",
-            "o projeto do repositório, como no board"
+            "the repository's project, as on the board"
         );
         assert_eq!(text_of(&rt, "popup-pulls"), "PRs em");
         assert_eq!(text_of(&rt, "popup-pulls-place"), "notas");
-        // Um repositório de dois projetos: o nome dele, como está gravado.
+        // A repository of two projects: its name, as it is stored.
         let mut two = mentions();
         two.linked
             .push(("acme/site".parse().unwrap(), "site da cooperativa".into()));
@@ -566,16 +573,16 @@ mod tests {
         let caret = rt.presented("field").unwrap().0;
         assert!(
             popup[1] + popup[3] <= caret[1],
-            "acima do campo: {popup:?} {caret:?}"
+            "above the field: {popup:?} {caret:?}"
         );
         assert!(
             popup[0] > caret[0] + 40.0,
-            "junto do cursor, não da borda: {popup:?}"
+            "next to the cursor, not the edge: {popup:?}"
         );
         assert_eq!(popup[2], 320.0);
         assert!(
             rt.presented("popup-list").unwrap().0[3] <= 272.0 + 0.5,
-            "a lista longa rola"
+            "the long list scrolls"
         );
     }
 
@@ -590,17 +597,17 @@ mod tests {
         hit(&mut rt, Key::Enter);
         assert_eq!(text(&rt), "ver #notas-fiscais-importador-legado ");
         assert_eq!(pills(&rt), ["#notas-fiscais-importador-legado"]);
-        assert!(rt.find("popup").is_none(), "a lista fecha");
-        assert!(stored(&rt).is_empty(), "Enter marcou, não enviou");
+        assert!(rt.find("popup").is_none(), "the list closes");
+        assert!(stored(&rt).is_empty(), "Enter tagged, did not submit");
         hit(&mut rt, Key::Backspace);
         hit(&mut rt, Key::Backspace);
-        assert_eq!(text(&rt), "ver ", "a marcação sai inteira");
+        assert_eq!(text(&rt), "ver ", "the tag comes out whole");
     }
 
     #[test]
     fn tab_picks_too_and_a_long_name_goes_quoted_to_the_note() {
         let db = db();
-        // Com banco, a lista vem do banco: a pessoa precisa existir.
+        // With a database, the list comes from the database: the person has to exist.
         block_on(ibid_core::usecases::create_person(
             &*db.store, &db.clock, MARIA,
         ))
@@ -621,7 +628,7 @@ mod tests {
         );
     }
 
-    /// Aperta e solta com o mouse onde `key` está desenhada, um quadro entre os dois.
+    /// Presses and releases with the mouse where `key` is drawn, one frame between the two.
     fn mouse(rt: &mut Runtime<State>, key: &str) {
         let [x, y, w, h] = rt.presented(key).unwrap().0;
         let (x, y) = (x + w / 2.0, y + h / 2.0);
@@ -640,7 +647,7 @@ mod tests {
         assert_eq!(pills(&rt), ["#notas-fiscais-importador-legado"]);
         assert!(
             chat_of(&rt).composer.field.focused,
-            "o campo continua em foco"
+            "the field stays focused"
         );
         assert!(rt.find("popup").is_none());
         typ(&mut rt, "ação");
@@ -654,9 +661,9 @@ mod tests {
         mouse(&mut rt, "popup-projects");
         assert!(
             chat_of(&rt).composer.field.focused,
-            "o título não tira o foco do campo"
+            "the title does not take focus from the field"
         );
-        assert!(rt.find("popup").is_some(), "nem fecha a lista");
+        assert!(rt.find("popup").is_some(), "nor close the list");
         let [x, y, ..] = rt.presented("popup").unwrap().0;
         rt.pointer_down(x + 2.0, y + 2.0);
         rt.frame(0.016);
@@ -665,11 +672,11 @@ mod tests {
         rt.frame(0.016);
         assert!(
             chat_of(&rt).composer.field.focused,
-            "a borda da lista não tira o foco"
+            "the list's edge does not take focus away"
         );
-        assert!(rt.find("popup").is_some(), "nem fecha a lista");
+        assert!(rt.find("popup").is_some(), "nor close the list");
         typ(&mut rt, "no");
-        assert_eq!(text(&rt), "ver #no", "a escrita continua");
+        assert_eq!(text(&rt), "ver #no", "the writing continues");
     }
 
     #[test]
@@ -699,8 +706,8 @@ mod tests {
         settle(&mut rt, "o aviso de não guardada", |rt| {
             chat_of(rt).composer.send_error.is_some()
         });
-        assert_eq!(text(&rt), before, "o texto volta ao campo");
-        assert_eq!(pills(&rt), ["#notas"], "as marcações ficam");
+        assert_eq!(text(&rt), before, "the text goes back to the field");
+        assert_eq!(pills(&rt), ["#notas"], "the tags stay");
         assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Note));
         assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
         assert!(stored(&rt).is_empty());
@@ -711,7 +718,7 @@ mod tests {
         assert_eq!(stored_soon(&mut rt, 1), ["migração #notas não é só trocar"]);
     }
 
-    /// Fechar com uma nota sendo guardada: a janela espera, diz por quê e fecha depois.
+    /// Closing with a note being saved: the window waits, says why and closes afterward.
     #[test]
     fn quitting_while_a_note_is_being_stored_waits_for_it_then_quits() {
         let db = db();
@@ -727,7 +734,7 @@ mod tests {
         assert_eq!(
             rt.request_quit(rune::QuitReason::User),
             rune::QuitResponse::Defer,
-            "a nota ainda não foi guardada"
+            "the note has not been saved yet"
         );
         rt.frame(0.016);
         assert!(!rt.quitted());
@@ -736,12 +743,12 @@ mod tests {
             "Guardando a nota; a janela fecha em seguida."
         );
         lock.execute_batch("ROLLBACK").unwrap();
-        // Guardada, a janela fecha. (O runtime sem janela guarda o pedido feito de dentro de um
-        // evento sem atendê-lo: o teste o lê.)
+        // Saved, the window closes. (The windowless runtime stores the request made from inside an
+        // event without serving it: the test reads it.)
         let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut asked = None;
         while asked.is_none() {
-            assert!(std::time::Instant::now() < limit, "não pediu para fechar");
+            assert!(std::time::Instant::now() < limit, "did not ask to close");
             rt.frame(0.016);
             asked = rt.take_shell_request();
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -757,7 +764,7 @@ mod tests {
         assert_eq!(saved, ["enviada ao fechar: migração"]);
     }
 
-    /// A nota não foi guardada: a janela fica aberta, com o texto de volta e «Não guardada».
+    /// The note was not saved: the window stays open, with the text back and «Não guardada».
     #[test]
     fn quitting_while_a_note_fails_to_be_stored_keeps_the_window_open_with_the_text() {
         let db = db();
@@ -780,7 +787,7 @@ mod tests {
         for _ in 0..5 {
             rt.frame(0.016);
         }
-        assert_eq!(rt.take_shell_request(), None, "a janela fica");
+        assert_eq!(rt.take_shell_request(), None, "the window stays");
         assert!(!rt.quitted());
         assert_eq!(text(&rt), "não é só trocar o banco");
         assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
@@ -829,17 +836,14 @@ mod tests {
             .iter()
             .map(|a| a.image.bytes.to_vec())
             .collect();
-        assert_eq!(
-            back, bytes,
-            "as duas de volta, com os mesmos bytes, na ordem"
-        );
+        assert_eq!(back, bytes, "both back, with the same bytes, in order");
         assert!(stored(&rt).is_empty());
 
         lock.execute_batch("ROLLBACK").unwrap();
         hit(&mut rt, Key::Enter);
         stored_soon(&mut rt, 1);
         let cards = &chat_of(&rt).stream.cards;
-        assert_eq!(cards.len(), 1, "uma mensagem só");
+        assert_eq!(cards.len(), 1, "a single message");
         assert_eq!(cards[0].message.attachments.len(), 2);
         assert!(chat_of(&rt).composer.attached.is_empty());
     }
@@ -848,7 +852,7 @@ mod tests {
     fn a_quoted_query_finds_a_name_with_spaces_and_the_pick_replaces_the_quote() {
         let mut rt = offline();
         typ(&mut rt, "no #\"água vi");
-        assert!(rt.find("popup").is_some(), "a lista abre com aspas");
+        assert!(rt.find("popup").is_some(), "the list opens with quotes");
         assert_eq!(text_of(&rt, "opt-0"), "água viva");
         hit(&mut rt, Key::Enter);
         assert_eq!(text(&rt), "no #água viva ");
@@ -877,23 +881,23 @@ mod tests {
         let mut rt = offline();
         typ(&mut rt, "#ab\"c");
         let p = chat_of(&rt).composer.popup.as_ref().unwrap();
-        assert_eq!(p.offers.create, None, "aspas no nome: sem Criar");
+        assert_eq!(p.offers.create, None, "quotes in the name: no Criar");
     }
 
-    /// A lista inteira dentro da janela e acima da borda de cima do campo.
+    /// The whole list inside the window and above the field's top edge.
     fn above_the_field(rt: &Runtime<State>, size: (f32, f32)) {
-        let popup = rt.presented("popup").expect("a lista abre").0;
+        let popup = rt.presented("popup").expect("the list opens").0;
         let composer = rt.presented("composer").unwrap().0;
-        assert!(popup[1] >= -0.5, "dentro da janela: {popup:?}");
+        assert!(popup[1] >= -0.5, "inside the window: {popup:?}");
         assert!(
             popup[0] + popup[2] <= size.0 + 0.5,
-            "dentro da janela: {popup:?}"
+            "inside the window: {popup:?}"
         );
         assert!(
             popup[1] + popup[3] <= composer[1] + 0.5,
-            "não cobre o campo: {popup:?} {composer:?}"
+            "does not cover the field: {popup:?} {composer:?}"
         );
-        assert!(popup[3] >= 40.0, "alguma opção à mostra: {popup:?}");
+        assert!(popup[3] >= 40.0, "some option in view: {popup:?}");
     }
 
     #[test]
@@ -910,7 +914,7 @@ mod tests {
         let caret = rt.presented("popup").unwrap().0;
         assert!(
             caret[0] > rt.presented("composer").unwrap().0[0] + 20.0,
-            "no x do cursor"
+            "at the cursor's x"
         );
 
         let size = (720.0, 480.0);
@@ -975,7 +979,7 @@ mod tests {
                 }
             })
             .map(|i| i.rect)
-            .expect("o fundo da marcação");
+            .expect("the tag's background");
         let end = pill[0] + pill[2];
         let next = rt
             .instances()
@@ -987,7 +991,7 @@ mod tests {
             .fold(f32::MAX, f32::min);
         assert!(
             next - end <= 1.5,
-            "a letra depois da marcação: {next} vs {end}"
+            "the letter after the tag: {next} vs {end}"
         );
     }
 
@@ -997,18 +1001,15 @@ mod tests {
         typ(&mut rt, "#no");
         assert!(rt.find("popup").is_some());
         hit(&mut rt, Key::Escape);
-        assert!(rt.find("popup").is_none(), "Escape fecha");
-        assert_eq!(text(&rt), "#no", "e não mexe no texto");
+        assert!(rt.find("popup").is_none(), "Escape closes");
+        assert_eq!(text(&rt), "#no", "and does not touch the text");
         rt.frame(0.016);
-        assert!(rt.find("popup").is_none(), "fica fechada");
+        assert!(rt.find("popup").is_none(), "stays closed");
         typ(&mut rt, "t");
-        assert!(rt.find("popup").is_some(), "outra consulta abre de novo");
+        assert!(rt.find("popup").is_some(), "another query opens again");
         hit(&mut rt, Key::Backspace);
         assert_eq!(text(&rt), "#no");
-        assert!(
-            rt.find("popup").is_none(),
-            "a consulta fechada continua fechada"
-        );
+        assert!(rt.find("popup").is_none(), "the closed query stays closed");
     }
 
     #[test]
@@ -1029,9 +1030,9 @@ mod tests {
         assert!(n >= 2);
         let sel = |rt: &Runtime<State>| chat_of(rt).composer.popup.as_ref().unwrap().selected;
         hit(&mut rt, Key::Up);
-        assert_eq!(sel(&rt), n - 1, "de cima para a última");
+        assert_eq!(sel(&rt), n - 1, "from the top to the last");
         hit(&mut rt, Key::Down);
-        assert_eq!(sel(&rt), 0, "da última para a primeira");
+        assert_eq!(sel(&rt), 0, "from the last to the first");
     }
 
     #[test]
@@ -1039,7 +1040,8 @@ mod tests {
         let mut rt = offline();
         typ(&mut rt, "ver #no");
         assert!(rt.find("popup").is_some());
-        // Seleção que termina no cursor: a consulta é a mesma, só a seleção fecha a lista.
+        // A selection that ends at the cursor: the query is the same, only the selection closes the
+        // list.
         rt.update(|s, _| {
             if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
                 c.composer.field.anchor = 0;
@@ -1047,18 +1049,21 @@ mod tests {
         });
         rt.frame(0.016);
         let f = &chat_of(&rt).composer.field;
-        assert_ne!(f.anchor, f.focus, "seleção");
-        assert!(rt.find("popup").is_none(), "com seleção, fechada");
+        assert_ne!(f.anchor, f.focus, "selection");
+        assert!(rt.find("popup").is_none(), "with a selection, closed");
         hit(&mut rt, Key::End);
-        assert!(rt.find("popup").is_some(), "sem seleção, abre de novo");
-        // Apertar fora do campo tira o foco dele.
+        assert!(
+            rt.find("popup").is_some(),
+            "without a selection, opens again"
+        );
+        // Pressing outside the field takes focus from it.
         let [x, y, ..] = rt.presented("stream").unwrap().0;
         rt.pointer_down(x + 10.0, y + 10.0);
         rt.pointer_up(x + 10.0, y + 10.0);
         rt.frame(0.016);
         rt.frame(0.016);
-        assert!(!chat_of(&rt).composer.field.focused, "sem foco");
-        assert!(rt.find("popup").is_none(), "sem foco, fechada");
+        assert!(!chat_of(&rt).composer.field.focused, "no focus");
+        assert!(rt.find("popup").is_none(), "no focus, closed");
     }
 
     #[test]
@@ -1089,11 +1094,11 @@ mod tests {
         let stream = rt.presented("stream").unwrap().0;
         let msg = rt
             .presented(&crate::testing::key("msg", last))
-            .expect("a nova desenhada")
+            .expect("the new one drawn")
             .0;
         assert!(
             msg[1] + msg[3] <= stream[1] + stream[3] + 1.0 && msg[1] >= stream[1] - 1.0,
-            "a nova à vista: {msg:?} {stream:?}"
+            "the new one in view: {msg:?} {stream:?}"
         );
     }
 
@@ -1118,14 +1123,14 @@ mod tests {
             .iter()
             .map(|p| p.name.clone())
             .collect();
-        assert_eq!(names, ["relat"], "o projeto existe");
-        assert!(stored(&rt).is_empty(), "criar não envia a nota");
+        assert_eq!(names, ["relat"], "the project exists");
+        assert!(stored(&rt).is_empty(), "creating does not submit the note");
     }
 
     #[test]
     fn a_stored_note_whose_re_read_fails_leaves_the_field_and_says_so() {
         let (files, mut rt) = with_db();
-        // Outro programa estragou uma tabela que só a leitura do chat usa.
+        // Another program broke a table that only the chat read uses.
         let db = rusqlite::Connection::open(files.dir.path().join("ibid de teste.db")).unwrap();
         db.execute_batch("DROP TABLE question_followups").unwrap();
         typ(&mut rt, "migração não é só trocar");
@@ -1136,8 +1141,8 @@ mod tests {
         let n: i64 = db
             .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 1, "guardada");
-        assert_eq!(text(&rt), "", "guardada: o campo limpa");
+        assert_eq!(n, 1, "saved");
+        assert_eq!(text(&rt), "", "saved: the field clears");
         assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::NotShown));
         assert_eq!(text_of(&rt, "send-error-tag"), "Guardada, não mostrada");
     }
@@ -1151,12 +1156,13 @@ mod tests {
         .unwrap();
         let mut rt = on(&db);
         typ(&mut rt, "#relat");
-        // A lista lida do banco (com "notas") já chegou: a criação abaixo vem depois dela.
+        // The list read from the database (with "notas") already arrived: the creation below comes
+        // after it.
         settle(&mut rt, "a lista lida do banco", |rt| {
             !chat_of(rt).composer.source.projects.is_empty()
         });
         assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto \"relat\"");
-        // Outra janela criou o mesmo nome enquanto a lista estava aberta.
+        // Another window created the same name while the list was open.
         block_on(ibid_core::usecases::create_project(
             &*db.store, &db.clock, "relat",
         ))
@@ -1165,7 +1171,7 @@ mod tests {
         settle(&mut rt, "o aviso", |rt| {
             chat_of(rt).composer.send_error.is_some()
         });
-        assert!(pills(&rt).is_empty(), "nada marcado");
+        assert!(pills(&rt).is_empty(), "nothing tagged");
         assert_eq!(text(&rt), "#relat");
         assert_eq!(
             chat_of(&rt).composer.send_error,
@@ -1190,7 +1196,7 @@ mod tests {
         };
         press(&mut rt, Key::Command('v'), ctrl);
         assert_eq!(text(&rt), "reunião #notas com @João");
-        assert!(pills(&rt).is_empty(), "colar não vira marcação");
+        assert!(pills(&rt).is_empty(), "pasting does not become a tag");
     }
 
     #[test]
@@ -1215,11 +1221,11 @@ mod tests {
         let field = rt.presented("field-box").unwrap().0;
         assert!(
             field[3] <= 8.0 * 24.0 + 20.0 + 0.5,
-            "8 linhas e o espaço do campo: {field:?}"
+            "8 lines and the field's space: {field:?}"
         );
         assert!(
             rt.presented("composer").unwrap().0[1] > 400.0,
-            "o campo não cobre o fluxo"
+            "the field does not cover the flow"
         );
     }
 
@@ -1259,7 +1265,7 @@ mod tests {
         assert_eq!(text_of(&rt, "popup-issues-place"), "notas");
         assert!(
             rt.find("popup-pulls").is_none(),
-            "o PR é de outro repositório"
+            "the PR belongs to another repository"
         );
         let issues: Vec<String> = chat_of(&rt)
             .composer

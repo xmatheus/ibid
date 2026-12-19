@@ -1,5 +1,5 @@
-//! Notas de exemplo, gravadas pelos casos de uso do core sobre o `MemStore` com um modelo de
-//! mentira: as cenas de `--snap` e os testes de tela leem os mesmos dados. Nada aqui toca disco.
+//! Sample notes, written by the core use cases over the `MemStore` with a fake model: the `--snap`
+//! scenes and the screen tests read the same data. Nothing here touches disk.
 
 use chrono::{DateTime, FixedOffset};
 use ibid_core::ids::{DeviceId, MessageId};
@@ -11,25 +11,25 @@ use pollster::block_on;
 use crate::load::{PAGE, load_chat};
 use crate::state::Chat;
 
-/// O fuso das notas de exemplo: Brasília, 3 h a oeste.
+/// The time zone of the sample notes: Brasília, 3 h west.
 const TZ_SECS: i32 = -3 * 3600;
 
-/// Um banco em memória com um relógio que só anda para a frente.
+/// An in-memory database with a clock that only moves forward.
 pub struct Notes {
     store: std::sync::Arc<MemStore>,
     clock: FixedClock,
 }
 
-/// Um item da resposta do modelo de mentira.
+/// An item of the fake model's answer.
 pub struct Item<'a> {
     pub kind: &'a str,
     pub text: &'a str,
     pub projects: &'a [&'a str],
     pub people: &'a [&'a str],
     pub due: Option<&'a str>,
-    /// Espera a resposta da pergunta.
+    /// Waits for the answer to the question.
     pub pending: bool,
-    /// As issues e os PRs que o item cita (`dono/repo#12`, `pr:dono/repo#3` para um PR).
+    /// The issues and PRs the item cites (`dono/repo#12`, `pr:dono/repo#3` for a PR).
     pub cites: &'a [&'a str],
 }
 
@@ -49,7 +49,7 @@ fn quoted(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// A resposta do modelo em JSON: itens, relações (`(tipo, índice do item, "k1")`) e pergunta.
+/// The model's answer as JSON: items, relations (`(kind, item index, "k1")`) and question.
 pub fn reply(
     items: &[Item],
     relations: &[(&str, usize, &str)],
@@ -105,7 +105,7 @@ pub fn reply(
     )
 }
 
-/// O modelo de mentira com o nome de um de verdade, para o rodapé do cartão ler como no board.
+/// The fake model with the name of a real one, so the card footer reads as on the board.
 struct AsClaude(FakeStructurer);
 
 impl Structurer for AsClaude {
@@ -121,7 +121,7 @@ impl Structurer for AsClaude {
 }
 
 impl Notes {
-    /// Um banco vazio em 20/11/2026.
+    /// An empty database on 20/11/2026.
     pub fn new() -> Self {
         let clock = FixedClock::at("2026-11-20T12:00:00Z").with_offset(TZ_SECS);
         Self {
@@ -138,31 +138,32 @@ impl Notes {
         &self.clock
     }
 
-    /// O mesmo banco, para um trabalhador de teste.
+    /// The same database, for a test worker.
     pub fn shared(&self) -> std::sync::Arc<MemStore> {
         self.store.clone()
     }
 
     pub fn project(&self, name: &str) {
-        block_on(create_project(&*self.store, &self.clock, name)).expect("projeto de exemplo");
+        block_on(create_project(&*self.store, &self.clock, name)).expect("sample project");
     }
 
-    /// Anda o relógio até `rfc3339` (nunca para trás).
+    /// Moves the clock to `rfc3339` (never backwards).
     pub fn at(&self, rfc3339: &str) {
         let to = DateTime::parse_from_rfc3339(rfc3339)
-            .expect("data de exemplo")
+            .expect("sample date")
             .to_utc();
         let secs = (to - self.clock.now()).num_seconds();
-        assert!(secs >= 0, "o relógio das notas só anda para a frente");
+        assert!(secs >= 0, "the notes clock only moves forward");
         self.clock.advance(secs);
     }
 
-    /// Grava a nota um segundo depois da anterior e, com `reply`, organiza com essa resposta.
+    /// Saves the note one second after the previous one and, with `reply`, organizes it with that
+    /// answer.
     pub fn note(&self, text: &str, reply: Option<Result<String, StructurerError>>) -> MessageId {
         self.note_with(text, vec![], reply)
     }
 
-    /// `note` com imagens, pares (mime, bytes).
+    /// `note` with images, pairs of (mime, bytes).
     pub fn note_with(
         &self,
         text: &str,
@@ -170,26 +171,25 @@ impl Notes {
         reply: Option<Result<String, StructurerError>>,
     ) -> MessageId {
         self.clock.advance(1);
-        let id =
-            block_on(capture(&*self.store, &self.clock, text, images)).expect("nota de exemplo");
+        let id = block_on(capture(&*self.store, &self.clock, text, images)).expect("sample note");
         if let Some(r) = reply {
             let model = AsClaude(FakeStructurer::replying(vec![
                 r.as_deref().map_err(Clone::clone),
             ]));
-            block_on(structure_next(&*self.store, &model, &self.clock)).expect("organizar exemplo");
+            block_on(structure_next(&*self.store, &model, &self.clock)).expect("organize sample");
         }
         id
     }
 
     pub fn undo(&self, id: MessageId) {
         self.clock.advance(1);
-        block_on(undo_message(&*self.store, &self.clock, id)).expect("desfazer exemplo");
+        block_on(undo_message(&*self.store, &self.clock, id)).expect("undo sample");
     }
 
-    /// O chat como a janela o carrega, com o relógio e o fuso das notas.
+    /// The chat as the window loads it, with the clock and the time zone of the notes.
     pub fn chat(&self) -> Chat {
-        let mut chat = load_chat(&*self.store, &self.clock, PAGE).expect("carregar exemplo");
-        chat.shell.tz = FixedOffset::east_opt(TZ_SECS).expect("fuso");
+        let mut chat = load_chat(&*self.store, &self.clock, PAGE).expect("load sample");
+        chat.shell.tz = FixedOffset::east_opt(TZ_SECS).expect("time zone");
         chat.shell.provider = Some("claude".into());
         chat
     }
@@ -201,8 +201,8 @@ impl Default for Notes {
     }
 }
 
-/// Um print de erro de `w`×`h` em PNG: a barra de cima escura, linhas de texto cinza e uma
-/// vermelha, como o "print do erro do deploy" do board 05.
+/// An error screenshot of `w`×`h` as PNG: the top bar dark, lines of gray text and a red one, like
+/// the "print do erro do deploy" of board 05.
 pub fn print_png(w: u32, h: u32) -> Vec<u8> {
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
@@ -220,15 +220,15 @@ pub fn print_png(w: u32, h: u32) -> Vec<u8> {
             rgba.extend_from_slice(&px);
         }
     }
-    rune::image::encode_png_rgba8(w, h, &rgba).expect("png de exemplo")
+    rune::image::encode_png_rgba8(w, h, &rgba).expect("sample png")
 }
 
 pub const SITE: &str = "site-institucional-da-cooperativa-2027";
-/// O repositório do site, ligado ao projeto `SITE` nas cenas do GitHub.
+/// The site's repository, linked to project `SITE` in the GitHub scenes.
 pub const REPO: &str = "cooperativa-sul/site-institucional-da-cooperativa-2027";
 pub const MARIA: &str = "Maria Fernanda de Albuquerque Santos";
 
-/// A ata com 12 itens, de 02/12.
+/// The minutes with 12 items, from 02/12.
 pub fn meeting(n: &Notes) -> MessageId {
     let maria = &[MARIA][..];
     let joao = &[MARIA, "João"][..];
@@ -290,7 +290,7 @@ pub fn meeting(n: &Notes) -> MessageId {
     )
 }
 
-/// As 412 linhas de um log colado.
+/// The 412 lines of a pasted log.
 pub fn long_log() -> String {
     let mut text = String::from("log do deploy que falhou #infra");
     for i in 1..412 {
@@ -301,9 +301,9 @@ pub fn long_log() -> String {
     text
 }
 
-/// O board 01: mensagens antigas, uma falha, uma pergunta, a mais nova organizada com o cartão
-/// aberto e uma esperando. Mais o que o board não mostra: uma decisão substituída, uma tarefa
-/// concluída, uma ideia desfeita, uma nota sem projeto, a ata de 12 itens e um log de 412 linhas.
+/// Board 01: old messages, a failure, a question, the newest one organized with the card open and
+/// one waiting. Plus what the board does not show: a replaced decision, a concluded task, an undone
+/// idea, a note with no project, the 12-item minutes and a 412-line log.
 pub fn board_01() -> Notes {
     let n = Notes::new();
     for p in ["notas", "api", SITE, "infra"] {
@@ -420,8 +420,8 @@ pub fn board_01() -> Notes {
     n
 }
 
-/// O board 09: a lista de projetos sobre um resultado. A nota mais nova virou duas tarefas em
-/// "Notas sem projeto"; antes, uma decisão em api e outra em notas e api.
+/// Board 09: the project list over a result. The newest note became two tasks in "Notas sem
+/// projeto"; before it, a decision in api and another in notas and api.
 pub fn board_09() -> Notes {
     let n = Notes::new();
     for p in [
@@ -471,8 +471,8 @@ pub fn board_09() -> Notes {
     n
 }
 
-/// Parte da folha de estados (board 07): um log de 412 linhas cortado, a ata de 12 itens e, no
-/// fim, uma decisão substituída pela mais nova.
+/// Part of the states sheet (board 07): a cut-off 412-line log, the 12-item minutes and, at the
+/// end, a decision replaced by the newest one.
 pub fn sheet_07() -> Notes {
     let n = Notes::new();
     for p in ["notas", "infra", SITE] {
@@ -493,7 +493,7 @@ pub fn sheet_07() -> Notes {
     );
     n.at("2026-12-18T13:40:00Z");
     meeting(&n);
-    // A substituída e a nova no fim, à vista na cena `estados`.
+    // The replaced one and the new one at the end, visible in the `estados` scene.
     n.at("2026-12-18T14:20:00Z");
     n.note(
         "banco vai ser postgres #notas",
@@ -515,27 +515,27 @@ pub fn sheet_07() -> Notes {
     n
 }
 
-/// Um item aberto do cache do GitHub.
+/// An open item of the GitHub cache.
 pub fn host_item(
     at: &str,
     kind: ibid_core::host::HostItemKind,
     title: &str,
 ) -> ibid_core::host::HostItem {
     ibid_core::host::HostItem {
-        at: at.parse().expect("item de exemplo"),
+        at: at.parse().expect("sample item"),
         kind,
         title: title.into(),
         state: ibid_core::host::HostState::Open,
         url: String::new(),
         updated_at: DateTime::parse_from_rfc3339("2026-12-18T13:00:00Z")
-            .expect("data de exemplo")
+            .expect("sample date")
             .to_utc(),
         closed_at: None,
     }
 }
 
-/// O que a lista de `#` e `@` oferece nas cenas e nos testes sem banco: 40 projetos (a lista
-/// rola), issues e PRs de `acme/site` e pessoas com nomes longos.
+/// What the `#` and `@` list offers in the scenes and in the tests without a database: 40 projects
+/// (the list scrolls), issues and PRs of `acme/site` and people with long names.
 pub fn mentions() -> ibid_core::mentions::MentionSource {
     use ibid_core::host::HostItemKind::{Issue, PullRequest};
     let mut projects = vec![
@@ -558,12 +558,12 @@ pub fn mentions() -> ibid_core::mentions::MentionSource {
             host_item("acme/site#19", PullRequest, "Troca auth para device flow"),
         ],
         people: vec!["João".into(), "João Pedro".into(), MARIA.into()],
-        linked: vec![("acme/site".parse().expect("repositório"), "notas".into())],
+        linked: vec![("acme/site".parse().expect("repository"), "notas".into())],
     }
 }
 
-/// Board 01: a autenticação via gh CLI em `notas` e `api`, e a nota da troca no `api` com a
-/// pergunta aberta. Devolve as notas e a mensagem da pergunta.
+/// Board 01: authentication via gh CLI in `notas` and `api`, and the note about the switch in `api`
+/// with the open question. Returns the notes and the question's message.
 pub fn asking() -> (Notes, MessageId) {
     let n = Notes::new();
     for p in ["notas", "api"] {
@@ -601,9 +601,9 @@ pub fn asking() -> (Notes, MessageId) {
     (n, id)
 }
 
-/// Board 07, "Você desfez": "Banco: Postgres" de 02/12 e, em 18/12, a nota que o troca por
-/// SQLite e pede ao João a migração (com o print anexado, se `image`). Devolve as notas, a
-/// mensagem antiga e a nova.
+/// Board 07, "Você desfez": "Banco: Postgres" from 02/12 and, on 18/12, the note that replaces it
+/// with SQLite and asks João for the migration (with the screenshot attached, if `image`). Returns
+/// the notes, the old message and the new one.
 pub fn replaced(image: bool) -> (Notes, MessageId, MessageId) {
     let n = Notes::new();
     n.project("notas");
@@ -646,8 +646,8 @@ pub fn replaced(image: bool) -> (Notes, MessageId, MessageId) {
     (n, old, new)
 }
 
-/// Board 07, "Você tentou desfazer e não deu": a tarefa do João e, depois, a nota que a
-/// conclui. Devolve as notas, a mensagem da tarefa e a que a concluiu.
+/// Board 07, "Você tentou desfazer e não deu": João's task and, afterwards, the note that concludes
+/// it. Returns the notes, the task's message and the one that concluded it.
 pub fn concluded() -> (Notes, MessageId, MessageId) {
     let n = Notes::new();
     n.project("notas");
@@ -676,23 +676,23 @@ pub fn concluded() -> (Notes, MessageId, MessageId) {
     (n, task, done)
 }
 
-/// Board 04: uma decisão organizada antes e duas notas que ficaram sem resposta do modelo depois
-/// que a rede caiu às 14h20 (Brasília). O chat já diz "sem rede desde 14h20".
-/// A leitura do repositório do site que não deu, por `why`; `last`: a leitura anterior.
+/// Board 04: a decision organized earlier and two notes left without a model answer after the
+/// network dropped at 14:20 (Brasília). The chat already says "sem rede desde 14h20". The read of
+/// the site repository that failed, for `why`; `last`: the previous read.
 pub fn failed_read(
     why: ibid_core::ports::HostError,
     last: Option<DateTime<chrono::Utc>>,
 ) -> crate::health::HostHealth {
     crate::health::HostHealth::Failed {
-        failed: vec![(REPO.parse().expect("repositório de exemplo"), why)],
+        failed: vec![(REPO.parse().expect("sample repository"), why)],
         of: 1,
         last,
     }
 }
 
-/// A leitura do GitHub com os `n` primeiros de três repositórios renomeados
-/// (`cooperativa-sul/site-institucional-um`, `-dois`, `-tres`), cada um ligado a `notas`; e as
-/// ligações, para `MentionSource::linked`.
+/// The GitHub read with the first `n` of three renamed repositories
+/// (`cooperativa-sul/site-institucional-um`, `-dois`, `-tres`), each linked to `notas`; and the
+/// links, for `MentionSource::linked`.
 pub fn renamed(
     n: usize,
 ) -> (
@@ -704,7 +704,7 @@ pub fn renamed(
         .map(|r| {
             format!("cooperativa-sul/site-institucional-{r}")
                 .parse()
-                .expect("repositório de exemplo")
+                .expect("sample repository")
         })
         .collect();
     let failed = repos
@@ -756,15 +756,15 @@ pub fn offline() -> Chat {
     let mut chat = n.chat();
     chat.shell.health = crate::health::ProviderHealth::Offline {
         since: DateTime::parse_from_rfc3339("2026-12-18T17:20:00Z")
-            .expect("data de exemplo")
+            .expect("sample date")
             .to_utc(),
     };
     chat.shell.wall = n.clock.now();
     chat
 }
 
-/// Board 07: duas notas citam a issue 14 do site, que fechou depois delas; a leitura do GitHub
-/// já contou. Devolve o chat e as duas mensagens.
+/// Board 07: two notes cite issue 14 of the site, which closed after them; the GitHub read already
+/// counted. Returns the chat and the two messages.
 pub fn closed_issue() -> (Chat, [MessageId; 2]) {
     use ibid_core::host::{HostItemKind, HostState};
     let n = Notes::new();
@@ -802,22 +802,22 @@ pub fn closed_issue() -> (Chat, [MessageId; 2]) {
     (chat, [a, b])
 }
 
-/// O projeto de `projeto/01`, terceira tela: criado agora a partir de um repositório, sem item.
+/// The project of `projeto/01`, third screen: created just now from a repository, with no item.
 pub const PORTAL: &str = "portal-transparencia-coopsul";
-/// O projeto de `projeto/01`, quarta tela: criado à mão em 02/12.
+/// The project of `projeto/01`, fourth screen: created by hand on 02/12.
 pub const RELATORIOS: &str = "relatórios trimestrais da diretoria e conselho fiscal";
 
-/// O projeto `name` (criado agora) e o id dele.
+/// The project `name` (created just now) and its id.
 pub fn project_id(n: &Notes, name: &str) -> ibid_core::ids::EntityId {
     use ibid_core::model::EntityKind;
     use ibid_core::ports::Store;
     block_on(n.store().entity_by_name(EntityKind::Project, name))
-        .expect("ler o projeto de exemplo")
-        .expect("o projeto de exemplo existe")
+        .expect("read the sample project")
+        .expect("the sample project exists")
         .id
 }
 
-/// O projeto `PORTAL` criado em 18/12 e ligado ao repositório dele, sem item.
+/// The project `PORTAL` created on 18/12 and linked to its repository, with no item.
 pub fn portal() -> (Notes, ibid_core::ids::EntityId) {
     let n = Notes::new();
     n.at("2026-12-18T17:19:00Z");
@@ -825,16 +825,16 @@ pub fn portal() -> (Notes, ibid_core::ids::EntityId) {
     let id = project_id(&n, PORTAL);
     let repo: ibid_core::host::RepoRef = format!("cooperativa-sul/{PORTAL}")
         .parse()
-        .expect("repositório de exemplo");
+        .expect("sample repository");
     block_on(ibid_core::usecases::link_repo(
         &*n.store, &n.clock, id, &repo,
     ))
-    .expect("ligar o repositório de exemplo");
+    .expect("link the sample repository");
     n.at("2026-12-18T17:20:00Z");
     (n, id)
 }
 
-/// O projeto `RELATORIOS`, criado à mão em 02/12, sem item; hoje é 18/12.
+/// The project `RELATORIOS`, created by hand on 02/12, with no item; today is 18/12.
 pub fn by_hand() -> (Notes, ibid_core::ids::EntityId) {
     let n = Notes::new();
     n.at("2026-12-02T13:00:00Z");
@@ -844,19 +844,19 @@ pub fn by_hand() -> (Notes, ibid_core::ids::EntityId) {
     (n, id)
 }
 
-/// A página do projeto `id` como o trabalhador a lê, no relógio das notas.
+/// The page of project `id` as the worker reads it, on the notes' clock.
 pub fn page(n: &Notes, id: ibid_core::ids::EntityId) -> ibid_core::project_page::ProjectPage {
     block_on(ibid_core::usecases::project_page(
         &*n.store,
         id,
         n.clock.now(),
     ))
-    .expect("ler a página de exemplo")
-    .expect("a página de exemplo existe")
+    .expect("read the sample page")
+    .expect("the sample page exists")
 }
 
-/// Os três programas de modelo, como a procura os conta numa máquina com o Claude Code e o
-/// OpenCode instalados (board `ajustes/01`).
+/// The three model programs, as the search counts them on a machine with Claude Code and OpenCode
+/// installed (board `ajustes/01`).
 pub fn programs(claude: bool) -> Vec<ibid_providers::Installed> {
     use ibid_providers::{Installed, ProviderKind};
     vec![
@@ -881,11 +881,11 @@ pub fn programs(claude: bool) -> Vec<ibid_providers::Installed> {
     ]
 }
 
-/// O que os ajustes leram (board `ajustes/01`): o Claude Code com o Sonnet, as orientações do
-/// ibid, quatro repositórios lidos há 12 min (o último, às 13h08) e um banco de 48 MB.
+/// What the settings read (board `ajustes/01`): Claude Code with Sonnet, the ibid guidelines, four
+/// repositories read 12 min ago (the last one at 13:08) and a 48 MB database.
 pub fn settings_data(wall: DateTime<chrono::Utc>) -> crate::screens::settings::SettingsData {
     let at = |m: i64| Some(wall - chrono::Duration::minutes(m));
-    let repo = |r: &str| r.parse().expect("repositório de exemplo");
+    let repo = |r: &str| r.parse().expect("sample repository");
     crate::screens::settings::SettingsData {
         provider: Some("claude".into()),
         model: Some("sonnet".into()),
@@ -900,13 +900,13 @@ pub fn settings_data(wall: DateTime<chrono::Utc>) -> crate::screens::settings::S
     }
 }
 
-/// O arquivo de notas dos exemplos (só aparece escrito; nada é aberto).
+/// The notes file of the samples (it only appears written; nothing is opened).
 pub const DB_PATH: &str = "/home/joao/.local/share/ibid/ibid.db";
 
-/// O segundo repositório do projeto do site em `projeto/01`.
+/// The second repository of the site project in `projeto/01`.
 pub const TOKENS: &str = "cooperativa-sul/design-tokens-portal";
 
-/// Um item do cache de `repo#n` com o endereço dele no GitHub.
+/// A cache item of `repo#n` with its GitHub address.
 fn cached(
     repo: &str,
     n: u64,
@@ -923,8 +923,8 @@ fn cached(
     }
 }
 
-/// As issues e os PRs abertos de `projeto/01`, e os dois que fecharam nesta semana (abertos
-/// quando as notas que os citam foram escritas).
+/// The open issues and PRs of `projeto/01`, and the two that closed this week (open when the notes
+/// that cite them were written).
 fn site_items() -> Vec<ibid_core::host::HostItem> {
     use ibid_core::host::HostItemKind::{Issue, PullRequest};
     vec![
@@ -964,13 +964,12 @@ fn site_items() -> Vec<ibid_core::host::HostItem> {
     ]
 }
 
-/// Board `projeto/01`: o projeto do site, criado a partir de dois repositórios, com 9 decisões
-/// (uma pendente, três substituídas), 14 tarefas abertas (9 concluídas, uma desfeita), 5 dúvidas,
-/// 7 fatos (dois substituídos), 2 ideias, 4 issues e 2 PRs abertos lidos há 12 minutos, e uma
-/// nota que ficou sem organizar. Hoje é 18/12, 13h20 em Brasília.
-///
-/// As notas que substituem ou concluem vão sem a marcação, com palavras que só o item antigo
-/// tem: a candidata `k1` é ele (a mais nova que divide alguma palavra com a nota).
+/// Board `projeto/01`: the site project, created from two repositories, with 9 decisions (one
+/// pending, three replaced), 14 open tasks (9 concluded, one undone), 5 questions, 7 facts (two
+/// replaced), 2 ideas, 4 open issues and 2 PRs read 12 minutes ago, and one note left unorganized.
+/// Today is 18/12, 13:20 in Brasília.  The notes that replace or conclude go without the marker,
+/// with words that only the old item has: candidate `k1` is it (the newest one that shares some
+/// word with the note).
 pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
     use ibid_core::host::HostState;
     use ibid_core::ports::Repos;
@@ -983,19 +982,19 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
     let id = project_id(&n, SITE);
     let repos: Vec<ibid_core::host::RepoRef> = [REPO, TOKENS]
         .iter()
-        .map(|r| r.parse().expect("repositório de exemplo"))
+        .map(|r| r.parse().expect("sample repository"))
         .collect();
     for repo in &repos {
         block_on(ibid_core::usecases::link_repo(
             &*n.store, &n.clock, id, repo,
         ))
-        .expect("ligar o repositório de exemplo");
+        .expect("link the sample repository");
     }
-    block_on(n.store.put_host_items(&site_items())).expect("issues de exemplo");
+    block_on(n.store.put_host_items(&site_items())).expect("sample issues");
     let s = &[SITE][..];
     let day = |d: u32| {
         let at = DateTime::parse_from_rfc3339(&format!("2026-12-{d:02}T13:00:00Z"))
-            .expect("data de exemplo")
+            .expect("sample date")
             .to_utc();
         if at > n.clock.now() {
             n.at(&at.to_rfc3339());
@@ -1182,7 +1181,7 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
         .sections
         .iter()
         .find(|x| x.kind == ibid_core::model::ClaimKind::Task)
-        .expect("a seção de tarefas");
+        .expect("the tasks section");
     for line in &tasks.current {
         if done.contains(&line.claim.text.as_str()) {
             n.clock.advance(1);
@@ -1191,10 +1190,10 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
                 &n.clock,
                 line.claim.id,
             ))
-            .expect("concluir exemplo");
+            .expect("conclude sample");
         }
     }
-    // Hoje: duas decisões substituem as de antes, uma espera resposta, e uma nota não deu.
+    // Today: two decisions replace the earlier ones, one waits for an answer, and one note failed.
     n.at("2026-12-18T12:10:00Z");
     instead(
         "supersedes",
@@ -1226,8 +1225,8 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
         &format!("orçamento da Locaweb chegou, 3x o atual #{SITE}"),
         Some(Err(StructurerError::Offline)),
     );
-    // A leitura de 13h08: o PR #43 entrou ontem e a issue #40 fechou anteontem.
-    let at = |d: &str| DateTime::parse_from_rfc3339(d).expect("data").to_utc();
+    // The 13:08 read: PR #43 went in yesterday and issue #40 closed the day before yesterday.
+    let at = |d: &str| DateTime::parse_from_rfc3339(d).expect("date").to_utc();
     let mut items = site_items();
     for i in &mut items {
         let (state, closed) = match i.at.number {
@@ -1238,29 +1237,29 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
         i.state = state;
         i.closed_at = Some(at(closed));
     }
-    block_on(n.store.put_host_items(&items)).expect("issues de exemplo");
+    block_on(n.store.put_host_items(&items)).expect("sample issues");
     for repo in &repos {
-        block_on(n.store.set_last_read(repo, at("2026-12-18T16:08:00Z")))
-            .expect("leitura de exemplo");
+        block_on(n.store.set_last_read(repo, at("2026-12-18T16:08:00Z"))).expect("sample read");
     }
     n.at("2026-12-18T16:20:00Z");
     (n, id)
 }
 
-/// `projeto/01`, quarta tela: o mesmo projeto, sem repositório ligado (sem a seção do GitHub).
+/// `projeto/01`, fourth screen: the same project, with no linked repository (without the GitHub
+/// section).
 pub fn project_by_hand() -> (Notes, ibid_core::ids::EntityId) {
     let (n, id) = project_01();
     for r in [REPO, TOKENS] {
-        let repo: ibid_core::host::RepoRef = r.parse().expect("repositório de exemplo");
+        let repo: ibid_core::host::RepoRef = r.parse().expect("sample repository");
         block_on(ibid_core::usecases::unlink_repo(
             &*n.store, &n.clock, id, &repo,
         ))
-        .expect("desligar o repositório de exemplo");
+        .expect("unlink the sample repository");
     }
     (n, id)
 }
 
-/// Um projeto com 300 tarefas abertas, para ver que a página monta poucas linhas.
+/// A project with 300 open tasks, to see that the page builds few lines.
 pub fn project_300() -> (Notes, ibid_core::ids::EntityId) {
     let n = Notes::new();
     n.at("2026-12-01T12:00:00Z");
@@ -1280,15 +1279,16 @@ pub fn project_300() -> (Notes, ibid_core::ids::EntityId) {
     (n, id)
 }
 
-/// A lista de `novo-projeto/01`: 81 repositórios que a conta lê, na ordem do GitHub; dois já
-/// ligados a projetos e, com `api`, um com o nome desse projeto (o `api` das notas do board 01).
+/// The `novo-projeto/01` list: 81 repositories the account reads, in GitHub's order; two already
+/// linked to projects and, with `api`, one with that project's name (the `api` of the board 01
+/// notes).
 pub fn repo_rows(api: Option<ibid_core::ids::EntityId>) -> Vec<ibid_core::usecases::RepoRow> {
     use ibid_core::usecases::{RepoRow, Taken};
-    // O projeto do site (o das notas do board 01): os dois já ligados estão nele.
+    // The site project (the one of the board 01 notes): the two already linked are in it.
     let site = || Taken::Linked {
         project: ibid_core::ids::EntityId::new(
             chrono::DateTime::parse_from_rfc3339("2026-12-01T09:00:00Z")
-                .expect("data")
+                .expect("date")
                 .to_utc(),
         ),
         name: SITE.into(),
@@ -1321,7 +1321,7 @@ pub fn repo_rows(api: Option<ibid_core::ids::EntityId>) -> Vec<ibid_core::usecas
     named
         .chain(more)
         .map(|(r, taken)| RepoRow {
-            repo: r.parse().expect("repositório de exemplo"),
+            repo: r.parse().expect("sample repository"),
             taken,
             gone: false,
         })

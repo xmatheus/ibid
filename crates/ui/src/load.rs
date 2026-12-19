@@ -1,5 +1,5 @@
-//! O que o chat lê do banco. Roda no trabalhador, fora da thread da janela: cada função
-//! bloqueia até a `Store` responder.
+//! What the chat reads from the database. Runs on the worker, off the window thread: each function
+//! blocks until the `Store` answers.
 
 use chrono::Local;
 use ibid_core::card::Card;
@@ -11,12 +11,11 @@ use pollster::block_on;
 
 use crate::state::{Chat, Shell, Stream};
 
-/// Quantas mensagens o chat lê de cada vez.
+/// How many messages the chat reads at a time.
 pub const PAGE: usize = 50;
 
-/// As `limit` mensagens mais novas, se há mais antigas, a barra lateral e as notas possivelmente
-/// vencidas (pelo cache do GitHub); `clock` diz que dia é
-/// hoje ("Hoje", "Ontem").
+/// The newest `limit` messages, whether there are older ones, the sidebar and the possibly overdue
+/// notes (from the GitHub cache); `clock` says what day it is today ("Hoje", "Ontem").
 pub fn load_chat<S: Store + Repos>(
     store: &S,
     clock: &impl Clock,
@@ -54,7 +53,7 @@ pub fn load_chat<S: Store + Repos>(
     })
 }
 
-/// As `limit` mensagens anteriores a `before`, da mais antiga para a mais nova.
+/// The `limit` messages before `before`, from oldest to newest.
 pub fn load_older<S: Store>(
     store: &S,
     before: MessageId,
@@ -63,7 +62,7 @@ pub fn load_older<S: Store>(
     block_on(timeline(store, Some(before), limit))
 }
 
-/// Põe as mensagens anteriores no topo do fluxo. Menos que `limit` quer dizer que acabaram.
+/// Puts the earlier messages at the top of the stream. Fewer than `limit` means they ran out.
 pub fn add_older(chat: &mut Chat, older: Vec<Card>, limit: usize) {
     chat.stream.stream_rev = chat.stream.stream_rev.wrapping_add(1);
     chat.stream.more_above = older.len() == limit && limit > 0;

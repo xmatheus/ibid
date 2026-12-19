@@ -1,6 +1,6 @@
-//! O painel do item (board `item/01`, opção A): o item, a nota de onde veio, o histórico e as
-//! ações que o core diz que cabem nele. Abre de uma linha da página de projeto, do texto de uma
-//! linha de um cartão aberto e da busca; `Esc` fecha e devolve o foco a quem o abriu.
+//! The item panel (board `item/01`, option A): the item, the note it came from, the history and the
+//! actions the core says fit it. It opens from a row of the project page, from the text of a row of
+//! an open card and from the search; `Esc` closes it and returns the focus to whoever opened it.
 
 use ibid_core::ids::{ClaimId, MessageId};
 use ibid_core::item_page::{ItemAction, ItemPage, moved_from};
@@ -14,10 +14,10 @@ use crate::screens::project::{self, RowKey};
 use crate::state::{Screen, State};
 use crate::worker::{Job, JobError, Seq};
 
-/// A chave do painel: recebe o foco ao abrir.
+/// The key of the panel: it gets the focus on opening.
 pub const KEY: &str = "item-panel";
 
-/// A chave do botão de uma ação no pé do painel.
+/// The key of an action button in the panel footer.
 pub fn action_key(a: ItemAction) -> String {
     let name = match a {
         ItemAction::Complete => "complete",
@@ -32,32 +32,32 @@ pub fn action_key(a: ItemAction) -> String {
 
 pub struct ItemPanel {
     pub id: ClaimId,
-    /// O que o trabalhador leu; `None` antes de chegar.
+    /// What the worker read; `None` before it arrives.
     pub page: Option<ItemPage>,
-    /// O pedido do painel ainda sem resposta.
+    /// The panel's request still without an answer.
     pub asked: Option<Seq>,
-    /// A ação pedida e ainda sem resposta: as outras ficam desligadas.
+    /// The action requested and still without an answer: the others stay disabled.
     pub acting: Option<(Seq, ItemAction)>,
-    /// A última ação que não deu, e por quê; o item continua como estava.
+    /// The last action that failed, and why; the item stays as it was.
     pub error: Option<(ItemAction, JobError)>,
-    /// A nota de onde veio mostrada inteira («Mostrar tudo»).
+    /// The note it came from, shown whole («Mostrar tudo»).
     pub origin_full: bool,
-    /// A chave que recebe o foco ao fechar (a linha, o link ou o controle que abriu).
+    /// The key that gets the focus on closing (the row, link or control that opened it).
     pub back_to: String,
-    /// A linha vizinha de `back_to` quando uma ação foi pedida: recebe o foco se a linha saiu
-    /// da lista (concluída, desfeita, movida).
+    /// The neighbouring row of `back_to` when an action was requested: it gets the focus if the row
+    /// left the list (completed, undone, moved).
     pub after: Option<String>,
 }
 
-/// Abre o painel no item `id` sobre a tela atual, com o foco nele; ao fechar, o foco volta a
-/// `back_to`. Da tela de erro do banco, nada.
+/// Opens the panel on item `id` over the current screen, with the focus on it; on closing, the
+/// focus goes back to `back_to`. From the database error screen, nothing.
 pub fn open(s: &mut State, tx: &mut Tx, id: ClaimId, back_to: &str) {
     if !s.screen.live() {
         return;
     }
     s.picker = None;
-    // Aberto de dentro do painel (um link, a busca): ao fechar, o foco volta a quem abriu o
-    // primeiro.
+    // Opened from inside the panel (a link, the search): on closing, the focus goes back to whoever
+    // opened the first.
     let back_to = match &s.panel {
         Some(p) if back_to.starts_with("item-") => p.back_to.clone(),
         _ => back_to.to_owned(),
@@ -76,7 +76,7 @@ pub fn open(s: &mut State, tx: &mut Tx, id: ClaimId, back_to: &str) {
     tx.focus_when_shown(KEY, false);
 }
 
-/// Troca o item do painel aberto (as setas na página, um link do painel), sem mexer no foco.
+/// Swaps the open panel's item (the arrows on the page, a link in the panel), keeping the focus.
 pub fn follow(s: &mut State, id: ClaimId, back_to: Option<String>) {
     let Some(p) = &mut s.panel else {
         return;
@@ -94,8 +94,8 @@ pub fn follow(s: &mut State, id: ClaimId, back_to: Option<String>) {
     ask(s);
 }
 
-/// Fecha o painel; o foco volta a quem o abriu. Se foi uma linha da página que saiu da lista,
-/// vai para a vizinha (ou a escolhida, ou a primeira); nunca para o campo de baixo.
+/// Closes the panel; the focus goes back to whoever opened it. If it was a page row that left the
+/// list, it goes to the neighbour (or the chosen one, or the first); never to the field below.
 pub fn close(s: &mut State, tx: &mut Tx) {
     let Some(p) = s.panel.take() else {
         return;
@@ -117,7 +117,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// A linha depois (ou, na última, antes) de `key` na página aberta.
+/// The row after (or, for the last, before) `key` on the open page.
 fn neighbour(s: &State, key: &str) -> Option<String> {
     let Screen::Project(pg) = &s.screen else {
         return None;
@@ -129,8 +129,8 @@ fn neighbour(s: &State, key: &str) -> Option<String> {
         .cloned()
 }
 
-/// Pede o painel de novo ao trabalhador (ao abrir, depois de cada ação, quando a barra lateral
-/// muda); sem trabalhador (cenas), nada.
+/// Asks the worker for the panel again (on opening, after each action, when the sidebar changes);
+/// without a worker (scenes), nothing.
 pub fn ask(s: &mut State) {
     let State {
         panel,
@@ -147,8 +147,8 @@ pub fn ask(s: &mut State) {
     }
 }
 
-/// A resposta do pedido `seq`: só entra se é o último pedido do painel. Sem item (a nota foi
-/// apagada para sempre), o painel fecha.
+/// The answer to request `seq`: it only goes in if it is the panel's last request. Without an item
+/// (the note was deleted for good), the panel closes.
 pub fn landed(s: &mut State, tx: &mut Tx, seq: Seq, page: Option<ItemPage>) {
     let Some(p) = s.panel.as_mut().filter(|p| p.asked == Some(seq)) else {
         return;
@@ -160,15 +160,15 @@ pub fn landed(s: &mut State, tx: &mut Tx, seq: Seq, page: Option<ItemPage>) {
     }
 }
 
-/// O pedido de ler o painel não deu: ele fica com o que já mostrava.
+/// The request to read the panel failed: it stays with what it already showed.
 pub fn not_read(s: &mut State, seq: Seq) {
     if let Some(p) = s.panel.as_mut().filter(|p| p.asked == Some(seq)) {
         p.asked = None;
     }
 }
 
-/// A ação `a` do pé: uma por vez, só as que o core ofereceu na última leitura. «Mover» abre a
-/// lista de projetos sob o botão.
+/// Footer action `a`: one at a time, only those the core offered on the last read. «Mover» opens
+/// the project list under the button.
 pub fn act(s: &mut State, tx: &mut Tx, a: ItemAction) {
     let completing = completion_window(s);
     let Some(p) = &mut s.panel else {
@@ -205,7 +205,7 @@ pub fn act(s: &mut State, tx: &mut Tx, a: ItemAction) {
     }
 }
 
-/// Os 8 s de «Desfazer» depois de concluir o item do painel.
+/// The 8 s of «Desfazer» after completing the panel's item.
 pub fn completion_window(s: &State) -> bool {
     match (&s.moved, &s.panel) {
         (Some(m), Some(p)) => m.what == Took::Completion && m.now == p.id,
@@ -213,8 +213,8 @@ pub fn completion_window(s: &State) -> bool {
     }
 }
 
-/// O pedido de ação `seq` terminou bem; diz se era do painel. Concluir abre os 8 s de
-/// «Desfazer»; o painel lê o item de novo, e o leitor de tela ouve o resultado.
+/// Action request `seq` finished well; says whether it was the panel's. Completing opens the 8 s
+/// of «Desfazer»; the panel reads the item again, and the screen reader hears the result.
 pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     let tr = T(s.lang);
     let clock = s.chat.shell.clock;
@@ -225,11 +225,11 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     else {
         return false;
     };
-    let (_, a) = p.acting.take().expect("a ação do pedido");
+    let (_, a) = p.acting.take().expect("the request's action");
     let kind = p.page.as_ref().map(|pg| pg.line.claim.kind);
     let id = p.id;
-    // «Desfazer» numa cópia movida desfez o movimento: o painel volta ao item, que vale de novo
-    // onde estava.
+    // «Desfazer» on a moved copy undid the move: the panel goes back to the item, which holds again
+    // where it was.
     let back = p
         .page
         .as_ref()
@@ -244,7 +244,7 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
         return true;
     }
     match a {
-        // Os 8 s de um movimento ainda de pé ficam: concluir não os apaga.
+        // The 8 s of a move still standing stay: completing does not erase them.
         ItemAction::Complete if !s.moved.as_ref().is_some_and(|m| m.what == Took::Move) => {
             s.moved = Some(Moved {
                 was: id,
@@ -268,8 +268,8 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     true
 }
 
-/// O pedido de ação `seq` não deu; diz se era do painel. O item fica como estava: o painel diz
-/// por quê e lê o item de novo (ele pode ter mudado por outra nota).
+/// Action request `seq` failed; says whether it was the panel's. The item stays as it was: the
+/// panel says why and reads the item again (it may have been changed by another note).
 pub fn failed(s: &mut State, tx: &mut Tx, seq: Seq, e: &JobError) -> bool {
     let Some(p) = s
         .panel
@@ -278,9 +278,10 @@ pub fn failed(s: &mut State, tx: &mut Tx, seq: Seq, e: &JobError) -> bool {
     else {
         return false;
     };
-    let (_, a) = p.acting.take().expect("a ação do pedido");
-    // Gravou, e só a leitura depois falhou: nada a dizer como falha; o painel lê de novo. O item
-    // não existe mais (a nota foi apagada para sempre): a leitura de novo fecha o painel.
+    let (_, a) = p.acting.take().expect("the request's action");
+    // It was saved and only the later read failed: nothing to say as a failure; the panel reads
+    // again.
+    // The item no longer exists (note deleted for good): reading again closes the panel.
     let quiet = matches!(
         e,
         JobError::Store(_) | JobError::Item(ItemError::Store(StoreError::NotFound))
@@ -296,7 +297,7 @@ pub fn failed(s: &mut State, tx: &mut Tx, seq: Seq, e: &JobError) -> bool {
     true
 }
 
-/// O pedido de mover do item do painel (pela lista de projetos) não deu: o painel diz.
+/// The move request of the panel's item (through the project list) failed: the panel says so.
 pub fn move_failed(s: &mut State, tx: &mut Tx, claim: ClaimId, e: &JobError) {
     if let Some(p) = s.panel.as_mut().filter(|p| p.id == claim) {
         p.error = Some((ItemAction::Move, e.clone()));
@@ -307,7 +308,7 @@ pub fn move_failed(s: &mut State, tx: &mut Tx, claim: ClaimId, e: &JobError) {
     }
 }
 
-/// O item do painel foi movido: o painel segue a cópia no projeto novo, com o foco em «Mover».
+/// The panel's item was moved: the panel follows the copy in the new project, focus on «Mover».
 pub fn moved(s: &mut State, tx: &mut Tx, was: ClaimId, now: ClaimId) {
     if s.panel.as_ref().is_some_and(|p| p.id == was) {
         follow(s, now, None);
@@ -315,7 +316,7 @@ pub fn moved(s: &mut State, tx: &mut Tx, was: ClaimId, now: ClaimId) {
     }
 }
 
-/// A mensagem `id` foi apagada para sempre: o painel de um item dela fecha.
+/// Message `id` was deleted for good: the panel of an item of it closes.
 pub fn removed(s: &mut State, tx: &mut Tx, id: MessageId) {
     let of_it = s.panel.as_ref().is_some_and(|p| {
         p.page
@@ -328,16 +329,16 @@ pub fn removed(s: &mut State, tx: &mut Tx, id: MessageId) {
     }
 }
 
-/// O foco está dentro do painel.
+/// The focus is inside the panel.
 pub fn has_focus(s: &State, tx: &Tx) -> bool {
     s.panel.is_some() && tx.focused().is_some_and(|k| k.starts_with("item-"))
 }
 
-/// As teclas com o painel aberto (`nav::keys`, antes das da página): numa página de projeto,
-/// ↑ ↓ andam pelos itens da lista e o painel acompanha; com o foco no painel, nenhuma tecla da
-/// página age nela.
+/// The keys with the panel open (`nav::keys`, before the page's): on a project page, ↑ ↓ walk the
+/// list's items and the panel follows; with the focus in the panel, no
+/// page key acts on it.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    // `Ctrl Z` nos 8 s depois de concluir desfaz a conclusão.
+    // `Ctrl Z` within the 8 s after completing undoes the completion.
     if ev.is_command('z') && !ev.mods.shift && !ev.mods.alt && completion_window(s) {
         if tx.text_focused() {
             return false;

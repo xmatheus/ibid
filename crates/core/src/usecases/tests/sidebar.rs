@@ -116,7 +116,7 @@ fn mention_source_reads_only_the_tagged_projects_repos() {
     assert_eq!(
         store.repo_reads() - before,
         2,
-        "uma leitura dos repositórios por projeto (blog e notas)"
+        "one read of the repositories per project (blog and notas)"
     );
     let all = block_on(mention_source(&store, &[])).unwrap();
     assert_eq!(refs(&all), ["acme/blog#7", "acme/site#1"]);
@@ -151,7 +151,7 @@ fn create_person_rejects_empty_and_existing_names() {
 #[test]
 fn a_project_that_folds_to_inbox_is_a_normal_row_and_the_real_inbox_keeps_its_count() {
     let (store, clock) = setup();
-    // Banco antigo: o projeto "ÍNBOX" gravado direto, sem passar pelo caso de uso.
+    // Old database: the project "ÍNBOX" saved directly, bypassing the use case.
     clock.advance(60);
     block_on(store.add_entity(&Entity {
         id: EntityId::new(clock.now()),
@@ -220,11 +220,11 @@ fn mention_source_without_a_resolved_tag_falls_back_to_every_linked_repo() {
             .items
             .len()
     };
-    assert_eq!(count(&["not"]), 2); // marca pela metade: sem escopo
+    assert_eq!(count(&["not"]), 2); // half-typed mark: no scope
     assert_eq!(count(&["nada", "outra"]), 2);
-    assert_eq!(count(&["sem repo"]), 0); // resolveu, mas sem repositório
+    assert_eq!(count(&["sem repo"]), 0); // resolved, but without a repository
     assert_eq!(count(&["nada", "notas"]), 1);
-    // Um repositório ligado a dois projetos marcados é lido uma vez.
+    // A repository linked to two marked projects is read once.
     block_on(link_repo(
         &store,
         &clock,
@@ -273,7 +273,7 @@ fn mention_source_orders_items_by_recency_across_repositories() {
         .unwrap()
         .id;
     let blog = block_on(create_project(&store, &clock, "blog")).unwrap();
-    // O repositório ligado primeiro guarda o item mais antigo.
+    // The repository linked first keeps the oldest item.
     block_on(link_repo(
         &store,
         &clock,

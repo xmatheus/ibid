@@ -1,17 +1,17 @@
-//! Os ajustes da pessoa: o programa de modelo, o modelo e as orientações. Único lugar que conhece
-//! as chaves com que a `Store` os guarda.
+//! The person's settings: the model program, the model and the guidance. The only place that knows
+//! the keys the `Store` keeps them under.
 
 use crate::ports::{Clock, Store, StoreError};
 use crate::prompt::DEFAULT_GUIDANCE;
 
 const PROVIDER: &str = "provider";
 const MODEL: &str = "model";
-/// Vazio = as orientações do ibid (`DEFAULT_GUIDANCE`).
+/// Empty = ibid's guidance (`DEFAULT_GUIDANCE`).
 const GUIDANCE: &str = "default_prompt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GuidanceError {
-    /// Só espaços: para voltar ao padrão, `reset_guidance`.
+    /// Only spaces: to go back to the default, `reset_guidance`.
     Empty,
     Store(StoreError),
 }
@@ -30,7 +30,7 @@ pub async fn model<S: Store>(store: &S) -> Result<Option<String>, StoreError> {
     store.setting(MODEL).await
 }
 
-/// As orientações guardadas; None = as do ibid (nunca guardadas, ou guardadas vazias).
+/// The stored guidance; None = ibid's (never stored, or stored empty).
 pub async fn guidance<S: Store>(store: &S) -> Result<Option<String>, StoreError> {
     Ok(store
         .setting(GUIDANCE)
@@ -54,8 +54,8 @@ pub async fn save_model<S: Store, C: Clock>(
     store.set_setting(MODEL, name, clock.now()).await
 }
 
-/// Guarda as orientações. Texto igual ao padrão (sem contar espaços nas pontas) é guardado como o
-/// padrão: se o padrão mudar numa versão nova, quem não o editou recebe o novo.
+/// Stores the guidance. Text equal to the default (ignoring surrounding spaces) is stored as the
+/// default: if the default changes in a new version, whoever did not edit it gets the new one.
 pub async fn save_guidance<S: Store, C: Clock>(
     store: &S,
     clock: &C,

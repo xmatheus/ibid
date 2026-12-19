@@ -1,5 +1,5 @@
-//! A página de um projeto (e a de "Notas sem projeto"): o que o trabalhador leu, o pedido em
-//! andamento, a nota escrita nela, o que a pessoa abriu e a linha escolhida pelo teclado.
+//! The page of a project (and that of "Notas sem projeto"): what the worker read, the request in
+//! progress, the note written on it, what the person opened and the row chosen by the keyboard.
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,18 +16,18 @@ use crate::compose_text::note_text;
 use crate::state::{Screen, State};
 use crate::worker::{Job, Seq};
 
-/// Uma linha da página que as setas percorrem.
+/// A row of the page that the arrows walk through.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum RowKey {
-    /// A linha das notas marcadas com o projeto que ficaram sem organizar.
+    /// The row of the notes tagged with the project that are still unorganised.
     Unorganized,
     Item(ClaimId),
-    /// Uma issue ou PR, aberto ou fechado nesta semana.
+    /// An issue or PR, open or closed this week.
     Host(ItemRef),
 }
 
 impl RowKey {
-    /// A chave da linha na árvore da janela.
+    /// The key of the row in the window tree.
     pub fn key(&self) -> String {
         match self {
             RowKey::Unorganized => "unorganized".into(),
@@ -38,43 +38,43 @@ impl RowKey {
 }
 
 pub struct ProjectScreen {
-    /// O projeto; `None` é "Notas sem projeto", que pode ainda não existir no banco.
+    /// The project; `None` is "Notas sem projeto", which may not exist in the database yet.
     pub id: Option<EntityId>,
-    /// O nome como está na barra lateral: o título antes de a página chegar.
+    /// The name as it is in the sidebar: the title before the page arrives.
     pub name: String,
-    /// O que o trabalhador leu; `None` antes de chegar, ou se o projeto não existe mais.
+    /// What the worker read; `None` before it arrives, or if the project no longer exists.
     pub page: Option<ProjectPage>,
-    /// O pedido da página ainda sem resposta.
+    /// The page request still without an answer.
     pub asked: Option<Seq>,
-    /// O último pedido da página não deu: o banco não respondeu.
+    /// The page's last request failed: the database did not answer.
     pub failed: bool,
-    /// Alguma resposta chegou: sem ela (o pedido nem saiu, a janela fechando), a página não diz
-    /// que o projeto sumiu nem que está vazia.
+    /// Some answer arrived: without it (the request never left, the window closing), the page does
+    /// not say that the project vanished nor that it is empty.
     pub answered: bool,
-    /// O pedido da última nota escrita nesta página, até ela ser guardada.
+    /// The request of the last note written on this page, until it is stored.
     pub sending: Option<Seq>,
-    /// A última nota escrita nesta página e guardada: o `Ctrl Z` daqui só age nela.
+    /// The last note written on this page and stored: the `Ctrl Z` here only acts on it.
     pub sent_here: Option<MessageId>,
-    /// A linha escolhida pelo teclado (ou pelo clique): o fundo de escolhida.
+    /// The row chosen by the keyboard (or by the click): the chosen-row background.
     pub selected: Option<RowKey>,
-    /// Quantas linhas cada seção mostra além das `SECTION_FIRST`.
+    /// How many rows each section shows beyond the `SECTION_FIRST`.
     pub shown: HashMap<ClaimKind, usize>,
-    /// As seções com o que não vale mais aberto.
+    /// The sections with what no longer holds open.
     pub past_open: HashSet<ClaimKind>,
-    /// A issue ou PR aberto com os itens que o citam embaixo.
+    /// The open issue or PR with the items that cite it underneath.
     pub host_open: Option<ItemRef>,
-    /// «2 fecharam nesta semana» aberto.
+    /// «2 fecharam nesta semana» open.
     pub closed_open: bool,
-    /// A chave a rolar até a vista no próximo quadro (`events::poll`): a página que abre num
-    /// lugar dela.
+    /// The key to scroll into view on the next frame (`events::poll`): the page that opens at a
+    /// place of its own.
     pub reveal: Option<String>,
-    /// As setas e o Enter da página agem agora (o foco numa linha, ou em lugar nenhum): a dica
-    /// de teclas só aparece assim. Conferido a cada quadro (`events::poll`).
+    /// The page's arrows and Enter act now (the focus on a row, or nowhere): the key hint only
+    /// shows that way. Checked every frame (`events::poll`).
     pub keys_act: bool,
 }
 
 impl ProjectScreen {
-    /// A página de `id` (ou de "Notas sem projeto"), ainda sem nada lido.
+    /// The page of `id` (or of "Notas sem projeto"), still with nothing read.
     pub fn new(id: Option<EntityId>, name: String) -> Self {
         Self {
             id,
@@ -95,17 +95,17 @@ impl ProjectScreen {
         }
     }
 
-    /// Quantas linhas da seção `kind`, de `total`, estão à mostra.
+    /// How many rows of section `kind`, out of `total`, are showing.
     pub fn visible(&self, kind: ClaimKind, total: usize) -> usize {
         (SECTION_FIRST + self.shown.get(&kind).copied().unwrap_or(0)).min(total)
     }
 
-    /// É a página de "Notas sem projeto".
+    /// It is the "Notas sem projeto" page.
     pub fn inbox(&self) -> bool {
         self.id.is_none() || self.page.as_ref().is_some_and(|p| p.inbox)
     }
 
-    /// O projeto não existe mais: a resposta chegou sem página.
+    /// The project no longer exists: the answer arrived without a page.
     pub fn gone(&self) -> bool {
         !self.inbox()
             && self.answered
@@ -114,16 +114,16 @@ impl ProjectScreen {
             && !self.failed
     }
 
-    /// O nome como está gravado: o da página, ou o da barra lateral antes de ela chegar.
+    /// The name as it is stored: the page's, or the sidebar's before the page arrives.
     pub fn stored_name(&self) -> &str {
         self.page.as_ref().map_or(&self.name, |p| &p.project.name)
     }
 
-    /// A nota escrita nesta página: com a marcação do projeto no fim, escrita como o core a lê
-    /// (`#"água viva"`), a não ser que ela já marque o projeto. Em "Notas sem projeto", como veio.
+    /// The note written on this page: with the project tag at the end, written as the core reads it
+    /// (`#"água viva"`), unless it already tags the project. On "Notas sem projeto", as it came.
     pub fn tagged(&self, note: &str) -> String {
         let name = self.stored_name();
-        // Uma marcação que não leria o projeto (ou o projeto que sumiu) não entra.
+        // A tag that would not read the project (or the project that vanished) does not go in.
         if self.inbox() || self.gone() || name.is_empty() || !valid_name(name) {
             return note.to_owned();
         }
@@ -144,22 +144,22 @@ impl ProjectScreen {
     }
 }
 
-/// O que a seção lista, na ordem do core.
+/// What the section lists, in the core's order.
 pub fn listed(s: &Section) -> Vec<&CardLine> {
     s.listed()
 }
 
-/// O que não vale mais na seção: substituídos, concluídos e desfeitos, nessa ordem.
+/// What no longer holds in the section: replaced, completed and undone, in that order.
 pub fn past(s: &Section) -> impl Iterator<Item = &CardLine> {
     s.replaced.iter().chain(&s.concluded).chain(&s.undone)
 }
 
-/// Quantas linhas «Mostrar mais» acrescenta, com `hidden` escondidas: todas até 50, senão 50.
+/// How many rows «Mostrar mais» adds, with `hidden` hidden: all up to 50, otherwise 50.
 pub fn more_step(hidden: usize) -> usize {
     hidden.min(SECTION_STEP)
 }
 
-/// Toda linha à mostra, de cima para baixo: o que ↑ e ↓ percorrem.
+/// Every row in view, top to bottom: what ↑ and ↓ walk through.
 pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
     let Some(page) = &p.page else {
         return Vec::new();
@@ -193,8 +193,8 @@ pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
     out
 }
 
-/// A linha depois (`down`) ou antes de `from` em `rows`; sem `from`, a primeira (ou a última).
-/// Nas pontas, fica.
+/// The row after (`down`) or before `from` in `rows`; without `from`, the first (or the last).
+/// At the ends, it stays.
 pub fn step(rows: &[RowKey], from: Option<&RowKey>, down: bool) -> Option<RowKey> {
     let last = rows.len().checked_sub(1)?;
     let at = from.and_then(|f| rows.iter().position(|r| r == f));
@@ -207,7 +207,7 @@ pub fn step(rows: &[RowKey], from: Option<&RowKey>, down: bool) -> Option<RowKey
     Some(rows[i].clone())
 }
 
-/// Escolhe a linha `row`: o fundo de escolhida, o foco nela e à vista.
+/// Chooses row `row`: the chosen-row background, the focus on it and in view.
 pub fn choose(p: &mut ProjectScreen, tx: &mut Tx, row: RowKey) {
     let key = row.key();
     p.selected = Some(row);
@@ -215,8 +215,8 @@ pub fn choose(p: &mut ProjectScreen, tx: &mut Tx, row: RowKey) {
     tx.scroll_into_view(key);
 }
 
-/// Escolhe o item `id` e mostra a seção dele até ele, se estiver escondido; um que não vale
-/// mais abre antes o «Não valem mais» da seção.
+/// Chooses item `id` and shows its section up to it, if hidden; one that no longer holds first
+/// opens the section's «Não valem mais».
 pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
     let Some(page) = &p.page else {
         return;
@@ -233,9 +233,9 @@ pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
     choose(p, tx, RowKey::Item(id));
 }
 
-/// O que a linha `row` faz com Enter (`ctrl`: Ctrl Enter): o item fica escolhido e abre no
-/// painel do item; a issue ou PR mostra os itens que a citam, ou, com Ctrl, abre no navegador;
-/// a linha das notas sem organizar leva ao chat, na mais nova.
+/// What row `row` does with Enter (`ctrl`: Ctrl Enter): the item is chosen and opens in the item
+/// panel; the issue or PR shows the items that cite it, or, with Ctrl, opens in the browser; the
+/// row of the unorganised notes leads to the chat, at the newest.
 pub fn enter(s: &mut State, tx: &mut Tx, row: RowKey, ctrl: bool) {
     let Screen::Project(p) = &mut s.screen else {
         return;
@@ -277,8 +277,8 @@ pub fn enter(s: &mut State, tx: &mut Tx, row: RowKey, ctrl: bool) {
     }
 }
 
-/// ↑ ↓ e Enter na página, com o foco nela e não num campo: as setas andam por `rows()` (de
-/// seção em seção) e põem a linha à vista; Enter (e Ctrl Enter) age na linha com o foco.
+/// ↑ ↓ and Enter on the page, with the focus on it and not in a field: the arrows walk `rows()`
+/// (section to section) and put the row in view; Enter (and Ctrl Enter) acts on the focused row.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let c = &s.chat;
     let covered = c.shell.drawer
@@ -288,7 +288,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Screen::Project(p) = &mut s.screen else {
         return false;
     };
-    // Com o foco num campo (que não é uma linha), as teclas seguem para ele: ver `on_row`.
+    // With the focus in a field (which is not a row), the keys go on to it: see `on_row`.
     if covered || ev.mods.alt || ev.mods.shift {
         return false;
     }
@@ -301,7 +301,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let ctrl = ev.mods.ctrl || ev.mods.cmd;
     match ev.key {
         Key::Up | Key::Down if !ctrl => {
-            // O foco num controle da página (um link), não numa linha: a tecla segue para ele.
+            // The focus on a control of the page (a link), not on a row: the key goes on to it.
             if focused.is_some() && on_row.is_none() {
                 return false;
             }
@@ -325,7 +325,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// A página que a tela de projeto aberta mostra, se é essa a tela.
+/// The page that the open project screen shows, if that is the screen.
 fn open(s: &mut State) -> Option<&mut ProjectScreen> {
     match &mut s.screen {
         Screen::Project(p) => Some(p),
@@ -333,8 +333,8 @@ fn open(s: &mut State) -> Option<&mut ProjectScreen> {
     }
 }
 
-/// A resposta do pedido `seq`: só entra se é o último pedido da página aberta; a de outro
-/// projeto, ou de um pedido mais antigo, é deixada de lado.
+/// The answer to request `seq`: it only goes in if it is the last request of the open page; that
+/// of another project, or of an older request, is set aside.
 pub fn landed(s: &mut State, seq: Seq, page: Option<ProjectPage>) {
     if let Some(p) = open(s).filter(|p| p.asked == Some(seq)) {
         p.page = page;
@@ -344,7 +344,7 @@ pub fn landed(s: &mut State, seq: Seq, page: Option<ProjectPage>) {
     }
 }
 
-/// O pedido `seq` não deu; diz se era o da página aberta.
+/// Request `seq` failed; says whether it was the open page's.
 pub fn failed(s: &mut State, seq: Seq) -> bool {
     match open(s).filter(|p| p.asked == Some(seq)) {
         Some(p) => {
@@ -356,8 +356,8 @@ pub fn failed(s: &mut State, seq: Seq) -> bool {
     }
 }
 
-/// Pede a página de novo (ao abrir, em «Tentar de novo» e quando a barra lateral muda); sem
-/// trabalhador (cenas), nada.
+/// Asks for the page again (on opening, on «Tentar de novo» and when the sidebar changes);
+/// without a worker (scenes), nothing.
 pub fn refresh(s: &mut State) {
     let State {
         screen,
@@ -379,7 +379,7 @@ pub fn refresh(s: &mut State) {
     }
 }
 
-/// A nota do pedido `seq` foi guardada como `id`: se foi escrita nesta página, é a do `Ctrl Z`.
+/// The note of request `seq` was stored as `id`: if written on this page, it is `Ctrl Z`'s.
 pub fn captured(s: &mut State, seq: Seq, id: MessageId) {
     if let Some(p) = open(s).filter(|p| p.sending == Some(seq)) {
         p.sending = None;
@@ -387,7 +387,7 @@ pub fn captured(s: &mut State, seq: Seq, id: MessageId) {
     }
 }
 
-/// O pedido `seq` da nota escrita nesta página não deu.
+/// Request `seq` of the note written on this page failed.
 pub fn not_captured(s: &mut State, seq: Seq) {
     if let Some(p) = open(s).filter(|p| p.sending == Some(seq)) {
         p.sending = None;
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(
             p.tagged(r#"ação do #"Água Viva" amanhã"#),
             r#"ação do #"Água Viva" amanhã"#,
-            "já marca o projeto"
+            "already tags the project"
         );
         assert_eq!(
             on("notas").tagged("não é só trocar"),
@@ -427,17 +427,17 @@ mod tests {
             on("notas").tagged("#notas não é só trocar"),
             "#notas não é só trocar"
         );
-        // Sem nome que uma marcação leia, ou o projeto que não existe mais: sem marcação.
+        // Without a name that a tag reads, or the project that no longer exists: no tag.
         assert_eq!(on("").tagged("migração"), "migração");
         assert_eq!(on("#notas").tagged("migração"), "migração");
         let mut gone = on("notas");
         gone.answered = true;
-        assert_eq!(gone.tagged("migração"), "migração", "não existe mais");
+        assert_eq!(gone.tagged("migração"), "migração", "no longer exists");
         let inbox = ProjectScreen::new(None, String::new());
         assert_eq!(
             inbox.tagged("migração"),
             "migração",
-            "Notas sem projeto: como veio"
+            "Notas sem projeto: as it came"
         );
     }
 
@@ -445,7 +445,7 @@ mod tests {
     use ibid_core::model::ClaimKind;
     use ibid_core::project_page::SECTION_STEP;
 
-    /// A página de `projeto/01` como o trabalhador a lê.
+    /// The page of `projeto/01` as the worker reads it.
     fn board() -> ProjectScreen {
         let (notes, id) = crate::sample::project_01();
         let mut p = ProjectScreen::new(Some(id), crate::sample::SITE.into());
@@ -459,7 +459,7 @@ mod tests {
         page.sections.iter().find(|s| s.kind == k).unwrap()
     }
 
-    /// Os números do board saem das notas de exemplo, pelo core.
+    /// The board numbers come from the sample notes, through the core.
     #[test]
     fn the_sample_page_has_the_numbers_of_the_board() {
         let p = board();
@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(
             page.stale.len(),
             1,
-            "o PR #43 entrou depois da tarefa que o cita"
+            "PR #43 came in after the task that cites it"
         );
         assert_eq!(page.repos.len(), 2);
     }
@@ -495,12 +495,12 @@ mod tests {
         let p = board();
         let r = rows(&p);
         assert_eq!(r[0], RowKey::Unorganized);
-        // Quatro de cada seção com mais de quatro, todas das outras, e as seis issues e PRs.
+        // Four of each section with more than four, all of the others, and the six issues and PRs.
         assert_eq!(r.len(), 1 + 4 + 4 + 4 + 4 + 2 + 6);
         let first_task = listed(section(&p, ClaimKind::Task))[0].claim.id;
         assert_eq!(r[5], RowKey::Item(first_task));
         assert!(matches!(r[r.len() - 6], RowKey::Host(_)));
-        // ↓ na última decisão à mostra vai para a primeira tarefa.
+        // ↓ on the last decision in view goes to the first task.
         assert_eq!(step(&r, Some(&r[4]), true), Some(RowKey::Item(first_task)));
         assert_eq!(step(&r, Some(&r[5]), false), Some(r[4].clone()));
         assert_eq!(step(&r, None, true), Some(RowKey::Unorganized));
@@ -512,15 +512,15 @@ mod tests {
         let before = rows(&p);
         p.shown.insert(ClaimKind::Decision, SECTION_STEP);
         let more = rows(&p);
-        assert_eq!(more.len(), before.len() + 5, "as nove decisões");
+        assert_eq!(more.len(), before.len() + 5, "the nine decisions");
         assert_eq!(more[..5], before[..5]);
-        assert_eq!(more[10..], before[5..], "as tarefas logo depois");
+        assert_eq!(more[10..], before[5..], "the tasks right after");
         p.past_open.insert(ClaimKind::Decision);
         let with_past = rows(&p);
         let replaced: Vec<RowKey> = past(section(&p, ClaimKind::Decision))
             .map(|l| RowKey::Item(l.claim.id))
             .collect();
-        assert_eq!(with_past[10..13], replaced[..], "sob as que valem");
+        assert_eq!(with_past[10..13], replaced[..], "under the ones that hold");
         assert_eq!(with_past[13..], before[5..]);
         p.closed_open = true;
         assert_eq!(rows(&p).len(), with_past.len() + 2);

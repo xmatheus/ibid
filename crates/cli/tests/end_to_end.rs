@@ -1,4 +1,4 @@
-//! Roda o binário `ibid` de verdade: um banco novo por teste e um arquivo no lugar do modelo.
+//! Runs the real `ibid` binary: a fresh database per test and a file standing in for the model.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -32,7 +32,7 @@ impl Env {
         self.dir.path().join("resposta.json")
     }
 
-    /// O que o "modelo" responde daqui em diante.
+    /// What the "model" answers from now on.
     fn model_says(&self, json: &str) {
         std::fs::write(self.fake_path(), json).unwrap();
     }
@@ -50,14 +50,14 @@ impl Env {
         out(self.command(args))
     }
 
-    /// Sem o modelo de mentira e com o PATH vazio: nenhum provedor à vista.
+    /// Without the fake model and with an empty PATH: no provider in sight.
     fn run_without_model(&self, args: &[&str]) -> Out {
         let mut c = self.command(args);
         c.env_remove("IBID_FAKE_RESPONSE").env("PATH", "");
         out(c)
     }
 
-    /// Grava uma nota e devolve o código curto impresso.
+    /// Saves a note and returns the short code that was printed.
     fn note(&self, text: &str) -> (Out, String) {
         let o = self.run(&["note", text]);
         assert_eq!(o.code, 0, "{}", o.stderr);
@@ -75,9 +75,12 @@ fn out(mut c: Command) -> Out {
     }
 }
 
-/// O que vem depois de "código " na saída: 8 caracteres hexadecimais.
+/// What follows "código " in the output: 8 hexadecimal characters.
 fn id_of(stdout: &str) -> String {
-    let rest = stdout.split("código ").nth(1).expect("sem código na saída");
+    let rest = stdout
+        .split("código ")
+        .nth(1)
+        .expect("no code in the output");
     let id: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
     assert_eq!(id.len(), 8, "{stdout}");
     id
@@ -167,7 +170,7 @@ fn note_without_provider_is_kept() {
     );
     assert!(o.stdout.contains("ibid retry"), "{}", o.stdout);
     let id = id_of(&o.stdout);
-    // Ficou guardada e esperando: com um modelo, `retry` organiza.
+    // It was kept and is waiting: with a model, `retry` structures it.
     e.model_says(POSTGRES);
     let r = e.run(&["retry", &id]);
     assert_eq!(r.code, 0, "{}", r.stderr);
@@ -190,7 +193,7 @@ fn configured_claude_missing_from_path_keeps_the_note() {
 #[test]
 fn failed_organizing_keeps_the_note_and_retry_fixes_it() {
     let e = Env::new();
-    // Sem arquivo de resposta o modelo de mentira fica indisponível.
+    // Without a response file the fake model is unavailable.
     let o = e.run(&["note", "banco vai ser postgres #notas"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(o.stdout.contains("não consegui organizar"), "{}", o.stdout);
@@ -199,7 +202,7 @@ fn failed_organizing_keeps_the_note_and_retry_fixes_it() {
     e.model_says(POSTGRES);
     assert_eq!(e.run(&["retry", &id]).code, 0);
     assert!(e.run(&["show", "notas"]).stdout.contains("Banco: Postgres"));
-    // Já organizada: tentar de novo é erro claro.
+    // Already structured: trying again is a clear error.
     let again = e.run(&["retry", &id]);
     assert_ne!(again.code, 0);
     assert!(
@@ -273,7 +276,7 @@ fn accents_round_trip_to_show_and_search_ignores_them() {
             .stdout
             .contains("Nenhum item")
     );
-    // Toda palavra precisa estar no item: "migração" sozinha não basta.
+    // Every word must be in the item: "migração" alone is not enough.
     let none = e.run(&["search", "migração de dados"]);
     assert_eq!(none.code, 0, "{}", none.stderr);
     assert!(
@@ -308,7 +311,7 @@ fn a_question_is_answered_and_completes_the_item() {
         .next()
         .unwrap()
         .to_string();
-    // Enquanto espera, o item pendente não aparece.
+    // While it waits, the pending item does not show.
     assert!(
         !e.run(&["show", "notas"])
             .stdout
@@ -336,7 +339,7 @@ fn a_question_is_answered_and_completes_the_item() {
         "{show}"
     );
     assert!(show.contains("A reunião mudou de dia"), "{show}");
-    // Respondida: não dá para responder duas vezes.
+    // Answered: it cannot be answered twice.
     assert_ne!(e.run(&["answer", &q, "outra"]).code, 0);
 }
 
@@ -465,7 +468,7 @@ fn providers_lists_all_three_and_refuses_unsupported_ones() {
     );
 }
 
-// ---- rodada de correções 1 ----
+// ---- fixes round 1 ----
 
 #[test]
 fn failures_to_organize_by_answer_and_retry_follow_one_rule() {
@@ -482,7 +485,7 @@ fn failures_to_organize_by_answer_and_retry_follow_one_rule() {
         .unwrap()
         .to_string();
     std::fs::remove_file(e.fake_path()).unwrap();
-    // `answer`: a resposta ficou salva, então sai 0 e diz como seguir.
+    // `answer`: the answer was saved, so it exits 0 and says how to go on.
     let a = e.run(&["answer", &q, "Migração do banco"]);
     assert_eq!(a.code, 0, "{}", a.stderr);
     assert!(a.stdout.contains("Resposta salva."), "{}", a.stdout);
@@ -492,7 +495,7 @@ fn failures_to_organize_by_answer_and_retry_follow_one_rule() {
         "{}",
         a.stdout
     );
-    // `retry`: o trabalho todo é organizar, então a falha vai para stderr com código 1.
+    // `retry`: the whole job is structuring, so the failure goes to stderr with code 1.
     let r = e.run(&["retry", &id]);
     assert_eq!(r.code, 1);
     assert!(r.stdout.is_empty(), "{}", r.stdout);
@@ -527,7 +530,7 @@ fn a_closed_pipe_ends_quietly() {
     e.model_says(POSTGRES);
     e.note("banco vai ser postgres #notas");
     let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader); // ninguém lê: a primeira escrita já falha, sem corrida
+    drop(reader); // nobody reads: the first write already fails, with no race
     let mut c = e.command(&["search", "banco", "--all"]);
     c.stdout(writer);
     let (code, stderr) = out_status(c);
@@ -585,7 +588,7 @@ fn log_lists_notes_with_code_date_and_state() {
     );
     let today = chrono::Local::now().format("%d/%m/%Y").to_string();
     assert!(lines[0].contains(&today), "{}", lines[0]);
-    // -n limita às mais recentes.
+    // -n limits to the most recent.
     let one = e.run(&["log", "-n", "1"]).stdout;
     assert_eq!(one.lines().count(), 1);
     assert!(one.contains(&second));
@@ -659,7 +662,7 @@ fn assert_image_refused(e: &Env, path: &std::path::Path, why: &str) {
     assert!(!o.stderr.contains("os error"), "{}", o.stderr);
     assert!(
         e.run(&["log"]).stdout.contains("Ainda não há notas."),
-        "a nota foi salva"
+        "the note was saved"
     );
 }
 
@@ -795,7 +798,7 @@ fn a_newer_database_is_reported_with_the_right_advice() {
     let e = Env::new();
     let db = e.dir.path().join("ibid.db");
     let mut bytes = std::fs::read(&db).unwrap();
-    bytes[60..64].copy_from_slice(&99u32.to_be_bytes()); // `user_version` no cabeçalho
+    bytes[60..64].copy_from_slice(&99u32.to_be_bytes()); // `user_version` in the header
     std::fs::write(&db, &bytes).unwrap();
     let _ = std::fs::remove_file(e.dir.path().join("ibid.db-wal"));
     let _ = std::fs::remove_file(e.dir.path().join("ibid.db-shm"));
@@ -852,7 +855,7 @@ fn another_waiting_note_is_organized_first_and_said_so() {
     );
 }
 
-// ---- rodada de correções 2 ----
+// ---- fixes round 2 ----
 
 fn help_of(e: &Env, args: &[&str]) -> String {
     let mut a = args.to_vec();
@@ -925,7 +928,7 @@ fn reset_prompt_stores_blank_and_shows_the_built_in() {
             .stdout
             .contains("Orientações do prompt: as do ibid")
     );
-    // Com o prompt restaurado a nota continua sendo organizada normalmente.
+    // With the prompt restored the note is still structured normally.
     e.model_says(POSTGRES);
     e.note("banco #notas");
     assert!(e.run(&["show", "notas"]).stdout.contains("Banco: Postgres"));
@@ -966,7 +969,7 @@ fn an_empty_claims_list_is_a_saved_note_with_no_items() {
         format!("Não encontrei nenhum item nela. Para tentar de novo, rode `ibid retry {id}`.")
     );
     assert!(e.run(&["log"]).stdout.contains("organizada"));
-    // Zero itens não é beco sem saída: `retry` chama o modelo de novo.
+    // Zero items is not a dead end: `retry` calls the model again.
     let r = e.run(&["retry", &id]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert_eq!(
@@ -1005,7 +1008,7 @@ fn a_note_with_only_an_image_is_allowed() {
     );
     assert!(!o.stdout.contains("ibid retry"), "{}", o.stdout);
     assert!(e.run(&["log"]).stdout.contains("(só imagem)"));
-    // Sem texto e sem imagem a nota é vazia.
+    // Without text and without an image the note is empty.
     let empty = e.run(&["note", ""]);
     assert_eq!(empty.code, 1);
     assert!(
@@ -1056,7 +1059,7 @@ fn a_note_is_organized_even_if_stdout_is_already_closed() {
     let e = Env::new();
     e.model_says(POSTGRES);
     let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader); // ninguém lê: toda escrita falha com cano quebrado
+    drop(reader); // nobody reads: every write fails with a broken pipe
     let mut c = e.command(&["note", "banco #notas"]);
     c.stdout(writer);
     let o = out_status(c);
@@ -1104,7 +1107,7 @@ fn an_empty_ibid_db_counts_as_unset() {
 #[test]
 fn retry_without_a_provider_leaves_the_note_as_it_was() {
     let e = Env::new();
-    // Sem arquivo de resposta: a nota fica "não consegui organizar".
+    // Without a response file: the note ends up "não consegui organizar".
     let (_, id) = e.note("banco vai ser postgres #notas");
     let before = e.run(&["log"]).stdout;
     assert!(
@@ -1147,7 +1150,8 @@ fn a_pending_item_has_one_tag_in_search_and_one_in_the_note_output() {
 fn a_database_of_another_application_is_refused_untouched() {
     let e = Env::new();
     let db = e.dir.path().join("outro.db");
-    // Um banco SQLite que não é do ibid: a mesma pasta, criado pelo próprio ibid e esvaziado de versão.
+    // A SQLite database that is not ibid's: the same folder, created by ibid itself and emptied of
+    // its version.
     let mut bytes = std::fs::read(e.dir.path().join("ibid.db")).unwrap();
     bytes[60..64].copy_from_slice(&0u32.to_be_bytes());
     std::fs::write(&db, &bytes).unwrap();
@@ -1254,7 +1258,7 @@ fn the_saved_line_comes_first_and_help_to_a_full_disk_fails() {
     }
 }
 
-// ---- revisão final ----
+// ---- final review ----
 
 #[test]
 fn a_provider_error_shows_its_text_and_an_empty_one_says_so() {
@@ -1311,7 +1315,7 @@ fn a_malformed_response_says_what_was_wrong() {
 fn two_retries_of_the_same_note_at_once_store_one_set_of_items() {
     let e = Env::new();
     for round in 0..10 {
-        // Sem arquivo de resposta: a nota fica sem organizar.
+        // Without a response file: the note stays unstructured.
         let _ = std::fs::remove_file(e.fake_path());
         let o = e.run(&[
             "note",
@@ -1320,7 +1324,7 @@ fn two_retries_of_the_same_note_at_once_store_one_set_of_items() {
         assert_eq!(o.code, 0, "{}", o.stderr);
         let id = id_of(&o.stdout);
         e.model_says(&POSTGRES.replace("Banco: Postgres", &format!("Banco: Postgres {round}")));
-        // As duas partem juntas, antes de qualquer uma terminar.
+        // Both start together, before either finishes.
         let spawn = || {
             e.command(&["retry", &id])
                 .stdout(std::process::Stdio::piped())
@@ -1335,10 +1339,10 @@ fn two_retries_of_the_same_note_at_once_store_one_set_of_items() {
             let err = String::from_utf8_lossy(&o.stderr);
             let stdout = String::from_utf8_lossy(&o.stdout);
             match o.status.code() {
-                // Quem sai com 0 diz o que ficou gravado, mesmo se a outra gravou primeiro.
+                // Whoever exits 0 says what was saved, even if the other one saved first.
                 Some(0) => assert!(err.is_empty() && stdout.contains(&wanted), "{stdout}{err}"),
                 Some(1) => assert_eq!(err.trim().lines().count(), 1, "{err}"),
-                c => panic!("código {c:?}: {err}"),
+                c => panic!("code {c:?}: {err}"),
             }
         }
         let all = e.run(&["search", "postgres", "--all"]).stdout;
@@ -1346,12 +1350,12 @@ fn two_retries_of_the_same_note_at_once_store_one_set_of_items() {
     }
 }
 
-// ---- GitHub, com um `gh` falso ----
+// ---- GitHub, with a fake `gh` ----
 
-/// Um `gh` falso: grava cada chamada (o argv numa linha) em `argv` e responde pelo último
-/// argumento, com o arquivo `answers/<chave>` (saída 0) ou `answers/<chave>.err` (saída 1).
-/// Sem resposta, faz o que o `gh` faz num 404. O PATH do filho é só a pasta dele: o `gh` de
-/// verdade nunca é achado.
+/// A fake `gh`: records each call (the argv on one line) in `argv` and answers by the last
+/// argument, with the file `answers/<key>` (exit 0) or `answers/<key>.err` (exit 1).
+/// Without an answer, it does what `gh` does on a 404. The child's PATH is only its own folder:
+/// the real `gh` is never found.
 struct Gh {
     dir: TempDir,
 }
@@ -1413,7 +1417,7 @@ exit 1
         std::fs::write(a.join(format!("{}.err", key(endpoint))), stderr).unwrap();
     }
 
-    /// O `gh` responde como quem nunca fez login.
+    /// `gh` answers like someone who never logged in.
     fn log_out(&self) {
         let a = self.dir.path().join("answers");
         std::fs::remove_file(a.join("--active")).unwrap();
@@ -1433,10 +1437,10 @@ exit 1
     }
 }
 
-/// Uma issue (ou PR) de acme/site no formato da API REST. `state`: open, closed ou merged.
+/// An issue (or PR) of acme/site in the REST API format. `state`: open, closed or merged.
 fn item_json(n: u64, title: &str, state: &str, pr: bool) -> String {
     let closed_at = match state {
-        // Fechou depois de qualquer nota do teste.
+        // It closed after any note of the test.
         "open" => "null".to_owned(),
         _ => format!(
             "\"{}\"",
@@ -1470,14 +1474,14 @@ fn open_site_both() -> String {
 }
 
 impl Env {
-    /// Com o PATH só com o `gh` falso.
+    /// With a PATH holding only the fake `gh`.
     fn gh(&self, gh: &Gh, args: &[&str]) -> Out {
         let mut c = self.command(args);
         c.env("PATH", gh.dir.path().join("bin"));
         out(c)
     }
 
-    /// Com o PATH sem nenhum `gh`.
+    /// With a PATH without any `gh`.
     fn no_gh(&self, args: &[&str]) -> Out {
         let mut c = self.command(args);
         c.env("PATH", "");
@@ -1517,7 +1521,7 @@ fn without_gh_everything_else_works() {
     let repos = e.no_gh(&["github", "repos"]);
     assert_eq!(repos.code, 1);
     assert_eq!(repos.stderr.trim(), NO_GH);
-    // Ligar não precisa do gh; só a leitura que vem depois.
+    // Linking does not need gh; only the read that comes after.
     let link = e.no_gh(&["github", "link", "notas", "acme/site"]);
     assert_eq!(link.code, 1);
     assert!(
@@ -1602,7 +1606,7 @@ fn import_with_a_taken_name_points_to_link() {
     );
 }
 
-/// Importa acme/site com a #12 e a #15 abertas e grava uma nota que cita a #12.
+/// Brings in acme/site with #12 and #15 open and saves a note that cites #12.
 fn site_with_a_note_citing_12(e: &Env, gh: &Gh) {
     gh.answer(OPEN_SITE, &open_site_both());
     assert_eq!(e.gh(gh, &["github", "import", "acme/site"]).code, 0);
@@ -1675,10 +1679,10 @@ fn read_reports_a_repo_it_could_not_read_and_keeps_going() {
     let gh = Gh::new();
     gh.answer(OPEN_SITE, &open_site_both());
     assert_eq!(e.gh(&gh, &["github", "import", "acme/site"]).code, 0);
-    // acme/api-de-notas não tem resposta: o gh falso devolve 404.
+    // acme/api-de-notas has no answer: the fake gh returns 404.
     let link = e.gh(&gh, &["github", "link", "notas", "acme/api-de-notas"]);
     assert_eq!(link.code, 1);
-    // Logo depois de ligar, o nome digitado é o suspeito, não uma mudança de nome.
+    // Right after linking, the typed name is the suspect, not a rename.
     assert!(
         link.stderr.contains(
             "Não consegui ler acme/api-de-notas: o repositório não existe ou a sua conta não tem acesso. Confira o nome."
@@ -1797,7 +1801,7 @@ fn no_command_writes_to_github() {
                 && c["api repos/acme/site/issues/".len()..]
                     .bytes()
                     .all(|b| b.is_ascii_digit()));
-        assert!(ok, "chamada fora das quatro formas: {c}");
+        assert!(ok, "call outside the four forms: {c}");
     }
 }
 
@@ -1816,7 +1820,7 @@ fn import_of_a_missing_repo_creates_nothing() {
     assert!(status.contains("Nenhum repositório ligado"), "{status}");
     let show = e.run(&["show", "sitee"]);
     assert_ne!(show.code, 0, "{}", show.stdout);
-    // Com o nome certo, o mesmo comando cria o projeto.
+    // With the right name, the same command creates the project.
     gh.answer(OPEN_SITE, &open_site_both());
     assert_eq!(e.gh(&gh, &["github", "import", "acme/site"]).code, 0);
 }
@@ -2000,12 +2004,12 @@ fn a_note_cancelled_in_the_window_says_so_in_log_and_retry_organizes_it() {
     let o = e.run_without_model(&["note", "banco vai ser postgres #notas"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
     let id = id_of(&o.stdout);
-    // A janela cancelou a organização desta nota.
+    // The window cancelled the structuring of this note.
     {
         let s = ibid_store_sqlite::SqliteStore::open(&e.dir.path().join("ibid.db")).unwrap();
         let m = pollster::block_on(s.oldest_waiting())
             .unwrap()
-            .expect("a nota");
+            .expect("the note");
         let cancelled = MessageState::Unstructured(StructureFailure::Cancelled);
         pollster::block_on(s.set_message_state(m.id, cancelled, chrono::Utc::now())).unwrap();
     }

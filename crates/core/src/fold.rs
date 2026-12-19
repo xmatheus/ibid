@@ -1,7 +1,7 @@
-//! Comparação sem caixa e sem acento, a mesma para busca, ordenação e ofertas de `#` e `@`.
+//! Case- and accent-insensitive comparison, shared by search, sorting and the `#` and `@` offers.
 
-/// Minúsculas e sem os acentos do português.
-// shortcut: só acentos pré-compostos; NFD (acento combinante) não é dobrado. Trocar por normalização Unicode se a entrada vier decomposta.
+/// Lowercase and without Portuguese accents.
+// shortcut: precomposed accents only; NFD (combining accents) is not folded. Switch to Unicode normalization if input arrives decomposed.
 pub fn fold(s: &str) -> String {
     s.to_lowercase()
         .chars()

@@ -1,5 +1,5 @@
-//! Ajudas dos testes de tela: o app sem janela, a 1280×800. O ambiente é vazio: nenhum teste
-//! chega ao banco real, nem a um modelo de verdade (sem `PATH`, nenhum programa é achado).
+//! Helpers for the screen tests: the app without a window, at 1280×800. The environment is empty:
+//! no test reaches the real database, nor a real model (with no `PATH`, no program is found).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -19,17 +19,17 @@ use crate::i18n::Lang;
 use crate::state::{Chat, Screen, State};
 
 thread_local! {
-    /// Os endereços que a janela deste teste mandou abrir no navegador.
+    /// The addresses this test's window asked to open in the browser.
     static OPENED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// O `open_url` dos testes: anota o endereço e não abre nada.
+/// The tests' `open_url`: records the address and opens nothing.
 pub fn record_url(url: &str) -> bool {
     OPENED.with(|o| o.borrow_mut().push(url.to_owned()));
     true
 }
 
-/// O que a janela deste teste mandou abrir no navegador até agora.
+/// What this test's window asked to open in the browser so far.
 pub fn opened() -> Vec<String> {
     OPENED.with(|o| o.borrow().clone())
 }
@@ -66,12 +66,12 @@ pub fn state(screen: Screen) -> State {
 }
 
 thread_local! {
-    /// O que a janela deste teste pôs na área de transferência.
+    /// What this test's window put on the clipboard.
     static COPIED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// O `copy` dos testes: anota o texto e não toca a área de transferência real, que aceita na
-/// hora (ou recusa, com `refuse_copies`).
+/// The tests' `copy`: records the text and does not touch the real clipboard, which accepts at once
+/// (or refuses, with `refuse_copies`).
 pub fn record_copy(_: &mut rune::Tx, text: &str, _key: &str) -> Option<bool> {
     if REFUSE.get() {
         return Some(false);
@@ -81,21 +81,21 @@ pub fn record_copy(_: &mut rune::Tx, text: &str, _key: &str) -> Option<bool> {
 }
 
 thread_local! {
-    /// A área de transferência dos testes recusa as cópias.
+    /// The tests' clipboard refuses the copies.
     static REFUSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Faz a área de transferência dos testes recusar (ou aceitar de novo) as cópias.
+/// Makes the tests' clipboard refuse (or accept again) the copies.
 pub fn refuse_copies(yes: bool) {
     REFUSE.set(yes);
 }
 
-/// O que a janela deste teste copiou até agora.
+/// What this test's window copied so far.
 pub fn copied() -> Vec<String> {
     COPIED.with(|c| c.borrow().clone())
 }
 
-/// O estado com este chat na tela.
+/// The state with this chat on screen.
 pub fn chat_state(chat: Chat) -> State {
     State {
         chat,
@@ -111,27 +111,28 @@ pub fn rt_in(state: State, dark: bool) -> Runtime<State> {
     rt_sized(state, SIZE, dark)
 }
 
-/// Com a alça do app: "Tentar de novo" da tela de erro começa um trabalhador (sobre o banco
-/// temporário do teste e o ambiente vazio).
+/// With the app handle: "Tentar de novo" on the error screen starts a worker (over the test's
+/// temporary database and the empty environment).
 pub fn rt_sized(state: State, size: (f32, f32), dark: bool) -> Runtime<State> {
     let mut rt =
         app(move |handle| State { handle, ..state }).headless_runtime(size, Env::new(dark, 1.0));
     rt.frame(0.0);
-    // O que se mede no primeiro quadro (a altura da frase do rodapé) volta a desenhar a vista.
+    // What is measured in the first frame (the height of the footer sentence) makes the view draw
+    // again.
     rt.frame(0.0);
     rt
 }
 
-/// O elemento de chave `key` no último quadro.
+/// The element with key `key` in the last frame.
 pub fn el(rt: &Runtime<State>, key: &str) -> ElementInfo {
     rt.elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("sem elemento «{key}»"))
+        .unwrap_or_else(|| panic!("no element «{key}»"))
 }
 
-/// O texto de um elemento de texto, ou o do primeiro texto dentro dele (um botão), sem os
-/// isolamentos bidirecionais que o Rune põe em volta das marcações.
+/// The text of a text element, or that of the first text inside it (a button), without the
+/// bidirectional isolates Rune puts around the markings.
 pub fn text_of(rt: &Runtime<State>, key: &str) -> String {
     let at = el(rt, key);
     let text = at.text.clone().or_else(|| {
@@ -149,47 +150,49 @@ pub fn click(rt: &mut Runtime<State>, key: &str) {
     rt.frame(0.016);
 }
 
-/// A chave de uma peça de uma mensagem: `msg-<uuid>`.
+/// The key of a piece of a message: `msg-<uuid>`.
 pub fn key(prefix: &str, id: ibid_core::ids::MessageId) -> String {
     format!("{prefix}-{}", id.0)
 }
 
-/// O chat de `chat` numa janela de 1280×800, tema claro.
+/// The chat of `chat` in a 1280×800 window, light theme.
 pub fn chat_rt(chat: crate::state::Chat) -> Runtime<State> {
     rt(chat_state(chat))
 }
 
-/// O chat dentro do estado.
+/// The chat inside the state.
 pub fn chat_of(rt: &Runtime<State>) -> &crate::state::Chat {
     match &rt.state.screen {
-        Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
+        Screen::Fatal(e) => panic!("error screen: {e:?}"),
         _ => &rt.state.chat,
     }
 }
 
-/// Uma resposta do modelo de mentira.
+/// An answer of the fake model.
 pub enum Reply {
     Ok(String),
     Err(StructurerError),
-    /// A chamada entra em pânico: um erro do próprio ibid no meio do trabalho.
+    /// The call panics: an error of the ibid itself in the middle of the work.
     Panic,
 }
 
-/// Modelo de mentira que espera cada resposta pelo canal: a chamada fica parada até o teste
-/// mandar. Diz ser o Sonnet do Claude Code. Sem quem mande, responde "indisponível". Como o
-/// programa de verdade, uma resposta que já chegou vence o `cancel`; esperando, o `cancel` corta.
+/// Fake model that waits for each answer on the channel: the call stays stopped until the test
+/// sends. Claims to be Claude Code's Sonnet. With no one sending, it answers "indisponível". Like
+/// the real program, an answer that has already arrived beats `cancel`; while waiting, `cancel`
+/// cuts it off.
 #[derive(Clone)]
 pub struct Scripted {
-    /// A bandeira que o trabalhador deu ao achar o modelo.
+    /// The flag the worker gave when it found the model.
     pub cancel: Cancel,
-    /// Um programa falso (script num diretório temporário do teste): a chamada roda ele pelo
-    /// adaptador de verdade, com a mesma bandeira, em vez de esperar o canal.
+    /// A fake program (script in a temporary directory of the test): the call runs it through the
+    /// real adapter, with the same flag, instead of waiting on the channel.
     pub program: Option<std::path::PathBuf>,
     replies: Arc<Mutex<Receiver<Reply>>>,
     calls: Arc<AtomicUsize>,
-    /// Os prompts recebidos, em ordem.
+    /// The prompts received, in order.
     pub prompts: Arc<Mutex<Vec<String>>>,
-    /// O modelo que diz ser: o guardado nos ajustes quando foi achado (`sonnet` sem nenhum).
+    /// The model it claims to be: the one saved in the settings when it was found (`sonnet` with
+    /// none).
     pub model: String,
 }
 
@@ -236,7 +239,7 @@ impl Structurer for Scripted {
         match next {
             Ok(Reply::Ok(text)) => Ok(text),
             Ok(Reply::Err(e)) => Err(e),
-            Ok(Reply::Panic) => panic!("modelo de teste em pânico"),
+            Ok(Reply::Panic) => panic!("test model panicked"),
             Err(()) => Err(StructurerError::Unavailable),
         }
     }
@@ -248,37 +251,36 @@ impl Structurer for Scripted {
     }
 }
 
-/// O trabalhador dos testes: um banco compartilhado com o teste, um relógio parado e, se houver,
-/// o modelo de mentira.
+/// The tests' worker: a database shared with the test, a stopped clock and, if any, the fake model.
 pub struct TestBackend<S> {
     pub store: Arc<S>,
-    /// Compartilhado: o teste anda com o relógio do trabalhador.
+    /// Shared: the test moves with the worker's clock.
     pub clock: Arc<FixedClock>,
-    /// Achado em cada procura enquanto estiver aqui; sem ele, a procura diz que não há modelo
-    /// (desinstalado). O teste guarda um clone para "configurar" o modelo com o app aberto.
+    /// Found on each search while it is here; without it, the search says there is no model
+    /// (uninstalled). The test keeps a clone to "configure" the model with the app open.
     pub model: Arc<Mutex<Option<Scripted>>>,
-    /// A procura do modelo espera um sinal aqui antes de responder: um `--version` demorado.
+    /// The model search waits for a signal here before answering: a slow `--version`.
     pub gate: Option<Mutex<Receiver<()>>>,
-    /// Há provedor nas configurações (sem modelo achado, as notas ficam "Na fila").
+    /// There is a provider in the settings (with no model found, the notes stay "Na fila").
     pub configured: bool,
-    /// O GitHub de mentira; `None`: sem `gh`.
+    /// The fake GitHub; `None`: no `gh`.
     pub host: Option<TestHost>,
-    /// Os programas de modelo que a procura acha (nenhum `--version` de verdade).
+    /// The model programs the search finds (no real `--version`).
     pub installed: Vec<Installed>,
-    /// A procura dos programas espera um sinal aqui antes de responder.
+    /// The program search waits for a signal here before answering.
     pub detect_gate: Option<Mutex<Receiver<()>>>,
-    /// O tamanho do arquivo de notas.
+    /// The size of the notes file.
     pub db_bytes: Option<u64>,
-    /// Como o app: o programa vem do que está guardado nos ajustes, e sem programa guardado a
-    /// procura não acha modelo nenhum.
+    /// Like the app: the program comes from what is saved in the settings, and with no saved
+    /// program the search finds no model at all.
     pub from_store: bool,
-    /// Como o `--version` de verdade: com a bandeira de pé, a procura é cortada e não acha nada.
+    /// Like the real `--version`: with the flag up, the search is cut off and finds nothing.
     pub version_obeys_flag: bool,
-    /// Quantas procuras do modelo já terminaram.
+    /// How many model searches have finished.
     pub searches: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-/// Conta uma procura quando ela termina, por qualquer caminho.
+/// Counts a search when it finishes, by any path.
 struct Counted<'a>(&'a std::sync::atomic::AtomicUsize);
 
 impl Drop for Counted<'_> {
@@ -287,19 +289,18 @@ impl Drop for Counted<'_> {
     }
 }
 
-/// O `FakeHost` do core, compartilhado com o teste (que lê as chamadas); com `gate`, cada
-/// leitura de repositório espera um sinal: um `gh` demorado.
+/// The core's `FakeHost`, shared with the test (which reads the calls); with `gate`, each
+/// repository read waits for a signal: a slow `gh`.
 #[derive(Clone)]
 pub struct TestHost {
     pub fake: Arc<FakeHost>,
     pub gate: Option<Arc<Mutex<Receiver<()>>>>,
-    /// A leitura entra em pânico: um erro do próprio ibid no meio dela.
+    /// The read panics: an error of the ibid itself in the middle of it.
     pub broken: bool,
-    /// A leitura deste repositório entra em pânico (as outras não).
+    /// The read of this repository panics (the others do not).
     pub break_on: Option<RepoRef>,
-    /// Um `gh` falso (script num diretório temporário do teste, achado por caminho explícito):
-    /// as leituras vão a ele pelo adaptador de verdade, com a bandeira do trabalhador, depois de
-    /// anotadas no `fake`.
+    /// A fake `gh` (script in a temporary directory of the test, found by explicit path): the reads
+    /// go to it through the real adapter, with the worker's flag, after being recorded in `fake`.
     pub gh: Option<ibid_github::GhHost>,
 }
 
@@ -320,10 +321,10 @@ impl CodeHost for TestHost {
         self.fake.repos().await
     }
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
-        assert!(!self.broken, "leitura de teste em pânico");
+        assert!(!self.broken, "test read panicked");
         assert!(
             self.break_on.as_ref() != Some(repo),
-            "leitura de teste em pânico neste repositório"
+            "test read panicked on this repository"
         );
         let calls = self.fake.open_items(repo).await;
         if let Some(gate) = &self.gate {
@@ -389,7 +390,7 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()?;
-        // Como o app: o modelo guardado nos ajustes quando a procura acontece.
+        // Like the app: the model saved in the settings when the search happens.
         if let Some(m) = pollster::block_on(ibid_core::usecases::model(&*self.store))
             .ok()
             .flatten()
@@ -423,12 +424,12 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
     }
 }
 
-/// O chat numa janela de 1280×800 com um trabalhador de verdade sobre `backend`.
+/// The chat in a 1280×800 window with a real worker over `backend`.
 pub fn worker_rt<B: Backend>(chat: crate::state::Chat, backend: B) -> Runtime<State> {
     let mut rt = app(move |handle| {
-        let handle = handle.expect("a alça do app");
+        let handle = handle.expect("the app handle");
         let worker = Worker::spawn(backend, crate::events::report_to(handle.clone()))
-            .expect("as threads do trabalhador");
+            .expect("the worker threads");
         State {
             handle: Some(handle),
             worker: Some(worker),
@@ -440,7 +441,7 @@ pub fn worker_rt<B: Backend>(chat: crate::state::Chat, backend: B) -> Runtime<St
     rt
 }
 
-/// Quadros de 16 ms até `done`, esperando o trabalhador (no máximo 5 s de verdade).
+/// 16 ms frames until `done`, waiting for the worker (at most 5 real seconds).
 pub fn settle(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>) -> bool) {
     let limit = Instant::now() + Duration::from_secs(5);
     loop {
@@ -448,13 +449,13 @@ pub fn settle(rt: &mut Runtime<State>, what: &str, done: impl Fn(&Runtime<State>
         if done(rt) {
             return;
         }
-        assert!(Instant::now() < limit, "esperou demais: {what}");
+        assert!(Instant::now() < limit, "waited too long: {what}");
         std::thread::sleep(Duration::from_millis(2));
     }
 }
 
-/// O chat das notas com um trabalhador de verdade e o modelo de mentira; o relógio do
-/// trabalhador para na hora das notas.
+/// The notes chat with a real worker and the fake model; the worker's clock stops at the notes'
+/// time.
 pub fn with_model(notes: &crate::sample::Notes) -> (Runtime<State>, Sender<Reply>) {
     use ibid_core::ports::Clock;
     let (model, replies, _) = Scripted::new();
@@ -463,13 +464,13 @@ pub fn with_model(notes: &crate::sample::Notes) -> (Runtime<State>, Sender<Reply
     (worker_rt(notes.chat(), backend), replies)
 }
 
-/// Aperta `key` com `mods` e desenha um quadro.
+/// Presses `key` with `mods` and draws a frame.
 pub fn press(rt: &mut Runtime<State>, key: rune::Key, mods: rune::Mods) {
     rt.key(rune::KeyEvent { key, mods });
     rt.frame(0.016);
 }
 
-/// Escreve `s` tecla por tecla no que tem o foco.
+/// Types `s` key by key into whatever has focus.
 pub fn typ(rt: &mut Runtime<State>, s: &str) {
     for c in s.chars() {
         press(rt, rune::Key::Text(c.to_string()), rune::Mods::default());
@@ -481,7 +482,7 @@ pub const CTRL: rune::Mods = rune::Mods {
     ..rune::Mods::NONE
 };
 
-/// Tab até `key` ficar com o foco (no máximo 300 vezes).
+/// Tab until `key` gets focus (at most 300 times).
 pub fn tab_to(rt: &mut Runtime<State>, key: &str) {
     for _ in 0..300 {
         if rt
@@ -493,11 +494,11 @@ pub fn tab_to(rt: &mut Runtime<State>, key: &str) {
         }
         press(rt, rune::Key::Tab, rune::Mods::default());
     }
-    panic!("o Tab não chega a «{key}»");
+    panic!("Tab never reaches «{key}»");
 }
 
-/// O anel de foco que o quadro desenhou em volta de `key`: um contorno de 2 na cor de foco,
-/// 2 para fora da borda (`.is-focus` de `components.css`).
+/// The focus ring the frame drew around `key`: a 2 outline in the focus color, 2 outside the edge
+/// (`.is-focus` of `components.css`).
 pub fn drawn_ring(rt: &rune::Runtime<crate::state::State>, key: &str) -> bool {
     let [x, y, w, h] = rt.presented(key).unwrap().0;
     let out = crate::theme::size::FOCUS_RING + crate::theme::size::FOCUS_OFFSET;
@@ -519,7 +520,7 @@ pub fn drawn_ring(rt: &rune::Runtime<crate::state::State>, key: &str) -> bool {
     })
 }
 
-/// Um banco numa pasta temporária, que vive enquanto a pasta viver.
+/// A database in a temporary folder, which lives as long as the folder does.
 pub struct Db {
     pub dir: tempfile::TempDir,
     pub store: Arc<ibid_store_sqlite::SqliteStore>,
@@ -535,7 +536,7 @@ pub fn db() -> Db {
     Db { dir, store, clock }
 }
 
-/// O chat com um trabalhador sobre `db`, sem modelo, e o campo em foco.
+/// The chat with a worker over `db`, with no model, and the field focused.
 pub fn on(db: &Db) -> Runtime<State> {
     let backend = TestBackend::new(
         db.store.clone(),
@@ -551,13 +552,13 @@ pub fn on(db: &Db) -> Runtime<State> {
     rt
 }
 
-/// Uma peça da guia sozinha numa janela sem estado do app: os testes de `parts` e `button`.
+/// A guide piece alone in a window with no app state: the `parts` and `button` tests.
 pub mod probe {
     use rune::{App, AppSpec, Cx, El, ElementInfo, Env, Runtime, col};
 
     use crate::theme::{Theme, space, theme};
 
-    /// Uma peça sozinha na janela, sobre o tema claro; `presses` conta os apertos.
+    /// A piece alone in the window, over the light theme; `presses` counts the presses.
     pub struct Probe {
         show: fn(&Theme) -> El,
         pub presses: u32,
@@ -588,7 +589,7 @@ pub mod probe {
         rt.elements()
             .into_iter()
             .find(|e| e.key.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("sem elemento «{key}»"))
+            .unwrap_or_else(|| panic!("no element «{key}»"))
     }
 
     pub fn inside(outer: [f32; 4], inner: [f32; 4]) -> bool {
@@ -603,8 +604,8 @@ pub mod probe {
     }
 }
 
-/// Um banco de teste cuja busca por texto espera ser solta, ou entra em pânico: a thread de
-/// buscar com uma busca lenta.
+/// A test database whose text search waits to be released, or panics: the search thread with a slow
+/// search.
 mod slow_search {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc::{Receiver, Sender, channel};
@@ -620,18 +621,19 @@ mod slow_search {
     use ibid_core::ports::{AskedQuestion, Repos, SearchMode, Store, StoreError, StructureBatch};
     use ibid_core::testing::MemStore;
 
-    /// `MemStore`, com `search_text` parada até o teste soltar (largar o `Sender` de `new`).
+    /// `MemStore`, with `search_text` held until the test releases it (drop the `Sender` from
+    /// `new`).
     pub(crate) struct SlowSearch {
         pub(crate) inner: Arc<MemStore>,
         gate: Mutex<Receiver<()>>,
-        /// As consultas que chegaram à busca por texto, na ordem.
+        /// The queries that reached the text search, in order.
         pub(crate) asked: Mutex<Vec<String>>,
         pub(crate) calls: AtomicUsize,
-        /// A próxima busca por texto entra em pânico.
+        /// The next text search panics.
         pub(crate) panic_next: AtomicBool,
-        /// As gravações de retratação e de conclusão falham sem gravar nada.
+        /// The retraction and conclusion writes fail without writing anything.
         pub(crate) fail_writes: AtomicBool,
-        /// A leitura dos itens de uma mensagem falha (o cartão não se monta).
+        /// The read of a message's items fails (the card is not built).
         pub(crate) fail_reads: AtomicBool,
     }
 
@@ -676,9 +678,9 @@ mod slow_search {
                 .push(query.to_owned());
             assert!(
                 !self.panic_next.swap(false, Ordering::SeqCst),
-                "busca de teste em pânico"
+                "test search panicked"
             );
-            // Solta quando o teste larga o `Sender`: daí em diante, nenhuma espera.
+            // Released when the test drops the `Sender`: from then on, no waiting.
             let _ = self.gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
             self.inner.search_text(query, mode, limit).await
         }

@@ -1,41 +1,44 @@
-//! Onde o texto de uma nota marca algo: `#projeto`, `@pessoa`, `dono/repo#12` e `#12`. Uma
-//! função só, usada pelo organizar (que lê os nomes) e pela janela (que desenha as marcações).
+//! Where the text of a note marks something: `#projeto`, `@pessoa`, `dono/repo#12` and `#12`. A
+//! single function, used by the structuring (which reads the names) and by the window (which
+//! draws the marks).
 
 use std::ops::Range;
 
 use crate::host::ItemRef;
 
-/// O que uma marcação cita.
+/// What a mark refers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TagKind {
     /// `#notas`.
     Project,
     /// `@joão.silva`.
     Person,
-    /// `dono/repo#12`, que lê como `ItemRef`.
+    /// `dono/repo#12`, which reads as an `ItemRef`.
     Item,
-    /// `#12` sozinho: depende de um projeto com um repositório só.
+    /// A bare `#12`: depends on a project with a single repository.
     BareItem,
 }
 
-/// Letras, dígitos, `_`, `.` e `-`: o que cabe num nome depois de `#` ou `@`.
+/// Letters, digits, `_`, `.` and `-`: what fits in a name after `#` or `@`.
 fn name_end(after: &str) -> usize {
     after
         .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-')))
         .unwrap_or(after.len())
 }
 
-/// As marcações do texto, em bytes, na ordem em que começam.
+/// The marks in the text, in bytes, in the order they start.
 ///
-/// `#projeto` e `@pessoa`: letras, dígitos, `_`, `.`, `-`, sem `.`/`-` no fim; só no início do
-/// texto ou depois de algo que não é letra nem dígito (`a@b.com` não vale); só dígitos ficam de
-/// fora. `dono/repo#12`: o mesmo limite antes do dono, número sem zero à esquerda que lê como
-/// `ItemRef` (endereços como `…/issues/12` não valem). `#12` sozinho com as mesmas regras do
-/// número. Um `#a/b#12` dá duas marcações que se sobrepõem; quem desenha escolhe.
+/// `#projeto` and `@pessoa`: letters, digits, `_`, `.`, `-`, without a trailing `.`/`-`; only at
+/// the start of the text or after something that is neither letter nor digit (`a@b.com` does
+/// not count); digits-only names are left out. `dono/repo#12`: the same boundary before the
+/// owner, a number without leading zero that reads as an `ItemRef` (addresses like
+/// `…/issues/12` do not count). A bare `#12` follows the same number rules. A `#a/b#12` gives
+/// two marks that overlap; whoever draws chooses.
 ///
-/// Nome com espaço vai entre aspas: `#"água viva"`, `@"Maria Fernanda"`. A marcação vai do sinal
-/// à aspa que fecha, na mesma linha (`\n` ou `\r` cortam); sem ela não há marcação. O que está entre as aspas não é
-/// lido de novo. O nome sem sinal e sem aspas (nem os espaços junto delas) é `tag_name`.
+/// A name with a space goes in quotes: `#"água viva"`, `@"Maria Fernanda"`. The mark runs from
+/// the sigil to the closing quote, on the same line (`\n` or `\r` cut it); without one there is
+/// no mark. What is between the quotes is not read again. The name without sigil and quotes
+/// (nor the spaces next to them) is `tag_name`.
 pub fn tag_spans(text: &str) -> Vec<(Range<usize>, TagKind)> {
     let mut out = Vec::new();
     let mut quoted: Vec<Range<usize>> = Vec::new();
@@ -119,7 +122,7 @@ pub fn tag_spans(text: &str) -> Vec<(Range<usize>, TagKind)> {
     out
 }
 
-/// O nome que uma marcação `#projeto` ou `@pessoa` cita, sem o sinal e sem as aspas.
+/// The name that a `#projeto` or `@pessoa` mark refers to, without the sigil and the quotes.
 pub fn tag_name(tag: &str) -> &str {
     let name = &tag[1..];
     name.strip_prefix('"')
@@ -193,7 +196,7 @@ mod tests {
             ]
         );
         assert_eq!(spans(r##"(#"ação 2")."##), [(r#"#"ação 2""#, Project)]);
-        // O que está entre aspas não é lido de novo: nem `#12` nem `@joão` lá dentro.
+        // What is between quotes is not read again: neither `#12` nor `@joão` inside.
         assert_eq!(
             spans(r#"#"migração #12 do @joão""#),
             [(r#"#"migração #12 do @joão""#, Project)]
@@ -221,7 +224,7 @@ mod tests {
         ] {
             assert!(spans(text).is_empty(), "{text}: {:?}", spans(text));
         }
-        // Sem par, o resto do texto segue sendo lido como antes.
+        // Without a pair, the rest of the text is still read as before.
         assert_eq!(
             spans(r#"#"água viva #notas"#),
             [("#notas", TagKind::Project)]

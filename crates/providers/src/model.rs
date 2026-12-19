@@ -1,24 +1,24 @@
-//! O modelo das raízes de composição (CLI e janela): o CLI de verdade ou, em build de depuração,
-//! um arquivo ou um erro no lugar dele. Quem escolhe a variante é a raiz.
+//! The model of the composition roots (CLI and window): the real CLI or, in a debug build,
+//! a file or an error in its place. The root chooses the variant.
 
 use crate::{CliStructurer, ProviderKind};
 use ibid_core::ports::{Cancel, Structurer, StructurerError};
 use std::path::PathBuf;
 
-/// O modelo quando a configuração `model` não diz outro.
+/// The model when the `model` setting says no other.
 pub const DEFAULT_MODEL: &str = "sonnet";
 
 pub enum Model {
     Cli(CliStructurer),
-    /// `IBID_FAKE_RESPONSE` (só em build de depuração): o conteúdo do arquivo é a resposta, lido a
-    /// cada chamada. Sem o arquivo, o modelo está "indisponível".
+    /// `IBID_FAKE_RESPONSE` (debug build only): the file's content is the answer, read on every
+    /// call. Without the file, the model is "unavailable".
     File(PathBuf),
-    /// `IBID_FAKE_ERROR` (só em build de depuração): o provedor falha com este texto.
+    /// `IBID_FAKE_ERROR` (debug build only): the provider fails with this text.
     Failing(String),
 }
 
 impl Model {
-    /// A bandeira que corta a chamada em curso; só o programa de verdade tem o que cortar.
+    /// The flag that cuts the call in progress; only the real program has something to cut.
     pub fn with_cancel(self, c: Cancel) -> Self {
         match self {
             Model::Cli(cli) => Model::Cli(cli.with_cancel(c)),
@@ -48,7 +48,7 @@ impl Structurer for Model {
     }
 }
 
-/// O provedor pelo nome da configuração (`claude`) ou do programa (`cursor-agent`).
+/// The provider by configuration name (`claude`) or program name (`cursor-agent`).
 pub fn kind_named(name: &str) -> Option<ProviderKind> {
     [
         ProviderKind::Claude,

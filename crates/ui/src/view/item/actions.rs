@@ -1,5 +1,5 @@
-//! `.panel .actions`: um botão com borda por ação que o core oferece, na ordem dele, sem botão
-//! principal; e, acima deles, por que a última ação não deu.
+//! `.panel .actions`: one bordered button per action the core offers, in its order, with no
+//! primary button; and, above them, why the last action did not work.
 
 use ibid_core::ids::ClaimId;
 use ibid_core::item_page::{ItemAction, ItemPage, Step, moved_away, moved_from};
@@ -16,8 +16,8 @@ use crate::theme::{Theme, size, space, type_};
 use crate::view::parts::{Button, error_row, link};
 use crate::worker::JobError;
 
-/// O item do painel é uma das pontas de um movimento: «Desfazer» na cópia e «Desfazer a troca»
-/// no original desfazem o movimento.
+/// The panel's item is one end of a move: «Desfazer» on the copy and «Desfazer a troca»
+/// on the original undo the move.
 pub(super) fn of_a_move(page: &ItemPage, a: ItemAction) -> bool {
     match a {
         ItemAction::Undo => moved_from(&page.line).is_some(),
@@ -40,7 +40,7 @@ fn label(tr: &T, page: &ItemPage, a: ItemAction) -> &'static str {
     }
 }
 
-/// A etiqueta de uma ação que não deu.
+/// The label of an action that did not work.
 fn not_done(tr: &T, a: ItemAction) -> &'static str {
     match a {
         ItemAction::Complete => tr.not_completed(),
@@ -50,8 +50,8 @@ fn not_done(tr: &T, a: ItemAction) -> &'static str {
     }
 }
 
-/// Se o item `by` concluiu (`Some(true)`) ou substituiu (`Some(false)`) o item do painel,
-/// quando o painel sabe. A cópia de um movimento não conta: é o próprio item.
+/// Whether item `by` concluded (`Some(true)`) or replaced (`Some(false)`) the panel's item,
+/// when the panel knows. The copy of a move does not count: it is the item itself.
 fn concluded(page: &ItemPage, by: ClaimId) -> Option<bool> {
     let line = &page.line;
     let is_copy =
@@ -73,7 +73,7 @@ fn concluded(page: &ItemPage, by: ClaimId) -> Option<bool> {
     })
 }
 
-/// Por que a ação `a` não deu, numa frase.
+/// Why action `a` did not work, in one sentence.
 fn why(_s: &State, p: &ItemPanel, a: ItemAction, e: &JobError, tr: &T) -> String {
     let page = p.page.as_ref();
     match e {
@@ -81,7 +81,7 @@ fn why(_s: &State, p: &ItemPanel, a: ItemAction, e: &JobError, tr: &T) -> String
             tr.store_item_open().into()
         }
         JobError::Item(ItemError::Store(_)) => tr.store_item_same().into(),
-        // As frases do «Desfazer» do chat.
+        // The «Desfazer» sentences of the chat.
         JobError::Item(ItemError::Blocked { by }) => {
             let c = page.and_then(|pg| concluded(pg, *by));
             let kind = page.map(|pg| pg.line.claim.kind);
@@ -113,7 +113,7 @@ fn why(_s: &State, p: &ItemPanel, a: ItemAction, e: &JobError, tr: &T) -> String
     }
 }
 
-/// O que o leitor de tela ouve quando a ação não dá: a etiqueta e o porquê.
+/// What the screen reader hears when the action does not work: the label and the why.
 pub(crate) fn said_failed(s: &State, a: ItemAction, e: &JobError) -> String {
     let tr = T(s.lang);
     let why = s
@@ -123,7 +123,8 @@ pub(crate) fn said_failed(s: &State, a: ItemAction, e: &JobError) -> String {
     format!("{}: {why}", not_done(&tr, a))
 }
 
-/// O pé: a linha do erro da última ação, se houver, e os botões. Sem ação e sem erro, nada.
+/// The foot: the error line of the last action, if any, and the buttons. No action and no error,
+/// nothing.
 pub(super) fn foot(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
     let completing =
         item::completion_window(s) && matches!(page.line.standing, Standing::ConcludedBy(_));
@@ -189,8 +190,8 @@ pub(super) fn foot(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T)
     )
 }
 
-/// `.status` com a etiqueta vermelha, o porquê e, conforme o caso, o item no caminho (abre no
-/// painel) ou «Responder no chat».
+/// `.status` with the red label, the why and, depending on the case, the item in the way (opens in
+/// the panel) or «Responder no chat».
 #[allow(clippy::too_many_arguments)]
 pub(super) fn error_line(
     s: &State,

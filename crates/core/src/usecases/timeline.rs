@@ -1,4 +1,4 @@
-//! A linha do tempo de cartões e a prévia do que apagar uma mensagem faz.
+//! The card timeline and the preview of what deleting a message does.
 
 use super::standings;
 use crate::card::{Card, card};
@@ -8,7 +8,7 @@ use crate::ports::{Store, StoreError};
 use crate::state::{Standing, standing};
 use std::collections::HashSet;
 
-/// Os `limit` cartões mais recentes anteriores a `before`, do mais antigo para o mais novo.
+/// The `limit` most recent cards before `before`, from oldest to newest.
 pub async fn timeline<S: Store>(
     store: &S,
     before: Option<MessageId>,
@@ -22,7 +22,7 @@ pub async fn timeline<S: Store>(
     Ok(out)
 }
 
-/// O cartão de uma mensagem; None se ela não existe.
+/// A message's card; None if it does not exist.
 pub async fn card_of<S: Store>(store: &S, id: MessageId) -> Result<Option<Card>, StoreError> {
     let message = match store.message(id).await {
         Ok(m) => m,
@@ -59,14 +59,15 @@ async fn build<S: Store>(
     Ok(c)
 }
 
-/// O que apagar de vez uma mensagem leva e devolve.
+/// What permanently deleting a message takes away and gives back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurgePreview {
-    /// Todos os itens que apagar leva do banco: os desfeitos e os que saíram com a pergunta que
-    /// esperavam também.
+    /// All the items that deleting takes from the database: the undone ones and those that left
+    /// with the question they were awaiting too.
     pub items: usize,
     pub images: usize,
-    /// Itens de outras mensagens que voltam a valer (substituídos ou concluídos só por itens desta).
+    /// Items of other messages that become valid again (superseded or completed only by items of
+    /// this one).
     pub comes_back: Vec<Claim>,
 }
 
@@ -86,7 +87,7 @@ pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePr
         }
     }
     let now = standings(store, &targets).await?;
-    // Sem as relações desta mensagem: quem sobra decide se o alvo volta.
+    // Without this message's relations: whoever is left decides whether the target comes back.
     let target_ids: Vec<ClaimId> = targets.iter().map(|c| c.id).collect();
     let relations: Vec<_> = store
         .relations_touching(&target_ids)

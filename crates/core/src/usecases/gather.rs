@@ -1,4 +1,4 @@
-//! Busca das afirmações antigas oferecidas ao modelo como candidatas.
+//! Fetching the old claims offered to the model as candidates.
 
 use super::standings;
 use crate::candidates::{CANDIDATE_CAP, pick_candidates};
@@ -9,7 +9,7 @@ use crate::state::Standing;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-/// As 8 palavras distintas mais longas (3+ letras), separadas por espaço.
+/// The 8 longest distinct words (3+ letters), separated by a space.
 fn search_query(text: &str) -> String {
     let mut words: Vec<String> = Vec::new();
     for w in text.split(|c: char| !c.is_alphanumeric()) {
@@ -23,8 +23,8 @@ fn search_query(text: &str) -> String {
     words.join(" ")
 }
 
-/// Itens vigentes ligados às entidades marcadas, depois os achados pelo texto; os mais novos
-/// primeiro (ver `pick_candidates`).
+/// Standing items linked to the tagged entities, then those found by text; the newest first (see
+/// `pick_candidates`).
 pub(super) async fn gather_candidates<S: Store>(
     store: &S,
     message: &Message,
@@ -38,7 +38,7 @@ pub(super) async fn gather_candidates<S: Store>(
     let by_text = if query.is_empty() {
         Vec::new()
     } else {
-        // Folga: vigência e data ainda vão filtrar; o teto final é do pick_candidates.
+        // Slack: standing and date will still filter; the final cap is in pick_candidates.
         store
             .search_text(&query, SearchMode::Any, CANDIDATE_CAP * 3)
             .await?

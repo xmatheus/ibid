@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 static SPAWN: Mutex<()> = Mutex::new(());
 
-/// Serializa os testes que gravam e executam scripts (evita ETXTBSY: fork com o script ainda aberto).
+/// Serializes the tests that write and run scripts (avoids ETXTBSY: fork with the script still
+/// open).
 pub(crate) fn lock() -> MutexGuard<'static, ()> {
     SPAWN.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -27,7 +28,7 @@ fn fixture(name: &str) -> String {
     .unwrap()
 }
 
-/// Executável falso: grava argv (um por linha) e stdin em `dir`, depois roda `body`.
+/// Fake executable: writes argv (one per line) and stdin to `dir`, then runs `body`.
 fn fake(dir: &Path, body: &str) -> PathBuf {
     let p = dir.join("fake-cli");
     let d = dir.display();
@@ -144,7 +145,7 @@ fn error_envelopes_for_login_and_network_carry_their_cause() {
 
 #[test]
 fn the_real_envelope_without_network_reads_as_offline() {
-    // Gravado do Claude Code sem rede (levou 185 s para desistir): `api_error` diz a causa.
+    // Recorded from Claude Code offline (took 185 s to give up): `api_error` gives the cause.
     assert_eq!(
         claude_text(&fixture("claude-envelope-real-offline.json")),
         Err(StructurerError::Offline)
@@ -160,7 +161,8 @@ fn an_error_envelope_with_a_nonzero_exit_reads_its_api_error_too() {
     let p = fake(dir.path(), &format!("cat '{}'; exit 1", real.display()));
     let r = pollster::block_on(structurer(&p).complete("x", &[]));
     assert_eq!(r, Err(StructurerError::Offline));
-    // O texto citaria o login; com saída 1, o campo `api_error` ainda diz que foi a conexão.
+    // The text would mention the login; with exit code 1, the `api_error` field still says it was
+    // the connection.
     let field = dir.path().join("field.json");
     fs::write(
         &field,
@@ -184,12 +186,12 @@ fn the_needles_for_a_timed_out_connection_and_a_failed_lookup_are_the_network() 
 
 #[test]
 fn the_api_error_field_wins_over_the_text_of_the_result() {
-    // O texto citaria o login; o campo diz que foi a conexão.
+    // The text would mention the login; the field says it was the connection.
     let envelope = r#"{"type":"result","is_error":true,"subtype":"success","api_error":"connection_failed","result":"Please run /login: não é só a rede"}"#;
     assert_eq!(claude_text(envelope), Err(StructurerError::Offline));
 }
 
-/// Literal de propósito: mudar uma flag de segurança obriga a editar este teste.
+/// Literal on purpose: changing a security flag forces editing this test.
 const EXPECTED_ARGV_SONNET: [&str; 18] = [
     "-p",
     "--model",
@@ -285,7 +287,7 @@ fn complete_sends_prompt_on_stdin_and_exact_args() {
         fs::canonicalize(seen.trim()).unwrap(),
         fs::canonicalize(isolated_dir().unwrap()).unwrap()
     );
-    assert!(!argv.contains("migração"), "o prompt não pode ir no argv");
+    assert!(!argv.contains("migração"), "the prompt must not go in argv");
 }
 
 #[test]
@@ -330,7 +332,7 @@ fn unsupported_providers_never_run() {
 }
 
 #[test]
-#[ignore = "chama o claude de verdade (gasta a assinatura)"]
+#[ignore = "calls the real claude (spends the subscription)"]
 fn real_claude_structures_a_note() {
     let s = CliStructurer::new(ProviderKind::Claude, "haiku");
     let prompt = format!(
@@ -384,7 +386,7 @@ fn child_runs_in_an_empty_dir_and_without_claude_or_api_key_env() {
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
     ] {
-        assert!(!env.lines().any(|l| l.starts_with(gone)), "{gone} vazou");
+        assert!(!env.lines().any(|l| l.starts_with(gone)), "{gone} leaked");
     }
     assert!(env.lines().any(|l| l == "IBID_KEEP=1"));
     assert!(env.lines().any(|l| l == "CLAUDE_CODE_OAUTH_TOKEN=sub"));
@@ -416,7 +418,7 @@ fn timeout_kills_grandchildren_too() {
     assert_eq!(r, Err(StructurerError::Timeout));
     assert!(t.elapsed() < Duration::from_secs(2));
     let pid = fs::read_to_string(dir.path().join("sleeper")).unwrap();
-    assert!(gone(pid.trim()), "o sleeper {pid} sobreviveu");
+    assert!(gone(pid.trim()), "the sleeper {pid} survived");
 }
 
 #[test]
@@ -482,10 +484,10 @@ fn stdout_over_8_mb_is_failed_and_8_mb_is_fine() {
     };
     assert_eq!(sh(8 * 1024 * 1024).unwrap().len(), 8 * 1024 * 1024);
     let Err(StructurerError::Failed(m)) = sh(8 * 1024 * 1024 + 1) else {
-        panic!("esperava Failed")
+        panic!("expected Failed")
     };
     assert!(m.contains("8 MB"), "{m}");
-    // O filho que não para de escrever não segura a leitura.
+    // A child that never stops writing does not hold up the read.
     let args = ["-c".to_string(), "yes".to_string()];
     let t = Instant::now();
     let r = run(Path::new("sh"), &args, "", Duration::from_secs(20));
@@ -531,7 +533,8 @@ const KNOWN: ibid_core::response::Known = ibid_core::response::Known {
     host_items: &[],
 };
 
-/// Envelope real → leitor do provedor → validação do core, com os projetos `notas` e `inbox` conhecidos.
+/// Real envelope → provider reader → core validation, with the projects `notas` and `inbox`
+/// known.
 fn draft_of(
     envelope: &str,
 ) -> Result<ibid_core::response::Draft, ibid_core::response::ResponseError> {
@@ -550,7 +553,8 @@ fn real_envelopes_yield_valid_drafts() {
     }
 }
 
-/// Resposta real: o item c3 traz `needs_answer: true` com `question` null; o core o lê como não pendente.
+/// Real answer: item c3 carries `needs_answer: true` with a null `question`; the core reads it
+/// as not pending.
 #[test]
 fn real_schema_answer_with_needs_answer_but_no_question_keeps_all_items() {
     let d = draft_of("claude-envelope-real-schema.json").unwrap();
@@ -561,7 +565,7 @@ fn real_schema_answer_with_needs_answer_but_no_question_keeps_all_items() {
 
 #[test]
 fn schema_envelope_is_read_from_structured_output_not_result() {
-    // `result` adulterado: se o leitor o usasse, a resposta não seria esta.
+    // Tampered `result`: if the reader used it, the answer would not be this one.
     let mut v: serde_json::Value =
         serde_json::from_str(&fixture("claude-envelope-real-schema.json")).unwrap();
     v["result"] = "texto que não é a resposta".into();
@@ -622,12 +626,12 @@ fn real_error_envelope_is_failed_with_the_model_message() {
     ));
 }
 
-/// O programa falso que não acaba sozinho: grava o próprio pid e o de um neto, ignora o SIGTERM
-/// e dorme 30 s.
+/// The fake program that does not end by itself: writes its own pid and a grandchild's, ignores
+/// SIGTERM and sleeps for 30 s.
 const STUBBORN: &str =
     "trap '' TERM\necho $$ > '{D}/pid'\nsleep 30 &\necho $! > '{D}/grandchild'\nwait";
 
-/// O pid gravado pelo programa falso, esperando ele aparecer (no máximo 5 s).
+/// The pid written by the fake program, waiting for it to appear (at most 5 s).
 fn pid_in(dir: &Path, name: &str) -> String {
     let until = Instant::now() + Duration::from_secs(5);
     loop {
@@ -636,12 +640,15 @@ fn pid_in(dir: &Path, name: &str) -> String {
         {
             return s.trim().to_owned();
         }
-        assert!(Instant::now() < until, "o programa falso não gravou {name}");
+        assert!(
+            Instant::now() < until,
+            "the fake program did not write {name}"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
 
-/// Já saiu (zumbi esperando ser recolhido, ou recolhido).
+/// Has already exited (a zombie waiting to be reaped, or reaped).
 fn exited(pid: &str) -> bool {
     fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| {
         s.rsplit_once(')')
@@ -671,7 +678,7 @@ fn cancelling_kills_the_process_group() {
     assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     for name in ["pid", "grandchild"] {
         let pid = pid_in(dir.path(), name);
-        assert!(gone(&pid), "{name} {pid} sobreviveu");
+        assert!(gone(&pid), "{name} {pid} survived");
     }
 }
 
@@ -695,8 +702,8 @@ fn a_flag_set_and_cleared_before_the_call_cancels_nothing() {
     assert_eq!(r.map(|o| o.stdout).ok().as_deref(), Some("ação"));
 }
 
-/// O filho já saiu quando a bandeira sobe: a resposta é lida, e nada é morto (o neto que ainda
-/// segura a saída termina o que fazia).
+/// The child has already exited when the flag goes up: the answer is read, and nothing is killed
+/// (the grandchild that still holds the output finishes what it was doing).
 #[test]
 fn a_child_that_already_exited_is_read_and_nothing_is_killed() {
     let _g = lock();
@@ -772,23 +779,24 @@ fn a_version_check_is_cut_by_the_flag_and_its_group_dies() {
     assert_eq!(found, None);
     assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     let pid = pid_in(dir.path(), "pid");
-    assert!(gone(&pid), "o --version {pid} sobreviveu");
+    assert!(gone(&pid), "the --version {pid} survived");
 }
 
-/// O corpo de `cancelling_kills_the_process_group`, rodado por
-/// `the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path` noutro processo.
+/// The body of `cancelling_kills_the_process_group`, run by
+/// `the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path` in another process.
 #[test]
-#[ignore = "só pelo teste do kill com PATH armadilha"]
+#[ignore = "only for the kill test with a trap PATH"]
 fn cancelling_kills_the_process_group_with_a_trap_kill_in_path() {
     assert!(
         std::env::var_os("IBID_TRAP_KILL").is_some(),
-        "só pelo outro teste"
+        "only for the other test"
     );
     cancelling_kills_the_process_group();
 }
 
-/// O `kill` do PATH é uma armadilha que só anota: o grupo morre mesmo assim (o `kill` roda pelo
-/// caminho absoluto) e a armadilha nunca é chamada. Noutro processo, para não mexer no PATH deste.
+/// The `kill` on the PATH is a trap that only takes notes: the group dies anyway (`kill` runs by
+/// absolute path) and the trap is never called. In another process, so as not to touch this
+/// one's PATH.
 #[test]
 fn the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path() {
     use std::os::unix::fs::PermissionsExt;
@@ -821,7 +829,7 @@ fn the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path() {
     assert!(out.contains("1 passed"), "{out}");
     assert!(
         !log.exists(),
-        "o kill do PATH rodou: {:?}",
+        "the PATH kill ran: {:?}",
         fs::read_to_string(&log)
     );
 }

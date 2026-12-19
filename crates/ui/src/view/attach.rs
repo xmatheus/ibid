@@ -1,5 +1,5 @@
-//! As peças das imagens no campo de escrever (board 07): as miniaturas, "Anexar", o lugar de
-//! soltar e a linha que diz o que está sendo lido, o que vai junto ou o que não entrou.
+//! The image pieces in the compose field (board 07): the thumbnails, "Anexar", the drop
+//! target and the line that says what is being read, what goes along or what did not get in.
 
 use rune::{El, col, icon, row, text};
 
@@ -11,7 +11,7 @@ use crate::icons;
 use crate::state::{Chat, State};
 use crate::theme::{Theme, size, space, type_};
 
-/// `.composer .attach`: as miniaturas do que vai com a nota, cada uma com o × de tirar.
+/// `.composer .attach`: the thumbnails of what goes with the note, each with its remove ×.
 pub(crate) fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
     let shown = chat.composer.attached.iter().map(|a| {
         let id = a.id;
@@ -37,8 +37,8 @@ pub(crate) fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
         .children(shown)
 }
 
-/// `.btn.plain` com o clipe: o seletor de arquivos do sistema. 32 de altura, como o Enviar
-/// ao lado, mas com os 8 dos lados de `.btn.sm`.
+/// `.btn.plain` with the paperclip: the system file picker. 32 high, like the adjacent Enviar,
+/// but with the 8 side padding of `.btn.sm`.
 pub(crate) fn button(t: &Theme, tr: &T) -> El {
     Button::new("attach", tr.attach())
         .kind(Kind::Plain)
@@ -49,7 +49,7 @@ pub(crate) fn button(t: &Theme, tr: &T) -> El {
         .px(space::S8)
 }
 
-/// `.composer.is-drop .input`: o ícone e "Solte para anexar à nota", sobre o texto escondido.
+/// `.composer.is-drop .input`: the icon and "Solte para anexar à nota", over the hidden text.
 pub(crate) fn drop_here(t: &Theme, tr: &T) -> El {
     row()
         .key("drop-here")
@@ -60,7 +60,7 @@ pub(crate) fn drop_here(t: &Theme, tr: &T) -> El {
         .child(text(tr.drop_here()).font(type_::BODY).color(t.text_muted))
 }
 
-/// No lugar da dica de teclas: o que está sendo lido, o que não entrou ou o que vai junto.
+/// In place of the key hint: what is being read, what did not get in or what goes along.
 pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
     let hint = |s: String| {
         text(s)
@@ -76,7 +76,7 @@ pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
         if !slow {
             return Some(hint(tr.reading_images(chat.composer.reading)));
         }
-        // Uma leitura que trava: dá para desistir dela e enviar.
+        // A read that hangs: it can be given up on and the note submitted.
         return Some(
             row()
                 .items_center()
@@ -106,7 +106,7 @@ pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
     })
 }
 
-/// "Não anexado" e por quê (board 07).
+/// "Não anexado" and why (board 07).
 fn refused(t: &Theme, tr: &T, r: &Refused) -> El {
     error_row(
         t,

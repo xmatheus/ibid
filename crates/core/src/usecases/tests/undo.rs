@@ -1,6 +1,6 @@
 use super::*;
 
-/// Msg 1 decide Postgres; msg 2 troca por SQLite (substitui o item da msg 1).
+/// Msg 1 decides Postgres; msg 2 swaps it for SQLite (replaces msg 1's item).
 fn two_decisions(store: &MemStore, clock: &FixedClock) -> (MessageId, MessageId) {
     let first = one_claim("decision", "Banco: Postgres", Some("notas"));
     let model = replying(&[Ok(&first), Ok(DECISION)]);
@@ -26,7 +26,7 @@ fn undo_restores_the_superseded_decision() {
     assert_eq!(current_of_notas(&store), [SQLITE]);
     clock.advance(60);
     let undone = block_on(undo_message(&store, &clock, second)).unwrap();
-    // O item e a relação de substituição, numa gravação só.
+    // The item and the replacement relation, in a single write.
     assert_eq!(undone.len(), 2);
     let rs = block_on(store.retractions()).unwrap();
     assert_eq!(rs.len(), 2);
@@ -59,7 +59,7 @@ fn redo_brings_it_back() {
         block_on(redo_message(&store, &clock, second)),
         Err(UndoError::NothingToUndo)
     );
-    // De novo: desfazer e refazer seguem pelo grafo de retratações.
+    // Again: undo and redo follow the retraction graph.
     clock.advance(60);
     block_on(undo_message(&store, &clock, second)).unwrap();
     assert_eq!(current_of_notas(&store), ["Banco: Postgres"]);
@@ -111,7 +111,7 @@ fn redo_is_not_blocked_for_a_note_that_only_relates_to_the_replaced_item() {
     block_on(structure_next(&store, &model, &clock)).unwrap();
     assert_eq!(current_of_notas(&store), ["Banco: DuckDB na migração"]);
     clock.advance(60);
-    // A tarefa não disputa o lugar da decisão: volta sem bloqueio.
+    // The task does not compete for the decision's place: it comes back without blocking.
     block_on(redo_message(&store, &clock, second)).unwrap();
     let mut now = current_of_notas(&store);
     now.sort();
@@ -142,7 +142,7 @@ fn undo_is_blocked_when_a_later_note_built_on_it() {
         Err(UndoError::Blocked { by: claims[0] })
     );
     assert_eq!(block_on(store.retractions()).unwrap(), vec![]);
-    // Desfeita a nota que a concluiu, a primeira pode ser desfeita.
+    // With the note that completed it undone, the first can be undone.
     block_on(undo_message(&store, &clock, second)).unwrap();
     clock.advance(60);
     block_on(undo_message(&store, &clock, first)).unwrap();
@@ -186,7 +186,7 @@ fn redo_keeps_the_answered_pending_claim_retracted() {
     let st = standing_by_text(&store, id);
     assert_eq!(st["A reunião mudou de dia"], Standing::Current);
     assert_eq!(st["Remarcar a apresentação da migração"], Standing::Current);
-    // A resposta já substituiu o pendente: refazer não o traz de volta.
+    // The answer already replaced the pending item: redo does not bring it back.
     assert_eq!(st["Remarcar a apresentação"], Standing::Retracted);
 }
 
@@ -217,7 +217,7 @@ fn undo_is_refused_while_the_note_awaits_an_answer() {
         Err(UndoError::AwaitingAnswer)
     );
     assert_eq!(block_on(store.retractions()).unwrap(), vec![]);
-    // Descartada a pergunta, desfazer volta a valer.
+    // With the question dropped, undo is valid again.
     block_on(dismiss(&store, &clock, q)).unwrap();
     clock.advance(60);
     block_on(undo_message(&store, &clock, id)).unwrap();

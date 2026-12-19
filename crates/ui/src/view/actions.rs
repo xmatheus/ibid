@@ -1,5 +1,5 @@
-//! Os pedidos de um cartão que a janela inteira conhece: `Ctrl Z` / `Ctrl Shift Z` e a linha
-//! que diz por que o último pedido de um cartão não deu.
+//! The requests of a card that the whole window knows: `Ctrl Z` / `Ctrl Shift Z` and the line
+//! that says why a card's last request did not work.
 
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
@@ -16,9 +16,9 @@ use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, type_};
 use crate::worker::{Job, JobError};
 
-/// A mensagem que `Ctrl Z` desfaz (e `Ctrl Shift Z` refaz): a mais nova organizada com itens,
-/// desfeita ou não. Nenhuma enquanto a nota mais nova é enviada, espera ou é organizada: o
-/// atalho não pula para um cartão mais antigo.
+/// The message that `Ctrl Z` undoes (and `Ctrl Shift Z` redoes): the newest organized one with
+/// items, undone or not. None while the newest note is being submitted, waiting or organized: the
+/// shortcut does not jump to an older card.
 pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {
     let newest_waiting = chat
         .stream
@@ -35,8 +35,8 @@ pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {
         .find(|c| c.state == MessageState::Structured && (!c.lines.is_empty() || c.undone))
 }
 
-/// A pessoa está escrevendo: texto ou histórico de desfazer no campo, imagens anexadas ou sendo
-/// lidas, ou o rascunho de uma resposta em qualquer cartão.
+/// The person is writing: text or undo history in the field, images attached or being
+/// read, or the draft of an answer in any card.
 fn writing(c: &Chat) -> bool {
     !c.composer.field.text.is_empty()
         || c.composer.field.history_len() != (0, 0)
@@ -48,15 +48,16 @@ fn writing(c: &Chat) -> bool {
             .any(|d| d.open || !d.field.text.is_empty())
 }
 
-/// O `Ctrl Z` é dos cartões agora: nada escrito, nem menu, diálogo ou barra lateral abertos. O "Ctrl Z" no
-/// botão Desfazer aparece só com isto (e no cartão de `undo_target`).
+/// `Ctrl Z` belongs to the cards now: nothing written, no menu, dialog or sidebar open. The "Ctrl
+/// Z" on the Desfazer button shows up only with this (and on the `undo_target` card).
 pub(crate) fn undo_key_acts(c: &Chat) -> bool {
     !writing(c) && c.stream.purge.is_none() && c.stream.menu.is_none() && !c.shell.drawer
 }
 
-/// `Ctrl Z` e `Ctrl Shift Z` da janela inteira (`App::on_key_capture`). Enquanto a pessoa
-/// escreve (`writing`), são do campo; só sem nada escrito desfazem ou refazem a mensagem de
-/// `undo_target`. Com outro campo em foco, um menu ou o diálogo abertos, a tecla segue para eles.
+/// `Ctrl Z` and `Ctrl Shift Z` of the whole window (`App::on_key_capture`). While the person writes
+/// (`writing`), they belong to the field; only with nothing written do they undo or redo the
+/// message of `undo_target`. With another field focused, or a menu or the dialog open, the key goes
+/// on to them.
 pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !ev.is_command('z') || ev.mods.alt {
         return false;
@@ -66,7 +67,7 @@ pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if other_field || !undo_key_acts(c) {
         return false;
     }
-    // No chat, a mensagem mais nova; numa página de projeto, só a nota escrita nela.
+    // In the chat, the newest message; on a project page, only the note written on it.
     let target = match &s.screen {
         Screen::Chat => undo_target(c),
         Screen::Project(p) => undo_target(c).filter(|k| Some(k.message.id) == p.sent_here),
@@ -85,12 +86,12 @@ pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Um pedido deste cartão ainda não respondeu.
+/// A request of this card has not been answered yet.
 pub(crate) fn busy(chat: &Chat, id: MessageId) -> bool {
     chat.stream.acting.values().any(|(m, _)| *m == id)
 }
 
-/// Por que o banco não fez o pedido, para a pessoa.
+/// Why the database did not make the request, for the person.
 pub(crate) fn store_why<'a>(tr: &'a T, e: &StoreError) -> &'a str {
     match e {
         StoreError::NotFound => tr.note_gone(),
@@ -99,9 +100,9 @@ pub(crate) fn store_why<'a>(tr: &'a T, e: &StoreError) -> &'a str {
     }
 }
 
-/// O erro do último pedido de um cartão: a etiqueta (de chave `key`), por quê e, conforme o
-/// caso, "Ver a nota" (outra nota bloqueou o desfazer) ou "Tentar de novo" (a resposta por opção
-/// não foi guardada).
+/// The error of a card's last request: the label (with key `key`), why and, depending on the
+/// case, "Ver a nota" (another note blocked the undo) or "Tentar de novo" (the answer by option
+/// was not saved).
 pub(crate) struct CardError {
     key: String,
     what: String,
@@ -111,13 +112,13 @@ pub(crate) struct CardError {
 }
 
 impl CardError {
-    /// `.status` de uma mensagem ou de uma pergunta: "Ver a nota" vai para o fim da linha.
+    /// `.status` of a message or of a question: "Ver a nota" goes to the end of the line.
     pub(crate) fn row(self, t: &Theme) -> El {
         let see = self.see.map(|l| row().grow(1.0).justify_end().child(l));
         error_row(t, &self.key, &self.what, self.why, see.or(self.retry))
     }
 
-    /// As peças soltas, para o pé do cartão de resultado, que tem o seu próprio espaço.
+    /// The loose pieces, for the result card's foot, which has its own space.
     pub(crate) fn parts(self, t: &Theme) -> Vec<El> {
         let mut parts = vec![tag(t, Tag::Danger, &self.key, self.what), self.why];
         if let Some(see) = self.see {
@@ -149,7 +150,8 @@ pub(crate) fn card_error(
     let mut retry = false;
     let (undo, what, why) = match (job, e) {
         (_, JobError::Undo(UndoError::Blocked { by })) if redo => {
-            // O item que bloqueia é de outra nota; se o cartão dela estiver carregado, o link vai até ela.
+            // The blocking item is from another note; if its card is loaded, the link
+            // goes to it.
             let newer = chat
                 .stream
                 .cards
@@ -187,7 +189,7 @@ pub(crate) fn card_error(
             (true, undo_tag, tr.undo_awaits_answer().to_owned())
         }
         (_, JobError::Undo(UndoError::Store(e))) => (true, undo_tag, store_why(tr, e).to_owned()),
-        // A linha do item diz isso; aqui só se ela não está à mostra («Mostrar mais»).
+        // The item's row says so; here only if it is not showing («Mostrar mais»).
         (Job::Move { .. }, _) => {
             let (what, why) = super::picker::not_moved(chat, job, e, tr);
             (false, what, why)
@@ -201,7 +203,7 @@ pub(crate) fn card_error(
             (true, tr.item_not_undone(), why)
         }
         (_, JobError::Panicked) => (false, tr.not_done(), tr.internal_error().to_owned()),
-        // Com o campo aberto, Enter tenta de novo; pela opção, o link.
+        // With the field open, Enter tries again; by option, the link.
         (Job::Answer(..), JobError::Store(StoreError::Backend(_))) if field_open => (
             false,
             tr.answer_not_saved(),
@@ -212,7 +214,7 @@ pub(crate) fn card_error(
             (false, tr.answer_not_saved(), store_why(tr, e).to_owned())
         }
         (_, JobError::Store(e)) => (false, tr.not_done(), store_why(tr, e).to_owned()),
-        // Um pedido de cartão não devolve outro erro; se devolver, foi do ibid.
+        // A card request does not return another error; if it does, it was ibid's.
         _ => (false, tr.not_done(), tr.internal_error().to_owned()),
     };
     let (tag_key, why_key) = if undo {

@@ -1,4 +1,4 @@
-//! Codificação das colunas, leitores de linha e erros internos.
+//! Column encoding, row readers and internal errors.
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use ibid_core::ids::{EntityId, MessageId, QuestionId};
@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
-/// Erro interno: deixa `?` converter erros do SQLite, de E/S e de JSON.
+/// Internal error: lets `?` convert SQLite, I/O and JSON errors.
 pub(crate) struct E(pub(crate) StoreError);
 
 impl From<StoreError> for E {
@@ -20,7 +20,7 @@ impl From<StoreError> for E {
 }
 
 impl From<rusqlite::Error> for E {
-    /// Só as violações de restrição em que o esquema se apoia viram Conflict/NotFound.
+    /// Only the constraint violations the schema relies on become Conflict/NotFound.
     fn from(e: rusqlite::Error) -> Self {
         if let rusqlite::Error::SqliteFailure(f, _) = &e {
             match f.extended_code.get() {
@@ -49,12 +49,12 @@ impl From<std::io::Error> for E {
 
 pub(crate) type R<T> = Result<T, E>;
 
-/// Instante com largura fixa: a ordem do texto é a ordem do tempo.
+/// Instant with a fixed width: the text order is the time order.
 pub(crate) fn ts(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Nanos, true)
 }
 
-/// Enum como texto: palavra solta ("decision") ou JSON quando tem dados.
+/// Enum as text: a bare word ("decision") or JSON when it carries data.
 pub(crate) fn word<T: Serialize>(v: &T) -> R<String> {
     Ok(match serde_json::to_value(v)? {
         serde_json::Value::String(s) => s,
@@ -80,7 +80,7 @@ pub(crate) fn get_ts(r: &Row, i: usize) -> rusqlite::Result<DateTime<Utc>> {
         .map_err(|e| bad(i, e))
 }
 
-/// Colunas i e i+1 (provedor, modelo); nulas = usuário.
+/// Columns i and i+1 (provider, model); null = user.
 pub(crate) fn get_author(r: &Row, i: usize) -> rusqlite::Result<Author> {
     Ok(match (r.get(i)?, r.get(i + 1)?) {
         (Some(provider), Some(model)) => Author::Model { provider, model },
@@ -103,11 +103,11 @@ pub(crate) fn target(t: RetractionTarget) -> (&'static str, Uuid) {
     }
 }
 
-/// `?1, ?2, ...`: a mesma lista pode aparecer duas vezes na consulta.
-/// Ids por consulta: bem abaixo do limite de 32.766 parâmetros do SQLite.
+/// `?1, ?2, ...`: the same list can appear twice in the query.
+/// Ids per query: well below SQLite's limit of 32,766 parameters.
 pub(crate) const CHUNK: usize = 500;
 
-/// Texto do erro com teto: uma mensagem do SQLite pode trazer a consulta inteira.
+/// Error text with a cap: a SQLite message may carry the whole query.
 pub(crate) fn backend(mut text: String) -> StoreError {
     const MAX: usize = 500;
     if text.len() > MAX {
@@ -146,8 +146,8 @@ pub(crate) fn question_row(r: &Row) -> rusqlite::Result<Question> {
     })
 }
 
-/// Palavras de letras e dígitos, cada uma como prefixo entre aspas, unidas por OR (`Any`) ou
-/// AND (`All`). Nunca passa texto do usuário cru ao MATCH. None se não há palavra.
+/// Words of letters and digits, each one as a quoted prefix, joined by OR (`Any`) or AND
+/// (`All`). Never passes raw user text to MATCH. None if there is no word.
 pub(crate) fn match_expr(query: &str, mode: SearchMode) -> Option<String> {
     let terms: Vec<String> = query
         .split(|ch: char| !ch.is_alphanumeric())

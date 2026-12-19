@@ -240,8 +240,8 @@ fn the_cause_of_a_provider_down_survives_a_restart_and_an_unknown_one_is_an_erro
         s.add_message(&m, &[]).await.unwrap();
         m.id
     });
-    // Uma causa que esta versão não conhece (gravada por uma mais nova) é erro do banco, não
-    // pânico nem outra causa: é o que uma versão antiga faz com as causas novas.
+    // A cause this version does not know (written by a newer one) is a database error, not a
+    // panic nor another cause: it is what an old version does with the new causes.
     let c = rusqlite::Connection::open(&path).unwrap();
     c.execute(
         "INSERT INTO message_status (message_id, device_id, state, at) \
@@ -467,7 +467,7 @@ fn opening_a_database_without_tables_initializes_it() {
     let path = dir.path().join("novo.db");
     drop(rusqlite::Connection::open(&path).unwrap());
     assert!(SqliteStore::open(&path).is_ok());
-    // Reabrir um banco do ibid continua valendo.
+    // Reopening an ibid database keeps working.
     assert!(SqliteStore::open(&path).is_ok());
 }
 
@@ -498,7 +498,7 @@ fn opening_a_newer_schema_is_an_error() {
 }
 
 #[test]
-#[ignore = "desempenho; rode com --ignored"]
+#[ignore = "performance; run with --ignored"]
 fn ten_thousand_claims_search_under_50_ms() {
     let dir = tempfile::tempdir().unwrap();
     let s = SqliteStore::open(&dir.path().join("ibid.db")).unwrap();
@@ -534,7 +534,7 @@ fn ten_thousand_claims_search_under_50_ms() {
     });
 }
 
-/// Bytes do banco, do -wal, do -shm e de cada arquivo da pasta de anexos.
+/// Bytes of the database, the -wal, the -shm and every file in the attachments folder.
 fn disk_bytes(db: &Path) -> Vec<(String, Vec<u8>)> {
     let mut out = vec![];
     for suffix in ["", "-wal", "-shm"] {
@@ -557,7 +557,7 @@ fn assert_no_trace(db: &Path, markers: &[&str], when: &str) {
     for (file, bytes) in disk_bytes(db) {
         for m in markers {
             let found = bytes.windows(m.len()).any(|w| w == m.as_bytes());
-            assert!(!found, "{when}: {m:?} ainda está em {file}");
+            assert!(!found, "{when}: {m:?} is still in {file}");
         }
     }
 }
@@ -566,8 +566,8 @@ fn assert_no_trace(db: &Path, markers: &[&str], when: &str) {
 fn a_purged_message_leaves_no_trace_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");
-    // Marcas únicas: o texto com acento e a forma que o FTS guarda (sem acento, minúscula),
-    // mais um pedaço do fim de cada termo (o FTS comprime prefixos).
+    // Unique markers: the accented text and the form FTS stores (unaccented, lowercase), plus
+    // a piece of the end of each term (FTS compresses prefixes).
     let markers = [
         "Xilofônicoqz",
         "xilofonicoqz",
@@ -583,8 +583,8 @@ fn a_purged_message_leaves_no_trace_on_disk() {
     ];
     let s = SqliteStore::open(&path).unwrap();
     let gone = block_on(async {
-        // Pedrinho fica (citado por outra mensagem) e foi fundido em Quetzalbina, que some:
-        // a fusão é refeita sem deixar o nome dela no arquivo.
+        // Pedrinho stays (cited by another message) and was merged into Quetzalbina, who goes
+        // away: the merge is redone without leaving her name in the file.
         let pedrinho = Entity {
             id: EntityId::new(t("2026-12-18T14:00:00Z")),
             kind: EntityKind::Person,
@@ -624,12 +624,12 @@ fn a_purged_message_leaves_no_trace_on_disk() {
         s.set_message_state(m.id, MessageState::Structured, t("2026-12-18T14:03:00Z"))
             .await
             .unwrap();
-        // Antes de apagar, as marcas estão no disco: o teste não passa por vazio.
+        // Before deleting, the markers are on disk: the test does not pass vacuously.
         for marker in markers {
             let on_disk = disk_bytes(&path)
                 .iter()
                 .any(|(_, b)| b.windows(marker.len()).any(|w| w == marker.as_bytes()));
-            assert!(on_disk, "{marker:?} nem chegou ao disco");
+            assert!(on_disk, "{marker:?} never even reached the disk");
         }
         s.purge_message(m.id, t("2026-12-18T15:00:00Z"))
             .await
@@ -641,12 +641,12 @@ fn a_purged_message_leaves_no_trace_on_disk() {
         assert_eq!(s.entities(EntityKind::Person).await.map(|v| v.len()), Ok(1));
         m.id
     });
-    assert_no_trace(&path, &markers, "aberto");
+    assert_no_trace(&path, &markers, "open");
     drop(s);
-    assert_no_trace(&path, &markers, "fechado");
+    assert_no_trace(&path, &markers, "closed");
     let s = SqliteStore::open(&path).unwrap();
     assert_eq!(block_on(s.message(gone)), Err(StoreError::NotFound));
-    assert_no_trace(&path, &markers, "reaberto");
+    assert_no_trace(&path, &markers, "reopened");
 }
 
 #[test]
@@ -659,7 +659,7 @@ fn opening_sweeps_files_without_a_row() {
         let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![png("vivo")]);
         s.add_message(&m, &[(png("vivo"), vec![1])]).await.unwrap();
     });
-    // Um add_message que falha depois de escrever o arquivo: a transação volta, o arquivo fica.
+    // An add_message that fails after writing the file: the transaction rolls back, the file stays.
     let raw = rusqlite::Connection::open(&path).unwrap();
     raw.execute_batch(
         "CREATE TRIGGER falha BEFORE INSERT ON message_attachments \
@@ -678,7 +678,7 @@ fn opening_sweeps_files_without_a_row() {
     drop(raw);
     drop(s);
     assert!(files.join("falhou").exists());
-    // Queda entre o commit da limpeza e o unlink; e um temporário esquecido.
+    // Crash between the cleanup commit and the unlink; and a forgotten temporary.
     std::fs::write(files.join("orfao"), b"x").unwrap();
     std::fs::write(files.join(".tmp-1-2"), b"x").unwrap();
 
@@ -823,7 +823,7 @@ fn a_reader_does_not_stall_purge_and_the_owed_checkpoint_runs_later() {
             .unwrap();
         m
     });
-    // Outra conexão no meio de uma leitura: o checkpoint não consegue truncar o -wal.
+    // Another connection in the middle of a read: the checkpoint cannot truncate the -wal.
     let reader = rusqlite::Connection::open(&path).unwrap();
     reader.execute_batch("BEGIN").unwrap();
     let _: i64 = reader
@@ -832,13 +832,14 @@ fn a_reader_does_not_stall_purge_and_the_owed_checkpoint_runs_later() {
     let start = Instant::now();
     block_on(s.purge_message(m.id, t("2026-12-18T15:00:00Z"))).unwrap();
     let took = start.elapsed();
-    assert!(took.as_millis() < 1000, "purge levou {took:?}");
+    assert!(took.as_millis() < 1000, "purge took {took:?}");
     reader.execute_batch("COMMIT").unwrap();
     drop(reader);
-    // A próxima escrita, passado o intervalo mínimo de 1 s entre tentativas, paga o checkpoint devido.
+    // The next write, after the minimum 1 s interval between attempts, pays the owed
+    // checkpoint.
     std::thread::sleep(std::time::Duration::from_millis(1100));
     block_on(s.set_setting("tema", "escuro", t("2026-12-18T15:01:00Z"))).unwrap();
-    assert_no_trace(&path, &markers, "depois da escrita seguinte");
+    assert_no_trace(&path, &markers, "after the next write");
 }
 
 #[test]
@@ -876,7 +877,7 @@ fn claims_of_entity_follows_more_than_five_hundred_merges() {
     });
 }
 
-/// Purge com um leitor aberto: o checkpoint fica devendo. Devolve o caminho e as marcas.
+/// Purge with an open reader: the checkpoint stays owed. Returns the path and the markers.
 fn owed_purge(dir: &Path) -> (std::path::PathBuf, SqliteStore, rusqlite::Connection) {
     let path = dir.join("ibid.db");
     let s = SqliteStore::open(&path).unwrap();
@@ -905,7 +906,7 @@ fn opening_with_a_reader_present_does_not_stall() {
     let start = Instant::now();
     let other = SqliteStore::open(&path).unwrap();
     let took = start.elapsed();
-    assert!(took.as_millis() < 1000, "abrir levou {took:?}");
+    assert!(took.as_millis() < 1000, "open took {took:?}");
     drop(other);
 }
 
@@ -915,19 +916,19 @@ fn a_crash_with_a_checkpoint_owed_is_settled_at_the_next_open() {
     let (path, s, reader) = owed_purge(dir.path());
     reader.execute_batch("COMMIT").unwrap();
     drop(reader);
-    // Queda: a store não fecha (fechar faria o SQLite limpar o -wal sozinho).
+    // Crash: the store does not close (closing would make SQLite clean the -wal by itself).
     std::mem::forget(s);
     let wal = std::fs::read(format!("{}-wal", path.display())).unwrap();
     assert!(
         wal.windows(12)
             .any(|w| w == "Zorbatrônico".as_bytes()[..12].as_ref()),
-        "a marca devia estar no -wal antes de reabrir"
+        "the marker should have been in the -wal before reopening"
     );
     let _s = SqliteStore::open(&path).unwrap();
     assert_no_trace(
         &path,
         &["Zorbatrônico", "zorbatronico"],
-        "reaberto após queda",
+        "reopened after a crash",
     );
 }
 
@@ -940,7 +941,7 @@ fn an_owed_checkpoint_is_tried_at_most_once_per_second() {
         block_on(s.set_setting("tema", &format!("tom {i}"), t("2026-12-18T15:01:00Z"))).unwrap();
     }
     let took = start.elapsed();
-    assert!(took.as_millis() < 500, "10 escritas levaram {took:?}");
+    assert!(took.as_millis() < 500, "10 writes took {took:?}");
 }
 
 #[test]
@@ -958,8 +959,8 @@ fn repo(s: &str) -> RepoRef {
     s.parse().unwrap()
 }
 
-/// Banco como a versão 1 deixava: só o `schema.sql`, `user_version = 1`, uma mensagem e um
-/// projeto. Devolve os ids dos dois.
+/// Database as version 1 left it: only `schema.sql`, `user_version = 1`, one message and one
+/// project. Returns the ids of the two.
 fn v1_database(path: &Path) -> (MessageId, EntityId) {
     let sent = t("2026-12-18T14:00:00Z");
     let (device, m, p) = (
@@ -1017,7 +1018,7 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
         );
     });
     drop(s);
-    // Reabrir o banco já migrado não migra de novo.
+    // Reopening the already-migrated database does not migrate again.
     let s = SqliteStore::open(&path).unwrap();
     assert_eq!(
         block_on(s.repos_of_project(p)).unwrap(),
@@ -1056,7 +1057,7 @@ fn two_opens_at_once_migrate_once() {
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    // Uma migração dupla daria erro ("table already exists") em alguma das aberturas.
+    // A double migration would fail ("table already exists") on one of the opens.
     let first = devices[0].clone().unwrap();
     for d in devices {
         assert_eq!(d, Ok(first));
@@ -1112,7 +1113,7 @@ fn a_failed_migration_leaves_the_v1_database_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");
     let (m, _) = v1_database(&path);
-    // Uma tabela solta com o nome de uma da v2 faz a migração falhar no meio.
+    // A loose table named like one in v2 makes the migration fail halfway.
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch("CREATE TABLE host_read (x TEXT);")

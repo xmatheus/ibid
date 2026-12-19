@@ -1,5 +1,5 @@
-//! Os ajustes enquanto o banco ainda não respondeu e enquanto os programas são procurados, com
-//! um trabalhador de verdade e uma procura parada.
+//! Settings while the database has not answered yet and while the programs are being searched,
+//! with a real worker and a stalled search.
 
 use std::sync::Mutex;
 use std::sync::mpsc::{Sender, channel};
@@ -21,14 +21,14 @@ fn clock_now() -> chrono::DateTime<chrono::Utc> {
 
 const GUIDANCE: &str = "Responda sem pressa: ação, migração";
 
-/// A janela com o Claude Code e o Opus guardados, as orientações guardadas e a procura dos
-/// programas parada até `release`.
+/// The window with Claude Code and Opus saved, the guidance saved and the programs search
+/// stalled until `release`.
 fn slow_detection() -> (Runtime<State>, Sender<()>) {
     slow(true)
 }
 
-/// Como `slow_detection`; sem `chosen`, nenhum programa guardado (a primeira abertura). A
-/// janela começa como o app: pede o chat inteiro.
+/// Like `slow_detection`; without `chosen`, no program saved (the first run). The
+/// window starts like the app: it asks for the whole chat.
 fn slow(chosen: bool) -> (Runtime<State>, Sender<()>) {
     let store = std::sync::Arc::new(MemStore::new(ibid_core::ids::DeviceId::new(clock_now())));
     let clock = FixedClock::at(AT);
@@ -60,7 +60,7 @@ fn the_saved_guidance_and_model_show_before_the_programs_are_found() {
     settle(&mut rt, "as orientações guardadas", |rt| {
         rt.state.settings.guidance.field.text == GUIDANCE
     });
-    assert!(rt.find("programs-looking").is_some(), "ainda procurando");
+    assert!(rt.find("programs-looking").is_some(), "still searching");
     assert_eq!(text_of(&rt, "programs-saved"), "Claude Code · Opus");
     release.send(()).unwrap();
 }
@@ -72,7 +72,7 @@ fn the_guidance_shows_on_the_first_run_while_the_programs_are_looked_for() {
     settle(&mut rt, "as orientações guardadas", |rt| {
         rt.state.settings.guidance.field.text == GUIDANCE
     });
-    assert!(rt.find("programs-looking").is_some(), "ainda procurando");
+    assert!(rt.find("programs-looking").is_some(), "still searching");
     release.send(()).unwrap();
     release.send(()).unwrap();
 }
@@ -96,8 +96,8 @@ fn leaving_and_coming_back_while_looking_ends_with_the_programs() {
     assert_eq!(text_of(&rt, "settings-model-button"), "Opus");
 }
 
-/// O chat com um trabalhador parado (nada responde), e os ajustes abertos: o banco ainda não
-/// respondeu e os programas estão sendo procurados.
+/// The chat with a stalled worker (nothing answers), and settings open: the database has not
+/// answered yet and the programs are being searched.
 fn opened_unanswered() -> (
     Runtime<State>,
     std::sync::mpsc::Receiver<(crate::worker::Seq, Job)>,
@@ -115,7 +115,7 @@ fn asked(jobs: &std::sync::mpsc::Receiver<(crate::worker::Seq, Job)>) -> crate::
         .filter(|(_, j)| *j == Job::Settings)
         .map(|(s, _)| s)
         .last()
-        .expect("pediu os ajustes")
+        .expect("asked for the settings")
 }
 
 fn tell(rt: &mut Runtime<State>, ev: crate::worker::Event) {
@@ -145,16 +145,16 @@ fn before_the_store_answers_the_guidance_is_loading_not_an_empty_field() {
         "guidance-save",
         "guidance-restore",
     ] {
-        assert!(rt.find(k).is_none(), "«{k}» antes de o texto chegar");
+        assert!(rt.find(k).is_none(), "«{k}» before the text arrives");
     }
-    // Nem um botão de modelo vazio, nem «Procurar de novo» enquanto procura.
+    // Neither an empty model button, nor «Procurar de novo» while searching.
     assert!(rt.find("settings-model-button").is_none());
     assert!(rt.find("look-again").is_none());
     assert_eq!(
         text_of(&rt, "programs-looking"),
         "Procurando os programas instalados"
     );
-    assert!(rt.find("programs-saved").is_none(), "ainda não se sabe");
+    assert!(rt.find("programs-saved").is_none(), "not known yet");
 }
 
 #[test]
@@ -167,13 +167,13 @@ fn while_looking_the_saved_program_and_model_show_as_saved() {
     );
     assert_eq!(text_of(&rt, "programs-saved"), "Claude Code · Opus");
     assert!(rt.find("programs-looking").is_some());
-    assert!(rt.find("settings-model-button").is_none(), "sem menu ainda");
+    assert!(rt.find("settings-model-button").is_none(), "no menu yet");
     assert!(rt.find("look-again").is_none());
     assert!(rt.find("guidance-loading").is_none());
     assert_eq!(rt.state.settings.guidance.field.text, GUIDANCE);
-    assert!(rt.find("guidance-status").is_none(), "nada a dizer");
+    assert!(rt.find("guidance-status").is_none(), "nothing to say");
     assert!(rt.find("guidance-save").is_some());
-    // Achados os programas: a lista, o menu e «Procurar de novo».
+    // Programs found: the list, the menu and «Procurar de novo».
     tell(
         &mut rt,
         crate::worker::Event::Installed(crate::sample::programs(true)),
@@ -208,7 +208,7 @@ fn a_failed_read_shows_no_loading_and_no_empty_field() {
         crate::worker::JobError::Store(ibid_core::ports::StoreError::Backend("ocupado".into()));
     tell(&mut rt, crate::worker::Event::Failed(Some(seq), busy));
     assert!(rt.find("settings-error-row").is_some());
-    assert!(rt.find("guidance-loading").is_none(), "não está lendo");
+    assert!(rt.find("guidance-loading").is_none(), "not reading");
     assert!(rt.find("guidance-field").is_none());
     assert!(rt.find("guidance-status").is_none());
 }

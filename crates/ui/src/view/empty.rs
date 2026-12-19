@@ -1,4 +1,4 @@
-//! Board 02: o chat sem mensagens e sem projetos.
+//! Board 02: the chat with no messages and no projects.
 
 use rune::{El, ScrollSpec, col, el, text};
 
@@ -6,8 +6,8 @@ use super::parts::{chip, kbd_pill};
 use crate::i18n::T;
 use crate::theme::{Theme, size, space, type_};
 
-/// O lugar do fluxo quando ainda não há mensagens: a orientação, no fim.
-/// `top`: o cartão da primeira abertura, no alto; numa janela baixa, os dois rolam.
+/// The flow's place while there are no messages yet: the guidance, at the end.
+/// `top`: the first-run card, at the top; in a short window, both scroll.
 pub(crate) fn stream(t: &Theme, tr: &T, top: Option<El>) -> El {
     col()
         .key("stream")
@@ -26,7 +26,7 @@ pub(crate) fn stream(t: &Theme, tr: &T, top: Option<El>) -> El {
         )
 }
 
-/// Antes da primeira leitura: nada; se ela falhou, por quê (o pedido de 60 s lê de novo).
+/// Before the first read: nothing; if it failed, why (the 60 s request reads again).
 pub(crate) fn not_loaded(chat: &crate::state::Chat, t: &Theme, tr: &T) -> El {
     let mut c = col()
         .key("stream")
@@ -50,7 +50,7 @@ pub(crate) fn not_loaded(chat: &crate::state::Chat, t: &Theme, tr: &T) -> El {
     c
 }
 
-/// A orientação: título, o que o ibid faz, uma nota de exemplo e como marcar.
+/// The guidance: title, what ibid does, an example note and how to tag.
 fn guide(t: &Theme, tr: &T) -> El {
     let (before, person, middle, project) = (
         tr.example_before(),
@@ -154,20 +154,20 @@ mod tests {
             "projects-head",
             "composer",
         ] {
-            assert!(rt.find(key).is_some(), "falta «{key}»");
+            assert!(rt.find(key).is_some(), "missing «{key}»");
         }
         assert!(
             rt.find("nav-settings").is_some(),
-            "«Ajustes» no pé da barra"
+            "«Ajustes» in the sidebar's foot"
         );
         assert!(
             rt.find("find").is_none(),
-            "«find» ainda não funciona e não aparece"
+            "«find» does not work yet and does not appear"
         );
         assert_eq!(
             el(&rt, "nav-chat").fill.hex(),
             theme(false).tint_selected.hex(),
-            "selecionado é só o fundo"
+            "selected is only the background"
         );
         let sidebar = rt.presented("sidebar").unwrap().0;
         assert_eq!(sidebar[2], 240.0);
@@ -175,10 +175,10 @@ mod tests {
             rt.presented("empty-title").unwrap().0,
             rt.presented("composer").unwrap().0,
         );
-        assert!(title[1] < composer[1], "a orientação fica acima do campo");
+        assert!(title[1] < composer[1], "the guidance stays above the field");
         assert!(
             composer[1] + composer[3] <= 800.0 - 16.0 + 0.5,
-            "o campo fica no fim da janela: {composer:?}"
+            "the field stays at the end of the window: {composer:?}"
         );
     }
 
@@ -200,11 +200,11 @@ mod tests {
         let hint = rt.presented("composer-hint").unwrap().0;
         assert!(
             send[0] + send[2] <= composer[0] + composer[2],
-            "enviar dentro da borda: {send:?} {composer:?}"
+            "send inside the border: {send:?} {composer:?}"
         );
         assert!(
             hint[0] + hint[2] <= send[0],
-            "a dica não passa por baixo do botão: {hint:?} {send:?}"
+            "the hint does not pass under the button: {hint:?} {send:?}"
         );
     }
 

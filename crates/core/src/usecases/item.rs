@@ -1,6 +1,6 @@
-//! O que o painel do item grava num item só: concluir, reabrir, desfazer a troca, desfazer e
-//! refazer. Cada ação tem a verificação (`*_plan`, não grava) e a gravação; o painel oferece uma
-//! ação só se a verificação aceita.
+//! What the item panel writes on a single item: complete, reopen, undo the swap, undo and redo.
+//! Each action has the check (`*_plan`, writes nothing) and the write; the panel offers an action
+//! only if the check accepts it.
 
 use super::{restore_conflict, standings};
 use crate::ids::{ClaimId, RelationId, RetractionId};
@@ -15,16 +15,17 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemError {
-    /// Só tarefa se conclui.
+    /// Only a task can be completed.
     NotATask,
-    /// O item não está no estado que a ação pede (já concluído, substituído, retratado, pendente).
+    /// The item is not in the state the action requires (already completed, superseded, retracted,
+    /// pending).
     NotCurrent,
-    /// Outra nota substituiu ou concluiu o item (ou o item que a ação traria de volta).
+    /// Another note superseded or completed the item (or the item the action would bring back).
     Blocked {
         by: ClaimId,
     },
     NothingToUndo,
-    /// O item espera a resposta de uma pergunta: responda ou descarte antes (como `undo_message`).
+    /// The item awaits the answer to a question: answer or discard it first (like `undo_message`).
     AwaitingAnswer,
     Store(StoreError),
 }
@@ -35,8 +36,8 @@ impl From<StoreError> for ItemError {
     }
 }
 
-/// Conclui à mão uma tarefa em vigor: uma relação `Concludes` do item para ele mesmo, da nota do
-/// item (desfazer a nota desfaz a conclusão também).
+/// Manually completes a task in effect: a `Concludes` relation from the item to itself, from the
+/// item's note (undoing the note undoes the completion too).
 pub async fn conclude_item<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -69,7 +70,7 @@ pub(crate) async fn conclude_plan<S: Store>(
     })
 }
 
-/// Retrata as relações `Concludes` em vigor que chegam ao item (à mão ou de outra nota).
+/// Retracts the `Concludes` relations in effect that reach the item (manual or from another note).
 pub async fn reopen_item<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -96,9 +97,9 @@ pub(crate) async fn reopen_plan<S: Store>(
     Ok(retractions(targets, at))
 }
 
-/// Retrata as relações `Supersedes` em vigor que chegam ao item: ele volta a valer e quem o
-/// substituiu continua valendo. Se quem substituiu é a cópia de uma mudança, a cópia sai também
-/// (o item volta ao projeto de antes).
+/// Retracts the `Supersedes` relations in effect that reach the item: it becomes valid again and
+/// whoever superseded it remains valid. If the superseder is the copy made by a move, the copy goes
+/// away too (the item goes back to its previous project).
 pub async fn unreplace_item<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -126,8 +127,9 @@ pub(crate) async fn unreplace_plan<S: Store>(
         if !is_move(copy, &g.claim) {
             continue;
         }
-        // Tirar a cópia de vigor devolveria o lugar dela a quem a substituiu ou concluiu.
-        // Concluída à mão também: desfazer a troca apagaria a conclusão e a tarefa voltaria aberta.
+        // Taking the copy out of effect would give its place back to whoever superseded or
+        // completed it. Completed by hand as well: undoing the swap would erase the completion and
+        // the task would come back open.
         if let Some(Standing::SupersededBy(by) | Standing::ConcludedBy(by)) = g.st.get(&copy.id) {
             return Err(ItemError::Blocked { by: *by });
         }
@@ -136,11 +138,11 @@ pub(crate) async fn unreplace_plan<S: Store>(
     Ok(retractions(targets.into_iter(), at))
 }
 
-/// Retrata um item em vigor e as relações que saem dele («Desfazer» de um item só; depois de uma
-/// mudança, desfaz a mudança). Bloqueado se outra nota o substituiu ou concluiu, como
+/// Retracts an item in effect and the relations that leave it («Desfazer» of a single item; after a
+/// move, it undoes the move). Blocked if another note superseded or completed it, like
 /// `undo_message`.
-/// Todas as retratações saem com UM `clock.now()`: `restore_item` e `redo_message` reconhecem o
-/// ato pelo instante.
+/// All retractions are written with ONE `clock.now()`: `restore_item` and `redo_message` recognize
+/// the act by its instant.
 pub async fn retract_item<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -159,8 +161,8 @@ pub(crate) async fn retract_plan<S: Store>(
     match g.standing() {
         Standing::Current => {}
         Standing::SupersededBy(by) | Standing::ConcludedBy(by) => {
-            // De outra nota: bloqueia como `undo_message`. Da mesma (a conclusão à mão, a cópia
-            // movida): o item só não está em vigor.
+            // From another note: blocks like `undo_message`. From the same one (the manual
+            // completion, the moved copy): the item is just not in effect.
             let other = g.claim_of(by).is_some_and(|c| c.message != g.claim.message);
             return Err(if other {
                 ItemError::Blocked { by }
@@ -180,9 +182,9 @@ pub(crate) async fn retract_plan<S: Store>(
     Ok(retractions(targets, at))
 }
 
-/// Retrata as retratações em vigor sobre o item e, das relações que saem dele, as gravadas junto
-/// (por `retract_item` ou `undo_message`). Bloqueado como `redo_message`, por
-/// `restore_conflict`: se depois da volta a linhagem teria dois itens em vigor.
+/// Retracts the retractions in effect on the item and, of the relations that leave it, those
+/// written together (by `retract_item` or `undo_message`). Blocked like `redo_message`, by
+/// `restore_conflict`: if after coming back the lineage would have two items in effect.
 pub async fn restore_item<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -198,7 +200,8 @@ pub(crate) async fn restore_plan<S: Store>(
     at: DateTime<Utc>,
 ) -> Result<Vec<Retraction>, ItemError> {
     let g = Around::load(store, id).await?;
-    // Retratado e pendente: saiu com a pergunta que esperava, como em `redo_message`.
+    // Retracted and pending: it left together with the question it was waiting for, as in
+    // `redo_message`.
     if g.standing() != Standing::Retracted || g.claim.pending_on.is_some() {
         return Err(ItemError::NothingToUndo);
     }
@@ -242,13 +245,13 @@ fn retractions(
         .collect()
 }
 
-/// O item, as relações que o tocam, os itens da outra ponta e o estado de todos.
+/// The item, the relations that touch it, the items at the other end and the state of all.
 struct Around {
     claim: Claim,
     relations: Vec<Relation>,
     others: Vec<Claim>,
     retractions: Vec<Retraction>,
-    /// Relações com retratação em vigor.
+    /// Relations with a retraction in effect.
     retracted: HashSet<RelationId>,
     st: HashMap<ClaimId, Standing>,
 }
@@ -297,8 +300,8 @@ impl Around {
         self.others.iter().find(|c| c.id == id)
     }
 
-    /// As relações do tipo que chegam ao item e contam: sem retratação em vigor e de um item
-    /// que não está retratado nem pendente.
+    /// The relations of the kind that reach the item and count: with no retraction in effect and
+    /// from an item that is neither retracted nor pending.
     fn live_into(&self, kind: RelationKind) -> impl Iterator<Item = &Relation> {
         self.relations.iter().filter(move |r| {
             r.kind == kind

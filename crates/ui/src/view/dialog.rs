@@ -1,5 +1,5 @@
-//! O menu "mais" de cada mensagem e o diálogo de apagar para sempre (board 07): a única ação
-//! destrutiva do app, feita só pelo botão destrutivo do diálogo.
+//! The "more" menu of each message and the delete-forever dialog (board 07): the app's only
+//! destructive action, done only by the dialog's destructive button.
 
 use ibid_core::ids::MessageId;
 use rune::{Align, El, Side, Tx, col, row, text};
@@ -17,7 +17,7 @@ fn more_key(id: MessageId) -> String {
     format!("more-{}", id.0)
 }
 
-/// O botão "mais" de uma mensagem, sob a hora: abre o menu, também pelo teclado.
+/// A message's "more" button, under the time: opens the menu, by keyboard too.
 pub(crate) fn more(t: &Theme, tr: &T, id: MessageId) -> El {
     icon_button(t, &more_key(id), &icons::MORE, tr.more_actions()).on_press(move |s: &mut State| {
         with_chat(s, |c| {
@@ -30,9 +30,9 @@ pub(crate) fn more(t: &Theme, tr: &T, id: MessageId) -> El {
     })
 }
 
-/// O menu aberto abaixo do "mais", com "Apagar para sempre…" já em foco; Esc ou um clique fora
-/// fecham, e o foco volta ao "mais".
-/// Com um pedido desta mensagem no caminho, o item fica desabilitado: o diálogo não abre.
+/// The menu open below the "more" button, with "Apagar para sempre…" already focused; Esc or a
+/// click outside close it, and focus returns to the "more". With a request of this message in the
+/// way, the item is disabled: the dialog does not open.
 pub(crate) fn menu(chat: &Chat, t: &Theme, tr: &T, id: MessageId) -> El {
     let item = row()
         .key(format!("menu-purge-{}", id.0))
@@ -77,7 +77,7 @@ pub(crate) fn menu(chat: &Chat, t: &Theme, tr: &T, id: MessageId) -> El {
         .child(item)
 }
 
-/// "Apagar para sempre…": fecha o menu, abre o diálogo e pede a prévia ao trabalhador.
+/// "Apagar para sempre…": closes the menu, opens the dialog and asks the worker for the preview.
 fn open(s: &mut State, id: MessageId) {
     with_chat(s, |c| {
         c.stream.menu = None;
@@ -90,7 +90,7 @@ fn open(s: &mut State, id: MessageId) {
     act(s, id, Job::Preview(id));
 }
 
-/// "Tentar de novo" depois de a prévia não vir.
+/// "Tentar de novo" after the preview did not arrive.
 fn read_again(s: &mut State, id: MessageId) {
     with_chat(s, |c| {
         if let Some(d) = c.stream.purge.as_mut() {
@@ -104,8 +104,8 @@ fn close(s: &mut State) {
     with_chat(s, |c| c.stream.purge = None);
 }
 
-/// O diálogo sobre a janela inteira: o véu e o painel de 384 no meio. Abre com o foco em
-/// "Cancelar" (Enter nunca apaga); Esc cancela; só o botão destrutivo apaga.
+/// The dialog over the whole window: the scrim and the 384 panel in the middle. Opens with focus on
+/// "Cancelar" (Enter never deletes); Esc cancels; only the destructive button deletes.
 pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> El {
     let id = d.id;
     let body = match &d.preview {
@@ -120,8 +120,8 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> El {
         None => tr.purge_reading().to_owned(),
     };
     let busy = busy(chat, id);
-    // `.btn.danger`: borda neutra, texto vermelho; desabilitado até a prévia chegar e enquanto
-    // apaga (um segundo aperto não apaga de novo).
+    // `.btn.danger`: neutral border, red text; disabled until the preview arrives and while
+    // deleting (a second press does not delete again).
     let confirm = Button::new("purge-confirm", tr.purge_confirm())
         .kind(Kind::Danger)
         .size(Size::Md)
@@ -161,7 +161,7 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> El {
                 .wrap(),
         );
     match &d.error {
-        // A prévia não veio: nada foi apagado, só falta contar.
+        // The preview did not come: nothing was deleted, only the count is missing.
         Some((Job::Preview(_), _)) => {
             panel = panel.child(
                 row()
@@ -289,7 +289,7 @@ mod tests {
         press(&mut rt, Key::Enter, Mods::default());
         assert!(
             el(&rt, &key("menu-purge", new)).focused,
-            "o menu abre no item"
+            "the menu opens on the item"
         );
         assert_eq!(text_of(&rt, &key("menu-purge", new)), "Apagar para sempre…");
         assert_eq!(
@@ -311,13 +311,13 @@ mod tests {
         assert_eq!(text_of(&rt, "purge-body"), SENTENCE);
         assert!(
             el(&rt, "purge-cancel").focused,
-            "abre com o foco em Cancelar"
+            "opens with focus on Cancelar"
         );
         press(&mut rt, Key::Enter, Mods::default());
-        assert!(chat_of(&rt).stream.purge.is_none(), "Enter cancelou");
+        assert!(chat_of(&rt).stream.purge.is_none(), "Enter cancelled");
         std::thread::sleep(std::time::Duration::from_millis(100));
         rt.frame(0.016);
-        assert!(rt.find(&key("msg", new)).is_some(), "nada foi apagado");
+        assert!(rt.find(&key("msg", new)).is_some(), "nothing was deleted");
 
         click(&mut rt, &key("more", new));
         click(&mut rt, &key("menu-purge", new));
@@ -329,7 +329,7 @@ mod tests {
                 .is_some_and(|d| d.preview.is_some())
         });
         press(&mut rt, Key::Escape, Mods::default());
-        assert!(chat_of(&rt).stream.purge.is_none(), "Esc cancela");
+        assert!(chat_of(&rt).stream.purge.is_none(), "Esc cancels");
         assert!(rt.find(&key("msg", new)).is_some());
     }
 
@@ -355,10 +355,7 @@ mod tests {
         assert_eq!(chat_of(&rt).stream.cards[0].message.id, old);
         let c = chat_of(&rt);
         assert!(c.stream.purge.is_none() && c.stream.menu.is_none());
-        assert!(
-            c.stream.thumbs.is_empty(),
-            "a miniatura dela saiu da memória"
-        );
+        assert!(c.stream.thumbs.is_empty(), "its thumbnail left memory");
         assert!(rt.find(&key("superseded", old)).is_none());
     }
 
@@ -394,7 +391,7 @@ mod tests {
         assert_eq!(
             chat_of(&rt).stream.cards.len(),
             1,
-            "nenhum cartão a mais no fim"
+            "no extra card at the end"
         );
     }
 
@@ -427,7 +424,7 @@ mod tests {
         assert!(
             seen.iter()
                 .all(|k| k == "purge-cancel" || k == "purge-confirm"),
-            "o Tab fica no diálogo: {seen:?}"
+            "Tab stays in the dialog: {seen:?}"
         );
         if focused(&rt).as_deref() != Some("purge-confirm") {
             press(&mut rt, Key::Tab, Mods::default());
@@ -437,7 +434,7 @@ mod tests {
         rt.frame(0.016);
         assert!(
             el(&rt, "field").focused,
-            "o foco volta ao campo de escrever"
+            "focus goes back to the compose field"
         );
     }
 
@@ -489,13 +486,13 @@ mod tests {
         assert!(!c.stream.images_not_read.contains(&new));
         assert!(
             !c.stream.card_errors.contains_key(&new),
-            "nem o erro que chegou depois"
+            "not even the error that arrived later"
         );
         assert!(!c.stream.drafts.contains_key(&new));
         assert!(c.stream.menu.is_none() && c.stream.acting.is_empty());
         assert_eq!(
             c.composer.send_error, None,
-            "o erro dela não vai para o campo de baixo"
+            "its error does not go to the field below"
         );
     }
 
@@ -512,7 +509,7 @@ mod tests {
         let (asked, _) = inbox
             .try_iter()
             .find(|(_, j)| *j == Job::Preview(new))
-            .expect("pediu a prévia");
+            .expect("asked for the preview");
         rt.update(move |s, tx| {
             crate::events::apply(
                 s,
@@ -530,15 +527,15 @@ mod tests {
         );
         assert!(
             rt.find("purge-error").is_none(),
-            "nada de \"Não apagada\": nada foi tentado"
+            "no \"Não apagada\": nothing was tried"
         );
         assert!(el(&rt, "purge-confirm").disabled);
         assert_eq!(
             el(&rt, "purge-retry").role,
             "button",
-            "sem quadro: botão, não link"
+            "no frame: button, not link"
         );
-        // O guia (`.dialog`): 24 de margem dentro do painel e acima das ações.
+        // The guide (`.dialog`): 24 margin inside the panel and above the actions.
         let panel = el(&rt, "purge-dialog").rect;
         let title = el(&rt, "purge-title").rect;
         assert_eq!(title[0] - panel[0], 24.0);
@@ -553,14 +550,15 @@ mod tests {
                 .filter(|(_, j)| *j == Job::Preview(new))
                 .count()
         };
-        assert_eq!(previews(&inbox), 1, "pediu de novo");
+        assert_eq!(previews(&inbox), 1, "asked again");
         assert!(rt.find("purge-error-why").is_none());
-        // Com a prévia ainda a caminho, fechar e reabrir o menu não abre outro diálogo.
+        // With the preview still on its way, closing and reopening the menu does not open
+        // another dialog.
         press(&mut rt, Key::Escape, Mods::default());
         click(&mut rt, &key("more", new));
         assert!(
             el(&rt, &key("menu-purge", new)).disabled,
-            "pedido a caminho"
+            "request on its way"
         );
         click(&mut rt, &key("menu-purge", new));
         assert!(chat_of(&rt).stream.purge.is_none());
@@ -616,7 +614,7 @@ mod tests {
             let [rx, ry, rw, rh] = el(&rt, &key("msg", id)).rect;
             let [tx, ..] = el(&rt, &key("text", id)).rect;
             assert!(mx >= rx && my >= ry && mx + mw <= rx + rw && my + mh <= ry + rh);
-            assert!(mx + mw <= tx, "o texto começa depois do botão");
+            assert!(mx + mw <= tx, "the text starts after the button");
         }
     }
 
@@ -634,9 +632,9 @@ mod tests {
         let (asked, _) = jobs
             .iter()
             .find(|(_, j)| *j == Job::Preview(new))
-            .expect("pediu a prévia");
+            .expect("asked for the preview");
         let asked = *asked;
-        assert!(el(&rt, "purge-confirm").disabled, "espera a prévia");
+        assert!(el(&rt, "purge-confirm").disabled, "waits for the preview");
         let preview =
             pollster::block_on(ibid_core::usecases::purge_preview(notes.store(), new)).unwrap();
         rt.update(move |s, tx| {
@@ -650,7 +648,7 @@ mod tests {
             .try_iter()
             .filter(|(_, j)| *j == Job::Purge(new))
             .collect();
-        assert_eq!(purges.len(), 1, "apaga uma vez");
+        assert_eq!(purges.len(), 1, "deletes once");
         let seq = purges[0].0;
         rt.update(move |s, tx| {
             crate::events::apply(
@@ -663,15 +661,15 @@ mod tests {
             )
         });
         rt.frame(0.016);
-        assert!(rt.find(&key("msg", new)).is_some(), "a mensagem fica");
+        assert!(rt.find(&key("msg", new)).is_some(), "the message stays");
         assert_eq!(text_of(&rt, "purge-error"), "Não apagada");
         assert!(text_of(&rt, "purge-error-why").contains("A mensagem continua"));
-        assert!(!el(&rt, "purge-confirm").disabled, "dá para tentar de novo");
+        assert!(!el(&rt, "purge-confirm").disabled, "it can be tried again");
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Removed(new)));
         rt.frame(0.016);
         assert!(
             chat_of(&rt).stream.purge.is_none(),
-            "apagada por outro pedido: o diálogo fecha"
+            "deleted by another request: the dialog closes"
         );
     }
 }

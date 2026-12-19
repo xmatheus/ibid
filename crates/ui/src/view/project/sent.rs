@@ -1,6 +1,6 @@
-//! `.quiet` acima do campo: o que aconteceu com a nota escrita nesta página — organizando, o que
-//! ela virou (com «ver» e «Desfazer») ou que não foi organizada. Sai quando outra nota é enviada
-//! ou a página fica para trás.
+//! `.quiet` above the field: what happened to the note written on this page — organizing, what
+//! it turned into (with «ver» and «Desfazer») or that it was not organized. It goes away when
+//! another note is submitted or the page is left behind.
 
 use ibid_core::model::{MessageState, StructureFailure};
 use rune::{El, Tx, row, text};
@@ -14,7 +14,7 @@ use crate::view::message::{act, cancelled_parts, organizing_parts};
 use crate::view::parts::{Button, Tag, link, spinner, tag};
 use crate::worker::Job;
 
-/// A linha, se uma nota foi escrita nesta página.
+/// The line, if a note was written on this page.
 pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El> {
     let chat = &s.chat;
     let quiet = || {
@@ -52,11 +52,11 @@ pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El
         {
             quiet().child(tag(t, Tag::Neutral, "sent-queued", tr.queued().into()))
         }
-        // Os segundos e, depois de 10 s, «Cancelar», como no fluxo (board 08).
+        // The seconds and, after 10 s, «Cancelar», as in the flow (board 08).
         MessageState::Waiting => quiet()
             .child(spinner(t, "sent-spin"))
             .children(organizing_parts(chat, id, "sent-says".into(), t, tr)),
-        // Cancelada pela pessoa: etiqueta neutra e «Organizar», nunca o erro vermelho.
+        // Cancelled by the person: neutral label and «Organizar», never the red error.
         MessageState::Unstructured(StructureFailure::Cancelled) => {
             let keys = ["sent-failed", "sent-says", "sent-organize"].map(String::from);
             quiet().children(cancelled_parts(id, keys, t, tr))
@@ -110,7 +110,7 @@ pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El
                     .wrap()
                     .pills(pills),
             );
-            // O item novo desta página (o primeiro, se a nota virou vários).
+            // The new item of this page (the first, if the note became several).
             let name = p.stored_name();
             let mine = card
                 .lines

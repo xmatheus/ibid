@@ -1,12 +1,12 @@
-//! Montagem pura do prompt enviado ao modelo.
+//! Pure assembly of the prompt sent to the model.
 
 use crate::host::{HostItem, HostItemKind, HostState};
 use crate::model::Claim;
 use chrono::{Datelike, NaiveDate, Weekday};
 use std::fmt::Write;
 
-/// Orientações que a pessoa pode trocar (`default_prompt` nos ajustes): como quebrar a nota,
-/// idioma, quando perguntar.
+/// Guidance the person can replace (`default_prompt` in settings): how to break up the note,
+/// language, when to ask.
 pub const DEFAULT_GUIDANCE: &str = r#"Você estrutura notas pessoais. Leia a mensagem do usuário e devolva afirmações organizadas.
 
 1. Quebre a mensagem em itens que se sustentam sozinhos: cada item deve fazer sentido lido fora da mensagem.
@@ -14,8 +14,8 @@ pub const DEFAULT_GUIDANCE: &str = r#"Você estrutura notas pessoais. Leia a men
 3. Se o item novo cobre menos projetos que o antigo que ele substituiria, pergunte.
 4. Pergunte apenas quando errar custaria uma decisão válida escondida; caso contrário, `question` é null."#;
 
-/// O contrato da resposta: vai sempre depois das orientações, mesmo quando elas são trocadas,
-/// porque sem ele a resposta não pode ser lida.
+/// The response contract: it always comes after the guidance, even when that is replaced, because
+/// without it the response cannot be read.
 pub const CONTRACT: &str = r#"Regras fixas da resposta (valem sempre):
 - Tipos permitidos: decision, task, question, fact, idea.
 - Use apenas projetos da lista fornecida; se nenhum servir, use o projeto `inbox`. Nunca invente um projeto. Pessoas e tópicos podem ser novos. Em `entities`, `kind` também pode ser `issue` ou `pull_request`, com `name` exatamente como na lista "Issues e PRs" (`dono/repo#número`); só da lista.
@@ -37,8 +37,9 @@ Formato:
  "question":null}
 Em `entities`, kind é project, person ou topic; issue ou pull_request só para itens da lista "Issues e PRs". Quando perguntar, `question` é {"text":"…","options":["…","…"]} e `needs_answer` é true no item que depende da resposta; sem pergunta, `needs_answer` é sempre false."#;
 
-/// O esquema JSON da resposta, para CLIs que o aceitam (`claude --json-schema`); uma linha só, vai em um argumento.
-/// As restrições de formato (`pattern`, `minLength`) ficam só aqui; o core valida de novo ao ler.
+/// The JSON schema of the response, for CLIs that accept it (`claude --json-schema`); a single
+/// line, it goes in one argument. Format restrictions (`pattern`, `minLength`) live only here; the
+/// core validates again on reading.
 pub const RESPONSE_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["claims","relations","question"],"properties":{"claims":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["label","kind","text","entities","due","needs_answer"],"properties":{"label":{"type":"string","pattern":"^c[0-9]+$"},"kind":{"type":"string","enum":["decision","task","fact","question","idea"]},"text":{"type":"string","minLength":1},"entities":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","name"],"properties":{"kind":{"type":"string","enum":["project","person","topic","issue","pull_request"]},"name":{"type":"string","minLength":1}}}},"due":{"type":["string","null"],"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},"needs_answer":{"type":"boolean"}}}},"relations":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","from","to"],"properties":{"kind":{"type":"string","enum":["supersedes","concludes","relates"]},"from":{"type":"string"},"to":{"type":"string"}}}},"question":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,"required":["text","options"],"properties":{"text":{"type":"string","minLength":1},"options":{"type":"array","items":{"type":"string"}}}}]}}}"#;
 
 const FOLLOW_UP_STORED: &str = "Itens já gravados desta mensagem (não repita)";
@@ -56,17 +57,18 @@ fn one_line(c: &Claim) -> String {
 }
 
 pub struct PromptInput<'a> {
-    /// As orientações: as embutidas ou as da pessoa. O `CONTRACT` vem sempre depois.
+    /// The guidance: the built-in or the person's. The `CONTRACT` always comes after.
     pub guidance: &'a str,
     pub project_prompts: &'a [(&'a str, &'a str)],
     pub projects: &'a [&'a str],
     pub people: &'a [&'a str],
-    /// Issues e PRs que o modelo pode citar (seção omitida quando vazia).
+    /// Issues and PRs the model may mention (section omitted when empty).
     pub host_items: &'a [HostItem],
     pub candidates: &'a [(&'a Claim, Vec<&'a str>)],
     pub message: &'a str,
     pub answer: Option<(&'a str, &'a str)>,
-    /// Só com `answer`: itens vigentes da mensagem (não repetir) e os pendentes da pergunta.
+    /// Only with `answer`: current items of the message (do not repeat) and the question's pending
+    /// ones.
     pub stored: &'a [&'a Claim],
     pub pending: &'a [&'a Claim],
     pub today: NaiveDate,
@@ -263,7 +265,7 @@ mod tests {
         );
         let none = build_prompt(&input(&[], "x", Some(("Qual?", "isso"))));
         assert!(none.contains("(não repita):\n(nenhum)\n\n"), "{none}");
-        // Primeira organização: sem essas seções.
+        // First structuring: without these sections.
         let first = build_prompt(&PromptInput {
             stored: &stored,
             ..input(&[], "x", None)
@@ -397,7 +399,8 @@ mod tests {
     #[test]
     fn schema_kinds_are_exactly_the_serde_names() {
         use crate::model::{ClaimKind as C, EntityKind as E, RelationKind as R};
-        // `match` sem curinga: uma variante nova quebra a compilação aqui e obriga a atualizar as listas.
+        // `match` without a wildcard: a new variant breaks the build here and forces updating the
+        // lists.
         let _ = |c: C, r: R, e: E| {
             (
                 match c {
@@ -427,7 +430,7 @@ mod tests {
         );
     }
 
-    /// Todo objeto do esquema é fechado e tem todos os campos obrigatórios.
+    /// Every schema object is closed and has all its fields required.
     fn check_closed(v: &serde_json::Value) {
         match v {
             serde_json::Value::Object(m) => {

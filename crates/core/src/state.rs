@@ -19,7 +19,7 @@ fn is_active(
     if let Some(&v) = memo.get(&id) {
         return v;
     }
-    // Guarda contra ciclo malformado: enquanto visitada, conta como inativa.
+    // Guard against a malformed cycle: while visited, it counts as inactive.
     memo.insert(id, false);
     let v = !by_target
         .get(&id)
@@ -28,7 +28,7 @@ fn is_active(
     v
 }
 
-/// Retratações em vigor: nenhuma retratação em vigor as mira; decidido pelo grafo, não pelo relógio.
+/// Retractions in force: no retraction in force targets them; decided by the graph, not the clock.
 pub fn active_retractions(retractions: &[Retraction]) -> Vec<&Retraction> {
     let mut by_target: HashMap<RetractionId, Vec<RetractionId>> = HashMap::new();
     for r in retractions {
@@ -43,7 +43,7 @@ pub fn active_retractions(retractions: &[Retraction]) -> Vec<&Retraction> {
         .collect()
 }
 
-/// Estado de cada item. Precedência: Retracted > Pending > SupersededBy > ConcludedBy > Current.
+/// State of each item. Precedence: Retracted > Pending > SupersededBy > ConcludedBy > Current.
 pub fn standing(
     claims: &[Claim],
     relations: &[Relation],
@@ -75,7 +75,7 @@ pub fn standing(
         })
         .collect();
 
-    // `from` desconhecido também é inerte.
+    // An unknown `from` is also inert.
     let inert = |id: &ClaimId| {
         matches!(
             out.get(id),
@@ -86,7 +86,7 @@ pub fn standing(
         .iter()
         .filter(|r| !retracted_relations.contains(&r.id) && !inert(&r.from))
         .collect();
-    // Supersedes antes de Concludes: o primeiro que casa vence.
+    // Supersedes before Concludes: the first that matches wins.
     for kind in [RelationKind::Supersedes, RelationKind::Concludes] {
         for r in live.iter().filter(|r| r.kind == kind) {
             if let Some(s) = out.get_mut(&r.to).filter(|s| **s == Standing::Current) {
@@ -100,7 +100,7 @@ pub fn standing(
     out
 }
 
-/// Itens vigentes, por `created_at` (ordenação estável: empate mantém a ordem de entrada).
+/// Current items, by `created_at` (stable sort: a tie keeps the input order).
 pub fn current_claims<'a>(
     claims: &'a [Claim],
     relations: &[Relation],
@@ -283,11 +283,11 @@ mod tests {
         ];
         let x = [retract(RetractionTarget::Claim(c.id), 0)];
         let cs = [a.clone(), b.clone(), c.clone()];
-        // c retratado: sua relação não conta, a é superada (não concluída); c fica Retracted.
+        // c retracted: its relation does not count, a is superseded (not concluded); c: Retracted.
         let st = standing(&cs, &r, &x);
         assert_eq!(st[&a.id], Standing::SupersededBy(b.id));
         assert_eq!(st[&c.id], Standing::Retracted);
-        // sem retratação: a é superada mesmo com Concludes listada antes.
+        // without retraction: a is superseded even with Concludes listed first.
         assert_eq!(standing(&cs, &r, &[])[&a.id], Standing::SupersededBy(b.id));
     }
 
@@ -310,10 +310,10 @@ mod tests {
         let cs = [a.clone(), b.clone()];
         let st = standing(&cs, std::slice::from_ref(&by_hand), &[]);
         assert_eq!(st[&a.id], Standing::ConcludedBy(a.id));
-        // Substituída também: substituir vence, como com qualquer conclusão.
+        // Superseded as well: superseding wins, as with any conclusion.
         let r = [by_hand.clone(), rel(RelationKind::Supersedes, &b, &a)];
         assert_eq!(standing(&cs, &r, &[])[&a.id], Standing::SupersededBy(b.id));
-        // Retratada: a relação consigo não conta e o item fica retratado.
+        // Retracted: the self-relation does not count and the item is retracted.
         let x = [retract(RetractionTarget::Claim(a.id), 0)];
         assert_eq!(
             standing(&cs, std::slice::from_ref(&by_hand), &x)[&a.id],

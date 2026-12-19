@@ -1,4 +1,4 @@
-//! Desfazer e refazer o que uma mensagem produziu.
+//! Undo and redo what a message produced.
 
 use super::{restore_conflict, standings};
 use crate::ids::{ClaimId, MessageId, QuestionId, RetractionId};
@@ -14,7 +14,7 @@ pub enum UndoError {
     Blocked {
         by: ClaimId,
     },
-    /// A nota espera a resposta de uma pergunta: responda ou descarte antes.
+    /// The note awaits the answer to a question: answer or discard it first.
     AwaitingAnswer,
     Store(StoreError),
 }
@@ -25,9 +25,10 @@ impl From<StoreError> for UndoError {
     }
 }
 
-/// Retrata todos os itens e relações que saíram da mensagem. Bloqueado se um item dela já foi substituído ou concluído por item de outra mensagem.
-/// Todas as retratações de um desfazer saem com UM `clock.now()`: `redo_message` reconhece o
-/// ato pelo instante.
+/// Retracts all items and relations that came out of the message. Blocked if one of its items was
+/// already superseded or completed by an item of another message.
+/// All retractions of an undo are written with ONE `clock.now()`: `redo_message` recognizes the act
+/// by its instant.
 pub async fn undo_message<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -38,7 +39,7 @@ pub async fn undo_message<S: Store, C: Clock>(
     Ok(rs.iter().map(|r| r.id).collect())
 }
 
-/// As retratações que `undo_message` gravaria em `at`, ou por que recusaria; não grava nada.
+/// The retractions `undo_message` would write at `at`, or why it would refuse; writes nothing.
 pub(crate) async fn undo_plan<S: Store>(
     store: &S,
     id: MessageId,
@@ -89,8 +90,9 @@ pub(crate) async fn undo_plan<S: Store>(
     Ok(rs)
 }
 
-/// Retrata as retratações em vigor sobre itens e relações da mensagem, salvo as de itens
-/// pendentes de pergunta já resolvida (essas vieram do descarte ou da resposta, não de desfazer).
+/// Retracts the retractions in effect on items and relations of the message, except those of items
+/// pending a question already resolved (those came from the discard or the answer, not from an
+/// undo).
 pub async fn redo_message<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -101,7 +103,7 @@ pub async fn redo_message<S: Store, C: Clock>(
     Ok(())
 }
 
-/// As retratações que `redo_message` gravaria em `at`, ou por que recusaria; não grava nada.
+/// The retractions `redo_message` would write at `at`, or why it would refuse; writes nothing.
 pub(crate) async fn redo_plan<S: Store>(
     store: &S,
     id: MessageId,
@@ -126,9 +128,9 @@ pub(crate) async fn redo_plan<S: Store>(
         .into_iter()
         .filter(|r| undone(r.target))
         .collect();
-    // Refazer desfaz o último ato: as retratações de itens gravadas no instante mais recente
-    // (cada ato grava as suas com um `clock.now()` só). Um item desfeito antes, por outro ato
-    // («Desfazer» de uma mudança), continua desfeito.
+    // Redo undoes the last act: the item retractions written at the most recent instant (each act
+    // writes its own with a single `clock.now()`). An item undone earlier, by another act
+    // («Desfazer» of a move), stays undone.
     let claim_at = |c: ClaimId, at: DateTime<Utc>| {
         active
             .iter()
@@ -139,8 +141,9 @@ pub(crate) async fn redo_plan<S: Store>(
         .filter(|r| matches!(r.target, RetractionTarget::Claim(_)))
         .map(|r| r.at)
         .max();
-    // Uma relação volta só junto com o item de onde ela sai, retratado no mesmo ato: reabrir ou
-    // desfazer a troca à mão grava a retratação da relação sozinha, e refazer não a desfaz.
+    // A relation comes back only together with the item it leaves from, retracted in the same act:
+    // reopening or undoing the swap by hand writes the relation's retraction alone, and redo does
+    // not undo it.
     let restored: Vec<&Retraction> = active
         .iter()
         .copied()
@@ -166,14 +169,14 @@ pub(crate) async fn redo_plan<S: Store>(
     if rs.is_empty() {
         return Err(UndoError::NothingToUndo);
     }
-    // Como `restore_item`: julgado pelo estado depois da volta.
+    // Like `restore_item`: judged by the state after the return.
     if let Some(by) = restore_conflict(store, &rs).await? {
         return Err(UndoError::Blocked { by });
     }
     Ok(rs)
 }
 
-/// Os itens da mensagem e o que `standing` precisa para julgá-los.
+/// The message's items and what `standing` needs to judge them.
 struct Graph {
     own: Vec<Claim>,
     st: HashMap<ClaimId, Standing>,

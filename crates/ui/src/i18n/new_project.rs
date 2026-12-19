@@ -1,5 +1,5 @@
-//! O texto de «Novo projeto» e de «Ligar repositórios». Para o GitHub, só "ler": o diálogo cria
-//! um projeto a partir de um repositório e lê as issues e os PRs dele.
+//! The text of «Novo projeto» and «Ligar repositórios». For GitHub, only "read": the dialog creates
+//! a project from a repository and reads its issues and PRs.
 
 use chrono::NaiveTime;
 
@@ -57,7 +57,8 @@ strings! {
 }
 
 impl T {
-    /// A ajuda sob o nome, com a marcação como a nota a escreveria: «#reforma», `#"água viva"`.
+    /// The help under the name, with the marking as the note would write it: «#reforma», `#"água
+    /// viva"`.
     pub fn name_help_tag(&self, tag: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Notas vão para ele com {tag}."),
@@ -142,7 +143,7 @@ impl T {
         }
     }
 
-    /// Passando do teto da lista: o filtro acha os que não foram desenhados.
+    /// Past the list's ceiling: the filter finds the ones that were not drawn.
     pub fn more_repos(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "Mais 1 repositório: escreva no filtro para achar.".into(),
@@ -159,7 +160,7 @@ impl T {
         }
     }
 
-    /// Na linha de um repositório com o nome de um projeto que já existe.
+    /// On the row of a repository whose name is that of a project that already exists.
     pub fn already_named(&self, name: &str) -> String {
         match self.0 {
             Lang::Pt => format!("já existe o projeto «{name}»"),
@@ -167,7 +168,7 @@ impl T {
         }
     }
 
-    /// Na linha de um repositório ligado a outro projeto (`also`: os outros, se a mais de um).
+    /// On the row of a repository linked to another project (`also`: the others, if more than one).
     pub fn already_linked_to(&self, name: &str, also: &[String]) -> String {
         match (self.0, also) {
             (Lang::Pt, []) => format!("já ligado a {name}"),
@@ -179,7 +180,7 @@ impl T {
         }
     }
 
-    /// No pé de «Ligar repositórios»: as mudanças que o botão fará.
+    /// In the footer of «Ligar repositórios»: the changes the button will make.
     pub fn changes_n(&self, l: usize, u: usize) -> String {
         let (link, unlink, sep) = match self.0 {
             Lang::Pt => ("a ligar", "a desligar", " · "),
@@ -208,7 +209,7 @@ impl T {
         }
     }
 
-    /// O link que liga o repositório ao projeto de mesmo nome.
+    /// The link that links the repository to the project of the same name.
     pub fn link_to(&self, name: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Ligar a {name}"),
@@ -216,7 +217,7 @@ impl T {
         }
     }
 
-    /// A etiqueta do bloco de um motivo: «Não criado», «Não criados (6)».
+    /// The label of a reason's block: «Não criado», «Não criados (6)».
     pub fn not_created_n(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "Não criado".into(),
@@ -244,7 +245,7 @@ impl T {
         }
     }
 
-    /// O motivo curto, na primeira linha de um bloco de falhas: sempre à vista.
+    /// The short reason, on the first line of a failure block: always in view.
     pub fn host_reason(&self, e: &ibid_core::ports::HostError) -> String {
         use ibid_core::ports::HostError as H;
         match (self.0, e) {
@@ -296,7 +297,8 @@ impl T {
         }
     }
 
-    /// Ligado e não lido, dentro de «Ligar repositórios»: a pessoa já está na lista que resolve.
+    /// Linked and not read, inside «Ligar repositórios»: the person is already in the list that
+    /// resolves it.
     pub fn unread_why(&self, e: &ibid_core::ports::HostError, repos: &str, n: usize) -> String {
         use ibid_core::ports::HostError as H;
         match (self.0, e) {
@@ -318,8 +320,8 @@ impl T {
         }
     }
 
-    /// Para o leitor de tela, quando a resposta de ligar chega: `[ligados, desligados, não
-    /// ligados, não desligados]` e os ligados e não lidos.
+    /// For the screen reader, when the link answer arrives: `[linked, unlinked, not linked, not
+    /// unlinked]` and the linked-and-not-read ones.
     pub fn link_summary(&self, n: [usize; 4], unread: usize) -> String {
         let pt = self.0 == Lang::Pt;
         let repos = |k: usize| match (pt, k) {
@@ -361,7 +363,7 @@ impl T {
         parts.join(", ")
     }
 
-    /// O sujeito da frase de leitura num bloco: os nomes já estão na linha de cima.
+    /// The subject of the reading sentence in a block: the names are already on the line above.
     pub fn these_repos(&self, n: usize) -> &'static str {
         match (self.0, n) {
             (Lang::Pt, 1) => "este repositório",
@@ -371,7 +373,7 @@ impl T {
         }
     }
 
-    /// Não achado, dentro de «Novo projeto»: nada foi criado, então só o que houve.
+    /// Not found, inside «Novo projeto»: nothing was created, so only what happened.
     pub fn repos_not_found(&self, n: usize) -> &'static str {
         match (self.0, n) {
             (Lang::Pt, 1) => "Este repositório não foi encontrado ou a conta não tem acesso.",
@@ -385,7 +387,7 @@ impl T {
         }
     }
 
-    /// Mudou de nome, dentro de «Novo projeto»: o nome novo está (ou estará) na lista.
+    /// Renamed, inside «Novo projeto»: the new name is (or will be) in the list.
     pub fn renamed_mark(&self, now: &str) -> String {
         match self.0 {
             Lang::Pt => {
@@ -395,7 +397,7 @@ impl T {
         }
     }
 
-    /// Por que os `n` repositórios de um bloco não viraram projeto (ou não foram ligados).
+    /// Why the `n` repositories of a block did not become a project (or were not linked).
     pub fn fail_why(&self, e: &ibid_core::usecases::ImportError, n: usize) -> String {
         use ibid_core::ports::HostError;
         use ibid_core::usecases::{ImportError, RepoError};
@@ -406,13 +408,13 @@ impl T {
             ImportError::Read(HostError::NotFound) => self.repos_not_found(n).into(),
             ImportError::Read(HostError::Renamed { now }) => self.renamed_mark(now),
             ImportError::Read(e) => self.host_sentence(self.these_repos(n), e),
-            // Ligar a um projeto apagado entre abrir o diálogo e ligar.
+            // Linking to a project deleted between opening the dialog and linking.
             ImportError::Repo(RepoError::NotAProject) => self.project_gone().into(),
             ImportError::Repo(RepoError::Store(_)) => self.db_no_answer().into(),
         }
     }
 
-    /// Para o leitor de tela, quando a resposta de criar chega.
+    /// For the screen reader, when the create answer arrives.
     pub fn made_summary(&self, made: usize, not: usize) -> String {
         let made_s = match (self.0, made) {
             (Lang::Pt, 1) => "1 projeto criado".to_owned(),

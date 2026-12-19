@@ -1,4 +1,4 @@
-//! A busca da paleta (Ctrl K): projetos, pessoas e itens, e onde o texto casa com a consulta.
+//! The palette search (Ctrl K): projects, people and items, and where the text matches the query.
 
 use crate::card::CardLine;
 use crate::fold::fold;
@@ -7,7 +7,7 @@ use crate::model::Entity;
 use crate::usecases::SidebarRow;
 use std::ops::Range;
 
-/// Quantos itens a lista mostra, quantos a busca lê e quantos nomes de cada tipo.
+/// How many items the list shows, how many the search reads and how many names of each kind.
 pub const PALETTE_ROWS: usize = 50;
 pub const PALETTE_SCAN: usize = 200;
 pub const PALETTE_NAMES: usize = 8;
@@ -15,26 +15,26 @@ pub const PALETTE_NAMES: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PaletteQuery {
     pub text: String,
-    /// Só itens que citam esta pessoa.
+    /// Only items that mention this person.
     pub person: Option<EntityId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Found {
     pub projects: Vec<SidebarRow>,
-    /// Cada pessoa com quantos itens em vigor a citam.
+    /// Each person with how many current items mention them.
     pub people: Vec<(Entity, usize)>,
     pub items: Vec<CardLine>,
-    /// Quantos itens casaram entre os lidos.
+    /// How many items matched among those read.
     pub total: usize,
-    /// A leitura parou em `PALETTE_SCAN`.
+    /// The reading stopped at `PALETTE_SCAN`.
     pub capped: bool,
 }
 
-/// Os trechos de `text` (em bytes) que a consulta casa: cada palavra da consulta como começo de
-/// uma palavra do texto, pela dobra de `fold.rs` (sem caixa e sem acento). Em ordem, sem
-/// sobreposição. O SQLite (`unicode61 remove_diacritics 2`) casa mais (`munoz` acha «Muñoz»,
-/// `ist` acha «İstanbul»): uma linha que a `Store` achou pode vir sem destaque.
+/// The spans of `text` (in bytes) that the query matches: each query word as the start of a
+/// word of the text, by the folding of `fold.rs` (ignoring case and accents). In order, without
+/// overlap. SQLite (`unicode61 remove_diacritics 2`) matches more (`munoz` finds «Muñoz»,
+/// `ist` finds «İstanbul»): a row the `Store` found may come without highlight.
 pub fn hits(text: &str, query: &str) -> Vec<Range<usize>> {
     let terms = terms(query);
     let mut out: Vec<Range<usize>> = words(text)
@@ -55,8 +55,8 @@ pub fn hits(text: &str, query: &str) -> Vec<Range<usize>> {
     merged
 }
 
-/// Todas as palavras da consulta casam com o texto (a regra de `SearchMode::All`, pela dobra de
-/// `fold.rs`); consulta sem palavra não casa.
+/// Every query word matches the text (the `SearchMode::All` rule, by the folding of
+/// `fold.rs`); a query with no word does not match.
 pub fn matches(text: &str, query: &str) -> bool {
     let terms = terms(query);
     !terms.is_empty()
@@ -65,7 +65,7 @@ pub fn matches(text: &str, query: &str) -> bool {
             .all(|t| words(text).any(|w| prefix_end(&text[w], t).is_some()))
 }
 
-/// As palavras da consulta, dobradas: trechos de letras e dígitos.
+/// The query words, folded: runs of letters and digits.
 fn terms(query: &str) -> Vec<String> {
     fold(query)
         .split(|c: char| !c.is_alphanumeric())
@@ -74,7 +74,7 @@ fn terms(query: &str) -> Vec<String> {
         .collect()
 }
 
-/// Os trechos de letras e dígitos do texto, em bytes.
+/// The runs of letters and digits of the text, in bytes.
 fn words(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
     text.char_indices()
         .filter(|&(i, c)| {
@@ -92,7 +92,7 @@ fn words(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
         })
 }
 
-/// Onde termina, em bytes, o começo de `word` que dobrado é `term`.
+/// Where, in bytes, the start of `word` that folds to `term` ends.
 fn prefix_end(word: &str, term: &str) -> Option<usize> {
     let mut folded = String::new();
     for (i, c) in word.char_indices() {

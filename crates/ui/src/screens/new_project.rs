@@ -1,7 +1,7 @@
-//! «Novo projeto» (board `novo-projeto/01`): criar à mão, pelo nome, ou a partir dos repositórios
-//! do GitHub que a pessoa escolhe; a mesma lista, sozinha, é «Ligar repositórios» num projeto.
-//! Nada chama o `gh` antes de a pessoa pedir a lista. Diálogo por cima da tela: a tela de baixo
-//! não muda nem recebe teclas enquanto ele está aberto.
+//! «Novo projeto» (board `novo-projeto/01`): create by hand, by name, or from the GitHub
+//! repositories the person picks; the same list, alone, is «Ligar repositórios» on a project.
+//! Nothing calls `gh` before the person asks for the list. Dialog on top of the screen: the screen
+//! below does not change or receive keys while it is open.
 
 use chrono::{DateTime, Utc};
 use ibid_core::fold::fold;
@@ -18,14 +18,14 @@ use crate::nav::{Dest, go};
 use crate::state::State;
 use crate::worker::{Job, JobError, ReposError, Seq};
 
-/// O campo do nome, o do filtro e o controle dos dois jeitos.
+/// The name field, the filter field and the control for the two modes.
 pub const NAME: &str = "np-name";
 pub const FILTER: &str = "np-filter";
 pub const WAYS: &str = "np-ways";
-/// A caixa do que não deu: recebe o foco e rola pelas setas.
+/// The box for what failed: it receives focus and scrolls with the arrows.
 pub const FAILS: &str = "np-fails";
 
-/// Quantas linhas a lista desenha no máximo: o filtro acha as outras.
+/// The most rows the list draws: the filter finds the others.
 pub const SHOWN: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub enum Way {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purpose {
     Create,
-    /// Só a lista, com o título «Ligar repositórios».
+    /// Only the list, with the title «Ligar repositórios».
     Link {
         project: EntityId,
         name: String,
@@ -46,20 +46,20 @@ pub enum Purpose {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Repos {
-    /// O pedido da lista, ainda sem resposta.
+    /// The request for the list, still unanswered.
     Asking(Seq),
     Listed(Vec<RepoRow>),
     NoGh,
-    /// O `gh` sem conta (`HostError::Unavailable`, como a leitura do GitHub trata).
+    /// `gh` without an account (`HostError::Unavailable`, as the GitHub read treats it).
     NoAccount,
-    /// O GitHub (ou o `gh`) não deu, e quando (relógio de parede).
+    /// GitHub (or `gh`) failed, and when (wall clock).
     Failed {
         why: HostError,
         at: DateTime<Utc>,
     },
-    /// O banco de notas não respondeu ao marcar os já tomados.
+    /// The notes database did not answer when marking the ones already taken.
     Store,
-    /// Um erro do ibid interrompeu a leitura.
+    /// An ibid error interrupted the read.
     Broke,
 }
 
@@ -68,22 +68,22 @@ pub struct NewProject {
     pub way: Way,
     pub name: TextEdit,
     pub name_error: Option<NameError>,
-    /// `None`: a lista ainda não foi pedida.
+    /// `None`: the list has not been requested yet.
     pub repos: Option<Repos>,
     pub filter: TextEdit,
-    /// Na ordem em que foram marcados.
+    /// In the order they were marked.
     pub marked: Vec<RepoRef>,
-    /// A linha escolhida, entre as que `visible` devolve.
+    /// The chosen row, among the ones `visible` returns.
     pub selected: usize,
-    /// O pedido de criar (ou ligar) ainda sem resposta: fechar e um segundo aperto esperam.
+    /// The request to create (or link) still unanswered: closing and a second press wait.
     pub creating: Option<Seq>,
-    /// Os que não viraram projeto (ou não foram ligados) no último pedido, e por quê.
+    /// Those that did not become a project (or were not linked) in the last request, and why.
     pub not_made: Vec<(RepoRef, ImportError)>,
-    /// O último pedido de criar quebrou no meio (um erro do ibid).
+    /// The last create request broke midway (an ibid error).
     pub broke: bool,
-    /// Ligados no último pedido, mas a leitura destes não deu (a ligação fica).
+    /// Linked in the last request, but reading them failed (the link stays).
     pub unread: Vec<(RepoRef, HostError)>,
-    /// Quem tinha o foco ao abrir: volta para ele ao fechar.
+    /// Who had focus on open: focus returns to it on close.
     pub back_to: Option<String>,
 }
 
@@ -110,7 +110,7 @@ impl NewProject {
         }
     }
 
-    /// O projeto a que a lista liga, em «Ligar repositórios».
+    /// The project the list links to, in «Ligar repositórios».
     pub fn linking(&self) -> Option<EntityId> {
         match &self.purpose {
             Purpose::Link { project, .. } => Some(*project),
@@ -118,8 +118,8 @@ impl NewProject {
         }
     }
 
-    /// A linha pode ser marcada (ou desmarcada): livre para virar projeto; em «Ligar
-    /// repositórios», todas (desmarcar um já ligado o desliga deste projeto).
+    /// The row can be marked (or unmarked): free to become a project; in «Ligar repositórios», all
+    /// of them (unmarking one already linked unlinks it from this project).
     pub fn markable(&self, row: &RepoRow) -> bool {
         match self.purpose {
             Purpose::Create => row.taken.is_none(),
@@ -127,7 +127,7 @@ impl NewProject {
         }
     }
 
-    /// Os ligados a este projeto quando a lista veio.
+    /// Those linked to this project when the list came.
     fn here(&self) -> Vec<RepoRef> {
         match &self.repos {
             Some(Repos::Listed(rows)) => rows
@@ -139,8 +139,8 @@ impl NewProject {
         }
     }
 
-    /// Em «Ligar repositórios»: os marcados que ainda não estão ligados, e os ligados que foram
-    /// desmarcados.
+    /// In «Ligar repositórios»: the marked ones not yet linked, and the linked ones that were
+    /// unmarked.
     pub fn changes(&self) -> (Vec<RepoRef>, Vec<RepoRef>) {
         let here = self.here();
         let link = self
@@ -156,12 +156,12 @@ impl NewProject {
         (link, unlink)
     }
 
-    /// O nome digitado, sem espaços nas pontas.
+    /// The typed name, without spaces at the ends.
     pub fn typed(&self) -> &str {
         self.name.text.trim()
     }
 
-    /// A marcação que a nota escreveria para o nome digitado (`#"reforma da sede"`).
+    /// The markup the note would write for the typed name (`#"reforma da sede"`).
     pub fn tag(&self) -> Option<String> {
         let name = self.typed();
         (!name.is_empty() && valid_name(name)).then(|| {
@@ -170,7 +170,7 @@ impl NewProject {
         })
     }
 
-    /// «Criar projeto» pode ser apertado.
+    /// «Criar projeto» can be pressed.
     pub fn can_create_by_hand(&self) -> bool {
         !self.typed().is_empty()
             && self.creating.is_none()
@@ -181,7 +181,7 @@ impl NewProject {
     }
 }
 
-/// O que a lista mostra: as linhas cujo `dono/nome` tem o filtro, sem caixa nem acento.
+/// What the list shows: the rows whose `owner/name` contains the filter, ignoring case and accents.
 pub fn visible(n: &NewProject) -> Vec<&RepoRow> {
     let Some(Repos::Listed(rows)) = &n.repos else {
         return Vec::new();
@@ -192,15 +192,15 @@ pub fn visible(n: &NewProject) -> Vec<&RepoRow> {
         .collect()
 }
 
-/// Abre o diálogo por cima da tela. Criar abre em «Criar à mão», com o foco no nome, e não pede
-/// nada ao `gh`; ligar abre só a lista e a pede.
+/// Opens the dialog on top of the screen. Create opens on «Criar à mão», with focus on the name,
+/// and asks nothing of `gh`; link opens only the list and requests it.
 pub fn open(s: &mut State, tx: &mut Tx, purpose: Purpose) {
     if !s.screen.live() || s.new_project.is_some() {
         return;
     }
-    // Uma camada por vez: a lista de projetos de um item fecha (ela prende teclas e cliques).
+    // One layer at a time: an item's project list closes (it traps keys and clicks).
     s.picker = None;
-    // Aberto da busca: o campo dela some; o foco volta a quem abriu a busca.
+    // Opened from the search: its field goes away; focus returns to whoever opened the search.
     let back_to = tx
         .focused()
         .filter(|k| !k.starts_with("palette"))
@@ -221,8 +221,8 @@ pub fn open(s: &mut State, tx: &mut Tx, purpose: Purpose) {
     }
 }
 
-/// «Ligar a api» numa linha de repositório: o diálogo vira «Ligar repositórios» desse projeto,
-/// com o repositório já marcado.
+/// «Ligar a api» on a repository row: the dialog becomes «Ligar repositórios» of that project, with
+/// the repository already marked.
 pub fn link_to(s: &mut State, tx: &mut Tx, project: EntityId, name: String, repo: RepoRef) {
     let Some(back_to) = s.new_project.as_ref().map(|n| n.back_to.clone()) else {
         return;
@@ -238,7 +238,7 @@ pub fn link_to(s: &mut State, tx: &mut Tx, project: EntityId, name: String, repo
     }
 }
 
-/// `Esc` ou «Cancelar»: fecha e devolve o foco. Recusado enquanto cria.
+/// `Esc` or «Cancelar»: closes and returns focus. Refused while creating.
 pub fn close(s: &mut State, tx: &mut Tx) {
     if s.new_project.as_ref().is_some_and(|n| n.creating.is_some()) {
         return;
@@ -248,7 +248,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// Pede a lista de repositórios (a primeira vez, ou de novo pelos botões dos estados).
+/// Requests the repository list (the first time, or again through the state buttons).
 pub fn ask(s: &mut State) {
     let (Some(n), Some(w)) = (&mut s.new_project, &s.worker) else {
         return;
@@ -262,9 +262,9 @@ pub fn ask(s: &mut State) {
     }
 }
 
-/// Troca de jeito; a lista é pedida na primeira vez que a pessoa escolhe o segundo.
-/// As teclas da lista (↑ ↓, Espaço, `Ctrl ↵`) ficam no filtro: com a lista lida, ele recebe o
-/// foco; antes, quando ela chegar (`listed`).
+/// Switches mode; the list is requested the first time the person picks the second. The list's keys
+/// (↑ ↓, Space, `Ctrl ↵`) stay on the filter: with the list read, it receives focus; before that,
+/// when it arrives (`listed`).
 pub fn switch(s: &mut State, tx: &mut Tx, way: Way) {
     let Some(n) = &mut s.new_project else {
         return;
@@ -284,7 +284,7 @@ pub fn switch(s: &mut State, tx: &mut Tx, way: Way) {
     }
 }
 
-/// O nome mudou: o erro é conferido de novo, como o core vai conferir ao criar.
+/// The name changed: the error is checked again, as the core will check on create.
 pub fn name_edited(s: &mut State) {
     let Some(n) = &mut s.new_project else {
         return;
@@ -297,12 +297,12 @@ pub fn name_edited(s: &mut State) {
         .iter()
         .map(|p| p.name.as_str())
         .collect();
-    // A regra do core, a mesma de `create_project`; vazio ainda não é erro para mostrar.
+    // The core's rule, the same as `create_project`; empty is not yet an error to show.
     n.name_error =
         project_name_problem(n.name.text.trim(), &taken).filter(|e| *e != NameError::Empty);
 }
 
-/// O filtro mudou: a escolha volta à primeira linha que pode ser marcada.
+/// The filter changed: the choice goes back to the first row that can be marked.
 pub fn filter_edited(s: &mut State) {
     if let Some(n) = &mut s.new_project {
         n.selected = first_markable(n);
@@ -317,7 +317,7 @@ fn first_markable(n: &NewProject) -> usize {
         .unwrap_or(0)
 }
 
-/// Marca ou desmarca o repositório (Espaço ou um clique na linha).
+/// Marks or unmarks the repository (Space or a click on the row).
 pub fn toggle(n: &mut NewProject, repo: &RepoRef) {
     if n.creating.is_some() {
         return;
@@ -334,7 +334,7 @@ pub fn toggle(n: &mut NewProject, repo: &RepoRef) {
     }
 }
 
-/// Um clique na linha: ela passa a ser a escolhida e é marcada ou desmarcada.
+/// A click on the row: it becomes the chosen one and is marked or unmarked.
 pub fn press_row(n: &mut NewProject, i: usize, repo: &RepoRef) {
     if n.creating.is_some() {
         return;
@@ -343,7 +343,7 @@ pub fn press_row(n: &mut NewProject, i: usize, repo: &RepoRef) {
     toggle(n, repo);
 }
 
-/// ↑ ↓: a próxima linha que pode ser marcada; as tomadas não são paradas.
+/// ↑ ↓: the next row that can be marked; the taken ones are not stops.
 fn step(n: &mut NewProject, down: bool) -> Option<usize> {
     let shown: Vec<bool> = visible(n)
         .iter()
@@ -360,13 +360,13 @@ fn step(n: &mut NewProject, down: bool) -> Option<usize> {
     Some(next)
 }
 
-/// A chave da linha `i` da lista.
+/// The key of row `i` of the list.
 pub fn row_key(i: usize) -> String {
     format!("np-row-{i}")
 }
 
-/// O botão principal: cria à mão, cria a partir dos marcados ou liga. Um segundo aperto, com o
-/// pedido em curso, não faz nada.
+/// The main button: creates by hand, creates from the marked ones or links. A second press, with
+/// the request in progress, does nothing.
 pub fn create(s: &mut State) {
     let (Some(n), Some(w)) = (&mut s.new_project, &s.worker) else {
         return;
@@ -407,7 +407,7 @@ pub fn create(s: &mut State) {
     }
 }
 
-/// A lista (ou, sem `gh`, a resposta de criar ou ligar) chegou.
+/// The list (or, without `gh`, the answer to create or link) arrived.
 pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, ReposError>) {
     let tr = crate::i18n::T(s.lang);
     s.new_project_asks.remove(&seq);
@@ -430,7 +430,8 @@ pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, Repo
         Err(ReposError::Store) => Repos::Store,
     });
     if let Some(Repos::Listed(rows)) = &n.repos {
-        // Um marcado que não pode mais ser marcado (ligado entre um pedido e outro) sai.
+        // A marked one that can no longer be marked (linked between one request and another)
+        // leaves.
         let ok: Vec<RepoRef> = rows
             .iter()
             .filter(|r| n.markable(r))
@@ -456,8 +457,8 @@ pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, Repo
     n.selected = first_markable(n);
 }
 
-/// Os repositórios viraram projetos: todos → fecha e abre o primeiro; senão o diálogo fica, os
-/// criados passam a «já ligado a um projeto» e cada um que não foi diz por quê.
+/// The repositories became projects: all → closes and opens the first; otherwise the dialog stays,
+/// the created ones become «já ligado a um projeto» and each one that was not says why.
 pub fn imported(
     s: &mut State,
     tx: &mut Tx,
@@ -480,8 +481,8 @@ pub fn imported(
         go(s, tx, Dest::Project(made[0].0));
         return;
     }
-    // Um projeto que já tem o nome: o criado agora (dois repositórios de mesmo nome) ou um da
-    // barra lateral.
+    // A project that already has the name: the one created now (two repositories with the same
+    // name) or one from the sidebar.
     let projects: Vec<(EntityId, String)> = made
         .iter()
         .cloned()
@@ -499,7 +500,7 @@ pub fn imported(
             let name = row.repo.name().to_lowercase();
             let named = projects.iter().find(|(_, p)| p.to_lowercase() == name);
             match (failed(&row.repo), named) {
-                // Virou projeto: pelo repositório inteiro, nunca só pelo nome.
+                // Became a project: by the whole repository, never by the name alone.
                 (None, Some((id, p))) => {
                     row.taken = Some(Taken::Linked {
                         project: *id,
@@ -507,7 +508,8 @@ pub fn imported(
                         also: Vec::new(),
                     })
                 }
-                // O nome é de um projeto: tentar de novo nunca daria; o link liga a ele.
+                // The name belongs to a project: trying again would never work; the link links to
+                // it.
                 (Some(ImportError::NameTaken), Some((id, p))) => {
                     row.taken = Some(Taken::Name {
                         project: *id,
@@ -520,7 +522,7 @@ pub fn imported(
     }
     n.marked
         .retain(|r| failed(r).is_some_and(|e| *e != ImportError::NameTaken));
-    // Todos pela conta do `gh`: a lista diz como entrar, como quando ela não vem.
+    // All through the `gh` account: the list says how to sign in, as when it does not come.
     let no_account = not_made
         .iter()
         .all(|(_, e)| *e == ImportError::Read(HostError::Unavailable));
@@ -533,7 +535,7 @@ pub fn imported(
     n.selected = first_markable(n);
 }
 
-/// Ligados: todos → fecha e a página é pedida de novo; senão fica, como em `imported`.
+/// Linked: all → closes and the page is requested again; otherwise it stays, as in `imported`.
 pub fn linked(
     s: &mut State,
     tx: &mut Tx,
@@ -568,7 +570,7 @@ pub fn linked(
         crate::screens::project::refresh(s);
         return;
     }
-    // Algo foi ligado: a página do projeto mostra a ligação já.
+    // Something was linked: the project page shows the link right away.
     crate::screens::project::refresh(s);
     let Some(n) = &mut s.new_project else {
         return;
@@ -582,10 +584,11 @@ pub fn linked(
                 row.taken = None;
             }
         }
-        // Desligado e fora da lista do GitHub: some da lista.
+        // Unlinked and outside the GitHub list: it disappears from the list.
         rows.retain(|r| !(r.gone && r.taken.is_none()));
     }
-    // Marcados: os ligados agora (os que deram e os que estavam), e os que falharam de ligar.
+    // Marked: the ones linked now (those that worked and those that already were), and the ones
+    // that failed to link.
     let here = n.here();
     n.marked
         .retain(|r| here.contains(r) || (bad.contains(r) && !unlink.contains(r)));
@@ -594,13 +597,14 @@ pub fn linked(
     n.selected = first_markable(n);
 }
 
-/// «Criar projeto» terminou bem: o diálogo fecha e o projeto abre (a barra lateral já o tem).
+/// «Criar projeto» finished well: the dialog closes and the project opens (the sidebar already has
+/// it).
 pub fn created(s: &mut State, tx: &mut Tx, seq: Seq) {
     s.new_project_asks.remove(&seq);
     let Some(n) = s.new_project.as_ref().filter(|n| n.creating == Some(seq)) else {
         return;
     };
-    // Como o banco compara: sem caixa, com acento («acao» não é «ação»).
+    // As the database compares: ignoring case, with accents («acao» is not «ação»).
     let name = n.typed().to_lowercase();
     let id = s
         .chat
@@ -616,8 +620,8 @@ pub fn created(s: &mut State, tx: &mut Tx, seq: Seq) {
     }
 }
 
-/// Um pedido do diálogo não deu: o nome diz por quê (ou o banco não respondeu), e o principal
-/// passa a «Tentar de novo». Nunca no campo de escrever.
+/// A dialog request failed: the name says why (or the database did not answer), and the main button
+/// becomes «Tentar de novo». Never in the typing field.
 pub fn failed(s: &mut State, seq: Seq, e: JobError) {
     s.new_project_asks.remove(&seq);
     let Some(n) = &mut s.new_project else {
@@ -637,9 +641,9 @@ pub fn failed(s: &mut State, seq: Seq, e: JobError) {
     }
 }
 
-/// As teclas com o diálogo aberto (`nav::keys`, antes de tudo): `Esc` fecha, Enter no nome e
-/// `Ctrl ↵` criam, ← → trocam de jeito, ↑ ↓ andam na lista e Espaço marca. Nenhuma tecla chega à
-/// tela de baixo; as outras seguem para o campo com o foco.
+/// The keys with the dialog open (`nav::keys`, before everything): `Esc` closes, Enter on the name
+/// and `Ctrl ↵` create, ← → switch mode, ↑ ↓ walk the list and Space marks. No key reaches the
+/// screen below; the others go to the field with focus.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(n) = &mut s.new_project else {
         return false;

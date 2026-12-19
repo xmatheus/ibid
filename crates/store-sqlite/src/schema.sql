@@ -1,5 +1,5 @@
--- Versão 1. Ids: BLOB de 16 bytes. Instantes: TEXT RFC 3339 UTC com nanossegundos (ordena como texto).
--- Só INSERT; DELETE apenas em purge_message. Toda linha guarda device_id.
+-- Version 1. Ids: 16-byte BLOB. Instants: TEXT, RFC 3339 UTC with nanoseconds (sorts as text).
+-- INSERT only; DELETE only in purge_message. Every row stores device_id.
 
 CREATE TABLE device (
     id BLOB PRIMARY KEY
@@ -13,7 +13,7 @@ CREATE TABLE messages (
 );
 CREATE INDEX messages_sent_at ON messages(sent_at);
 
--- O mais recente por `at` vale; empate, o de maior seq. Sem linha = Waiting.
+-- The latest by `at` wins; on a tie, the highest seq. No row = Waiting.
 CREATE TABLE message_status (
     seq INTEGER PRIMARY KEY,
     message_id BLOB NOT NULL REFERENCES messages(id),
@@ -23,7 +23,7 @@ CREATE TABLE message_status (
 );
 CREATE INDEX message_status_message ON message_status(message_id, at);
 
--- O conteúdo fica no disco, em <db>.files/<sha256>.
+-- The content lives on disk, in <db>.files/<sha256>.
 CREATE TABLE attachments (
     sha256 TEXT PRIMARY KEY,
     device_id BLOB NOT NULL
@@ -39,7 +39,7 @@ CREATE TABLE message_attachments (
 );
 CREATE INDEX message_attachments_sha256 ON message_attachments(sha256);
 
--- name_key = nome em minúsculas (Unicode), para a unicidade sem caixa.
+-- name_key = lowercased name (Unicode), for case-insensitive uniqueness.
 CREATE TABLE entities (
     id BLOB PRIMARY KEY,
     device_id BLOB NOT NULL,
@@ -49,7 +49,7 @@ CREATE TABLE entities (
     UNIQUE (kind, name_key)
 );
 
--- Vale a fusão mais recente (maior seq) de cada from_id.
+-- The latest merge (highest seq) of each from_id wins.
 CREATE TABLE entity_merges (
     seq INTEGER PRIMARY KEY,
     from_id BLOB NOT NULL REFERENCES entities(id),
@@ -58,7 +58,7 @@ CREATE TABLE entity_merges (
     at TEXT NOT NULL
 );
 
--- author_* nulos = usuário.
+-- null author_* = the user.
 CREATE TABLE claims (
     id BLOB PRIMARY KEY,
     device_id BLOB NOT NULL,
@@ -96,7 +96,7 @@ CREATE INDEX relations_to ON relations(to_claim);
 CREATE INDEX relations_from ON relations(from_claim);
 CREATE INDEX relations_message ON relations(message_id);
 
--- Alvo polimórfico ('claim' | 'relation' | 'retraction'): sem chave estrangeira, conferido no código.
+-- Polymorphic target ('claim' | 'relation' | 'retraction'): no foreign key, checked in code.
 CREATE TABLE retractions (
     id BLOB PRIMARY KEY,
     device_id BLOB NOT NULL,
@@ -116,7 +116,7 @@ CREATE TABLE questions (
 );
 CREATE INDEX questions_message ON questions(message_id);
 
--- Uma por pergunta; answer nulo = descartada.
+-- One per question; null answer = dismissed.
 CREATE TABLE question_resolutions (
     question_id BLOB PRIMARY KEY REFERENCES questions(id),
     device_id BLOB NOT NULL,
@@ -124,13 +124,13 @@ CREATE TABLE question_resolutions (
     at TEXT NOT NULL
 );
 
--- Pergunta já completada por um lote com `answers`; no máximo uma vez.
+-- Question already completed by a batch with `answers`; at most once.
 CREATE TABLE question_followups (
     question_id BLOB PRIMARY KEY REFERENCES questions(id),
     device_id BLOB NOT NULL
 );
 
--- O mais recente por `at` vale; empate, o de maior seq.
+-- The latest by `at` wins; on a tie, the highest seq.
 CREATE TABLE settings (
     seq INTEGER PRIMARY KEY,
     key TEXT NOT NULL,
@@ -140,15 +140,15 @@ CREATE TABLE settings (
 );
 CREATE INDEX settings_key ON settings(key, at);
 
--- Só o fato, sem conteúdo.
+-- Only the fact, no content.
 CREATE TABLE purges (
     id INTEGER PRIMARY KEY,
     device_id BLOB NOT NULL,
     at TEXT NOT NULL
 );
 
--- Só o texto dos itens; rowid = claims.search_rowid. `secure-delete`: apagar tira os termos
--- do índice de vez, sem deixar lápides (FTS5 >= 3.42).
+-- Only the text of the items; rowid = claims.search_rowid. `secure-delete`: deleting removes the
+-- terms from the index for good, leaving no tombstones (FTS5 >= 3.42).
 CREATE VIRTUAL TABLE search USING fts5(
     text,
     tokenize = "unicode61 remove_diacritics 2"

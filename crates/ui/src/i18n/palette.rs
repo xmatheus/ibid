@@ -1,4 +1,4 @@
-//! O texto da busca (`Ctrl K`).
+//! The text of the search (`Ctrl K`).
 
 use ibid_core::palette::PALETTE_SCAN;
 
@@ -30,7 +30,7 @@ strings! {
 }
 
 impl T {
-    /// O total de uma seção: «46», ou «mais de 200» quando a busca parou no limite da leitura.
+    /// A section's total: «46», or «mais de 200» when the search stopped at the read limit.
     pub fn total(&self, n: usize, capped: bool) -> String {
         match (self.0, capped) {
             (_, false) => n.to_string(),
@@ -39,12 +39,12 @@ impl T {
         }
     }
 
-    /// O título de uma seção com o total à direita: «Itens · 46».
+    /// A section's title with the total on the right: «Itens · 46».
     pub fn section_count(&self, title: &str, total: &str) -> String {
         format!("{title}{}{total}", self.meta_sep())
     }
 
-    /// «Itens de Maria · 12»: a seção dos itens da pessoa do filtro.
+    /// «Itens de Maria · 12»: the section of the items of the person in the filter.
     pub fn items_of(&self, person: &str, total: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Itens de {person}{}{total}", self.meta_sep()),
@@ -52,7 +52,7 @@ impl T {
         }
     }
 
-    /// «12 itens» / "12 items": quantos itens em vigor citam a pessoa.
+    /// «12 itens» / "12 items": how many items in effect cite the person.
     pub fn person_items(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "1 item".to_owned(),
@@ -62,7 +62,7 @@ impl T {
         }
     }
 
-    /// «48 resultados» / "48 results", no pé da lista.
+    /// «48 resultados» / "48 results", in the list's footer.
     pub fn results(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "1 resultado".to_owned(),
@@ -72,7 +72,7 @@ impl T {
         }
     }
 
-    /// A busca parou no limite da leitura: «mais de 200 resultados».
+    /// The search stopped at the read limit: «mais de 200 resultados».
     pub fn results_over(&self) -> String {
         match self.0 {
             Lang::Pt => format!("mais de {PALETTE_SCAN} resultados"),
@@ -80,7 +80,7 @@ impl T {
         }
     }
 
-    /// Nada achado: o que foi buscado, entre as aspas de cada idioma.
+    /// Nothing found: what was searched for, between each language's quotes.
     pub fn nothing_with(&self, q: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Nada com «{q}»."),

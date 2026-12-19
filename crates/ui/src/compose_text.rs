@@ -1,5 +1,5 @@
-//! O texto do campo de escrever: onde a lista de `#` e `@` abre e o que vai para o `capture`.
-//! Regras puras, sem I/O.
+//! The compose field's text: where the `#` and `@` list opens and what goes to `capture`. Pure
+//! rules, no I/O.
 
 use std::ops::Range;
 
@@ -7,19 +7,19 @@ use ibid_core::mentions::MentionSource;
 use ibid_core::tags::{TagKind, tag_spans};
 use ibid_core::usecases::valid_name;
 
-/// Um `#` ou `@` antes do cursor, com o que foi escrito depois dele.
+/// A `#` or `@` before the cursor, with what was written after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Trigger {
-    /// Onde fica o sinal, em bytes.
+    /// Where the sign is, in bytes.
     pub start: usize,
     pub sigil: char,
     pub query: String,
 }
 
-/// O `#` ou `@` que o cursor (`caret`, em bytes) está escrevendo, fora das marcações já feitas.
-/// O sinal abre no começo do texto ou depois de um espaço. Sem aspas, ele é o primeiro caractere
-/// da palavra (`#acme/site#14`) e um espaço termina a consulta. Com aspas (`#"água vi`), a
-/// consulta é o que vem depois delas, com espaços, até a aspa que fecha ou uma quebra de linha.
+/// The `#` or `@` the cursor (`caret`, in bytes) is writing, outside the markings already made. The
+/// sign opens at the start of the text or after a space. Without quotes, it is the first character
+/// of the word (`#acme/site#14`) and a space ends the query. With quotes (`#"água vi`), the query
+/// is what comes after them, with spaces, up to the closing quote or a line break.
 pub fn trigger(text: &str, caret: usize, pills: &[Range<usize>]) -> Option<Trigger> {
     let before = text.get(..caret)?;
     let boundary = |at: usize| {
@@ -57,7 +57,7 @@ pub fn trigger(text: &str, caret: usize, pills: &[Range<usize>]) -> Option<Trigg
     })
 }
 
-/// O que a lista pode oferecer: sem os nomes antigos que nenhuma marcação lê inteiros.
+/// What the list can offer: without the old names that no marking reads whole.
 pub fn offerable(src: &MentionSource) -> MentionSource {
     MentionSource {
         projects: src
@@ -77,8 +77,8 @@ pub fn offerable(src: &MentionSource) -> MentionSource {
     }
 }
 
-/// A marcação que o core lê para o nome escolhido (`#nome`, `@nome` ou `dono/repo#12`): entre
-/// aspas quando o nome sozinho não seria lido inteiro, como `#"água viva"`.
+/// The marking the core reads for the chosen name (`#nome`, `@nome` or `dono/repo#12`): in quotes
+/// when the name alone would not be read whole, like `#"água viva"`.
 pub fn tag_for(label: &str) -> String {
     let whole = |s: &str| {
         matches!(tag_spans(s).as_slice(),
@@ -90,8 +90,8 @@ pub fn tag_for(label: &str) -> String {
     }
 }
 
-/// O que vai para o `capture`: o texto do campo com cada marcação escolhida (`(onde, nome)`)
-/// escrita como o core a lê.
+/// What goes to `capture`: the field's text with each chosen marking (`(where, name)`) written as
+/// the core reads it.
 pub fn note_text(text: &str, pills: &[(Range<usize>, String)]) -> String {
     let mut pills: Vec<_> = pills.iter().collect();
     pills.sort_by_key(|(r, _)| r.start);
@@ -126,7 +126,7 @@ mod tests {
             t("linha\n@jo", "linha\n@jo".len(), &[]),
             Some((6, '@', "jo".into()))
         );
-        assert_eq!(t("e#1", 3, &[]), None, "depois de uma letra não abre");
+        assert_eq!(t("e#1", 3, &[]), None, "after a letter it does not open");
         assert_eq!(t("a@b", 3, &[]), None);
     }
 
@@ -136,7 +136,11 @@ mod tests {
         assert_eq!(t(text, 7, &[]), Some((4, '#', "no".into())));
         let text = "ação @joã";
         assert_eq!(t(text, text.len(), &[]), Some((7, '@', "joã".into())));
-        assert_eq!(t(text, 3, &[]), None, "o cursor no meio de uma letra");
+        assert_eq!(
+            t(text, 3, &[]),
+            None,
+            "the cursor in the middle of a letter"
+        );
     }
 
     #[test]
@@ -153,13 +157,17 @@ mod tests {
         let text = "ver @\"Maria Fer";
         assert_eq!(t(text, text.len(), &[]), Some((4, '@', "Maria Fer".into())));
         let text = "#\"água viva\"";
-        assert_eq!(t(text, text.len(), &[]), None, "a aspa que fecha termina");
+        assert_eq!(t(text, text.len(), &[]), None, "the closing quote ends it");
         let text = "#\"água\nvi";
-        assert_eq!(t(text, text.len(), &[]), None, "a quebra de linha termina");
+        assert_eq!(t(text, text.len(), &[]), None, "the line break ends it");
         let text = "#\"água viva\" e #\"no";
         assert_eq!(t(text, text.len(), &[]), Some((16, '#', "no".into())));
         let text = "x#\"água vi";
-        assert_eq!(t(text, text.len(), &[]), None, "depois de letra não abre");
+        assert_eq!(
+            t(text, text.len(), &[]),
+            None,
+            "after a letter it does not open"
+        );
     }
 
     #[test]
@@ -169,7 +177,11 @@ mod tests {
             t(text, text.len(), &[]),
             Some((4, '#', "acme/site#14".into()))
         );
-        assert_eq!(t("(#a", 3, &[]), None, "depois de um parêntese não abre");
+        assert_eq!(
+            t("(#a", 3, &[]),
+            None,
+            "after a parenthesis it does not open"
+        );
     }
 
     #[test]
@@ -199,9 +211,9 @@ mod tests {
             for offer in o.projects.iter().chain(&o.people) {
                 let name = match offer {
                     Offer::Project { name, .. } | Offer::Person { name } => name,
-                    _ => unreachable!("só nomes"),
+                    _ => unreachable!("only names"),
                 };
-                assert!(!name.contains(['"', '\n']), "{name:?} não é oferecido");
+                assert!(!name.contains(['"', '\n']), "{name:?} is not offered");
                 let label = format!("{sigil}{name}");
                 let note = note_text(&label, &[(0..label.len(), label.clone())]);
                 let spans = tag_spans(&note);
@@ -210,10 +222,7 @@ mod tests {
                 seen += 1;
             }
         }
-        assert_eq!(
-            seen, 7,
-            "5 projetos e 2 pessoas que dão uma marcação inteira"
-        );
+        assert_eq!(seen, 7, "5 projects and 2 people that give a whole marking");
     }
 
     #[test]
@@ -224,7 +233,7 @@ mod tests {
         assert_eq!(t(text, 10, &[]), Some((4, '#', "notas".into())));
     }
 
-    /// Os nomes que o core lê no texto que vai para o `capture`.
+    /// The names the core reads in the text that goes to `capture`.
     fn read(text: &str) -> Vec<(TagKind, String)> {
         tag_spans(text)
             .into_iter()

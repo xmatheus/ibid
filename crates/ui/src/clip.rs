@@ -1,15 +1,15 @@
-//! Os blocos de comando para copiar: o que foi copiado agora, e se a área de transferência
-//! aceitou. Vale em qualquer tela (`State::copied`).
+//! The command blocks to copy: what was just copied, and whether the clipboard accepted it. Valid
+//! on any screen (`State::copied`).
 
 use rune::Tx;
 
 use crate::state::State;
 
-/// Quantos segundos o bloco diz «Copiado» (ou «Não copiado»).
+/// How many seconds the block says «Copiado» (or «Não copiado»).
 pub const SHOWN_FOR: f64 = 2.0;
 
-/// O bloco de chave `key` foi copiado (`ok`) ou recusado, e até quando (relógio dos quadros) o
-/// botão diz isso.
+/// The block with key `key` was copied (`ok`) or refused, and until when (frame clock) the button
+/// says so.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Copied {
     pub key: String,
@@ -17,15 +17,15 @@ pub struct Copied {
     pub until: f64,
 }
 
-/// Copia `text` (o bloco `key`). O botão só diz «Copiado» quando a área de transferência
-/// aceita; agora, se o `copy` do estado já sabe (testes), ou quando a resposta chegar.
+/// Copies `text` (the block `key`). The button only says «Copiado» when the clipboard accepts it;
+/// now, if the state's `copy` already knows (tests), or when the answer arrives.
 pub fn copy(s: &mut State, tx: &mut Tx, key: &str, text: &str) {
     if let Some(ok) = (s.copy)(tx, text, key) {
         done(s, tx, key, ok);
     }
 }
 
-/// A área de transferência respondeu pelo bloco `key`.
+/// The clipboard answered for the block `key`.
 pub fn done(s: &mut State, tx: &mut Tx, key: &str, ok: bool) {
     s.copied = Some(Copied {
         key: key.to_owned(),
@@ -37,7 +37,7 @@ pub fn done(s: &mut State, tx: &mut Tx, key: &str, ok: bool) {
     tx.announce(said, rune::LiveRegion::Polite);
 }
 
-/// O `copy` do app: a área de transferência de verdade, que responde depois.
+/// The app's `copy`: the real clipboard, which answers later.
 pub fn system(tx: &mut Tx, text: &str, key: &str) -> Option<bool> {
     let key = key.to_owned();
     tx.copy_then(text.to_owned(), move |s: &mut State, r, tx| {
@@ -46,8 +46,8 @@ pub fn system(tx: &mut Tx, text: &str, key: &str) -> Option<bool> {
     None
 }
 
-/// Passados os dois segundos, o botão volta a «Copiar». Diz se mudou e, se não, em quantos
-/// segundos muda.
+/// After the two seconds, the button goes back to «Copiar». Says whether it changed and, if not, in
+/// how many seconds it changes.
 pub fn tick(copied: &mut Option<Copied>, t: f64) -> (bool, Option<f64>) {
     match copied {
         Some(c) if t >= c.until => {

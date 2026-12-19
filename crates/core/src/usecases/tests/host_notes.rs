@@ -1,4 +1,4 @@
-//! Notas que citam issues e PRs dos repositórios ligados.
+//! Notes that cite issues and PRs from the linked repositories.
 
 use super::*;
 use crate::host::{HostItemKind, HostState};
@@ -33,7 +33,7 @@ fn project(store: &MemStore, name: &str) -> EntityId {
         .id
 }
 
-/// Resposta com um item que cita as entidades dadas, em JSON (`{"kind":…,"name":…}`).
+/// Reply with one item that cites the given entities, as JSON (`{"kind":…,"name":…}`).
 fn citing(kind: &str, text: &str, entities: &[(&str, &str)]) -> String {
     let entities: Vec<String> = entities
         .iter()
@@ -66,7 +66,7 @@ fn item_tags_read_full_and_bare_numbers() {
             ItemTag::Bare(13),
         ]
     );
-    // Endereço da web não é marcação (fora do escopo).
+    // A web address is not markup (out of scope).
     assert!(item_tags("https://github.com/acme/site/issues/12").is_empty());
 }
 
@@ -112,7 +112,7 @@ fn a_note_citing_an_issue_stores_the_entity_once() {
 fn bare_number_resolves_with_a_single_linked_repo() {
     let (store, clock) = setup();
     link(&store, &clock, project(&store, "notas"), "acme/site");
-    // Fechada: só aparece na lista porque a nota a cita.
+    // Closed: it only shows up in the list because the note cites it.
     block_on(store.put_host_items(&[cached(
         "acme/site#12",
         HostItemKind::Issue,
@@ -159,7 +159,8 @@ fn bare_number_is_not_a_tag_with_two_repos() {
         ),
     ]))
     .unwrap();
-    // O modelo tenta citar a fechada que não recebeu: é descartada, a nota não falha.
+    // The model tries to cite the closed one it was not given: it is dropped, the note does not
+    // fail.
     let reply = citing(
         "fact",
         "A migração terminou",
@@ -188,7 +189,7 @@ fn an_item_citing_only_an_issue_goes_to_its_project() {
     let (store, clock) = setup();
     let site = block_on(create_project(&store, &clock, "site")).unwrap();
     link(&store, &clock, site, "acme/site");
-    // acme/api-de-notas é de dois projetos: não há um só para escolher.
+    // acme/api-de-notas belongs to two projects: there is no single one to pick.
     link(&store, &clock, site, "acme/api-de-notas");
     link(
         &store,
@@ -253,7 +254,7 @@ fn claims_citing_the_same_issue_are_candidates() {
         &clock,
         "#notas trocar o driver de conexão, ver acme/site#12",
     );
-    // Sem marcar projeto e sem palavra em comum com a tarefa: só a issue a liga.
+    // No project marked and no word in common with the task: only the issue links it.
     send(&store, &clock, "fechamos a acme/site#12");
     let first = stored_claims(block_on(structure_next(&store, &model, &clock)).unwrap());
     stored_claims(block_on(structure_next(&store, &model, &clock)).unwrap());
@@ -269,11 +270,11 @@ fn claims_citing_the_same_issue_are_candidates() {
 
 #[test]
 fn without_linked_repos_the_prompt_is_unchanged() {
-    // Gerado em 8c72863, antes desta mudança. As únicas diferenças permitidas são quatro frases do
-    // contrato, que está em todo prompt: "Issues e PRs não são entidades: não os emita.", a
-    // linha final "Em `entities`, kind é project, person ou topic.", o fim dela, "`needs_answer`
-    // é true no item que depende da resposta.", e "Responda com pelo menos um item."; o esperado
-    // é o arquivo com as quatro trocadas.
+    // Generated at 8c72863, before this change. The only allowed differences are four sentences of
+    // the contract, which is in every prompt: "Issues e PRs não são entidades: não os emita.", the
+    // final line "Em `entities`, kind é project, person ou topic.", the end of it, "`needs_answer`
+    // é true no item que depende da resposta.", and "Responda com pelo menos um item."; the
+    // expected value is the file with the four swapped.
     const BEFORE: &str = include_str!("../../../tests/fixtures/prompts/without_repos.txt");
     let expected = BEFORE
         .replace(
@@ -309,8 +310,8 @@ fn without_linked_repos_the_prompt_is_unchanged() {
     assert_eq!(model.calls()[1], expected);
 }
 
-/// Projeto `site` ligado a acme/site; acme/api-de-notas ligado a `site` e `notas`; `casa`
-/// ligado a acme/casa. Um item aberto em cada repositório.
+/// Project `site` linked to acme/site; acme/api-de-notas linked to `site` and `notas`; `casa`
+/// linked to acme/casa. One open item in each repository.
 fn three_projects(store: &MemStore, clock: &FixedClock) -> (EntityId, EntityId) {
     let site = block_on(create_project(store, clock, "site")).unwrap();
     let casa = block_on(create_project(store, clock, "casa")).unwrap();
@@ -442,7 +443,7 @@ fn stale_notes_come_from_the_cache_and_follow_reopen_undo_and_purge() {
     block_on(structure_next(&store, &model, &clock)).unwrap();
     let second = send(&store, &clock, "#notas conferir a migração da acme/site#12");
     block_on(structure_next(&store, &model, &clock)).unwrap();
-    assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "aberta: nada");
+    assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "open: nothing");
 
     clock.advance(3600);
     let closed = HostItem {
@@ -452,7 +453,7 @@ fn stale_notes_come_from_the_cache_and_follow_reopen_undo_and_purge() {
     };
     block_on(store.put_host_items(std::slice::from_ref(&closed))).unwrap();
     clock.advance(60);
-    // Escrita depois de fechar: já sabia, não venceu.
+    // Written after closing: it already knew, so it did not go stale.
     send(&store, &clock, "#notas a acme/site#12 fechou");
     block_on(structure_next(&store, &model, &clock)).unwrap();
     assert_eq!(
@@ -474,10 +475,10 @@ fn stale_notes_come_from_the_cache_and_follow_reopen_undo_and_purge() {
         block_on(stale_notes(&store)),
         Ok(vec![(closed.clone(), vec![second])])
     );
-    // Concluída à mão: não vale mais, o aviso sai; reaberta, volta.
+    // Completed by hand: no longer in force, the warning goes away; reopened, it comes back.
     let task = block_on(store.claims_of_message(second)).unwrap().remove(0);
     block_on(crate::usecases::conclude_item(&store, &clock, task.id)).unwrap();
-    assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "concluída: sai");
+    assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "completed: gone");
     clock.advance(60);
     block_on(crate::usecases::reopen_item(&store, &clock, task.id)).unwrap();
     assert_eq!(

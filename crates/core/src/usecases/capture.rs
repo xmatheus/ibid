@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureError {
-    /// Sem texto (ou só espaços) e sem imagem.
+    /// No text (or only spaces) and no image.
     Empty,
     Store(StoreError),
 }
@@ -16,8 +16,8 @@ impl From<StoreError> for CaptureError {
     }
 }
 
-/// Grava a mensagem como `Waiting`, antes de qualquer chamada ao modelo.
-/// Recusa (`Empty`) só texto vazio sem imagem. `images` são pares (mime, bytes).
+/// Stores the message as `Waiting`, before any call to the model. Refuses (`Empty`) only empty text
+/// with no image. `images` are (mime, bytes) pairs.
 pub async fn capture<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -45,7 +45,7 @@ pub async fn capture<S: Store, C: Clock>(
         sent_at: now,
         attachments: attachments.iter().map(|(a, _)| a.clone()).collect(),
     };
-    // Uma escrita só: mensagem sem registro de estado é Waiting pelo contrato da Store.
+    // A single write: a message with no state record is Waiting by the Store's contract.
     store.add_message(&message, &attachments).await?;
     Ok(message.id)
 }

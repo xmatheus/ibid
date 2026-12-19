@@ -16,10 +16,10 @@ pub enum StoreError {
     NotFound,
     #[error("conflict")]
     Conflict,
-    /// O banco foi criado por uma versão mais nova do programa.
+    /// The database was created by a newer version of the program.
     #[error("database made by a newer version ({found} > {supported})")]
     NewerVersion { found: u32, supported: u32 },
-    /// O arquivo existe, não está vazio e não é um banco SQLite: nada foi tocado.
+    /// The file exists, is not empty and is not a SQLite database: nothing was touched.
     #[error("not a database")]
     NotADatabase,
     #[error("backend: {0}")]
@@ -28,18 +28,18 @@ pub enum StoreError {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StructurerError {
-    /// O programa respondeu que está sem login.
+    /// The program answered that it is logged out.
     #[error("logged out")]
     LoggedOut,
-    /// O programa não conseguiu falar com o modelo pela rede.
+    /// The program could not reach the model over the network.
     #[error("offline")]
     Offline,
-    /// O programa não pôde ser rodado, ou não disse por que não respondeu.
+    /// The program could not be run, or did not say why it did not answer.
     #[error("unavailable")]
     Unavailable,
     #[error("timeout")]
     Timeout,
-    /// A chamada foi cortada por um `Cancel`: a pessoa cancelou ou a janela fechou.
+    /// The call was cut by a `Cancel`: the person cancelled or the window closed.
     #[error("cancelled")]
     Cancelled,
     #[error("failed: {0}")]
@@ -48,38 +48,39 @@ pub enum StructurerError {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HostError {
-    /// O `gh` está sem login (ou o token não vale mais).
+    /// `gh` is logged out (or the token is no longer valid).
     #[error("unavailable")]
     Unavailable,
-    /// O `gh` foi achado, mas não pôde ser rodado.
+    /// `gh` was found, but could not be run.
     #[error("cannot run")]
     CannotRun,
-    /// O repositório ou item não existe, ou a conta não tem acesso.
+    /// The repository or item does not exist, or the account has no access.
     #[error("not found")]
     NotFound,
     #[error("timeout")]
     Timeout,
-    /// Não deu para falar com o GitHub (rede).
+    /// Could not reach GitHub (network).
     #[error("offline")]
     Offline,
     #[error("rate limited")]
     RateLimited,
-    /// A resposta é de outro repositório: o pedido mudou de nome. `now`: "dono/nome", minúsculas.
+    /// The response is from another repository: the request was renamed. `now`: "dono/nome",
+    /// lowercase.
     #[error("renamed to {now}")]
     Renamed { now: String },
-    /// O `gh` respondeu algo que não é o JSON esperado (ou grande demais).
+    /// `gh` answered something that is not the expected JSON (or is too large).
     #[error("bad response")]
     BadResponse,
-    /// A leitura foi cortada por um `Cancel` (a janela fechou).
+    /// The read was cut by a `Cancel` (the window closed).
     #[error("cancelled")]
     Cancelled,
-    /// O próprio erro do `gh` (primeira linha do stderr, sem controles); pode ser vazio.
+    /// `gh`'s own error (first line of stderr, without control characters); may be empty.
     #[error("failed: {0}")]
     Failed(String),
 }
 
-/// Aviso para cortar a chamada em curso de um adaptador (modelo ou `gh`). Só a bandeira: quem
-/// roda o programa olha para ela enquanto espera e mata o grupo de processos que criou.
+/// Signal to cut the call in progress of an adapter (model or `gh`). Just the flag: whoever runs
+/// the program looks at it while waiting and kills the process group it created.
 #[derive(Debug, Clone, Default)]
 pub struct Cancel(Arc<AtomicBool>);
 
@@ -95,7 +96,7 @@ impl Cancel {
     }
 }
 
-/// Tudo que uma estruturação grava, numa transação só.
+/// Everything a structuring writes, in a single transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureBatch {
     pub message: MessageId,
@@ -103,19 +104,20 @@ pub struct StructureBatch {
     pub new_entities: Vec<Entity>,
     pub relations: Vec<Relation>,
     pub question: Option<Question>,
-    /// Gravadas junto; só no lote com `answers` (os itens pendentes que a resposta substitui).
+    /// Written together; only in the batch with `answers` (the pending items the answer replaces).
     pub retractions: Vec<Retraction>,
-    /// Este lote completa a pergunta respondida: única forma de gravar de novo numa mensagem já organizada.
+    /// This batch completes the answered question: the only way to write again on an already
+    /// structured message.
     pub answers: Option<QuestionId>,
-    /// Próximo estado da mensagem, gravado (com `at`) na mesma transação.
+    /// Next state of the message, written (with `at`) in the same transaction.
     pub next: MessageState,
     pub at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resolution {
-    /// `followed_up`: um lote com `answers` já completou esta pergunta. `at`: o instante gravado
-    /// com a resolução.
+    /// `followed_up`: a batch with `answers` already completed this question. `at`: the instant
+    /// written with the resolution.
     Answered {
         text: String,
         followed_up: bool,
@@ -129,16 +131,16 @@ pub enum Resolution {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AskedQuestion {
     pub question: Question,
-    /// None = aberta.
+    /// None = open.
     pub resolution: Option<Resolution>,
 }
 
-/// Quantas palavras da consulta um item precisa ter.
+/// How many query words an item needs to have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchMode {
-    /// Alguma (candidatas para o modelo).
+    /// Any (candidates for the model).
     Any,
-    /// Todas (busca da pessoa).
+    /// All (the person's search).
     All,
 }
 
@@ -150,13 +152,13 @@ pub struct Hit {
 
 pub trait Clock {
     fn now(&self) -> DateTime<Utc>;
-    /// A data no fuso do usuário naquele instante ("sexta" é a sexta dele, não a do UTC).
+    /// The date in the user's timezone at that instant ("sexta" is their Friday, not the UTC one).
     fn local_date(&self, at: DateTime<Utc>) -> NaiveDate;
 }
 
 pub trait Structurer {
     async fn complete(&self, prompt: &str, images: &[Vec<u8>]) -> Result<String, StructurerError>;
-    /// (provedor, modelo)
+    /// (provider, model)
     fn identity(&self) -> (String, String);
     fn accepts_images(&self) -> bool;
 }
@@ -168,12 +170,12 @@ pub trait Store {
         m: &Message,
         attachments: &[(AttachmentRef, Vec<u8>)],
     ) -> Result<(), StoreError>;
-    /// Bytes de um anexo; NotFound se nenhuma mensagem o guarda.
+    /// Bytes of an attachment; NotFound if no message holds it.
     async fn attachment(&self, sha256: &str) -> Result<Vec<u8>, StoreError>;
     async fn message(&self, id: MessageId) -> Result<Message, StoreError>;
     async fn message_state(&self, id: MessageId) -> Result<MessageState, StoreError>;
-    /// Insere em message_status; vale o último registro gravado (ordem de gravação, não `at`):
-    /// num aparelho, o último gravado é a verdade.
+    /// Inserts into message_status; the last recorded row wins (recording order, not `at`): on a
+    /// device, the last one recorded is the truth.
     async fn set_message_state(
         &self,
         id: MessageId,
@@ -181,35 +183,35 @@ pub trait Store {
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
     async fn oldest_waiting(&self) -> Result<Option<Message>, StoreError>;
-    /// As `limit` mensagens mais recentes por `sent_at`, da mais antiga para a mais nova (empate: ordem de gravação).
+    /// The `limit` most recent messages by `sent_at`, from oldest to newest (tie: recording order).
     async fn messages(&self, limit: usize) -> Result<Vec<Message>, StoreError> {
         self.messages_before(None, limit).await
     }
-    /// As `limit` mensagens mais recentes anteriores a `before` (na ordem de `messages`; `None` = sem
-    /// limite superior), da mais antiga para a mais nova. NotFound se `before` não existe.
+    /// The `limit` most recent messages before `before` (in the order of `messages`; `None` = no
+    /// upper bound), from oldest to newest. NotFound if `before` does not exist.
     async fn messages_before(
         &self,
         before: Option<MessageId>,
         limit: usize,
     ) -> Result<Vec<Message>, StoreError>;
-    /// Uma transação: grava tudo ou nada. Alvos desconhecidos (relação, entidade, retratação,
-    /// pergunta de `answers`) dão NotFound. Conflict se: a mensagem já tem itens ou perguntas
-    /// (salvo `answers` = pergunta dela, respondida e ainda não completada); um item ou a
-    /// pergunta é de outra mensagem; uma entidade nova já existe (id ou nome) ou nenhum item do
-    /// lote a cita; um id de
-    /// retratação já existe ou se repete; o lote traz retratações sem `answers`. Alvo de
-    /// retratação: gravado ou criado no mesmo lote. Com sucesso, `next` passa a ser o estado
-    /// da mensagem; com erro, nada muda (nem o estado).
+    /// One transaction: records everything or nothing. Unknown targets (relation, entity,
+    /// retraction, question of `answers`) give NotFound. Conflict if: the message already has items
+    /// or questions (except `answers` = its question, answered and not yet completed); an item or
+    /// the question belongs to another message; a new entity already exists (id or name) or no item
+    /// in the batch mentions it; a retraction id already exists or repeats; the batch carries
+    /// retractions without `answers`. Retraction target: recorded or created in the same batch. On
+    /// success, `next` becomes the message state; on error, nothing changes (not even the state).
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError>;
     async fn add_entity(&self, e: &Entity) -> Result<(), StoreError>;
-    /// Segue fusões, ignora maiúsculas.
+    /// Follows merges, ignores case.
     async fn entity_by_name(
         &self,
         kind: EntityKind,
         name: &str,
     ) -> Result<Option<Entity>, StoreError>;
     async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError>;
-    /// Por id; devolve a entidade mesmo fundida em outra, sem seguir a fusão. None se não existe.
+    /// By id; returns the entity even if merged into another, without following the merge. None if
+    /// it does not exist.
     async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError>;
     async fn merge_entities(
         &self,
@@ -217,29 +219,29 @@ pub trait Store {
         into: EntityId,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
-    /// Já resolvendo fusões.
+    /// Already resolving merges.
     async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError>;
-    /// Por id; None se não existe.
+    /// By id; None if it does not exist.
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError>;
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError>;
     async fn relations_touching(&self, claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError>;
-    /// Uma transação: Conflict, sem gravar nada, se algum id já existe ou se repete na lista;
-    /// NotFound se algum alvo não está gravado.
+    /// One transaction: Conflict, writing nothing, if any id already exists or repeats in the list;
+    /// NotFound if any target is not recorded.
     async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError>;
-    /// Uma transação: grava o item novo e a relação. Fora de lote do modelo: a mensagem
-    /// de `new` pode já estar organizada. NotFound se `relation.to`, `new.message` ou uma
-    /// entidade de `new` não existe. Conflict se o id de `new` ou da relação já existe,
-    /// `relation.from != new.id` ou `relation.kind` não é Supersedes. Se uma causa de NotFound
-    /// coincide com uma de Conflict, vale NotFound. Erro: nada muda.
+    /// One transaction: records the new item and the relation. Outside a model batch: the message
+    /// of `new` may already be structured. NotFound if `relation.to`, `new.message` or an entity of
+    /// `new` does not exist. Conflict if the id of `new` or of the relation already exists,
+    /// `relation.from != new.id` or `relation.kind` is not Supersedes. If a NotFound cause
+    /// coincides with a Conflict one, NotFound wins. Error: nothing changes.
     async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError>;
-    /// Conclusão à mão: uma relação `Concludes` do item para ele mesmo. NotFound se o item não
-    /// existe; Conflict se `kind != Concludes`, `from != to` ou o id da relação já existe. Se uma
-    /// causa de NotFound coincide com uma de Conflict, vale NotFound. Só inserção.
+    /// Manual conclusion: a `Concludes` relation from the item to itself. NotFound if the item does
+    /// not exist; Conflict if `kind != Concludes`, `from != to` or the relation id already exists.
+    /// If a NotFound cause coincides with a Conflict one, NotFound wins. Insert only.
     async fn conclude_claim(&self, relation: &Relation) -> Result<(), StoreError>;
-    /// Itens cujo texto tem as palavras da consulta (trechos de letras e dígitos) como prefixo
-    /// de alguma palavra, sem caixa e sem acento: `Any` = basta uma, `All` = todas. Do gravado
-    /// por último para o primeiro; no máximo `limit`. Consulta sem palavra: vazio.
+    /// Items whose text has the query words (runs of letters and digits) as a prefix of some word,
+    /// ignoring case and accents: `Any` = one is enough, `All` = all. From the last recorded to the
+    /// first; at most `limit`. Query without words: empty.
     async fn search_text(
         &self,
         query: &str,
@@ -247,13 +249,15 @@ pub trait Store {
         limit: usize,
     ) -> Result<Vec<Claim>, StoreError>;
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError>;
-    /// Perguntas sem resolução, da mensagem mais antiga para a mais nova.
+    /// Unresolved questions, from the oldest message to the newest.
     async fn open_questions(&self) -> Result<Vec<Question>, StoreError>;
-    /// Todas as perguntas da mensagem, resolvidas ou não; vazio se não há (ou a mensagem não existe).
+    /// All the questions of the message, resolved or not; empty if there are none (or the message
+    /// does not exist).
     async fn questions_of_message(&self, m: MessageId) -> Result<Vec<AskedQuestion>, StoreError>;
-    /// Uma transação: grava a resolução (None = descartada), as retratações e o próximo estado
-    /// da mensagem da pergunta. NotFound se a pergunta ou um alvo de retratação não existe;
-    /// Conflict se já foi resolvida ou um id de retratação já existe ou se repete. Erro: nada muda.
+    /// One transaction: records the resolution (None = discarded), the retractions and the next
+    /// state of the question's message. NotFound if the question or a retraction target does not
+    /// exist; Conflict if it was already resolved or a retraction id already exists or repeats.
+    /// Error: nothing changes.
     async fn resolve_question(
         &self,
         id: QuestionId,
@@ -269,12 +273,13 @@ pub trait Store {
         value: &str,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
-    /// Única operação que apaga. Leva a mensagem, seus itens, relações, retratações e perguntas,
-    /// e as pessoas e tópicos que só os itens dela citavam; projetos ficam. Fusões entre as
-    /// entidades que ficam não se desfazem: se a apagada E estava fundida em T, quem apontava
-    /// para E passa a apontar para T; se E era raiz, a fonte da fusão mais antiga em E vira a
-    /// raiz e as outras fontes apontam para ela. O nome de E não fica em lugar nenhum. A própria Store apaga os bytes dos anexos que ficaram órfãos; os sha256
-    /// deles voltam só como informação.
+    /// The only operation that deletes. Takes the message, its items, relations, retractions and
+    /// questions, and the people and topics that only its items mentioned; projects stay. Merges
+    /// between the entities that stay are not undone: if the deleted E was merged into T, whoever
+    /// pointed to E now points to T; if E was a root, the source of the oldest merge into E becomes
+    /// the root and the other sources point to it. E's name is kept nowhere. The Store itself
+    /// deletes the bytes of attachments that became orphaned; their sha256 come back only as
+    /// information.
     async fn purge_message(
         &self,
         id: MessageId,
@@ -282,37 +287,38 @@ pub trait Store {
     ) -> Result<Vec<String>, StoreError>;
 }
 
-/// Leitura do GitHub (só leitura).
+/// GitHub reading (read-only).
 pub trait CodeHost {
-    /// Repositórios a que a conta tem acesso (dela e das organizações), por atividade recente.
+    /// Repositories the account has access to (its own and the organizations'), by recent activity.
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError>;
-    /// Issues e PRs abertos do repositório. NotFound se o repositório não existe ou não é visível.
+    /// Open issues and PRs of the repository. NotFound if the repository does not exist or is not
+    /// visible.
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError>;
-    /// Um item, aberto ou não.
+    /// One item, open or not.
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError>;
 }
 
-/// Ligações projeto↔repositório e cache de issues e PRs.
+/// Project↔repository links and the issues and PRs cache.
 ///
-/// Regras:
-/// - Nomes de repositório têm uma forma só, em minúsculas (`RepoRef` normaliza ao ler): o
-///   que se grava e o que se devolve é sempre essa forma.
-/// - "Última linha" é a última GRAVADA (ordem de inserção), nunca a de maior `at`.
-/// - `repos_of_project`: sem repetição, na ordem da linha que hoje liga cada repositório (ligar
-///   de novo após desligar leva o repositório ao fim; ligar o já ligado não grava e mantém o
-///   lugar). Com o id de um projeto fundido, dá a mesma resposta que o projeto que sobrou;
-///   `set_repo_link` com esse id age sobre o projeto que sobrou. Depois de uma fusão, vale a
-///   última linha gravada entre as dos dois projetos para o repositório (o fundido ligou por
-///   último: ligado; o que sobrou desligou por último: desligado).
-/// - `linked_repos`: sem repetição, entre todos os projetos, na ordem da linha que hoje liga
-///   cada par (projeto, repositório); um repositório ligado por vários projetos fica no lugar
-///   do primeiro desses pares.
-/// - `host_items`: `updated_at` decrescente; empate, número decrescente.
-/// - `last_read`: vale a última gravação, mesmo com instante anterior.
+/// Rules:
+/// - Repository names have a single form, lowercase (`RepoRef` normalizes on read): what is written
+///   and what is returned is always that form.
+/// - "Last row" is the last RECORDED (insertion order), never the one with the greatest `at`.
+/// - `repos_of_project`: no repeats, in the order of the row that currently links each repository
+///   (linking again after unlinking moves the repository to the end; linking the already linked one
+///   writes nothing and keeps its place). With the id of a merged project, gives the same answer as
+///   the surviving project; `set_repo_link` with that id acts on the surviving project. After a
+///   merge, the last row recorded among those of the two projects for the repository wins (the
+///   merged one linked last: linked; the surviving one unlinked last: unlinked).
+/// - `linked_repos`: no repeats, across all projects, in the order of the row that currently links
+///   each (project, repository) pair; a repository linked by several projects sits at the place of
+///   the first of those pairs.
+/// - `host_items`: `updated_at` descending; tie, number descending.
+/// - `last_read`: the last write wins, even with an earlier instant.
 pub trait Repos {
-    /// Registro só de inserção; vale a última linha por (projeto, repositório). NotFound se o
-    /// projeto não existe ou não é do tipo Project (ligar ou desligar). Ligar o já ligado (ou
-    /// desligar o não ligado) é Ok e não grava.
+    /// Insert-only record; the last row per (project, repository) wins. NotFound if the project
+    /// does not exist or is not of kind Project (link or unlink). Linking the already linked (or
+    /// unlinking the not linked) is Ok and writes nothing.
     async fn set_repo_link(
         &self,
         project: EntityId,
@@ -320,16 +326,16 @@ pub trait Repos {
         linked: bool,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
-    /// Repositórios ligados ao projeto (seguindo fusões de projeto), em ordem de ligação.
+    /// Repositories linked to the project (following project merges), in linking order.
     async fn repos_of_project(&self, project: EntityId) -> Result<Vec<RepoRef>, StoreError>;
-    /// Todos os repositórios ligados a algum projeto, sem repetição.
+    /// All repositories linked to some project, without repeats.
     async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError>;
-    /// Cache: grava ou sobrescreve por (repo, número). Uma transação.
+    /// Cache: writes or overwrites by (repo, number). One transaction.
     async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError>;
-    /// Itens do repositório no cache, do atualizado por último para o primeiro.
+    /// Items of the repository in the cache, from the last updated to the first.
     async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
-    /// Quando o repositório foi lido pela última vez com sucesso; None = nunca.
+    /// When the repository was last read successfully; None = never.
     async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError>;
 }

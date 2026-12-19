@@ -1,4 +1,4 @@
-//! `.btn` da guia (`components.css`): o botão com rótulo, nos quatro tipos e dois tamanhos.
+//! `.btn` of the guide (`components.css`): the button with a label, in four kinds and two sizes.
 
 use rune::{El, IntoPressHandler, LoopSpec, TxHandler, icon, row, text};
 
@@ -6,8 +6,8 @@ use super::parts::{kbd, strong, tab_stop};
 use crate::icons;
 use crate::theme::{Theme, radius, size, space, type_};
 
-/// `.btn.primary`, `.btn.bordered`, `.btn.plain` e o destrutivo (`.btn.danger`: com borda, só
-/// o texto vermelho).
+/// `.btn.primary`, `.btn.bordered`, `.btn.plain` and the destructive one (`.btn.danger`: bordered,
+/// only the text red).
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Kind {
     Primary,
@@ -16,14 +16,14 @@ pub(crate) enum Kind {
     Danger,
 }
 
-/// `.btn` (32 de altura, 16 dos lados) e `.btn.sm` (24, 8 dos lados).
+/// `.btn` (32 high, 16 on the sides) and `.btn.sm` (24, 8 on the sides).
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Size {
     Md,
     Sm,
 }
 
-/// `.btn`: texto 13, anel de foco só pelo teclado; Enter e Espaço apertam. Sem `kind` e
+/// `.btn`: text 13, focus ring only from the keyboard; Enter and Space press. Without `kind` and
 /// `size`, `.btn.sm.bordered`.
 pub(crate) struct Button<'a> {
     key: &'a str,
@@ -64,7 +64,7 @@ impl<'a> Button<'a> {
         Self { size, ..self }
     }
 
-    /// `.is-disabled`: sem foco, sem aperto, nas cores de desligado.
+    /// `.is-disabled`: no focus, no press, in the disabled colors.
     pub fn disabled(self, yes: bool) -> Self {
         Self {
             disabled: yes,
@@ -72,8 +72,9 @@ impl<'a> Button<'a> {
         }
     }
 
-    /// `.is-loading`: o rótulo e a tecla somem sob o anel de 12, na mesma largura; não aperta.
-    // As telas novas do plano 4 usam; nenhuma vista de hoje.
+    /// `.is-loading`: the label and the key disappear under the 12 ring, at the same width; no
+    /// press.
+    // The new screens of plan 4 use it; no current view does.
     #[allow(dead_code)]
     pub fn loading(self, yes: bool) -> Self {
         Self {
@@ -82,8 +83,8 @@ impl<'a> Button<'a> {
         }
     }
 
-    /// `.is-pressed`: o menu que ele abriu está à mostra.
-    // As telas novas do plano 4 usam; nenhuma vista de hoje.
+    /// `.is-pressed`: the menu it opened is showing.
+    // The new screens of plan 4 use it; no current view does.
     #[allow(dead_code)]
     pub fn pressed(self, yes: bool) -> Self {
         Self {
@@ -92,7 +93,7 @@ impl<'a> Button<'a> {
         }
     }
 
-    /// A tecla depois do rótulo, de chave `{key}-cap`; no principal, só o símbolo, sem caixa.
+    /// The key after the label, with key `{key}-cap`; on the primary, only the symbol, no box.
     pub fn cap(self, key: &'static str) -> Self {
         Self {
             cap: Some(key),
@@ -107,7 +108,7 @@ impl<'a> Button<'a> {
         }
     }
 
-    // As telas novas do plano 4 usam; nenhuma vista de hoje.
+    // The new screens of plan 4 use it; no current view does.
     #[allow(dead_code)]
     pub fn trailing(self, icon: &'static rune::Icon) -> Self {
         Self {
@@ -116,7 +117,7 @@ impl<'a> Button<'a> {
         }
     }
 
-    /// O que o aperto faz; desligado ou carregando, nada.
+    /// What the press does; disabled or loading, nothing.
     pub fn on_press<M>(self, handler: impl IntoPressHandler<M>) -> Self {
         Self {
             on_press: Some(handler.into_tx_handler()),
@@ -127,7 +128,7 @@ impl<'a> Button<'a> {
     pub fn el(self, t: &Theme) -> El {
         debug_assert!(
             !(self.loading && self.disabled),
-            "«{}»: carregando ou desligado, não os dois",
+            "«{}»: loading or disabled, not both",
             self.key
         );
         let (h, pad) = match self.size {
@@ -154,7 +155,7 @@ impl<'a> Button<'a> {
             )
         };
         let primary = self.kind == Kind::Primary;
-        // A cor do rótulo, dos ícones e do símbolo do principal.
+        // The color of the label, the icons and the primary's symbol.
         let ink = match (self.kind, off) {
             (_, true) => t.text_disabled,
             (Kind::Primary, false) => t.on_primary,
@@ -182,12 +183,13 @@ impl<'a> Button<'a> {
                 .border(size::STROKE, t.border)
                 .hover_border(t.border_hover)
                 .press_fill(t.fill_1),
-            // `.btn.is-disabled`: a borda transparente do `.btn` ganha a cor do traço.
+            // `.btn.is-disabled`: the `.btn`'s transparent border gets the stroke
+            // color.
             (Kind::Plain, true) => b.border(size::STROKE, t.divider),
             (Kind::Plain, false) if self.pressed => b.fill(t.tint_pressed),
             (Kind::Plain, false) => b.hover_fill(t.tint_hover).press_fill(t.tint_pressed),
         };
-        // Carregando, as peças ficam (a largura é a delas), mas invisíveis.
+        // Loading, the pieces stay (the width is theirs), but invisible.
         let seen = |e: El| if self.loading { e.opacity(0.0) } else { e };
         if let Some(i) = self.icon {
             b = b.child(seen(icon(i, size::ICON).color(ink)));
@@ -200,7 +202,7 @@ impl<'a> Button<'a> {
         b = b.child(seen(text(self.label.to_owned()).font(font).color(ink)));
         if let Some(cap) = self.cap {
             let shown = match (primary, off) {
-                // `.btn.primary .kbd`: a cor do texto, sem borda, a 75 %.
+                // `.btn.primary .kbd`: the text color, no border, at 75 %.
                 (true, false) => text(cap).font(type_::SMALL).color(ink).opacity(0.75),
                 (true, true) => text(cap).font(type_::SMALL).color(ink),
                 (false, _) => kbd(t, cap),
@@ -221,7 +223,7 @@ impl<'a> Button<'a> {
                 ),
             );
         }
-        // Desligado, o Rune já não deixa apertar.
+        // Disabled, Rune already does not let it be pressed.
         match self.on_press {
             Some(f) => b.on_press(f),
             None => b,
@@ -297,13 +299,14 @@ mod tests {
             } else {
                 (size::CONTROL_SM, space::S8)
             };
-            assert_eq!(b.rect[3], h, "altura do botão {i}");
-            // No Rune a borda fica dentro do espaço: o rótulo começa a 16 (ou 8) da beirada.
-            assert_eq!(b.inset[0], pad, "espaço à esquerda do botão {i}");
-            assert_eq!(b.inset[2], pad, "espaço à direita do botão {i}");
+            assert_eq!(b.rect[3], h, "height of button {i}");
+            // In Rune the border sits inside the space: the label starts 16 (or 8) from
+            // the edge.
+            assert_eq!(b.inset[0], pad, "space to the left of button {i}");
+            assert_eq!(b.inset[2], pad, "space to the right of button {i}");
             assert_eq!(b.role, "button");
             assert_eq!(b.label.as_deref(), Some("Ação"));
-            assert!(b.focusable, "o botão {i} entra no Tab");
+            assert!(b.focusable, "button {i} enters Tab");
         }
     }
 
@@ -330,7 +333,7 @@ mod tests {
             mods: Mods::default(),
         });
         rt.frame(0.016);
-        assert_eq!(rt.state.presses, 0, "nem o clique nem o Enter apertam");
+        assert_eq!(rt.state.presses, 0, "neither click nor Enter presses");
         assert!(!el(&rt, "b").focused);
 
         let mut on = probe(
@@ -339,7 +342,7 @@ mod tests {
         );
         on.click("b");
         on.frame(0.016);
-        assert_eq!(on.state.presses, 1, "o ligado aperta");
+        assert_eq!(on.state.presses, 1, "the enabled one presses");
     }
 
     #[test]
@@ -365,7 +368,7 @@ mod tests {
             (320.0, 120.0),
         );
         let (a, b) = (el(&idle, "b").rect, el(&busy, "b").rect);
-        assert!((a[2] - b[2]).abs() <= 0.5, "mesma largura: {a:?} {b:?}");
+        assert!((a[2] - b[2]).abs() <= 0.5, "same width: {a:?} {b:?}");
         let all = busy.elements();
         let shown: Vec<_> = all
             .iter()
@@ -373,18 +376,18 @@ mod tests {
             .collect();
         assert!(
             shown.is_empty(),
-            "nem o rótulo nem a tecla aparecem: {shown:?}"
+            "neither the label nor the key shows: {shown:?}"
         );
         let ring = el(&busy, "b-spin").rect;
         assert_eq!((ring[2], ring[3]), (size::SPIN, size::SPIN));
         assert!(
             (ring[0] + ring[2] / 2.0 - (b[0] + b[2] / 2.0)).abs() <= 0.5
                 && (ring[1] + ring[3] / 2.0 - (b[1] + b[3] / 2.0)).abs() <= 0.5,
-            "o anel no meio do botão: {ring:?} {b:?}"
+            "the ring in the middle of the button: {ring:?} {b:?}"
         );
         busy.click("b");
         busy.frame(0.016);
-        assert_eq!(busy.state.presses, 0, "carregando, não aperta");
+        assert_eq!(busy.state.presses, 0, "loading, does not press");
     }
 
     #[test]
@@ -405,10 +408,10 @@ mod tests {
                 .elements()
                 .into_iter()
                 .find(|e| e.text.as_deref() == Some("↵"))
-                .expect("a tecla");
+                .expect("the key");
             assert!(
                 inside(b.rect, cap.rect),
-                "{:?} dentro de {:?}",
+                "{:?} inside {:?}",
                 cap.rect,
                 b.rect
             );
@@ -416,8 +419,8 @@ mod tests {
         }
     }
 
-    /// `.btn.is-disabled`: a borda transparente do `.btn` (o `plain` também) fica com a cor do
-    /// traço.
+    /// `.btn.is-disabled`: the `.btn`'s transparent border (the `plain` too) takes the
+    /// stroke color.
     #[test]
     fn a_disabled_plain_button_has_the_divider_border() {
         let rt = probe(
@@ -454,7 +457,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "carregando ou desligado")]
+    #[should_panic(expected = "loading or disabled")]
     fn a_button_is_never_loading_and_disabled_at_once() {
         probe(
             |t| Button::new("b", "Ação").loading(true).disabled(true).el(t),

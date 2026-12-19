@@ -9,7 +9,7 @@ use crate::usecases::{
 fn purge_touches_names_the_replacing_note_and_the_ones_coming_back_once_each() {
     let (store, clock) = setup();
     let [(a, x), (b, y)] = two_old_claims(&store, &clock);
-    // `p` substitui um item de `a` e um de `b`; `c` substitui os dois itens de `p`.
+    // `p` replaces an item of `a` and one of `b`; `c` replaces both items of `p`.
     let p = send(&store, &clock, "Troquei o banco e o prazo do #notas");
     let p1 = supersede(&store, &clock, p, "Banco: SQLite", x);
     let p2 = supersede(&store, &clock, p, "Prazo: segunda", y);
@@ -79,7 +79,7 @@ fn mark_cancelled_changes_only_a_note_still_waiting() {
     block_on(mark_cancelled(&store, &clock, id)).unwrap();
     let cancelled = MessageState::Unstructured(StructureFailure::Cancelled);
     assert_eq!(state(&store, id), cancelled);
-    // Já organizada (a resposta chegou primeiro): nada muda.
+    // Already organized (the answer arrived first): nothing changes.
     let done = send(&store, &clock, "água viva no #notas");
     block_on(store.set_message_state(done, MessageState::Structured, clock.now())).unwrap();
     block_on(mark_cancelled(&store, &clock, done)).unwrap();

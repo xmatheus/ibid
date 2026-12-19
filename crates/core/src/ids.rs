@@ -10,7 +10,7 @@ macro_rules! id {
         pub struct $name(pub Uuid);
 
         impl $name {
-            /// UUIDv7 do instante dado: ids ordenam pelo tempo.
+            /// UUIDv7 of the given instant: ids sort by time.
             pub fn new(at: DateTime<Utc>) -> Self {
                 let secs = at.timestamp().max(0) as u64;
                 Self(Uuid::new_v7(Timestamp::from_unix(
@@ -20,7 +20,7 @@ macro_rules! id {
                 )))
             }
 
-            /// O instante guardado no UUIDv7 (precisão de milissegundo).
+            /// The instant stored in the UUIDv7 (millisecond precision).
             pub fn at(&self) -> DateTime<Utc> {
                 let b = self.0.as_bytes();
                 let ms = b[..6]

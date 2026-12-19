@@ -1,6 +1,7 @@
-//! O painel do item (board `item/01`, opção A): a barra com o tipo e o estado, o corpo que rola
-//! (o texto, o aviso, os fatos, a nota de onde veio e o histórico) e o pé com as ações. Na janela
-//! larga, uma coluna de 384 à direita; na estreita, por cima da tela, a partir da borda direita.
+//! The item panel (board `item/01`, option A): the bar with the kind and the state, the body that
+//! scrolls (the text, the notice, the facts, the note it came from and the history) and the foot
+//! with the actions. In the wide window, a 384 column on the right; in the narrow one, on top of
+//! the screen, from the right edge.
 
 mod actions;
 mod history;
@@ -30,27 +31,27 @@ const LEAD: TextStyle = TextStyle {
     ..type_::TITLE
 };
 
-/// `.facts`: 13 na linha de 24; a coluna dos nomes tem 80.
+/// `.facts`: 13 on the 24 line; the names column is 80.
 const FACT_LABEL: f32 = 80.0;
 
-/// `.origin .text.is-clamped`: três linhas de 24 (72 px).
+/// `.origin .text.is-clamped`: three lines of 24 (72 px).
 const ORIGIN_LINES: usize = 3;
 
-/// A largura do texto da nota de onde veio: o painel menos 24 de cada lado e 16 de cada lado
-/// dentro da caixa.
+/// The width of the text of the note it came from: the panel minus 24 on each side and 16 on each
+/// side inside the box.
 const ORIGIN_W: f32 = size::PANEL - 2.0 * space::S24 - 2.0 * space::S16;
 
-/// A nota de onde veio passa de três linhas na coluna dela, medida como o Rune a põe:
+/// The note it came from goes past three lines in its column, measured as Rune lays it out:
 /// «Mostrar tudo».
 fn origin_long(text: &str) -> bool {
     let (_, h) = rune::text::measure(text, &[], type_::BODY, Some(ORIGIN_W));
     h > ORIGIN_LINES as f32 * type_::BODY.line_height + 0.5
 }
 
-/// O que um link do aviso faz.
+/// What a link in the notice does.
 type Press = Box<dyn Fn(&mut State, &mut Tx)>;
 
-/// O dia de hoje e o fuso, para as datas do painel.
+/// Today's date and the time zone, for the panel's dates.
 pub(super) struct Days {
     pub tz: FixedOffset,
     pub today: NaiveDate,
@@ -70,18 +71,18 @@ impl Days {
     }
 }
 
-/// O passo mais novo que `f` aceita.
+/// The newest step that `f` accepts.
 fn newest(page: &ItemPage, f: impl Fn(&Step) -> bool) -> Option<&HistoryStep> {
     page.steps.iter().find(|s| f(&s.what))
 }
 
-/// O nome de um projeto como a pessoa o vê.
+/// The name of a project as the person sees it.
 fn shown<'a>(tr: &T, name: &'a str) -> &'a str {
     if name == INBOX_NAME { tr.inbox() } else { name }
 }
 
-/// O painel aberto: na janela larga, a coluna ao lado da tela; na estreita, por cima, com o véu
-/// atrás e o foco preso nele.
+/// The open panel: in the wide window, the column beside the screen; in the narrow one, on top,
+/// with the scrim behind and focus trapped in it.
 pub(crate) fn view(s: &State, p: &ItemPanel, t: &Theme, tr: &T, narrow: bool) -> El {
     let kind = p.page.as_ref().map(|pg| pg.line.claim.kind);
     let label = tr.panel_label(kind.map_or("", |k| kind_name(tr.0, k)));
@@ -127,7 +128,7 @@ pub(crate) fn view(s: &State, p: &ItemPanel, t: &Theme, tr: &T, narrow: bool) ->
         .child(panel)
 }
 
-/// `.panel .bar`: o tipo, o estado, a tecla `Esc` e «Fechar o painel».
+/// `.panel .bar`: the kind, the state, the `Esc` key and «Fechar o painel».
 fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
     let mut bar = row()
         .key("item-bar")
@@ -154,8 +155,8 @@ fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
     )
 }
 
-/// O estado na barra: «aberta» / «valendo» em cinza, ou a etiqueta do que tirou o item de vigor,
-/// com o dia em que deixou de valer (o mesmo da página do projeto).
+/// The state in the bar: «aberta» / «valendo» in gray, or the label of what took the item out of
+/// force, with the day it stopped being valid (the same as on the project page).
 fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let days = Days::of(s);
     let line = &page.line;
@@ -189,7 +190,7 @@ fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
     }
 }
 
-/// O corpo que rola: o texto, o aviso, os fatos, a nota de onde veio e o histórico.
+/// The body that scrolls: the text, the notice, the facts, the note it came from and the history.
 fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let line = &page.line;
     let in_effect = matches!(line.standing, Standing::Current | Standing::Pending(_));
@@ -198,14 +199,14 @@ fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
         .font(LEAD)
         .color(if in_effect { t.text } else { t.text_muted })
         .wrap_anywhere();
-    // Uma cópia movida desfeita não foi riscada pela pessoa: o movimento é que foi desfeito.
+    // An undone moved copy was not struck through by the person: the move is what was undone.
     if line.standing == Standing::Retracted && moved_from(line).is_none() {
         lead = lead.strike(0, line.claim.text.len(), Some(t.border_hover));
     }
     let content = col()
         .padding(space::S24)
         .child(lead)
-        // A ação que não deu toma o lugar do aviso: o item continua como estava.
+        // The action that did not work takes the notice's place: the item stays as it was.
         .children(match &p.error {
             Some((a, e)) => Some(actions::error_line(s, p, page, *a, e, t, tr).mt(space::S16)),
             None => notice(s, page, t, tr),
@@ -223,7 +224,7 @@ fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
         .child(content)
 }
 
-/// `.panel h3`: 13 forte, 24 acima e 8 abaixo.
+/// `.panel h3`: 13 strong, 24 above and 8 below.
 pub(super) fn heading(t: &Theme, key: &str, label: String) -> El {
     text(label)
         .key(key)
@@ -234,7 +235,7 @@ pub(super) fn heading(t: &Theme, key: &str, label: String) -> El {
         .mb(space::S8)
 }
 
-/// Um texto pequeno e cinza que quebra.
+/// A small gray text that wraps.
 fn small(t: &Theme, key: &str, s: String) -> El {
     text(s)
         .key(key)
@@ -244,8 +245,8 @@ fn small(t: &Theme, key: &str, s: String) -> El {
         .wrap()
 }
 
-/// O aviso sob o texto, quando há: possivelmente vencido, o que está no lugar, como foi
-/// concluído, que foi desfeito, ou a pergunta que ele espera.
+/// The notice under the text, when there is one: possibly overdue, what is in its place, how it was
+/// concluded, that it was undone, or the question it waits on.
 fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
     let days = Days::of(s);
     let line = &page.line;
@@ -279,7 +280,7 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
                 ),
             ]
         }
-        // Movido: diz de onde saiu e onde ficou; o que está no lugar é ele mesmo.
+        // Moved: says where it left and where it ended up; what is in its place is itself.
         Standing::SupersededBy(_) if moved_away(line) => {
             let (from, to) = newest(page, |w| matches!(w, Step::Moved { .. })).and_then(|st| {
                 match &st.what {
@@ -293,7 +294,7 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
                     "item-notice-text",
                     tr.step_moved(&history::names(tr, &from), &history::names(tr, &to)),
                 )
-                // Um nome de projeto longo, sem espaço, quebra onde precisar.
+                // A long project name, with no space, wraps where it must.
                 .wrap_anywhere()
                 .grow(1.0),
             ]
@@ -323,7 +324,7 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
                 "item-notice-text",
                 tr.completed_by_the_note().into(),
             )];
-            // As palavras da nota, não as do item que ela gravou.
+            // The words of the note, not those of the item it recorded.
             let note = line
                 .concluded_by
                 .as_ref()
@@ -338,7 +339,7 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
             }
             v
         }
-        // Uma cópia movida desfeita: o movimento é que foi desfeito.
+        // An undone moved copy: the move is what was undone.
         Standing::Retracted if moved_from(line).is_some() => {
             vec![small(
                 t,
@@ -347,7 +348,8 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
             )]
         }
         Standing::Retracted => {
-            // Só quando foi a pessoa: um item que saiu com a pergunta não foi desfeito por ela.
+            // Only when it was the person: an item that left with the question was not
+            // undone by them.
             let by_you = newest(page, |w| *w == Step::Undone)
                 .is_some_and(|st| st.who == ibid_core::item_page::Who::Person);
             if !by_you {
@@ -372,7 +374,8 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
     Some(wrap(parts))
 }
 
-/// `.facts`: projetos, pessoas, prazo e o que cita; uma linha só quando há o que dizer.
+/// `.facts`: projects, people, deadline and what cites it; a single line when there is something to
+/// say.
 fn facts(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
     let days = Days::of(s);
     let line = &page.line;
@@ -464,13 +467,13 @@ fn facts(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
     )
 }
 
-/// `.origin`: a nota de onde o item veio, até três linhas com «Mostrar tudo», quando foi escrita
-/// e «Ver no chat».
+/// `.origin`: the note the item came from, up to three lines with «Mostrar tudo», when it was
+/// written and «Ver no chat».
 fn origin(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let days = Days::of(s);
     let note = &page.origin;
     let (shown, ranges) = super::message::chips(&note.text);
-    // Medida como aparece: as marcações viram pílulas.
+    // Measured as it appears: the tags become pills.
     let long = origin_long(&shown);
     let clamped = long && !p.origin_full;
     let pills: Vec<_> = ranges.into_iter().map(|r| (r, chip(t))).collect();
@@ -521,7 +524,7 @@ fn origin(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
         .child(by)
 }
 
-/// O que o leitor de tela ouve quando a ação dá certo.
+/// What the screen reader hears when the action succeeds.
 pub(crate) fn said_done(tr: &T, a: ItemAction, k: ClaimKind) -> String {
     use crate::i18n::Reopened;
     match a {
@@ -534,7 +537,7 @@ pub(crate) fn said_done(tr: &T, a: ItemAction, k: ClaimKind) -> String {
     }
 }
 
-/// Uma falha que a janela não sabe explicar melhor.
+/// A failure the window cannot explain better.
 fn internal(tr: &T, e: &JobError) -> String {
     match e {
         JobError::Store(e) => super::actions::store_why(tr, e).into(),

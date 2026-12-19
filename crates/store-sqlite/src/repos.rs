@@ -1,4 +1,4 @@
-//! A porta `Repos` sobre o SQLite: ligações (só INSERT) e o cache do GitHub (sobrescrito).
+//! The `Repos` port over SQLite: links (INSERT only) and the GitHub cache (overwritten).
 
 use crate::SqliteStore;
 use crate::codec::*;
@@ -15,9 +15,9 @@ use std::collections::HashSet;
 const ITEM: &str = "SELECT repo, number, kind, title, state, url, updated_at, closed_at \
                     FROM host_item";
 
-/// Repositórios hoje ligados, na ordem da linha que liga cada (projeto, repositório); vale a
-/// última linha gravada, com o projeto resolvido pelas fusões. `only` limita a um projeto
-/// (já resolvido). Um repositório aparece uma vez.
+/// Repositories currently linked, in the order of the row that links each (project, repository);
+/// the last row written wins, with the project resolved through merges. `only` limits it to one
+/// project (already resolved). A repository appears once.
 fn linked(c: &Connection, only: Option<EntityId>) -> R<Vec<RepoRef>> {
     let merges = Merges::load(c)?;
     let mut st =
@@ -48,7 +48,7 @@ fn repo_col(r: &Row, i: usize) -> rusqlite::Result<RepoRef> {
     r.get::<_, String>(i)?.parse().map_err(|e| bad(i, e))
 }
 
-/// O SQLite guarda inteiros com sinal: um número acima de i64::MAX é erro, não volta trocado.
+/// SQLite stores signed integers: a number above i64::MAX is an error, not returned altered.
 fn number(n: u64) -> rusqlite::Result<i64> {
     i64::try_from(n).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
 }

@@ -1,5 +1,5 @@
-//! Procurar os programas de modelo e a primeira abertura, numa tarefa à parte: um `--version`
-//! demorado (até 10 s por programa) não atrasa guardar uma nota.
+//! Look for the model programs and the first start, in a separate task: a slow `--version`
+//! (up to 10 s per program) does not delay saving a note.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,15 +12,15 @@ use pollster::block_on;
 use super::{Backend, Event, Poke, Report};
 use crate::state::FirstRun;
 
-/// `Job::Detect`: os três programas, achados ou não.
+/// `Job::Detect`: the three programs, found or not.
 pub(super) fn detect<D: Backend>(deps: Arc<D>, report: Report) {
     let _ = rune::task::spawn("ibid-procurar", move || {
         report(Event::Installed(deps.installed()));
     });
 }
 
-/// `Job::FirstRun`: sem programa guardado, o Claude Code se estiver instalado, com o modelo
-/// padrão; quem organiza esquece o que achou e procura de novo. Com um guardado, nada.
+/// `Job::FirstRun`: with no saved program, Claude Code if installed, with the default model;
+/// the organizer forgets what it found and looks again. With one saved, nothing.
 pub(super) fn first_run<D: Backend>(
     deps: Arc<D>,
     report: Report,
@@ -29,8 +29,8 @@ pub(super) fn first_run<D: Backend>(
 ) {
     let _ = rune::task::spawn("ibid-primeira-abertura", move || {
         let (store, clock) = (deps.store(), deps.clock());
-        // Sem resposta do banco, nada é decidido: a próxima abertura tenta de novo. A janela
-        // sabe, e «Procurar de novo» para de procurar.
+        // Without an answer from the database, nothing is decided: the next start tries again. The
+        // window knows, and «Procurar de novo» stops searching.
         if !matches!(block_on(provider(store)), Ok(None)) {
             report(Event::FirstRunSkipped);
             return;
@@ -47,7 +47,7 @@ pub(super) fn first_run<D: Backend>(
         let saved = block_on(save_provider(store, clock, name))
             .and_then(|()| block_on(save_model(store, clock, DEFAULT_MODEL)));
         if saved.is_ok() {
-            // Primeiro a escolha, depois quem organiza acorda: a janela ouve nessa ordem.
+            // First the choice, then the organizer wakes: the window listens in that order.
             report(Event::FirstRun(FirstRun::Chosen {
                 provider: name.into(),
                 model: DEFAULT_MODEL.into(),

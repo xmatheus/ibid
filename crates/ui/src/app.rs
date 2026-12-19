@@ -7,7 +7,7 @@ pub use crate::view::view;
 
 pub const SIZE: (f32, f32) = (1280.0, 800.0);
 
-/// Atkinson Hyperlegible Next e Mono, 400 e 600 (SIL OFL 1.1, `assets/fonts/OFL.txt`).
+/// Atkinson Hyperlegible Next and Mono, 400 and 600 (SIL OFL 1.1, `assets/fonts/OFL.txt`).
 pub(crate) const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf"),
     include_bytes!("../assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf"),
@@ -26,14 +26,14 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
         min_size: Some(crate::theme::size::MIN_WINDOW),
         ..AppSpec::without_init("ibid", SIZE, view)
     })
-    // As cores de tokens.css têm alfa pensado como no CSS.
+    // The colors of tokens.css have alpha meant as in CSS.
     .srgb_blend(true)
-    // Ctrl Z e Ctrl Shift Z: do campo de escrever, ou da mensagem mais nova (`undo_key`); Esc
-    // volta ao campo de escrever.
+    // Ctrl Z and Ctrl Shift Z: from the compose field, or from the newest message (`undo_key`); Esc
+    // goes back to the compose field.
     .on_key_capture(crate::nav::keys)
-    // Fechar com uma nota ainda sendo guardada espera por ela.
+    // Closing while a note is still being saved waits for it.
     .on_quit_request_with_reason(crate::events::quit_request)
-    // Ao fechar, as notas já enviadas são gravadas antes de o processo sair.
+    // On close, the notes already sent are written before the process exits.
     .on_quit_cleanup(crate::events::QUIT_WAIT, crate::events::close_worker);
     let handle = app.handle();
     app.init(move || init(Some(handle)))

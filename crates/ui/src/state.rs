@@ -18,63 +18,64 @@ use crate::health::{HostHealth, ProviderHealth};
 use crate::i18n::{Lang, lang_from_env};
 use crate::worker::{Job, JobError, Seq, Worker};
 
-/// A primeira abertura, sem programa escolhido: o que ficou decidido (o cartão acima do chat
-/// vazio diz).
+/// The first launch, with no program chosen: what was decided (the card above the empty chat says
+/// so).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FirstRun {
-    /// O Claude Code estava instalado: ficou escolhido, com este modelo.
+    /// Claude Code was installed: it was chosen, with this model.
     Chosen { provider: String, model: String },
-    /// Nenhum programa que o ibid usa foi achado.
+    /// No program that ibid uses was found.
     NoneInstalled,
 }
 
 pub enum Screen {
-    /// O banco não abriu: tela inteira, sem barra lateral.
+    /// The database did not open: full screen, no sidebar.
     Fatal(OpenError),
-    /// O chat (`State::chat`).
+    /// The chat (`State::chat`).
     Chat,
-    /// A página de um projeto, ou a de "Notas sem projeto".
+    /// A project's page, or the one for "Notas sem projeto".
     Project(Box<crate::screens::project::ProjectScreen>),
-    /// Os ajustes: modelo, orientações, GitHub e dados.
+    /// Settings: model, guidance, GitHub and data.
     Settings(Box<crate::screens::settings::SettingsScreen>),
 }
 
-/// As orientações que a pessoa escreve: o texto vale mais que a tela (sair dos ajustes com uma
-/// mudança não a perde); não passa de fechar a janela.
+/// The guidance the person writes: the text matters more than the screen (leaving settings with a
+/// change does not lose it); it only goes as far as closing the window.
 #[derive(Default)]
 pub struct Guidance {
     pub field: TextEdit,
-    /// O texto guardado; `None`: as do ibid (`DEFAULT_GUIDANCE`).
+    /// The saved text; `None`: ibid's own (`DEFAULT_GUIDANCE`).
     pub saved: Option<String>,
     pub status: GuidanceStatus,
-    /// O texto guardado já chegou do banco: antes disso, o campo vazio não é o que está guardado.
+    /// The saved text has already arrived from the database: before that, the empty field is not
+    /// what is saved.
     pub loaded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum GuidanceStatus {
-    /// Igual ao guardado.
+    /// Same as the saved text.
     #[default]
     Same,
-    /// Mudou; ainda não guardado.
+    /// Changed; not saved yet.
     Changed,
-    /// O pedido de guardar ainda sem resposta, com o texto enviado.
+    /// The save request is still unanswered, with the text that was sent.
     Saving(Seq, String),
-    /// Acabou de ser guardado.
+    /// Just saved.
     SavedNow,
-    /// O banco não guardou; o texto continua no campo.
+    /// The database did not save it; the text stays in the field.
     NotSaved,
 }
 
 impl Screen {
-    /// Uma tela com barra lateral e campo de escrever: o chat continua valendo nela (notas sendo
-    /// guardadas, relógios, faixa, anexos). Só a tela de erro do banco é inerte.
+    /// A screen with a sidebar and a compose field: the chat stays in force on it (notes being
+    /// saved, clocks, banner, attachments). Only the database error screen is inert.
     pub fn live(&self) -> bool {
         !matches!(self, Screen::Fatal(_))
     }
 }
 
-/// O chat: vale a sessão inteira, qualquer que seja a tela.
+/// The chat: holds for the whole session, whichever screen is showing.
 #[derive(Default)]
 pub struct Chat {
     pub shell: Shell,
@@ -82,191 +83,193 @@ pub struct Chat {
     pub composer: Composer,
 }
 
-/// O que toda tela mostra: barra lateral, faixa, relógios, fechar.
+/// What every screen shows: sidebar, banner, clocks, closing.
 pub struct Shell {
-    /// Tarefas e perguntas abertas em "Notas sem projeto".
+    /// Open tasks and questions in "Notas sem projeto".
     pub inbox_open: usize,
     pub projects: Vec<SidebarRow>,
-    /// A hora de agora para "Hoje" e "Ontem": a da leitura, trocada pela do relógio de parede
-    /// quando muda o dia.
+    /// The time of now for "Hoje" and "Ontem": the one from the read, replaced by the wall clock
+    /// when the day changes.
     pub now: DateTime<Utc>,
-    /// O relógio dos quadros no último `poll`: conta os segundos de "Organizando".
+    /// The frame clock at the last `poll`: counts the seconds of "Organizando".
     pub clock: f64,
-    /// O fuso da pessoa: horas e dias do fluxo.
+    /// The person's time zone: hours and days of the stream.
     pub tz: FixedOffset,
-    /// O programa que organiza (`claude`…), quando se sabe: nomeia a falta de resposta.
+    /// The program that structures notes (`claude`…), when known: names the missing answer.
     pub provider: Option<String>,
-    /// Sem programa que organize: as notas ficam guardadas, "Na fila".
+    /// No program that structures notes: the notes stay saved, "Na fila".
     pub queued: bool,
-    /// Na janela estreita, a barra lateral aberta por cima do chat.
+    /// On the narrow window, the sidebar open on top of the chat.
     pub drawer: bool,
-    /// Quem organiza: decide a faixa do topo e o "Na fila" das notas sem resposta.
+    /// Who structures notes: decides the top banner and the "Na fila" of notes without an answer.
     pub health: ProviderHealth,
-    /// A leitura do GitHub: a linha de estado da barra lateral e a nota da lista de `#`.
+    /// The GitHub read: the sidebar's status line and the note in the `#` list.
     pub host: HostHealth,
-    /// Uma leitura foi pedida e ainda não terminou: o pedido de 15 minutos espera e "Tentar" fica
-    /// desligado.
+    /// A read was requested and has not finished: the 15-minute request waits and "Tentar" stays
+    /// disabled.
     pub host_asked: bool,
-    /// Quando chegou a última leitura do GitHub que não deu (relógio de parede): «não respondeu
-    /// às 14h20» nos ajustes.
+    /// When the last GitHub read that failed arrived (wall clock): «não respondeu às 14h20» in
+    /// settings.
     pub host_failed_at: Option<DateTime<Utc>>,
-    /// A altura da frase do rodapé do GitHub, medida na última vez que foi desenhada: passando
-    /// de três linhas, a caixa rola e entra no Tab.
+    /// The height of the GitHub footer sentence, measured the last time it was drawn: past three
+    /// lines, the box scrolls and joins the Tab order.
     pub host_detail_h: f32,
-    /// Itens que fecharam nas leituras desta sessão e as mensagens que talvez tenham vencido.
+    /// Items that closed in this session's reads and the messages that may have gone stale.
     pub stale: Vec<(HostItem, Vec<MessageId>)>,
-    /// "Tentar agora" pedido e ainda sem resposta: o botão fica desligado.
+    /// "Tentar agora" requested and still unanswered: the button stays disabled.
     pub retrying: Option<Seq>,
-    /// Quando "Tentar agora" terminou, se a rede continuou fora.
+    /// When "Tentar agora" finished, if the network stayed down.
     pub retried_at: Option<DateTime<Utc>>,
-    /// A hora do relógio de parede, trocada a cada minuto: "lidos há 2 min".
+    /// The wall-clock time, replaced every minute: "lidos há 2 min".
     pub wall: DateTime<Utc>,
-    /// A pessoa fechou a janela com notas ainda sendo guardadas: ela fecha quando acabarem.
+    /// The person closed the window with notes still being saved: it closes when they finish.
     pub closing: bool,
-    /// O chat já foi lido do banco: antes disso não há tela de primeiro uso.
+    /// The chat has already been read from the database: before that there is no first-use screen.
     pub loaded: bool,
-    /// O pedido da leitura do chat ainda sem resposta (o pedido de 60 s pede de novo até ler).
+    /// The chat read request is still unanswered (the 60 s request asks again until it reads).
     pub reloading: Option<Seq>,
-    /// A primeira leitura do chat falhou.
+    /// The first chat read failed.
     pub load_failed: bool,
-    /// A última falha de quem organiza já dita na linha de erro.
+    /// The last failure of whoever structures notes, already stated on the error line.
     pub organizer_error: Option<JobError>,
 }
 
-/// As mensagens e o que a pessoa abriu nelas.
+/// The messages and what the person opened in them.
 #[derive(Default)]
 pub struct Stream {
-    /// Do mais antigo para o mais novo.
+    /// From oldest to newest.
     pub cards: Vec<Card>,
-    /// Há mensagens mais antigas que `cards[0]` no banco.
+    /// There are messages older than `cards[0]` in the database.
     pub more_above: bool,
-    /// Cartões antigos abertos com um clique na linha compacta.
+    /// Old cards opened with a click on the compact line.
     pub expanded: HashSet<MessageId>,
-    /// Mensagens longas mostradas inteiras ("Mostrar tudo").
+    /// Long messages shown in full ("Mostrar tudo").
     pub full_text: HashSet<MessageId>,
-    /// Cartões com todos os itens à mostra ("Mostrar mais").
+    /// Cards with all items showing ("Mostrar mais").
     pub all_items: HashSet<MessageId>,
-    /// O cartão mais novo, que abre sozinho, fechado pela pessoa (Enter na mensagem).
+    /// The newest card, which opens by itself, closed by the person (Enter on the message).
     pub collapsed: HashSet<MessageId>,
-    /// A mensagem com o foco (ela ou um controle dela): só os controles dela entram no Tab.
+    /// The message with focus (it or one of its controls): only its controls join the Tab order.
     pub focused: Option<MessageId>,
-    /// A mensagem que tem o foco ela mesma (não um controle dela): Enter abre ou fecha o cartão.
+    /// The message that itself has focus (not one of its controls): Enter opens or closes the card.
     pub on_message: Option<MessageId>,
-    /// O fluxo está longe do fim: aparece "Ir para a última".
+    /// The stream is far from the end: "Ir para a última" appears.
     pub far_from_bottom: bool,
-    /// Chegou ao topo e pediu as mensagens anteriores; quem as busca é o trabalhador.
+    /// Reached the top and asked for the earlier messages; the worker fetches them.
     pub loading_older: bool,
-    /// As que o modelo está organizando, e quando (relógio dos quadros) começou.
+    /// The ones the model is structuring, and when (frame clock) it started.
     pub started: HashMap<MessageId, f64>,
-    /// As que a pessoa mandou cancelar e cujo fim o trabalhador ainda não contou.
+    /// The ones the person asked to cancel and whose end the worker has not yet reported.
     pub cancelling: HashSet<MessageId>,
-    /// Quanto o modelo levou com as organizadas nesta sessão: o rodapé diz "· 4 s".
+    /// How long the model took with the ones structured in this session: the footer says "· 4 s".
     pub took: HashMap<MessageId, Duration>,
-    /// As miniaturas das imagens das mensagens, pelo sha256; `None` enquanto o trabalhador lê,
-    /// ou se não deu para desenhar.
+    /// The thumbnails of the messages' images, by sha256; `None` while the worker reads, or if it
+    /// could not be drawn.
     pub thumbs: HashMap<String, Option<rune::Pixels>>,
-    /// Mensagens com imagem organizadas nesta sessão por um modelo que não lê imagens.
+    /// Messages with an image structured in this session by a model that does not read images.
     pub images_not_read: HashSet<MessageId>,
-    /// Os pedidos feitos de um cartão (responder, descartar, desfazer, refazer, apagar), pelo
-    /// número: um por mensagem de cada vez, e o erro de cada um aparece sob o cartão dele.
+    /// The requests made from a card (answer, discard, undo, redo, delete), by number: one per
+    /// message at a time, and each one's error shows under its card.
     pub acting: HashMap<Seq, (MessageId, Job)>,
-    /// O último pedido de cada cartão que não deu, qual era e por quê.
+    /// The last request of each card that failed, which one it was and why.
     pub card_errors: HashMap<MessageId, (Job, JobError)>,
-    /// As respostas em texto dos cartões de pergunta, uma por mensagem: cada uma fica até a
-    /// resposta dela ser guardada (ou a mensagem apagada), mesmo com o campo fechado (Esc).
+    /// The text answers of the question cards, one per message: each stays until its answer is
+    /// saved (or the message deleted), even with the field closed (Esc).
     pub drafts: BTreeMap<MessageId, Answering>,
-    /// O menu "mais" aberto, de qual mensagem.
+    /// The "more" menu open, on which message.
     pub menu: Option<MessageId>,
-    /// O diálogo de apagar para sempre, aberto.
+    /// The delete-forever dialog, open.
     pub purge: Option<PurgeDialog>,
-    /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
-    /// não a cada tecla do campo.
+    /// Changes with every change in what the stream shows: the stream is rebuilt only when it
+    /// changes, not on every key in the field.
     pub stream_rev: u64,
-    /// «Ver no chat» de uma nota mais antiga que as carregadas: as anteriores são pedidas até
-    /// ela chegar, e então ela recebe o foco.
+    /// «Ver no chat» of a note older than the loaded ones: the earlier ones are requested until it
+    /// arrives, and then it gets focus.
     pub seeking: Option<MessageId>,
 }
 
-/// O campo de escrever e tudo o que espera para ser enviado.
+/// The compose field and everything waiting to be sent.
 pub struct Composer {
-    /// O campo de cada nota enviada e ainda não guardada, com o número do pedido e as imagens,
-    /// na ordem: volta ao campo se não deu.
+    /// The field of each note sent and not yet saved, with the request number and the images, in
+    /// order: it goes back to the field if it failed.
     pub sending: Vec<(Seq, TextEdit, Vec<Attached>)>,
-    /// Onde terminam, no começo do campo, as notas que voltaram (bytes): a próxima que voltar
-    /// vem depois delas e antes do que se escreveu.
+    /// Where the notes that came back end, at the start of the field (bytes): the next one to come
+    /// back goes after them and before what was typed.
     pub restored: usize,
-    /// O campo de escrever: o texto, o cursor e as marcações escolhidas.
+    /// The compose field: the text, the cursor and the chosen marks.
     pub field: TextEdit,
-    /// A lista de `#` e `@` do `#` ou `@` que o cursor está escrevendo.
+    /// The `#` and `@` list for the `#` or `@` the cursor is writing.
     pub popup: Option<PopupState>,
-    /// O que a lista oferece: projetos, issues e PRs do cache e pessoas.
+    /// What the list offers: projects, issues and PRs from the cache, and people.
     pub source: MentionSource,
-    /// O campo não conseguiu gravar; o texto continua nele.
+    /// The field could not save; the text stays in it.
     pub send_error: Option<SendError>,
-    /// As imagens que vão com a nota, na ordem em que entraram.
+    /// The images that go with the note, in the order they came in.
     pub attached: Vec<Attached>,
-    /// O número da última imagem pedida (colada, solta ou escolhida): a ordem e a chave dela.
+    /// The number of the last image requested (pasted, dropped or chosen): its order and its key.
     pub next_attached: u64,
-    /// Quantas vezes se colou, soltou ou escolheu: as recusas de uma mesma vez se juntam.
+    /// How many times something was pasted, dropped or chosen: the refusals of one same time are
+    /// grouped.
     pub batch: u64,
-    /// O último arquivo que não entrou, e por quê.
+    /// The last file that did not get in, and why.
     pub refused: Option<Refused>,
-    /// Um arquivo está sendo arrastado sobre a janela.
+    /// A file is being dragged over the window.
     pub dropping: bool,
-    /// Arquivos ou imagens coladas ainda sendo lidos: Enviar espera.
+    /// Pasted files or images still being read: Enviar waits.
     pub reading: usize,
-    /// Desde quando (relógio dos quadros) há leitura: passados 20 s, dá para cancelar.
+    /// Since when (frame clock) there has been a read: after 20 s, it can be cancelled.
     pub reading_since: Option<f64>,
-    /// As leituras canceladas: as de número até este, quando chegarem, não entram.
+    /// The cancelled reads: those numbered up to this one, when they arrive, do not get in.
     pub dropped_reads: u64,
-    /// O seletor de arquivos de "Anexar" está aberto.
+    /// The file picker of "Anexar" is open.
     pub choosing: bool,
-    /// A altura da nota do GitHub na lista de `#`: passando do teto, Page Up e Page Down a rolam.
+    /// The height of the GitHub note in the `#` list: past the ceiling, Page Up and Page Down
+    /// scroll it.
     pub popup_note_h: f32,
 }
 
-/// A resposta em texto de uma pergunta.
+/// The text answer to a question.
 #[derive(Debug, Clone)]
 pub struct Answering {
     pub field: TextEdit,
-    /// O campo está à mostra, no lugar das opções.
+    /// The field is showing, in place of the options.
     pub open: bool,
 }
 
-/// O diálogo de apagar uma mensagem para sempre (board 07).
+/// The dialog for deleting a message forever (board 07).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurgeDialog {
     pub id: MessageId,
-    /// O que sai junto e o que volta a valer; `None` enquanto o trabalhador lê.
+    /// What goes out with it and what comes back into force; `None` while the worker reads.
     pub preview: Option<PurgePreview>,
-    /// O último pedido (ler ou apagar) não deu, qual era e por quê; a mensagem continua.
+    /// The last request (read or delete) failed, which one it was and why; the message stays.
     pub error: Option<(Job, JobError)>,
 }
 
-/// A lista aberta: para qual `#` ou `@`, o que ela oferece e qual opção está escolhida.
+/// The open list: for which `#` or `@`, what it offers and which option is chosen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PopupState {
     pub at: Trigger,
     pub offers: Offers,
     pub selected: usize,
-    /// A consulta em que Escape a fechou: fica fechada até a consulta mudar.
+    /// The query for which Escape closed it: it stays closed until the query changes.
     pub closed_at: Option<String>,
 }
 
-/// O que o campo não conseguiu gravar, e por quê. O texto para a pessoa fica em `i18n`.
+/// What the field could not save, and why. The text for the person lives in `i18n`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendError {
-    /// A nota não foi guardada.
+    /// The note was not saved.
     Note,
-    /// Guardada, mas a leitura dela falhou: o fluxo ainda não mostra a nota.
+    /// Saved, but reading it back failed: the stream does not show the note yet.
     NotShown,
-    /// "Criar o projeto" não criou.
+    /// "Criar o projeto" did not create it.
     Project(NameError),
-    /// "Criar a pessoa" não criou.
+    /// "Criar a pessoa" did not create it.
     Person(NameError),
-    /// Outro trabalho não foi feito: o banco de notas não respondeu.
+    /// Other work was not done: the notes database did not answer.
     Store,
-    /// Um erro do próprio ibid interrompeu o trabalho.
+    /// An error in ibid itself interrupted the work.
     Internal,
 }
 
@@ -304,7 +307,7 @@ impl Default for Composer {
         Self {
             sending: Vec::new(),
             restored: 0,
-            // Board 02: o campo já está em foco quando o chat abre.
+            // Board 02: the field is already focused when the chat opens.
             field: {
                 let mut f = TextEdit::new("").rich();
                 f.focused = true;
@@ -331,74 +334,78 @@ pub struct State {
     pub screen: Screen,
     pub chat: Chat,
     pub lang: Lang,
-    /// O arquivo do banco, quando se sabe qual é: "Tentar de novo" reabre este, "Abrir a pasta"
-    /// abre a pasta dele.
+    /// The database file, when known: "Tentar de novo" reopens this one, "Abrir a pasta" opens its
+    /// folder.
     pub db: Option<PathBuf>,
-    /// Abre uma pasta no gerenciador de arquivos e diz se conseguiu começar; os testes trocam
-    /// por um que só anota.
+    /// Opens a folder in the file manager and says whether it managed to start; tests swap it for
+    /// one that only records.
     pub open_folder: fn(&Path) -> bool,
-    /// Abre um endereço no navegador (`xdg-open`) e diz se conseguiu começar; os testes e as
-    /// cenas trocam por um que só anota.
+    /// Opens an address in the browser (`xdg-open`) and says whether it managed to start; tests and
+    /// scenes swap it for one that only records.
     pub open_url: fn(&str) -> bool,
-    /// A última tentativa de abrir a pasta não começou: a tela mostra onde ela fica.
+    /// The last attempt to open the folder did not start: the screen shows where it is.
     pub folder_failed: bool,
-    /// Leitura do ambiente (`IBID_DB`, `HOME`…); os testes trocam por uma que não toca o real.
+    /// Reads the environment (`IBID_DB`, `HOME`…); tests swap it for one that does not touch the
+    /// real one.
     pub env: Box<Env>,
-    /// A pasta de dados do sistema (`dirs::data_dir`); os testes trocam por uma temporária ou nenhuma.
+    /// The system data folder (`dirs::data_dir`); tests swap it for a temporary one or none.
     pub data_dir: DataDir,
     pub handle: Option<AppHandle<State>>,
-    /// Quem guarda e organiza, fora da thread da janela; `None` sem banco (cenas e testes de tela).
+    /// Whoever saves and structures notes, off the window thread; `None` with no database (scenes
+    /// and screen tests).
     pub worker: Option<Worker>,
-    /// Quando (relógio dos quadros) pedir de novo as que ficaram sem resposta do modelo.
+    /// When (frame clock) to ask again for the ones left without a model answer.
     pub retry_at: Option<f64>,
-    /// Os pedidos de página ainda sem resposta: a falha de um deles nunca vira erro no campo.
+    /// The page requests still unanswered: a failure of one of them never becomes an error in the
+    /// field.
     pub page_asks: std::collections::BTreeSet<crate::worker::Seq>,
-    /// Quando (relógio dos quadros) ler o GitHub de novo; o primeiro quadro lê.
+    /// When (frame clock) to read GitHub again; the first frame reads.
     pub host_at: Option<f64>,
-    /// A hora do relógio de parede, para "Hoje" e "Ontem" depois de suspender; `None` nas
-    /// ferramentas e testes de tela, que ficam no dia do chat.
+    /// The wall-clock time, for "Hoje" and "Ontem" after suspending; `None` in the tools and screen
+    /// tests, which stay on the chat's day.
     pub now: Option<Box<dyn Fn() -> DateTime<Utc>>>,
-    /// Os ajustes lidos e o que a pessoa faz com eles, valendo em qualquer tela.
+    /// The settings read and what the person does with them, in force on any screen.
     pub settings: crate::screens::settings::Settings,
-    /// Põe um texto (do bloco de chave dada) na área de transferência. Diz na hora se ela
-    /// aceitou, ou `None` se a resposta chega depois (`clip::done`); os testes e as cenas trocam
-    /// por um que só anota.
+    /// Puts a text (of the block with the given key) on the clipboard. Says right away whether it
+    /// accepted, or `None` if the answer arrives later (`clip::done`); tests and scenes swap it for
+    /// one that only records.
     pub copy: fn(&mut rune::Tx, &str, &str) -> Option<bool>,
-    /// O bloco de comando copiado agora.
+    /// The command block copied right now.
     pub copied: Option<crate::clip::Copied>,
-    /// A busca (`Ctrl K`) aberta por cima da tela.
+    /// The search (`Ctrl K`) open on top of the screen.
     pub palette: Option<crate::screens::palette::Palette>,
-    /// O que foi aberto pela busca nesta sessão, o mais novo primeiro, no máximo 5.
+    /// What was opened by the search in this session, newest first, at most 5.
     pub recent: Vec<Recent>,
-    /// As buscas pedidas ainda sem resposta: a falha de uma delas nunca vira erro no campo.
+    /// The searches requested and still unanswered: a failure of one of them never becomes an error
+    /// in the field.
     pub finds: std::collections::BTreeSet<Seq>,
-    /// A lista de projetos aberta sobre um item («escolher projeto» / «Mover»).
+    /// The project list open over an item («escolher projeto» / «Mover»).
     pub picker: Option<crate::screens::picker::Picker>,
-    /// Os 8 s depois de mover um item: o «Desfazer» no lugar do link.
+    /// The 8 s after moving an item: the «Desfazer» in place of the link.
     pub moved: Option<crate::screens::picker::Moved>,
-    /// «Novo projeto» ou «Ligar repositórios», aberto por cima da tela.
+    /// «Novo projeto» or «Ligar repositórios», open on top of the screen.
     pub new_project: Option<crate::screens::new_project::NewProject>,
-    /// Os pedidos do diálogo ainda sem resposta (mesmo com ele fechado): a resposta de um deles
-    /// nunca vira erro no campo.
+    /// The dialog's requests still unanswered (even with it closed): the answer to one of them
+    /// never becomes an error in the field.
     pub new_project_asks: std::collections::BTreeSet<Seq>,
-    /// O painel do item aberto ao lado da tela (ou por cima, na janela estreita).
+    /// The panel of the item open beside the screen (or on top, on the narrow window).
     pub panel: Option<crate::screens::item::ItemPanel>,
 }
 
-/// Algo aberto pela busca: volta na seção «Recentes».
+/// Something opened by the search: it comes back in the «Recentes» section.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Recent {
     Project(EntityId, String),
     Person(EntityId, String),
-    /// O item como a busca o achou: o texto, o tipo, os projetos e a mensagem dele.
+    /// The item as the search found it: the text, the kind, its projects and its message.
     Item(Box<ibid_core::card::CardLine>),
 }
 
-/// Depois de tantos segundos, "Organizando" vira "Ainda organizando".
+/// After this many seconds, "Organizando" becomes "Ainda organizando".
 pub const STILL_AFTER: f64 = 10.0;
 
-/// O estado do começo. Com uma opção de ferramenta do Rune (`--snap`, `--scene`, `--tree`…) não
-/// abre banco nenhum nem começa o trabalhador: as cenas montam a tela que querem.
+/// The starting state. With a Rune tool option (`--snap`, `--scene`, `--tree`…) it opens no
+/// database and does not start the worker: the scenes build the screen they want.
 pub fn start(
     tooling: bool,
     env: Box<Env>,
@@ -425,7 +432,7 @@ pub fn start(
         host_at: None,
         now: (!tooling).then(|| Box::new(Utc::now) as Box<dyn Fn() -> DateTime<Utc>>),
         settings: Default::default(),
-        // Nas ferramentas (fotos, cenas), nada vai para a área de transferência.
+        // In the tools (snapshots, scenes), nothing goes to the clipboard.
         copy: if tooling {
             |_, _, _| None
         } else {
@@ -447,12 +454,12 @@ pub fn start(
     s
 }
 
-/// O gerenciador de arquivos do sistema; uma thread espera por ele para não deixar zumbi.
+/// The system file manager; a thread waits for it so it does not leave a zombie.
 pub fn system_open_folder(dir: &Path) -> bool {
     xdg_open(dir.as_os_str())
 }
 
-/// O navegador do sistema, com o endereço de uma página do GitHub (abrir não escreve nada lá).
+/// The system browser, with the address of a GitHub page (opening writes nothing there).
 pub fn system_open_url(url: &str) -> bool {
     xdg_open(std::ffi::OsStr::new(url))
 }
@@ -467,9 +474,9 @@ fn xdg_open(arg: &std::ffi::OsStr) -> bool {
     }
 }
 
-/// Abre o banco `s.db` (ou o que `db_path` indicar, guardando-o em `s.db`) e mostra o chat ou o
-/// erro. Com a janela, começa o trabalhador e pede a ele o chat; sem as threads dele, a tela de
-/// erro. A única leitura do banco na thread da janela: abrir o arquivo.
+/// Opens the database `s.db` (or the one `db_path` points to, storing it in `s.db`) and shows the
+/// chat or the error. With the window, starts the worker and asks it for the chat; without its
+/// threads, the error screen. The only database read on the window thread: opening the file.
 pub fn open_chat(s: &mut State) {
     let path = match &s.db {
         Some(p) => Ok(p.clone()),
@@ -523,13 +530,13 @@ mod tests {
                 a.borrow_mut().push(k.to_owned());
                 (k == "LANG").then(|| "pt_BR.UTF-8".into())
             }),
-            || panic!("com ferramenta não procura a pasta de dados"),
+            || panic!("with a tool option it does not look for the data folder"),
             |_| true,
             |_| true,
             None,
         );
         assert!(matches!(&s.screen, Screen::Chat));
-        assert!(s.worker.is_none(), "nem trabalhador");
+        assert!(s.worker.is_none(), "and no worker either");
         assert!(s.db.is_none());
         assert_eq!(s.lang, Lang::Pt);
         let asked = asked.borrow();
@@ -556,6 +563,6 @@ mod tests {
         );
         assert!(matches!(&s.screen, Screen::Chat));
         assert_eq!(s.db.as_deref(), Some(db.as_path()));
-        assert!(db.exists(), "o banco foi aberto e criado");
+        assert!(db.exists(), "the database was opened and created");
     }
 }

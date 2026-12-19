@@ -1,12 +1,12 @@
-//! Projetos criados pelo usuário e fusão de entidades.
+//! Projects created by the user and entity merging.
 
 use crate::fold::fold;
 use crate::ids::EntityId;
 use crate::model::{Entity, EntityKind, INBOX_NAME};
 use crate::ports::{Clock, Store, StoreError};
 
-/// O projeto reservado («Notas sem projeto»), novo e ainda não gravado. Nasce sob demanda: quando
-/// uma nota sem projeto chega (`batch.rs`) ou quando a pessoa move um item para ele.
+/// The reserved project («Notas sem projeto»), new and not yet stored. Born on demand: when a note
+/// with no project arrives (`batch.rs`) or when the person moves an item into it.
 pub(crate) fn new_inbox(now: chrono::DateTime<chrono::Utc>) -> Entity {
     Entity {
         id: EntityId::new(now),
@@ -21,8 +21,8 @@ pub enum NameError {
     /// "inbox".
     Reserved,
     Taken,
-    /// Começa com `#` ou `@`, ou tem aspas ou quebra de linha: o nome não caberia numa marcação
-    /// `#"…"`.
+    /// Starts with `#` or `@`, or has quotes or a line break: the name would not fit inside a
+    /// `#"…"` tag.
     Invalid,
     Store(StoreError),
 }
@@ -36,7 +36,7 @@ impl From<StoreError> for NameError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MergeError {
     KindMismatch,
-    /// Uma das duas já foi fundida em outra.
+    /// One of the two has already been merged into another.
     AlreadyMerged,
     Store(StoreError),
 }
@@ -47,15 +47,15 @@ impl From<StoreError> for MergeError {
     }
 }
 
-/// Um nome que uma marcação `#"…"` lê inteiro: sem aspas e sem quebra de linha, e que não começa
-/// com `#` nem `@` (`##sede` não seria lido como o projeto «#sede»).
+/// A name that a `#"…"` tag reads whole: no quotes and no line break, and not starting with `#` or
+/// `@` (`##sede` would not be read as the project «#sede»).
 pub fn valid_name(name: &str) -> bool {
     !name.contains(['"', '\n', '\r']) && !name.starts_with(['#', '@'])
 }
 
-/// O que impede criar o projeto `name`, sem I/O: vazio, marcação, o reservado, ou igual (sem
-/// contar caixa, como o banco compara) a um dos `taken`. A janela confere com isto enquanto a
-/// pessoa escreve; `create_project` confere de novo no banco.
+/// What prevents creating the project `name`, without I/O: empty, tag, the reserved one, or equal
+/// (ignoring case, as the database compares) to one of `taken`. The window checks with this while
+/// the person types; `create_project` checks again in the database.
 pub fn project_name_problem(name: &str, taken: &[&str]) -> Option<NameError> {
     let name = name.trim();
     if name.is_empty() {
@@ -74,8 +74,8 @@ pub fn project_name_problem(name: &str, taken: &[&str]) -> Option<NameError> {
     }
 }
 
-/// Só o usuário cria projetos. Nome sem espaços nas pontas; igual a outro sem contar caixa
-/// (e seguindo fusões) é `Taken`; com aspas ou quebra de linha, `Invalid`.
+/// Only the user creates projects. Name trimmed of surrounding spaces; equal to another ignoring
+/// case (and following merges) is `Taken`; with quotes or a line break, `Invalid`.
 pub async fn create_project<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -88,7 +88,7 @@ pub async fn create_project<S: Store, C: Clock>(
     create_entity(store, clock, EntityKind::Project, name).await
 }
 
-/// Pessoa criada pelo usuário (`@nome`); mesmas regras de nome, sem a reserva do "inbox".
+/// Person created by the user (`@nome`); same name rules, without the "inbox" reservation.
 pub async fn create_person<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -124,8 +124,8 @@ async fn create_entity<S: Store, C: Clock>(
     Ok(id)
 }
 
-/// Funde `from` em `into`. Os dois precisam existir, ser do mesmo tipo e não ter sido fundidos
-/// antes; o ciclo quem recusa é a Store.
+/// Merges `from` into `into`. Both must exist, be of the same kind and not have been merged before;
+/// the Store is what refuses a cycle.
 pub async fn merge<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -137,7 +137,7 @@ pub async fn merge<S: Store, C: Clock>(
     if from_entity.kind != into_entity.kind {
         return Err(MergeError::KindMismatch);
     }
-    // `entities` esconde as fundidas.
+    // `entities` hides the merged ones.
     let live = store.entities(from_entity.kind).await?;
     if [from, into]
         .iter()

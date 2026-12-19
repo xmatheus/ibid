@@ -1,4 +1,4 @@
-//! Consultas e inserções compartilhadas pelos métodos da porta.
+//! Queries and inserts shared by the port's methods.
 
 use crate::codec::*;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -47,7 +47,7 @@ pub(crate) fn load_message(c: &Connection, id: MessageId) -> R<Message> {
     })
 }
 
-/// Último registro por `at`; empate, o gravado por último. Sem registro: Waiting.
+/// Latest record by `at`; on a tie, the last one written. No record: Waiting.
 pub(crate) fn state(c: &Connection, id: MessageId) -> R<MessageState> {
     Ok(c.query_row(
         "SELECT state FROM message_status WHERE message_id = ?1 ORDER BY seq DESC LIMIT 1",
@@ -75,7 +75,7 @@ pub(crate) fn insert_state(
 pub(crate) const CLAIM: &str = "SELECT c.id, c.device_id, c.message_id, c.kind, c.text, c.created_at, c.due, \
                      c.author_provider, c.author_model, c.pending_on FROM claims c";
 
-/// Itens na ordem de `tail`, cada um com suas entidades na ordem original.
+/// Items in the order of `tail`, each with its entities in the original order.
 pub(crate) fn claims(c: &Connection, tail: &str, p: impl Params) -> R<Vec<Claim>> {
     let mut st = c.prepare(&format!("{CLAIM} {tail}"))?;
     let mut out: Vec<Claim> = st
@@ -199,8 +199,8 @@ pub(crate) fn load_entity(c: &Connection, id: EntityId) -> R<Option<Entity>> {
     .optional()?)
 }
 
-/// Conflict se um id já existe ou se repete na lista; NotFound se um alvo não está
-/// gravado nem é criado no mesmo `batch`.
+/// Conflict if an id already exists or repeats in the list; NotFound if a target is not
+/// stored nor created in the same `batch`.
 pub(crate) fn check_retractions(
     c: &Connection,
     rs: &[Retraction],

@@ -1,10 +1,10 @@
-//! Apagar de vez uma mensagem e tudo que saiu dela.
+//! Permanently delete a message and everything that came out of it.
 
 use crate::ids::MessageId;
 use crate::ports::{Clock, Store, StoreError};
 
-/// Única exceção ao só-inserir. A Store apaga os bytes dos anexos que ficaram órfãos; os sha256
-/// deles voltam só como informação (o core não toca o disco).
+/// The only exception to insert-only. The Store deletes the bytes of attachments left orphaned;
+/// their sha256 values come back only as information (the core does not touch the disk).
 pub async fn purge<S: Store, C: Clock>(
     store: &S,
     clock: &C,

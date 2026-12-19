@@ -1,5 +1,5 @@
-//! `.steps`: o histórico do item, do passo mais novo para o mais antigo — quando, o que
-//! aconteceu e, embaixo, quem fez (você, o modelo ou a leitura do GitHub).
+//! `.steps`: the item's history, from the newest step to the oldest — when, what
+//! happened and, below, who did it (you, the model or the GitHub read).
 
 use ibid_core::item_page::{ItemPage, Step, Who};
 use ibid_core::model::{ClaimKind, INBOX_NAME, Message};
@@ -11,11 +11,11 @@ use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
 use crate::view::parts::strong;
 
-/// Com mais passos que isto, o título diz quantos.
+/// With more steps than this, the title says how many.
 const COUNT_OVER: usize = 5;
 
-/// Os nomes de uma mudança de projeto (`"api, notas"`), com o projeto reservado pelo nome que a
-/// pessoa vê.
+/// The names of a project change (`"api, notas"`), with the reserved project replaced by the name
+/// the person sees.
 pub(super) fn names(tr: &T, joined: &str) -> String {
     joined
         .split(", ")
@@ -24,9 +24,9 @@ pub(super) fn names(tr: &T, joined: &str) -> String {
         .join(tr.list_sep())
 }
 
-/// O que cada passo diz, na ordem de `steps` (do mais novo para o mais antigo). Um «desfeito» de
-/// relação diz o que tirou: a conclusão, a troca ou a mudança de antes dele. Uma conclusão por
-/// outra nota cita as palavras da nota (de `notes`), nunca as do item que ela gravou.
+/// What each step says, in the order of `steps` (newest to oldest). An «undone» of a relation says
+/// what it removed: the conclusion, the replacement or the move from before it. A conclusion by
+/// another note quotes the words of the note (from `notes`), never those of the item it recorded.
 pub(super) fn whats(tr: &T, kind: ClaimKind, steps: &[Step], notes: &[Message]) -> Vec<String> {
     let mut last = Reopened::Completion;
     let mut out: Vec<String> = steps
@@ -51,7 +51,8 @@ pub(super) fn whats(tr: &T, kind: ClaimKind, steps: &[Step], notes: &[Message]) 
                 match (by, note) {
                     (None, _) => tr.step_completed(None),
                     (Some(_), Some(n)) => tr.step_completed(Some(&n)),
-                    // A nota não veio: sem citar palavras que não são dela.
+                    // The note did not come: without quoting words that are not
+                    // its own.
                     (Some(_), None) => tr.completed_by_the_note().into(),
                 }
             }
@@ -77,7 +78,7 @@ fn who(tr: &T, w: &Who) -> String {
     }
 }
 
-/// O título «Histórico» (com « · 8 passos» passando de cinco) e um passo por linha.
+/// The title «Histórico» (with « · 8 passos» past five) and one step per line.
 pub(super) fn view(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let days = Days::of(s);
     let n = page.steps.len();
@@ -95,8 +96,8 @@ pub(super) fn view(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
             }
         })
         .collect();
-    // A coluna das datas tem a largura da mais larga («18/12/2026» num outro ano), igual em
-    // todos os passos; nunca menos que a de uma hora.
+    // The dates column is as wide as the widest («18/12/2026» in another year), the same in
+    // all steps; never less than that of a time.
     let col_w = whens
         .iter()
         .map(|w| rune::text::measure(w, &[], type_::NUM, None).0.ceil())
@@ -109,7 +110,7 @@ pub(super) fn view(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
             .enumerate()
             .map(|(i, ((st, said), when))| {
                 let k = |p: &str| format!("item-step-{i}-{p}");
-                // O mais novo, em forte: o que vale agora.
+                // The newest, in strong: what holds now.
                 let style = if i == 0 {
                     strong(type_::SMALL)
                 } else {
@@ -155,7 +156,7 @@ pub(super) fn view(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
             row()
                 .items_baseline()
                 .child(heading(t, "item-history-title", tr.history().to_owned()))
-                // « · 8 passos», em cinza e sem peso, passando de cinco.
+                // « · 8 passos», in gray and without weight, past five.
                 .children((n > COUNT_OVER).then(|| {
                     text(tr.steps_n(n))
                         .key("item-history-count")

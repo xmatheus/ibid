@@ -1,4 +1,4 @@
-//! As páginas das telas além do chat: leituras curtas, na thread de guardar.
+//! The pages of the screens beyond the chat: short reads, on the saving thread.
 
 use ibid_core::ids::{ClaimId, EntityId};
 use ibid_core::item_page::ItemAction;
@@ -11,8 +11,8 @@ use pollster::block_on;
 
 use super::{Event, JobError, Report, Seq};
 
-/// A página do projeto `id` (`None`: "Notas sem projeto"), com o "recente" contado do relógio
-/// do trabalhador.
+/// The page of project `id` (`None`: "Notas sem projeto"), with "recent" counted from the
+/// worker's clock.
 pub(super) fn project<S: Store + Repos>(
     store: &S,
     clock: &impl Clock,
@@ -32,7 +32,7 @@ pub(super) fn project<S: Store + Repos>(
     Ok(())
 }
 
-/// O painel do item `id`; `None` se o item não existe mais.
+/// The panel of item `id`; `None` if the item no longer exists.
 pub(super) fn item<S: Store + Repos>(
     store: &S,
     report: &Report,
@@ -44,7 +44,7 @@ pub(super) fn item<S: Store + Repos>(
     Ok(())
 }
 
-/// Uma ação do painel pelo caso de uso dela. Uma recusa não grava nada.
+/// An action of the panel through its use case. A refusal writes nothing.
 pub(super) fn item_act<S: Store>(
     store: &S,
     clock: &impl Clock,
@@ -57,7 +57,7 @@ pub(super) fn item_act<S: Store>(
         ItemAction::Unreplace => block_on(unreplace_item(store, clock, id)),
         ItemAction::Undo => block_on(retract_item(store, clock, id)),
         ItemAction::Redo => block_on(restore_item(store, clock, id)),
-        // Vai pela lista de projetos (`Job::Move`).
+        // Goes through the project list (`Job::Move`).
         ItemAction::Move => Err(ItemError::NotCurrent),
     };
     done.map_err(JobError::Item)

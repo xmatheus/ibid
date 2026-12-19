@@ -2,20 +2,20 @@ use ibid_ui::app::app;
 use ibid_ui::i18n::{T, lang_from_env};
 use ibid_ui::state::{start, system_open_folder, system_open_url};
 
-/// Como o programa abre.
+/// How the program opens.
 #[derive(Debug, PartialEq)]
 enum Mode {
-    /// Sem argumentos: a janela, com o banco e o trabalhador.
+    /// No arguments: the window, with the database and the worker.
     Window,
-    /// `--snap`: uma foto de uma cena, sem janela, sem banco e sem trabalhador; `lang` troca o
-    /// idioma que viria do ambiente.
+    /// `--snap`: a picture of a scene, without a window, a database or a worker; `lang` overrides
+    /// the language that would come from the environment.
     Snap { lang: Option<String> },
 }
 
-/// Os argumentos aceitos: nenhum (a janela) ou uma foto, `--snap <png>` com `--scene <nome>`,
-/// `--theme light|dark`, `--scale <n>`, `--size <L>x<A>` e `--lang pt|en` (as ferramentas do
-/// Rune que usamos, e a nossa `--lang`). Qualquer outra coisa é erro: um argumento errado nunca
-/// abre a janela. O erro é o argumento que não deu.
+/// The accepted arguments: none (the window) or a picture, `--snap <png>` with `--scene <name>`,
+/// `--theme light|dark`, `--scale <n>`, `--size <W>x<H>` and `--lang pt|en` (the Rune tools we use,
+/// and our `--lang`). Anything else is an error: a wrong argument never opens the window. The error
+/// is the argument that failed.
 fn check_args(args: &[String]) -> Result<Mode, String> {
     if args.is_empty() {
         return Ok(Mode::Window);
@@ -56,7 +56,7 @@ fn check_args(args: &[String]) -> Result<Mode, String> {
     }
 }
 
-/// `check_args`, recusando `--snap` quando o Rune deste build não tira fotos (`snaps`).
+/// `check_args`, refusing `--snap` when this build's Rune cannot take pictures (`snaps`).
 fn snap_mode(args: &[String], snaps: bool) -> Result<Mode, String> {
     match check_args(args)? {
         Mode::Snap { .. } if !snaps => Err(args.join(" ")),
@@ -64,10 +64,10 @@ fn snap_mode(args: &[String], snaps: bool) -> Result<Mode, String> {
     }
 }
 
-/// O Rune tira fotos num build de depuração (`devtools`) ou com `tooling`, que `scenes` liga.
+/// Rune takes pictures in a debug build (`devtools`) or with `tooling`, which `scenes` turns on.
 const SNAPS: bool = cfg!(any(debug_assertions, feature = "scenes"));
 
-/// Os argumentos como texto; o primeiro que não é UTF-8 é o erro, como `check_args` diz.
+/// The arguments as text; the first one that is not UTF-8 is the error, as `check_args` says.
 fn utf8_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Vec<String>, String> {
     args.map(|a| {
         a.into_string()
@@ -87,7 +87,7 @@ fn main() {
     };
     app(move |handle| {
         let tooling = mode != Mode::Window;
-        // Com uma ferramenta (`--snap`), nada abre o navegador.
+        // With a tool (`--snap`), nothing opens the browser.
         let open_url: fn(&str) -> bool = if tooling { |_| false } else { system_open_url };
         let mut s = start(
             tooling,
@@ -109,8 +109,8 @@ fn main() {
 mod tests {
     use super::{Mode, check_args, utf8_args};
 
-    /// Um argumento que não é UTF-8 é recusado como qualquer outro, sem pânico: o erro mostra o
-    /// argumento com � no lugar dos bytes que não deram.
+    /// An argument that is not UTF-8 is refused like any other, without a panic: the error shows
+    /// the argument with � in place of the bytes that failed.
     #[cfg(unix)]
     #[test]
     fn an_argument_that_is_not_utf8_is_refused_without_a_panic() {
@@ -129,20 +129,20 @@ mod tests {
         s.split_whitespace().map(String::from).collect()
     }
 
-    /// O Rune só tira fotos (`--snap`) num build de depuração ou com a feature `tooling`: sem ela,
-    /// um `--snap` de release ignorava a foto e abria uma janela de verdade, que esperava para
-    /// sempre. Com `scenes`, as fotos de release funcionam.
+    /// Rune only takes pictures (`--snap`) in a debug build or with the `tooling` feature: without
+    /// it, a release `--snap` ignored the picture and opened a real window, which waited forever.
+    /// With `scenes`, release pictures work.
     #[test]
     fn the_scenes_feature_turns_on_the_snapshots_of_rune_in_release() {
         let toml = include_str!("../Cargo.toml");
         let line = toml
             .lines()
             .find(|l| l.trim_start().starts_with("scenes ="))
-            .expect("a feature scenes");
+            .expect("the scenes feature");
         assert!(line.contains("\"rune/tooling\""), "{line}");
     }
 
-    /// Sem as fotos do Rune compiladas, `--snap` é recusado: nunca abre a janela.
+    /// Without Rune's pictures compiled in, `--snap` is refused: it never opens the window.
     #[test]
     fn a_snap_is_refused_where_rune_cannot_take_it() {
         assert_eq!(
@@ -194,10 +194,7 @@ mod tests {
             "--lang en",
             "--theme dark",
         ] {
-            assert!(
-                check_args(&args(bad)).is_err(),
-                "«{bad}» devia ser recusado"
-            );
+            assert!(check_args(&args(bad)).is_err(), "«{bad}» should be refused");
         }
     }
 }

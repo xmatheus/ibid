@@ -1,5 +1,5 @@
-//! «Cancelar» uma organização e o fechar da janela: exatamente um resultado por nota, e nenhum
-//! programa do modelo fica para trás.
+//! «Cancelar» an organization and closing the window: exactly one result per note, and no model
+//! program is left behind.
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -37,7 +37,7 @@ fn cancel_during_the_call_writes_nothing_and_marks_cancelled() {
     assert!(done.lines.is_empty());
     assert_eq!(r.claims(a), 0);
     assert_eq!(r.calls.load(Ordering::SeqCst), 1);
-    // O pedido pela fila de trabalhos faz o mesmo, sem esperar atrás de outros.
+    // The request through the job queue does the same, without waiting behind others.
     r.send("migração do banco");
     let b = r.captured().message.id;
     assert_eq!(r.started(), b);
@@ -54,15 +54,15 @@ fn a_response_that_lands_before_the_cancel_wins() {
     r.answer(task("Rever o deploy"));
     let done = r.finished();
     assert_eq!(done.state, MessageState::Structured);
-    // Tarde demais: a resposta já foi guardada.
+    // Too late: the answer was already saved.
     r.worker.cancel(a);
-    // Um «Cancelar» que chegou entre a resposta e o fim da chamada deixa a bandeira de pé: a
-    // próxima chamada começa com ela baixada.
+    // A «Cancelar» that arrived between the answer and the end of the call leaves the flag up: the
+    // next call starts with it down.
     r.worker.running.model.cancel();
     r.send("migração do banco");
     let b = r.captured().message.id;
     assert_eq!(r.started(), b);
-    // O modelo já está esperando: com a bandeira de pé, ele seria cortado aqui.
+    // The model is already waiting: with the flag up, it would be cut here.
     r.quiet(60);
     r.answer(task("Migração"));
     let next = r.finished();
@@ -70,11 +70,11 @@ fn a_response_that_lands_before_the_cancel_wins() {
     assert_eq!(next.state, MessageState::Structured);
     assert_eq!(r.state_of(a), MessageState::Structured);
     assert_eq!(r.claims(a), 1);
-    assert_eq!(r.calls.load(Ordering::SeqCst), 2, "nenhuma segunda chamada");
+    assert_eq!(r.calls.load(Ordering::SeqCst), 2, "no second call");
 }
 
-/// A resposta e o «Cancelar» chegam juntos, nas duas ordens: sempre um resultado só, nunca uma
-/// nota presa em "Organizando" nem uma segunda chamada.
+/// The answer and the «Cancelar» arrive together, in both orders: always a single result, never a
+/// note stuck in "Organizando" nor a second call.
 #[test]
 fn a_response_and_a_cancel_at_the_same_moment_give_exactly_one_outcome() {
     let r = rig();
@@ -96,7 +96,7 @@ fn a_response_and_a_cancel_at_the_same_moment_give_exactly_one_outcome() {
             MessageState::Structured => assert_eq!(r.claims(id), 1, "rodada {round}"),
             CANCELLED => {
                 assert_eq!(r.claims(id), 0, "rodada {round}");
-                // A resposta que ficou no canal do modelo de mentira vai para uma nota à parte.
+                // The answer left on the fake model's channel goes to a separate note.
                 r.send("leva a resposta que sobrou");
                 let extra = r.captured().message.id;
                 assert_eq!(r.started(), extra);
@@ -142,12 +142,12 @@ fn a_cancelled_note_is_not_retried_by_the_timer_or_at_the_next_start() {
     r.quiet(150);
     assert_eq!(r.calls.load(Ordering::SeqCst), 1);
     r.worker.close();
-    // A próxima abertura também não organiza sozinha.
+    // The next start does not organize on its own either.
     let again = rig_on(store);
     again.quiet(150);
     assert_eq!(again.calls.load(Ordering::SeqCst), 0);
     assert_eq!(again.state_of(a), CANCELLED);
-    // «Organizar»: a pessoa pede, e ela é organizada.
+    // «Organizar»: the person asks, and it is organized.
     again.worker.send(Job::Retry(a)).unwrap();
     assert_eq!(again.changed().state, MessageState::Waiting);
     assert_eq!(again.started(), a);
@@ -160,7 +160,7 @@ fn a_cancelled_call_does_not_change_the_provider_health() {
     let r = rig();
     let mut health = Vec::new();
     let mut started = false;
-    // O próximo `Started` ou `Finished`, anotando cada mudança de saúde depois da primeira nota.
+    // The next `Started` or `Finished`, noting each health change after the first note.
     let mut wait = |r: &Rig| loop {
         match r
             .events
@@ -176,7 +176,7 @@ fn a_cancelled_call_does_not_change_the_provider_health() {
             _ => {}
         }
     };
-    // Duas seguidas: se contassem como falha, seria uma queda.
+    // Two in a row: if they counted as a failure, it would be an outage.
     for text in ["primeira: ação", "segunda: migração"] {
         r.send(text);
         let id = wait(&r).expect("Started");
@@ -191,7 +191,7 @@ fn a_cancelled_call_does_not_change_the_provider_health() {
     assert!(health.is_empty(), "a saúde mudou: {health:?}");
 }
 
-/// O `claude` falso: grava o próprio pid e o de um neto, ignora o SIGTERM e dorme 30 s.
+/// The fake `claude`: records its own pid and a grandchild's, ignores SIGTERM and sleeps 30 s.
 fn sleeping_model(dir: &std::path::Path) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let p = dir.join("claude-falso");
@@ -215,12 +215,15 @@ fn pid_in(dir: &std::path::Path, name: &str) -> String {
         {
             return s.trim().to_owned();
         }
-        assert!(Instant::now() < until, "o programa falso não gravou {name}");
+        assert!(
+            Instant::now() < until,
+            "the fake program did not record {name}"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
 
-/// Vivo e não zumbi.
+/// Alive and not a zombie.
 fn alive(pid: &str) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
         s.rsplit_once(')')
@@ -276,7 +279,7 @@ fn cancelling_the_real_adapter_kills_the_model_and_marks_cancelled() {
     assert!(!alive(&child) && !alive(&grandchild));
 }
 
-/// Apagada enquanto o modelo pensava e depois cancelada: não é erro, a fila segue.
+/// Deleted while the model was thinking and then cancelled: not an error, the queue goes on.
 #[test]
 fn cancelling_a_note_purged_during_the_call_is_not_an_error_and_the_queue_moves_on() {
     let r = rig();
@@ -288,13 +291,13 @@ fn cancelling_a_note_purged_during_the_call_is_not_an_error_and_the_queue_moves_
     r.worker.send(Job::Purge(a)).unwrap();
     assert!(matches!(r.next(), super::Event::Removed(id) if id == a));
     r.worker.cancel(a);
-    assert_eq!(r.started(), b, "sem Failed, a fila segue");
+    assert_eq!(r.started(), b, "no Failed, the queue goes on");
     r.answer(task("Migração"));
     let done = r.finished();
     assert_eq!((done.message.id, done.state), (b, MessageState::Structured));
 }
 
-/// A janela fechou enquanto o modelo era procurado: nenhuma chamada começa depois.
+/// The window closed while the model was being searched for: no call starts afterwards.
 #[test]
 fn after_closing_no_call_to_the_model_begins() {
     let store = store();
@@ -317,14 +320,14 @@ fn after_closing_no_call_to_the_model_begins() {
     } = r;
     worker.close();
     release.send(()).unwrap();
-    // A procura terminou (o modelo foi achado) e nada mais acontece.
+    // The search ended (the model was found) and nothing else happens.
     loop {
         match events
             .recv_timeout(Duration::from_secs(5))
             .expect("o modelo")
         {
             super::Event::Model(Some(_)) => break,
-            super::Event::Started(_) => panic!("começou depois do fechar"),
+            super::Event::Started(_) => panic!("started after closing"),
             _ => {}
         }
     }
@@ -336,17 +339,17 @@ fn after_closing_no_call_to_the_model_begins() {
     );
 }
 
-/// Espera `n` procuras do modelo terminarem.
+/// Waits for `n` model searches to finish.
 fn searched(searches: &std::sync::atomic::AtomicUsize, n: usize) {
     let until = Instant::now() + Duration::from_secs(5);
     while searches.load(Ordering::SeqCst) < n {
-        assert!(Instant::now() < until, "sem a procura {n}");
+        assert!(Instant::now() < until, "no search {n}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
 
-/// Um «Cancelar» que ficou de pé (chegou depois da resposta) não corta o `--version` da próxima
-/// procura do modelo: o modelo é achado e a nota é organizada.
+/// A «Cancelar» left standing (it arrived after the answer) does not cut the next model search's
+/// `--version`: the model is found and the note is organized.
 #[test]
 fn a_leftover_cancel_does_not_cut_the_next_model_search() {
     let mut slot = None;
@@ -367,11 +370,11 @@ fn a_leftover_cancel_does_not_cut_the_next_model_search() {
     loop {
         match r.events.recv_timeout(Duration::from_secs(5)) {
             Ok(super::Event::Model(p)) => {
-                assert_eq!(p.as_deref(), Some("claude"), "a procura foi cortada");
+                assert_eq!(p.as_deref(), Some("claude"), "the search was cut");
                 break;
             }
             Ok(_) => {}
-            Err(_) => panic!("sem Model: a procura foi cortada"),
+            Err(_) => panic!("no Model: the search was cut"),
         }
     }
     assert_eq!(r.started(), a);
@@ -379,7 +382,7 @@ fn a_leftover_cancel_does_not_cut_the_next_model_search() {
     assert_eq!(r.finished().state, MessageState::Structured);
 }
 
-/// Fechando, a bandeira fica de pé: a procura do modelo é cortada e nada começa.
+/// Closing, the flag stays up: the model search is cut and nothing starts.
 #[test]
 fn while_closing_the_model_search_is_cut() {
     let mut slot = None;
@@ -392,8 +395,8 @@ fn while_closing_the_model_search_is_cut() {
     });
     let (slot, searches) = (slot.unwrap(), searches.unwrap());
     searched(&searches, 1);
-    // O primeiro passo de `Worker::close`, sem fechar os canais: a nota ainda chega e acorda
-    // quem organiza.
+    // The first step of `Worker::close`, without closing the channels: the note still arrives and
+    // wakes the organizer.
     {
         let _current = r.worker.running.current.lock().unwrap();
         r.worker.closing.store(true, Ordering::SeqCst);
@@ -409,7 +412,7 @@ fn while_closing_the_model_search_is_cut() {
         if let Ok(ev) = r.events.recv_timeout(left) {
             assert!(
                 !matches!(ev, super::Event::Model(Some(_)) | super::Event::Started(_)),
-                "a procura não foi cortada"
+                "the search was not cut"
             );
         }
     }

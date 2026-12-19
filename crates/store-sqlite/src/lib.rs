@@ -1,5 +1,5 @@
-//! Adaptador SQLite das portas `Store` e `Repos`. Só INSERT, exceto em `purge_message` e no
-//! cache do GitHub (`host_item`, `host_read`), que é sobrescrito.
+//! SQLite adapter for the `Store` and `Repos` ports. INSERT only, except in `purge_message` and
+//! in the GitHub cache (`host_item`, `host_read`), which is overwritten.
 
 mod attachments;
 mod codec;
@@ -18,31 +18,31 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Versão 1; as migrações seguintes vêm depois dele.
+/// Version 1; the following migrations come after it.
 const SCHEMA: &str = include_str!("schema.sql");
-/// 1 → 2: ligações projeto↔repositório e cache do GitHub.
+/// 1 → 2: project↔repository links and the GitHub cache.
 const GITHUB: &str = include_str!("migrations/002_github.sql");
 const SCHEMA_VERSION: i64 = 2;
-/// Espera por uma trava de outra conexão.
+/// Wait for a lock held by another connection.
 const BUSY: Duration = Duration::from_secs(5);
-/// Checkpoint feito no caminho de uma escrita: não segura a store esperando um leitor.
+/// Checkpoint done on the path of a write: does not hold the store waiting for a reader.
 const QUICK: Duration = Duration::from_millis(100);
-/// Intervalo mínimo entre tentativas de um checkpoint devido: cada uma custa até `QUICK`.
+/// Minimum interval between attempts at an owed checkpoint: each one costs up to `QUICK`.
 const RETRY: Duration = Duration::from_secs(1);
 
 pub struct SqliteStore {
     conn: Mutex<Connection>,
     device: DeviceId,
     files: PathBuf,
-    /// Pasta temporária de `in_memory`: apagada no drop.
+    /// Temporary folder of `in_memory`: deleted on drop.
     owns_files: bool,
-    /// Um purge não conseguiu zerar o -wal (havia leitor): quando foi a última tentativa.
-    /// Só é lido e escrito com a conexão travada.
+    /// A purge could not zero the -wal (there was a reader): when the last attempt was.
+    /// Only read and written with the connection locked.
     checkpoint_owed: Mutex<Option<Instant>>,
 }
 
 impl SqliteStore {
-    /// Abre ou cria o banco; os anexos ficam em `<db>.files/`, ao lado.
+    /// Opens or creates the database; attachments live in `<db>.files/`, next to it.
     pub fn open(db: &Path) -> Result<Self, StoreError> {
         refuse_foreign_file(db)?;
         let mut files = db.as_os_str().to_owned();
@@ -51,7 +51,7 @@ impl SqliteStore {
         Self::setup(conn, files.into(), false).map_err(|E(e)| e)
     }
 
-    /// Banco em memória; anexos numa pasta temporária apagada no drop.
+    /// In-memory database; attachments in a temporary folder deleted on drop.
     pub fn in_memory() -> Result<Self, StoreError> {
         let files = std::env::temp_dir().join(attachments::unique("ibid-anexos"));
         let conn = Connection::open_in_memory().map_err(|e| E::from(e).0)?;
@@ -60,9 +60,9 @@ impl SqliteStore {
 
     fn setup(mut conn: Connection, files: PathBuf, in_memory: bool) -> R<Self> {
         conn.busy_timeout(BUSY)?;
-        // Primeira leitura: arquivo que não é banco falha aqui, antes de qualquer escrita.
-        // Numa consulta só (um instante): versão e quantos objetos (tabelas, views, índices) o
-        // arquivo já tem.
+        // First read: a file that is not a database fails here, before any write.
+        // In a single query (one instant): the version and how many objects (tables, views,
+        // indexes) the file already has.
         let (version, objects): (i64, i64) = conn.query_row(
             "SELECT (SELECT user_version FROM pragma_user_version), \
              (SELECT count(*) FROM sqlite_master)",
@@ -72,21 +72,22 @@ impl SqliteStore {
         if version > SCHEMA_VERSION {
             return Err(newer(version).into());
         }
-        // Banco de outro programa (versão 0, mas com algum objeto): o esquema nosso não vai nele.
+        // Database from another program (version 0, but with some object): our schema does not
+        // go in it.
         if version == 0 && objects > 0 {
             return Err(StoreError::NotADatabase.into());
         }
         conn.pragma_update(None, "foreign_keys", true)?;
-        // Apagado vira zeros no arquivo, não espaço livre com o conteúdo antigo.
+        // Deleted data becomes zeros in the file, not free space holding the old content.
         conn.pragma_update(None, "secure_delete", true)?;
         let mode = wal(&conn)?;
         if !in_memory && !mode.eq_ignore_ascii_case("wal") {
             return Err(
-                StoreError::Backend(format!("journal_mode ficou {mode:?}, não wal")).into(),
+                StoreError::Backend(format!("journal_mode stayed {mode:?}, not wal")).into(),
             );
         }
-        // Duas aberturas ao mesmo tempo: só uma cria ou migra o esquema; a outra relê a versão
-        // e segue. Esquema, migrações e versão nova numa transação só.
+        // Two opens at the same time: only one creates or migrates the schema; the other rereads
+        // the version and moves on. Schema, migrations and the new version in a single transaction.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let found = user_version(&tx)?;
         match found {
@@ -108,14 +109,14 @@ impl SqliteStore {
         tx.commit()?;
         let device = DeviceId(conn.query_row("SELECT id FROM device", [], |r| r.get(0))?);
         std::fs::create_dir_all(&files)?;
-        // Sob a trava de escrita: nenhuma gravação de anexo está no meio do caminho.
+        // Under the write lock: no attachment write is halfway through.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         attachments::sweep(&files, |name| {
             exists(&tx, "SELECT 1 FROM attachments WHERE sha256 = ?1", [name]).map_err(|E(e)| e)
         })?;
         tx.commit()?;
-        // Restos de um purge anterior (checkpoint que ficou devendo) saem do -wal aqui; com um
-        // leitor de outra conexão, não espera: fica devendo para as próximas escritas.
+        // Leftovers of a previous purge (an owed checkpoint) leave the -wal here; with a reader
+        // on another connection, it does not wait: it stays owed for the next writes.
         let owed = (!checkpoint(&conn, QUICK)).then(Instant::now);
         Ok(Self {
             conn: Mutex::new(conn),
@@ -126,8 +127,8 @@ impl SqliteStore {
         })
     }
 
-    /// Quanto esperar por uma trava de outra conexão antes de falhar (5 s ao abrir). Os testes
-    /// que simulam um banco travado encurtam.
+    /// How long to wait for a lock held by another connection before failing (5 s on open). Tests
+    /// that simulate a locked database shorten it.
     pub fn set_busy_timeout(&self, wait: Duration) -> Result<(), StoreError> {
         self.with(|c| Ok(c.busy_timeout(wait)?))
     }
@@ -140,7 +141,7 @@ impl SqliteStore {
         f(&mut self.conn()).map_err(|E(e)| e)
     }
 
-    /// Leitura em várias consultas, numa transação: vê um estado só.
+    /// Read across several queries, in one transaction: sees a single state.
     fn read<T>(&self, f: impl FnOnce(&Connection) -> R<T>) -> Result<T, StoreError> {
         self.with(|c| {
             let tx = c.transaction()?;
@@ -150,7 +151,7 @@ impl SqliteStore {
         })
     }
 
-    /// Uma transação: grava só se `f` termina sem erro. Depois, paga um checkpoint devido.
+    /// One transaction: writes only if `f` finishes without error. Then pays an owed checkpoint.
     fn write<T>(&self, f: impl FnOnce(&Connection) -> R<T>) -> Result<T, StoreError> {
         self.with(|c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -163,7 +164,8 @@ impl SqliteStore {
         })
     }
 
-    /// Tenta zerar o -wal sem esperar muito; se não deu, fica devendo para a próxima escrita.
+    /// Tries to zero the -wal without waiting long; if it did not work, stays owed for the next
+    /// write.
     fn settle_wal(&self, c: &Connection) {
         let owed = (!checkpoint(c, QUICK)).then(Instant::now);
         *self
@@ -180,8 +182,8 @@ impl SqliteStore {
     }
 }
 
-/// Liga o WAL. A troca de modo devolve "busy" na hora, sem o busy_timeout: tenta de novo
-/// com espera crescente até o mesmo prazo. Já em WAL, nem tenta.
+/// Turns on the WAL. The mode switch returns "busy" right away, without the busy_timeout: retries
+/// with growing waits up to the same deadline. Already in WAL, it does not even try.
 fn wal(c: &Connection) -> R<String> {
     let mode: String = c.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
     if mode.eq_ignore_ascii_case("wal") {
@@ -207,8 +209,8 @@ fn busy(e: &rusqlite::Error) -> bool {
     )
 }
 
-/// `wal_checkpoint(TRUNCATE)` com espera de no máximo `timeout`. true se o -wal ficou vazio.
-/// Com um leitor ativo o SQLite não trunca: devolve busy = 1 na linha, não erro.
+/// `wal_checkpoint(TRUNCATE)` waiting at most `timeout`. true if the -wal ended up empty.
+/// With an active reader SQLite does not truncate: it returns busy = 1 in the row, not an error.
 fn checkpoint(c: &Connection, timeout: Duration) -> bool {
     let done = c.busy_timeout(timeout).is_ok()
         && c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
@@ -230,12 +232,12 @@ fn newer(version: i64) -> StoreError {
     }
 }
 
-/// Arquivo que existe, não está vazio e não começa com o cabeçalho do SQLite não é nosso:
-/// o SQLite o reescreveria ao abrir, então a recusa vem antes de qualquer abertura.
+/// A file that exists, is not empty and does not start with the SQLite header is not ours:
+/// SQLite would rewrite it on open, so the refusal comes before any open.
 fn refuse_foreign_file(db: &Path) -> Result<(), StoreError> {
     use std::io::Read;
     let Ok(mut f) = std::fs::File::open(db) else {
-        return Ok(()); // não existe (ou não abre): o SQLite decide e reporta
+        return Ok(()); // does not exist (or does not open): SQLite decides and reports
     };
     let mut head = Vec::with_capacity(16);
     f.by_ref()

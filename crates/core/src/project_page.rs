@@ -1,5 +1,5 @@
-//! A página de um projeto: as cinco seções por tipo, com o que vale e o que não vale mais
-//! separados, os repositórios, as issues e PRs e as notas que ficaram sem organizar.
+//! A project's page: the five sections by kind, with what is current and what no longer is
+//! separated, the repositories, the issues and PRs, and the notes left unstructured.
 
 use crate::card::CardLine;
 use crate::host::{HostItem, RepoRef};
@@ -11,25 +11,26 @@ use crate::state::Standing;
 use chrono::{DateTime, Utc};
 use std::cmp::Reverse;
 
-/// Quantas linhas uma seção mostra antes de «Mostrar mais», e quantas cada clique acrescenta.
+/// How many rows a section shows before «Mostrar mais», and how many each click adds.
 pub const SECTION_FIRST: usize = 4;
 pub const SECTION_STEP: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     pub kind: ClaimKind,
-    /// O que a seção lista, junto com `pending`.
+    /// What the section lists, together with `pending`.
     pub current: Vec<CardLine>,
-    /// Itens que esperam a resposta de uma pergunta (`Standing::Pending`).
+    /// Items waiting for the answer to a question (`Standing::Pending`).
     pub pending: Vec<CardLine>,
     pub replaced: Vec<CardLine>,
     pub concluded: Vec<CardLine>,
-    /// Desfeitos pela pessoa (sem os que saíram com a pergunta que esperavam).
+    /// Undone by the person (without those that left with the question they were waiting on).
     pub undone: Vec<CardLine>,
 }
 
 impl Section {
-    /// O que a seção lista: o que vale e o que espera uma resposta, juntos e na ordem da seção.
+    /// What the section lists: what is current and what awaits an answer, together and in the
+    /// section's order.
     pub fn listed(&self) -> Vec<&CardLine> {
         let mut v: Vec<&CardLine> = self.current.iter().chain(&self.pending).collect();
         in_order(self.kind, &mut v);
@@ -37,8 +38,8 @@ impl Section {
     }
 }
 
-/// A ordem de uma seção: da mais nova para a mais antiga, salvo as tarefas, que vão por prazo
-/// (sem prazo no fim) como em `project_view`. Estável: empate fica na ordem de entrada.
+/// The order of a section: newest to oldest, except tasks, which go by due date (no due date last)
+/// as in `project_view`. Stable: a tie keeps the input order.
 fn in_order<L: std::borrow::Borrow<CardLine>>(kind: ClaimKind, v: &mut [L]) {
     v.sort_by_key(|l| Reverse(l.borrow().claim.created_at));
     if kind == ClaimKind::Task {
@@ -51,17 +52,17 @@ fn in_order<L: std::borrow::Borrow<CardLine>>(kind: ClaimKind, v: &mut [L]) {
 pub struct ProjectPage {
     pub project: Entity,
     pub inbox: bool,
-    /// O instante do id do projeto.
+    /// The instant of the project's id.
     pub created_at: DateTime<Utc>,
-    /// Repositórios ligados, cada um com a última leitura (None = nunca lido).
+    /// Linked repositories, each with its last read (None = never read).
     pub repos: Vec<(RepoRef, Option<DateTime<Utc>>)>,
-    /// Decisões, tarefas, dúvidas, fatos e ideias, nessa ordem.
+    /// Decisions, tasks, questions, facts and ideas, in that order.
     pub sections: [Section; 5],
     pub host_items: Vec<HostItemView>,
-    /// Fechados ou com merge nos 7 dias antes do instante pedido (`now`), o mais recente primeiro.
+    /// Closed or merged in the 7 days before the requested instant (`now`), most recent first.
     pub recently_closed: Vec<HostItem>,
     pub stale: Vec<(ClaimId, HostItem)>,
-    /// Notas recentes sem organizar que marcam o projeto, a mais nova primeiro.
+    /// Recent unstructured notes that mark the project, newest first.
     pub unorganized: Vec<Message>,
 }
 
@@ -73,11 +74,11 @@ const KINDS: [ClaimKind; 5] = [
     ClaimKind::Idea,
 ];
 
-/// Agrupa as linhas por tipo e por estado. Cada lista do mais novo para o mais antigo, salvo as
-/// tarefas que valem ou esperam, que vão por prazo (sem prazo no fim) como em `project_view`.
-/// Um item movido para outro projeto (ou cuja cópia movida já está na lista) não entra.
+/// Groups the rows by kind and by state. Each list from newest to oldest, except the tasks that are
+/// current or waiting, which go by due date (no due date last) as in `project_view`. An item moved
+/// to another project (or whose moved copy is already in the list) is left out.
 pub fn sections(mut lines: Vec<CardLine>) -> [Section; 5] {
-    // Estável: empate de data fica na ordem de entrada.
+    // Stable: a date tie keeps the input order.
     lines.sort_by_key(|l| Reverse(l.claim.created_at));
     let mut out = KINDS.map(|kind| Section {
         kind,
@@ -97,7 +98,8 @@ pub fn sections(mut lines: Vec<CardLine>) -> [Section; 5] {
             Standing::Pending(_) => &mut s.pending,
             Standing::SupersededBy(_) => &mut s.replaced,
             Standing::ConcludedBy(_) => &mut s.concluded,
-            // Retratado e pendente: saiu com a pergunta (desfazer é recusado com pergunta aberta).
+            // Retracted and pending: it left with the question (undo is refused with an open
+            // question).
             Standing::Retracted if l.claim.pending_on.is_some() => continue,
             Standing::Retracted => &mut s.undone,
         };
@@ -256,7 +258,7 @@ mod tests {
             .collect();
         assert!(
             !everywhere.contains(&"Ação em lote"),
-            "movido para outro projeto"
+            "moved to another project"
         );
         assert!(!everywhere.contains(&"Saiu com a pergunta"));
     }

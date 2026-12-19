@@ -1,4 +1,4 @@
-//! Leitura e validação pura da resposta JSON do modelo.
+//! Pure reading and validation of the model's JSON response.
 
 use crate::host::{HostItem, ItemRef};
 use crate::model::{ClaimKind, EntityKind, RelationKind};
@@ -29,7 +29,7 @@ pub struct DraftEntity {
     pub name: String,
 }
 
-/// "c2" (afirmação nova) ou "k3" (candidata, índice 0-based).
+/// "c2" (new claim) or "k3" (candidate, 0-based index).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DraftTarget {
     New(String),
@@ -69,7 +69,7 @@ pub enum ResponseError {
     UnknownProject(String),
 }
 
-/// `null` explícito vale o mesmo que campo ausente.
+/// An explicit `null` counts the same as an absent field.
 fn null_default<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -78,7 +78,7 @@ where
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
 
-// Campos extras são ignorados (sem deny_unknown_fields).
+// Extra fields are ignored (no deny_unknown_fields).
 #[derive(Deserialize)]
 struct Raw {
     #[serde(default, deserialize_with = "null_default")]
@@ -122,9 +122,9 @@ struct RawQuestion {
     options: Vec<String>,
 }
 
-/// Tenta cada `{` como início; o primeiro objeto JSON com "claims" ou "question" vence
-/// (se ele não cumprir o esquema, é `NotJson`, sem cair em objetos aninhados).
-/// Tolera cerca de código, prosa (inclusive com chaves) e texto depois do objeto.
+/// Tries each `{` as a start; the first JSON object with "claims" or "question" wins (if it does
+/// not meet the schema, it is `NotJson`, without falling into nested objects). Tolerates a code
+/// fence, prose (even with braces) and text after the object.
 fn extract(raw: &str) -> Option<Raw> {
     raw.match_indices('{').find_map(|(i, _)| {
         let value = serde_json::Deserializer::from_str(&raw[i..])
@@ -135,7 +135,7 @@ fn extract(raw: &str) -> Option<Raw> {
         if !obj.contains_key("claims") && !obj.contains_key("question") {
             return None;
         }
-        // Data `due` inválida também cai aqui: NotJson.
+        // An invalid `due` date also lands here: NotJson.
         Some(serde_json::from_value(value).ok())
     })?
 }
@@ -149,7 +149,8 @@ fn parse_kind<T: for<'de> Deserialize<'de>>(s: &str) -> Result<T, ResponseError>
         .map_err(|_| ResponseError::UnknownKind(s.to_owned()))
 }
 
-/// Sem repetir entidade do mesmo tipo e nome (sem caixa), como a `Store` as reconhece.
+/// No repeating an entity of the same kind and name (ignoring case), as the `Store` recognizes
+/// them.
 fn push_once(entities: &mut Vec<DraftEntity>, e: DraftEntity) {
     let same = |d: &DraftEntity| d.kind == e.kind && d.name.to_lowercase() == e.name.to_lowercase();
     if !entities.iter().any(same) {
@@ -157,14 +158,14 @@ fn push_once(entities: &mut Vec<DraftEntity>, e: DraftEntity) {
     }
 }
 
-/// O que o modelo pode citar: projetos existentes e issues/PRs da lista que recebeu.
+/// What the model may mention: existing projects and issues/PRs from the list it received.
 pub struct Known<'a> {
     pub projects: &'a [&'a str],
     pub host_items: &'a [HostItem],
 }
 
-/// Erros são reportados na ordem do documento: afirmações, relações, pergunta;
-/// o primeiro encontrado vence. O primeiro objeto com "claims" ou "question" é o usado.
+/// Errors are reported in document order: claims, relations, question; the first one found wins.
+/// The first object with "claims" or "question" is the one used.
 pub fn parse_response(
     raw: &str,
     candidate_count: usize,
@@ -174,7 +175,7 @@ pub fn parse_response(
 
     let mut claims: Vec<DraftClaim> = Vec::new();
     for c in parsed.claims {
-        // Rótulos novos são `c` + dígitos; `k…` é reservado às candidatas.
+        // New labels are `c` + digits; `k…` is reserved for candidates.
         let valid = c.label.strip_prefix('c').is_some_and(is_digits);
         if !valid {
             return Err(ResponseError::UnknownLabel(c.label));
@@ -189,7 +190,8 @@ pub fn parse_response(
         let mut entities = Vec::new();
         for e in c.entities {
             let kind: EntityKind = parse_kind(&e.kind)?;
-            // Issue ou PR: só da lista recebida, com o tipo e o nome do cache; fora dela, descartado.
+            // Issue or PR: only from the received list, with the kind and name from the cache;
+            // outside it, discarded.
             if matches!(kind, EntityKind::Issue | EntityKind::PullRequest) {
                 let at = e.name.trim().parse::<ItemRef>().ok();
                 if let Some(item) = known.host_items.iter().find(|i| Some(&i.at) == at.as_ref()) {
@@ -223,7 +225,7 @@ pub fn parse_response(
             text: c.text,
             entities,
             due: c.due,
-            // Sem pergunta, nada espera resposta: `needs_answer` sozinho é lido como falso.
+            // Without a question, nothing awaits an answer: `needs_answer` alone is read as false.
             needs_answer: c.needs_answer && parsed.question.is_some(),
         });
     }
@@ -235,7 +237,7 @@ pub fn parse_response(
         if !is_new(&r.from) {
             return Err(ResponseError::UnknownLabel(r.from));
         }
-        // Candidata: `k` + dígitos, sem zeros à esquerda; estouro vira usize::MAX.
+        // Candidate: `k` + digits, without leading zeros; overflow becomes usize::MAX.
         let candidate =
             r.to.strip_prefix('k')
                 .filter(|n| is_digits(n) && (n.len() == 1 || !n.starts_with('0')))
@@ -379,7 +381,7 @@ mod tests {
             parse_response(NEW_PROJECT, 0, PROJECTS),
             Err(ResponseError::UnknownProject("financeiro".into()))
         );
-        // sem diferenciar maiúsculas
+        // without distinguishing case
         assert!(parse_response(&NEW_PROJECT.replace("financeiro", "CASA"), 0, PROJECTS).is_ok());
     }
 
@@ -389,7 +391,7 @@ mod tests {
             parse_response(NOT_JSON, 0, PROJECTS),
             Err(ResponseError::NotJson)
         );
-        // Lista vazia e sem pergunta não é erro: a nota não tinha itens.
+        // An empty list and no question is not an error: the note had no items.
         let draft = parse_response(EMPTY, 0, PROJECTS).unwrap();
         assert!(draft.claims.is_empty() && draft.question.is_none());
     }
@@ -495,7 +497,7 @@ mod tests {
                 doc(&[c1.clone(), c2.clone()], &rel("c1", "k7"), q),
                 ResponseError::CandidateOutOfRange(7),
             ),
-            // precedência: afirmações antes de relações antes da pergunta
+            // precedence: claims before relations before the question
             (
                 doc(
                     &[claim("c1", ""), claim("c1", "")],
@@ -585,7 +587,7 @@ mod tests {
 
     #[test]
     fn unknown_issue_is_dropped_and_kind_comes_from_the_cache() {
-        // Mesmos números em outro repositório: casar só pelo número pegaria o item errado.
+        // Same numbers in another repository: matching only by number would pick the wrong item.
         let items = [
             listed("acme/site#12", HostItemKind::Issue),
             listed("acme/api-de-notas#7", HostItemKind::Issue),
@@ -621,7 +623,7 @@ mod tests {
         };
         let raw = ISSUE.replace("acme/site#12", " ACME/Site#12 ");
         let d = parse_response(&raw, 0, &known).unwrap();
-        // O nome vem do cache, na forma canônica.
+        // The name comes from the cache, in canonical form.
         assert_eq!(d.claims[0].entities[1].name, "acme/site#12");
         assert_eq!(d.claims[0].entities[1].kind, EntityKind::Issue);
     }

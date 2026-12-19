@@ -1,4 +1,4 @@
-//! Concluir, reabrir, desfazer a troca, desfazer e refazer um item só.
+//! Complete, reopen, undo the swap, undo and redo a single item.
 
 use super::pages::{Spec, note, one};
 use super::*;
@@ -30,7 +30,7 @@ fn task(store: &MemStore, clock: &FixedClock, text: &str, projects: &[EntityId])
     one(store, clock, ClaimKind::Task, text, projects, None)
 }
 
-/// Textos dos itens em vigor do projeto, de qualquer tipo.
+/// Texts of the project's items in force, of any kind.
 fn current_in(store: &MemStore, project: EntityId) -> Vec<String> {
     let v = block_on(load_project(store, project)).unwrap();
     let mut out: Vec<String> = [
@@ -68,14 +68,14 @@ fn conclude_item_completes_an_in_effect_task_by_itself() {
     assert_eq!(st(&store, &t), Standing::ConcludedBy(t.id));
     assert_eq!(open(), 0);
     let rels = block_on(store.relations_touching(&[t.id])).unwrap();
-    assert_eq!(rels.len(), 1, "uma relação só, não contada duas vezes");
+    assert_eq!(rels.len(), 1, "a single relation, not counted twice");
     assert_eq!(
         (rels[0].id, rels[0].kind, rels[0].from, rels[0].to),
         (rel, RelationKind::Concludes, t.id, t.id)
     );
-    assert_eq!(rels[0].message, t.message, "a nota do próprio item");
+    assert_eq!(rels[0].message, t.message, "the item's own note");
     assert_eq!(rels[0].created_at, clock.now());
-    // Já concluída: NotCurrent, nada gravado.
+    // Already completed: NotCurrent, nothing saved.
     assert_eq!(
         block_on(conclude_item(&store, &clock, t.id)),
         Err(ItemError::NotCurrent)
@@ -84,7 +84,7 @@ fn conclude_item_completes_an_in_effect_task_by_itself() {
         block_on(store.relations_touching(&[t.id])).unwrap().len(),
         1
     );
-    // O cartão: concluída à mão, sem «conclui a si mesma».
+    // The card: completed by hand, without «concludes itself».
     let line = block_on(item_lines(&store, std::slice::from_ref(&t)))
         .unwrap()
         .remove(0);
@@ -153,7 +153,7 @@ fn reopen_item_brings_it_back_once() {
         block_on(reopen_item(&store, &clock, t.id)),
         Err(ItemError::NothingToUndo)
     );
-    // Concluída por outra nota: reabrir retrata a relação dela.
+    // Completed by another note: reopening retracts its relation.
     let done = one(
         &store,
         &clock,
@@ -167,7 +167,7 @@ fn reopen_item_brings_it_back_once() {
     block_on(reopen_item(&store, &clock, t.id)).unwrap();
     assert_eq!(st(&store, &t), Standing::Current);
     assert_eq!(st(&store, &done), Standing::Current);
-    // Concluir de novo depois de reabrir: outra relação, e reabrir de novo.
+    // Completing again after reopening: another relation, and reopen again.
     clock.advance(60);
     block_on(conclude_item(&store, &clock, t.id)).unwrap();
     assert_eq!(st(&store, &t), Standing::ConcludedBy(t.id));
@@ -207,7 +207,7 @@ fn unreplace_item_leaves_both_in_effect() {
     );
 }
 
-/// Uma tarefa em "inbox" movida para "notas": (store, relógio, original, cópia, inbox, notas).
+/// A task in "inbox" moved to "notas": (store, clock, original, copy, inbox, notas).
 fn moved() -> (MemStore, FixedClock, Claim, Claim, EntityId, EntityId) {
     let (store, clock) = setup();
     let n = notas(&store);
@@ -279,10 +279,10 @@ fn restore_item_is_blocked_when_the_original_moved_again() {
     let (store, clock, old, copy, inbox, n) = moved();
     clock.advance(60);
     block_on(retract_item(&store, &clock, copy.id)).unwrap();
-    let outro = block_on(create_project(&store, &clock, "migração")).unwrap();
+    let other_project = block_on(create_project(&store, &clock, "migração")).unwrap();
     clock.advance(60);
-    let again = block_on(move_claim(&store, &clock, old.id, inbox, outro)).unwrap();
-    // Refazer a primeira mudança poria o item em dois projetos.
+    let again = block_on(move_claim(&store, &clock, old.id, inbox, other_project)).unwrap();
+    // Redoing the first change would put the item in two projects.
     assert_eq!(
         block_on(restore_item(&store, &clock, copy.id)),
         Err(ItemError::Blocked { by: again })
@@ -315,7 +315,7 @@ fn retract_item_is_blocked_when_another_note_replaced_the_item() {
         Err(ItemError::Blocked { by: sqlite.id })
     );
     assert_eq!(block_on(store.retractions()).unwrap(), vec![]);
-    // Concluída à mão: não está em vigor, mas a própria conclusão não bloqueia como outra nota.
+    // Completed by hand: not in force, but the completion itself does not block like another note.
     let t = task(&store, &clock, "Revisar a migração", &[n]);
     block_on(conclude_item(&store, &clock, t.id)).unwrap();
     assert_eq!(
@@ -347,7 +347,7 @@ fn retract_item_takes_the_item_and_what_it_replaced_comes_back() {
     clock.advance(60);
     block_on(retract_item(&store, &clock, sqlite.id)).unwrap();
     assert_eq!(current_in(&store, n), ["Banco: Postgres"]);
-    // O item e a relação que sai dele, numa gravação.
+    // The item and the relation going out of it, in one write.
     assert_eq!(block_on(store.retractions()).unwrap().len(), 2);
     clock.advance(60);
     block_on(restore_item(&store, &clock, sqlite.id)).unwrap();
@@ -390,7 +390,7 @@ fn moving_into_a_merged_project_lands_in_the_survivor() {
     let site = block_on(create_project(&store, &clock, "site")).unwrap();
     let portal = block_on(create_project(&store, &clock, "portal")).unwrap();
     let t = task(&store, &clock, "Trocar a fonte do portal", &[n]);
-    // A lista foi lida com "site"; depois "site" foi fundido em "portal".
+    // The list was read with "site"; then "site" was merged into "portal".
     block_on(merge(&store, &clock, site, portal)).unwrap();
     clock.advance(60);
     let copy = block_on(move_claim(&store, &clock, t.id, n, site)).unwrap();
@@ -406,21 +406,22 @@ fn undoing_the_note_of_a_task_completed_by_hand_and_redoing_it_leaves_it_complet
     let t = task(&store, &clock, "Revisar a migração", &[n]);
     clock.advance(60);
     block_on(conclude_item(&store, &clock, t.id)).unwrap();
-    // A conclusão à mão não faz o item bloquear o desfazer da própria nota.
+    // Completing by hand does not make the item block undoing its own note.
     clock.advance(60);
     let undone = block_on(undo_message(&store, &clock, t.message)).unwrap();
-    assert_eq!(undone.len(), 2, "o item e a relação da conclusão");
+    assert_eq!(undone.len(), 2, "the item and the completion relation");
     assert_eq!(st(&store, &t), Standing::Retracted);
     clock.advance(60);
     block_on(redo_message(&store, &clock, t.message)).unwrap();
     assert_eq!(st(&store, &t), Standing::ConcludedBy(t.id));
-    // Apagar a nota: a relação dela consigo não traz nada de volta nem toca outra nota.
+    // Deleting the note: its relation to itself brings nothing back and does not touch another
+    // note.
     let preview = block_on(purge_preview(&store, t.message)).unwrap();
     assert_eq!((preview.items, preview.comes_back.len()), (1, 0));
     assert_eq!(block_on(purge_touches(&store, t.message)), Ok(vec![]));
 }
 
-/// Cada item com o estado que dá nome a ele, num banco só.
+/// Each item with the state that names it, in a single database.
 struct Scene {
     store: MemStore,
     clock: FixedClock,
@@ -433,7 +434,7 @@ fn scene() -> Scene {
     let inbox = block_on(create_project(&store, &clock, "caixa de entrada")).unwrap();
     let mut items = Vec::new();
     let current = task(&store, &clock, "Revisar a migração", &[n]);
-    items.push(("tarefa em vigor", current.id));
+    items.push(("task in force", current.id));
     let decision = one(
         &store,
         &clock,
@@ -442,7 +443,7 @@ fn scene() -> Scene {
         &[n],
         None,
     );
-    items.push(("decisão substituída", decision.id));
+    items.push(("replaced decision", decision.id));
     let sqlite = one(
         &store,
         &clock,
@@ -451,11 +452,11 @@ fn scene() -> Scene {
         &[n],
         Some((RelationKind::Supersedes, decision.id)),
     );
-    items.push(("decisão em vigor", sqlite.id));
+    items.push(("decision in force", sqlite.id));
     let by_hand = task(&store, &clock, "Marcar as fotos", &[n]);
     clock.advance(60);
     block_on(conclude_item(&store, &clock, by_hand.id)).unwrap();
-    items.push(("concluída à mão", by_hand.id));
+    items.push(("completed by hand", by_hand.id));
     let by_note = task(&store, &clock, "Ligar para o João", &[n]);
     one(
         &store,
@@ -465,17 +466,17 @@ fn scene() -> Scene {
         &[n],
         Some((RelationKind::Concludes, by_note.id)),
     );
-    items.push(("concluída por outra nota", by_note.id));
+    items.push(("completed by another note", by_note.id));
     let old = task(&store, &clock, "Enviar a proposta", &[inbox]);
     clock.advance(60);
     let copy = block_on(move_claim(&store, &clock, old.id, inbox, n)).unwrap();
     items.push(("movida", old.id));
-    items.push(("cópia movida", copy));
+    items.push(("moved copy", copy));
     let gone = task(&store, &clock, "Trocar a fonte", &[n]);
     clock.advance(60);
     block_on(retract_item(&store, &clock, gone.id)).unwrap();
     items.push(("desfeita", gone.id));
-    // Desfeita, mas o que ela substituía foi substituído por outra nota: refazer bloqueia.
+    // Undone, but what it replaced was replaced by another note: redo blocks.
     let a = one(&store, &clock, ClaimKind::Idea, "Atas em texto", &[n], None);
     let b = one(
         &store,
@@ -496,7 +497,7 @@ fn scene() -> Scene {
         Some((RelationKind::Supersedes, a.id)),
     );
     items.push(("desfeita e bloqueada", b.id));
-    // Movida, e a cópia foi substituída por outra nota: desfazer a troca bloqueia.
+    // Moved, and the copy was replaced by another note: undoing the swap blocks.
     let old2 = task(&store, &clock, "Pagar o boleto", &[inbox]);
     clock.advance(60);
     let copy2 = block_on(move_claim(&store, &clock, old2.id, inbox, n)).unwrap();
@@ -565,13 +566,13 @@ fn retract_item_refuses_an_item_waiting_on_an_open_question() {
 fn the_panel_offers_exactly_the_actions_core_accepts() {
     use ItemAction::*;
     let want: [(&str, &[ItemAction]); 11] = [
-        ("tarefa em vigor", &[Complete, Move, Undo]),
-        ("decisão substituída", &[Unreplace]),
-        ("decisão em vigor", &[Move, Undo]),
-        ("concluída à mão", &[Reopen]),
-        ("concluída por outra nota", &[Reopen]),
+        ("task in force", &[Complete, Move, Undo]),
+        ("replaced decision", &[Unreplace]),
+        ("decision in force", &[Move, Undo]),
+        ("completed by hand", &[Reopen]),
+        ("completed by another note", &[Reopen]),
         ("movida", &[Unreplace]),
-        ("cópia movida", &[Complete, Move, Undo]),
+        ("moved copy", &[Complete, Move, Undo]),
         ("desfeita", &[Redo]),
         ("desfeita e bloqueada", &[]),
         ("movida e bloqueada", &[]),
@@ -591,7 +592,7 @@ fn the_panel_offers_exactly_the_actions_core_accepts() {
             );
         }
     }
-    // Cada ação oferecida grava de fato, numa cena nova a cada vez.
+    // Each offered action really writes, in a fresh scene every time.
     for (name, actions) in &want {
         for a in actions.iter().filter(|a| **a != Move) {
             let s = scene();
@@ -605,7 +606,7 @@ fn the_panel_offers_exactly_the_actions_core_accepts() {
             );
             let after = block_on(s.store.retractions()).unwrap().len()
                 + block_on(s.store.relations_touching(&[id])).unwrap().len();
-            assert!(after > before, "{name}: {a:?} gravou");
+            assert!(after > before, "{name}: {a:?} wrote");
         }
     }
 }
@@ -623,12 +624,8 @@ fn redoing_a_note_does_not_undo_a_reopening_or_an_unreplace_made_by_hand() {
     block_on(undo_message(&store, &clock, t.message)).unwrap();
     clock.advance(60);
     block_on(redo_message(&store, &clock, t.message)).unwrap();
-    assert_eq!(
-        st(&store, &t),
-        Standing::Current,
-        "reaberta continua reaberta"
-    );
-    // A troca desfeita à mão também continua desfeita.
+    assert_eq!(st(&store, &t), Standing::Current, "reopened stays reopened");
+    // A swap undone by hand also stays undone.
     let pg = one(
         &store,
         &clock,
@@ -660,7 +657,7 @@ fn redoing_a_note_does_not_undo_a_reopening_or_an_unreplace_made_by_hand() {
 #[test]
 fn redoing_a_note_does_not_bring_back_a_move_undone_before_another_move() {
     use crate::usecases::UndoError;
-    // Em quatro passos: mover, desfazer a mudança, mover de novo, refazer a nota.
+    // In four steps: move, undo the change, move again, redo the note.
     let (store, clock, old, copy, inbox, _) = moved();
     clock.advance(60);
     block_on(retract_item(&store, &clock, copy.id)).unwrap();
@@ -673,14 +670,14 @@ fn redoing_a_note_does_not_bring_back_a_move_undone_before_another_move() {
         Err(UndoError::Blocked { by: again })
     );
     assert_eq!(st(&store, &copy), Standing::Retracted);
-    // Em cinco: desfazer a nota inteira e refazer traz de volta só o que o desfazer tirou.
+    // In five: undoing the whole note and redoing brings back only what the undo removed.
     clock.advance(60);
     block_on(undo_message(&store, &clock, old.message)).unwrap();
     clock.advance(60);
     block_on(redo_message(&store, &clock, old.message)).unwrap();
     let again = block_on(store.claim(again)).unwrap().unwrap();
     assert_eq!(st(&store, &again), Standing::Current);
-    assert_eq!(st(&store, &copy), Standing::Retracted, "uma cópia só");
+    assert_eq!(st(&store, &copy), Standing::Retracted, "a single copy");
     assert_eq!(st(&store, &old), Standing::SupersededBy(again.id));
 }
 
@@ -700,7 +697,7 @@ fn redoing_a_note_does_not_remove_a_completion_by_hand() {
     assert_eq!(
         block_on(restore_item(&store, &clock, copy.id)),
         Err(ItemError::Blocked { by: old.id }),
-        "o item e a nota recusam igual"
+        "the item and the note refuse alike"
     );
     assert_eq!(st(&store, &old), Standing::ConcludedBy(old.id));
 }
@@ -775,8 +772,8 @@ fn retract_item_on_an_item_replaced_in_its_own_note_is_not_current() {
 #[test]
 fn restoring_a_move_undone_before_another_move_and_redoing_the_note_leaves_one_copy() {
     use crate::usecases::UndoError;
-    // mover, desfazer a mudança, mover de novo, desfazer a nota, refazer a primeira mudança,
-    // refazer a nota: as duas cópias ficariam em vigor.
+    // move, undo the change, move again, undo the note, redo the first change,
+    // redo the note: both copies would be in force.
     let (store, clock, old, copy, inbox, _) = moved();
     clock.advance(60);
     block_on(retract_item(&store, &clock, copy.id)).unwrap();
@@ -793,14 +790,14 @@ fn restoring_a_move_undone_before_another_move_and_redoing_the_note_leaves_one_c
         block_on(redo_message(&store, &clock, old.message)),
         Err(UndoError::Blocked { by: copy.id })
     );
-    assert_eq!(st(&store, &again), Standing::Retracted, "uma cópia só");
+    assert_eq!(st(&store, &again), Standing::Retracted, "a single copy");
     assert_eq!(st(&store, &copy), Standing::Current);
 }
 
 #[test]
 fn restoring_the_second_move_after_unreplacing_both_is_blocked_by_the_original() {
-    // mover, mover a cópia de volta, desfazer as duas trocas, refazer a segunda mudança: o
-    // original e a segunda cópia ficariam em vigor juntos.
+    // move, move the copy back, undo both swaps, redo the second change: the
+    // original and the second copy would be in force together.
     let (store, clock, old, copy, inbox, n) = moved();
     clock.advance(60);
     let back = block_on(move_claim(&store, &clock, copy.id, n, inbox)).unwrap();
@@ -818,7 +815,7 @@ fn restoring_the_second_move_after_unreplacing_both_is_blocked_by_the_original()
     let page = block_on(item_page(&store, back.id)).unwrap().unwrap();
     assert!(!page.actions.contains(&ItemAction::Redo));
     assert_eq!(st(&store, &back), Standing::Retracted);
-    // Na ordem: a primeira mudança volta, e então a segunda.
+    // In order: the first change comes back, and then the second.
     block_on(restore_item(&store, &clock, copy.id)).unwrap();
     clock.advance(60);
     block_on(restore_item(&store, &clock, back.id)).unwrap();
@@ -858,7 +855,7 @@ fn redoing_a_note_leaves_out_the_relation_of_an_item_dismissed_with_its_question
         &[n],
         None,
     );
-    // Uma nota com um item em vigor e outro pendente que substitui K.
+    // A note with one item in force and another pending that replaces K.
     clock.advance(60);
     let now = clock.now();
     let m = Message {
@@ -925,7 +922,8 @@ fn redoing_a_note_leaves_out_the_relation_of_an_item_dismissed_with_its_question
     assert_eq!(block_on(redo_message(&store, &clock, m.id)), Ok(()));
     assert_eq!(st(&store, &firm), Standing::Current);
     assert_eq!(st(&store, &k), Standing::SupersededBy(other.id));
-    // A relação do item descartado continua retratada: ela não volta sem o item de onde sai.
+    // The relation of the discarded item stays retracted: it does not come back without the item it
+    // leaves from.
     let rs = block_on(store.retractions()).unwrap();
     assert!(
         crate::state::active_retractions(&rs)
@@ -934,7 +932,7 @@ fn redoing_a_note_leaves_out_the_relation_of_an_item_dismissed_with_its_question
     );
 }
 
-/// «Banco: Postgres» substituído por dois itens de uma nota só: (store, relógio, Postgres,
+/// «Banco: Postgres» replaced by two items of a single note: (store, clock, Postgres,
 /// SQLite, «Sem servidor de banco», notas).
 fn siblings() -> (MemStore, FixedClock, Claim, Claim, Claim, EntityId) {
     let (store, clock) = setup();
@@ -982,7 +980,7 @@ fn items_of_one_note_replacing_the_same_item_do_not_block_redoing_the_note() {
     assert!(matches!(st(&store, &pg), Standing::SupersededBy(_)));
 }
 
-/// Uma nota com a tarefa T e o item X que a substitui (ou conclui) dentro da própria nota:
+/// A note with the task T and the item X that replaces (or completes) it inside the same note:
 /// (T, X).
 fn in_note(store: &MemStore, clock: &FixedClock, kind: RelationKind) -> (Claim, Claim) {
     let n = notas(store);
@@ -1063,8 +1061,8 @@ fn restoring_an_item_is_blocked_by_the_moved_copy_of_what_it_replaced_in_its_not
     }
 }
 
-/// Um passo da busca: mover o item `i` para o projeto `p`, uma ação do painel no item `i`,
-/// desfazer ou refazer a nota.
+/// A step of the search: move item `i` to project `p`, a panel action on item `i`,
+/// undo or redo the note.
 #[derive(Debug, Clone, Copy)]
 enum Step {
     Move(usize, usize),
@@ -1073,7 +1071,7 @@ enum Step {
     Redo,
 }
 
-/// De onde a busca parte: uma tarefa só, ou uma nota com T e X, X substituindo T.
+/// Where the search starts: a single task, or a note with T and X, X replacing T.
 #[derive(Debug, Clone, Copy)]
 enum Start {
     OneTask,
@@ -1084,7 +1082,7 @@ struct World {
     start: Start,
     store: MemStore,
     clock: FixedClock,
-    /// Os itens da nota e as cópias, na ordem em que foram criados.
+    /// The note's items and the copies, in the order they were created.
     ids: Vec<ClaimId>,
     projects: [EntityId; 2],
     message: MessageId,
@@ -1138,7 +1136,7 @@ fn apply(w: &mut World, s: Step) -> Result<(), String> {
     }
 }
 
-/// O que um passo aceito tem de mudar: itens, relações e retratações gravados.
+/// What an accepted step must change: items, relations and retractions saved.
 fn footprint(w: &World) -> usize {
     w.ids.len()
         + block_on(w.store.relations_touching(&w.ids)).unwrap().len()
@@ -1152,7 +1150,7 @@ fn claims_of(w: &World) -> Vec<Claim> {
         .collect()
 }
 
-/// Os passos que o core aceita agora, pelas verificações que não gravam.
+/// The steps the core accepts now, by the checks that do not write.
 fn accepted(w: &World) -> Vec<Step> {
     use crate::usecases::undo::{redo_plan, undo_plan};
     use ItemAction::*;
@@ -1179,8 +1177,8 @@ fn accepted(w: &World) -> Vec<Step> {
     out
 }
 
-/// Um item só em vigor por linhagem (um item e as cópias dele), nenhum item substituído ou
-/// concluído por dois, e o painel oferece exatamente o que o core aceita.
+/// Only one item in force per lineage (an item and its copies), no item replaced or
+/// completed by two, and the panel offers exactly what the core accepts.
 fn check(w: &World, path: &[Step]) {
     use ItemAction::*;
     let claims = claims_of(w);
@@ -1190,7 +1188,7 @@ fn check(w: &World, path: &[Step]) {
     let active = crate::state::active_retractions(&rs);
     let rels = block_on(w.store.relations_touching(&w.ids)).unwrap();
     let claim = |id: ClaimId| claims.iter().find(|c| c.id == id).unwrap();
-    // A linhagem de um item: o original de onde as mudanças saíram.
+    // The lineage of an item: the original the changes came from.
     let origin = |mut id: ClaimId| {
         while let Some(r) = rels.iter().find(|r| {
             r.from == id
@@ -1208,7 +1206,7 @@ fn check(w: &World, path: &[Step]) {
                 .filter(|id| origin(**id) == root && in_effect(id))
                 .count()
                 <= 1,
-            "{path:?}: dois em vigor: {sts:?}"
+            "{path:?}: two in force: {sts:?}"
         );
     }
     for id in &w.ids {
@@ -1222,7 +1220,7 @@ fn check(w: &World, path: &[Step]) {
             })
             .filter(|r| !matches!(sts[&r.from], Standing::Retracted | Standing::Pending(_)))
             .count();
-        assert!(live <= 1, "{path:?}: substituído ou concluído por dois");
+        assert!(live <= 1, "{path:?}: replaced or completed by two");
     }
     for c in &claims {
         let page = block_on(item_page(&w.store, c.id)).unwrap().unwrap();
@@ -1230,7 +1228,7 @@ fn check(w: &World, path: &[Step]) {
             assert_eq!(
                 block_on(accepts(&w.store, &w.clock, c.id, a)),
                 page.actions.contains(&a),
-                "{path:?}: {a:?} em {}",
+                "{path:?}: {a:?} in {}",
                 w.ids.iter().position(|x| *x == c.id).unwrap()
             );
         }
@@ -1246,10 +1244,10 @@ fn explore(path: &mut Vec<Step>, w: &World, depth: usize, visited: &mut usize) {
     for s in accepted(w) {
         let mut next = play(w.start, path);
         let before = footprint(&next);
-        apply(&mut next, s).unwrap_or_else(|e| panic!("{path:?} + {s:?}: aceito, mas {e}"));
+        apply(&mut next, s).unwrap_or_else(|e| panic!("{path:?} + {s:?}: accepted, but {e}"));
         assert!(
             footprint(&next) > before,
-            "{path:?} + {s:?}: não mudou nada"
+            "{path:?} + {s:?}: changed nothing"
         );
         path.push(s);
         explore(path, &next, depth - 1, visited);
@@ -1261,7 +1259,7 @@ fn explore(path: &mut Vec<Step>, w: &World, depth: usize, visited: &mut usize) {
 fn no_five_steps_leave_a_task_in_effect_twice() {
     let mut visited = 0;
     explore(&mut Vec::new(), &play(Start::OneTask, &[]), 5, &mut visited);
-    assert!(visited > 1000, "{visited} estados");
+    assert!(visited > 1000, "{visited} states");
 }
 
 #[test]
@@ -1273,15 +1271,15 @@ fn no_steps_leave_an_item_of_a_note_in_effect_twice() {
         DEPTH_IN_NOTE,
         &mut visited,
     );
-    assert!(visited > 1000, "{visited} estados");
+    assert!(visited > 1000, "{visited} states");
 }
 
-/// Dois itens já dão mais caminhos que a tarefa só: quatro passos cabem no tempo da suíte e
-/// alcançam o caso de três (desfazer X, mover T, refazer X).
+/// Two items already give more paths than the single task: four steps fit in the suite's time and
+/// reach the three-step case (undo X, move T, redo X).
 const DEPTH_IN_NOTE: usize = 4;
 
-/// O painel cita a nota que concluiu o item, com as palavras da nota, não as do item que ela
-/// gravou; concluída à mão, nenhuma nota.
+/// The panel cites the note that completed the item, with the note's words, not those of the item
+/// it saved; completed by hand, no note.
 #[test]
 fn item_page_carries_the_notes_that_concluded_the_item() {
     let (store, clock) = setup();
@@ -1305,8 +1303,8 @@ fn item_page_carries_the_notes_that_concluded_the_item() {
     assert!(page.notes.is_empty());
 }
 
-/// A cópia movida sabe de qual item veio (o painel desfaz o movimento e volta a ele); o original
-/// e um item comum, não.
+/// The moved copy knows which item it came from (the panel undoes the move and goes back to it);
+/// the original and an ordinary item do not.
 #[test]
 fn a_moved_copy_names_the_item_it_came_from() {
     use crate::item_page::moved_from;

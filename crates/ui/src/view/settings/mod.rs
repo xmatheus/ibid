@@ -1,5 +1,5 @@
-//! Os ajustes (boards `ajustes/01-02`): uma coluna de 640 com quatro seções, cada uma com o
-//! título, a explicação e as linhas de rótulo de 128.
+//! Settings (boards `ajustes/01-02`): a 640 column with four sections, each with the
+//! title, the explanation and 128-wide label lines.
 
 mod data;
 pub(crate) mod github;
@@ -14,10 +14,10 @@ use crate::screens::settings::{SettingsScreen, refresh};
 use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
 
-/// A largura do rótulo de uma linha (`.settings .line .k`).
+/// The width of a line's label (`.settings .line .k`).
 const LABEL_W: f32 = 128.0;
 
-/// A chave do primeiro programa que dá para escolher, se a procura já achou algum.
+/// The key of the first program that can be chosen, if the search already found one.
 pub(crate) fn first_program(s: &State) -> Option<String> {
     let list = s.settings.installed.as_ref()?;
     let i = list.iter().find(|i| i.found && i.usable)?;
@@ -63,7 +63,7 @@ pub(crate) fn view(s: &State, p: &SettingsScreen, t: &Theme, tr: &T) -> El {
         .child(guidance::view(s, p.failed, t, tr))
         .child(github::view(s, t, tr))
         .child(data::view(s, t, tr));
-    // `.page`: 24 dos lados, a coluna de 640 no meio; rola e esmaece na borda de onde rola.
+    // `.page`: 24 on the sides, the 640 column in the middle; scrolls and fades at the scroll edge.
     col()
         .key("page")
         .grow(1.0)
@@ -73,8 +73,8 @@ pub(crate) fn view(s: &State, p: &SettingsScreen, t: &Theme, tr: &T) -> El {
         .child(col().w_full().px(space::S24).items_center().child(column))
 }
 
-/// `.settings section`: 24 em cima e embaixo, o traço em cima (menos na primeira), o título e
-/// a explicação.
+/// `.settings section`: 24 above and below, the rule on top (except on the first), the title and
+/// the explanation.
 fn section(t: &Theme, key: &str, title: &str, lead: &str, first: bool) -> El {
     let s = col().key(key).w_full().pb(space::S24);
     let s = if first {
@@ -101,7 +101,7 @@ fn section(t: &Theme, key: &str, title: &str, lead: &str, first: bool) -> El {
     )
 }
 
-/// `.settings .line`: 32 de altura mínima, quebrando; com `label`, o rótulo de 128 em cinza.
+/// `.settings .line`: 32 minimum height, wrapping; with `label`, the 128 label in gray.
 fn line(t: &Theme, key: &str, label: Option<&str>) -> El {
     let l = row()
         .key(key)
@@ -109,7 +109,7 @@ fn line(t: &Theme, key: &str, label: Option<&str>) -> El {
         .min_h(size::CONTROL)
         .items_center()
         .flex_wrap()
-        // `gap: 8 16`: entre as linhas quebradas, 8; entre as peças, 16.
+        // `gap: 8 16`: between the wrapped lines, 8; between the pieces, 16.
         .gaps(space::S8, space::S16);
     match label {
         Some(k) => l.child(

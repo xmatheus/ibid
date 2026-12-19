@@ -4,7 +4,7 @@ use chrono::{DateTime, Duration, FixedOffset, NaiveDate, Utc};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-/// Relógio parado; só anda com `advance`. Fuso UTC, salvo `with_offset`.
+/// Stopped clock; only moves with `advance`. UTC time zone, unless `with_offset`.
 #[derive(Debug)]
 pub struct FixedClock {
     now: Mutex<DateTime<Utc>>,
@@ -12,10 +12,10 @@ pub struct FixedClock {
 }
 
 impl FixedClock {
-    /// `rfc3339` inválido é erro do teste: entra em pânico.
+    /// An invalid `rfc3339` is a test error: it panics.
     pub fn at(rfc3339: &str) -> Self {
         let t = DateTime::parse_from_rfc3339(rfc3339)
-            .expect("FixedClock::at: data RFC 3339")
+            .expect("FixedClock::at: RFC 3339 date")
             .to_utc();
         Self {
             now: Mutex::new(t),
@@ -23,9 +23,9 @@ impl FixedClock {
         }
     }
 
-    /// Fuso do usuário, em segundos a leste do UTC (-3h = `-10800`). Fora de ±24h entra em pânico.
+    /// The user's time zone, in seconds east of UTC (-3h = `-10800`). Outside ±24h it panics.
     pub fn with_offset(mut self, secs: i32) -> Self {
-        self.offset = FixedOffset::east_opt(secs).expect("FixedClock::with_offset: fuso válido");
+        self.offset = FixedOffset::east_opt(secs).expect("FixedClock::with_offset: valid offset");
         self
     }
 
@@ -44,7 +44,7 @@ impl Clock for FixedClock {
     }
 }
 
-/// Modelo de mentira: devolve as respostas dadas, em ordem, e guarda os prompts.
+/// Fake model: returns the given responses, in order, and records the prompts.
 #[derive(Debug)]
 pub struct FakeStructurer {
     replies: Mutex<VecDeque<Result<String, StructurerError>>>,
@@ -63,13 +63,13 @@ impl FakeStructurer {
         }
     }
 
-    /// Passa a aceitar imagens (o padrão é só texto).
+    /// Starts accepting images (the default is text only).
     pub fn accepting_images(mut self) -> Self {
         self.accepts_images = true;
         self
     }
 
-    /// Quantas imagens cada chamada recebeu, em ordem.
+    /// How many images each call received, in order.
     pub fn images_received(&self) -> Vec<usize> {
         self.images
             .lock()
@@ -77,7 +77,7 @@ impl FakeStructurer {
             .clone()
     }
 
-    /// Os prompts recebidos, em ordem.
+    /// The prompts received, in order.
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -97,7 +97,7 @@ impl Structurer for FakeStructurer {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .pop_front()
-            .expect("FakeStructurer: mais chamadas do que respostas")
+            .expect("FakeStructurer: more calls than responses")
     }
 
     fn identity(&self) -> (String, String) {
@@ -109,7 +109,7 @@ impl Structurer for FakeStructurer {
     }
 }
 
-/// GitHub de mentira: repositórios, itens abertos e erros por repositório dados na construção.
+/// Fake GitHub: repositories, open items and per-repository errors given at construction.
 #[derive(Debug, Default)]
 pub struct FakeHost {
     repos: Vec<RepoRef>,
@@ -129,25 +129,25 @@ impl FakeHost {
         self
     }
 
-    /// Itens, abertos ou não, de qualquer repositório; `open_items` devolve só os abertos.
+    /// Items, open or not, of any repository; `open_items` returns only the open ones.
     pub fn with_items(mut self, items: Vec<HostItem>) -> Self {
         self.items = items;
         self
     }
 
-    /// `open_items` e `item` desse repositório falham com `error`.
+    /// `open_items` and `item` of that repository fail with `error`.
     pub fn failing(mut self, repo: RepoRef, error: HostError) -> Self {
         self.errors.push((repo, error));
         self
     }
 
-    /// Toda chamada falha com `HostError::Unavailable` (sem `gh` ou sem login).
+    /// Every call fails with `HostError::Unavailable` (no `gh` or not logged in).
     pub fn unavailable(mut self) -> Self {
         self.down = true;
         self
     }
 
-    /// `"repos"`, `"open_items acme/site"`, `"item acme/site#12"`, em ordem.
+    /// `"repos"`, `"open_items acme/site"`, `"item acme/site#12"`, in order.
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }

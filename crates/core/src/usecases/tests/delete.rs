@@ -1,7 +1,8 @@
 use super::*;
 use crate::usecases::{purge, search};
 
-/// Msg 1 decide Postgres; msg 2 (com a senha) troca por outra decisão e substitui a primeira.
+/// Msg 1 decides Postgres; msg 2 (with the password) swaps it for another decision and replaces the
+/// first.
 const WITH_SECRET: &str = r#"{"claims":[{"label":"c1","kind":"decision","text":"Banco: SQLite, senha123 na migração","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],
  "relations":[{"kind":"supersedes","from":"c1","to":"k1"}],"question":null}"#;
 

@@ -1,4 +1,4 @@
-//! A porta `Store` sobre o SQLite.
+//! The `Store` port over SQLite.
 
 use crate::codec::*;
 use crate::merges::*;
@@ -33,7 +33,7 @@ impl Store for SqliteStore {
             .iter()
             .chain(attachments.iter().map(|(a, _)| a));
         if let Some(a) = names.find(|a| !attachments::valid_name(&a.sha256)) {
-            return Err(backend(format!("nome de anexo inválido: {:?}", a.sha256)));
+            return Err(backend(format!("invalid attachment name: {:?}", a.sha256)));
         }
         self.write(|c| {
             if message_exists(c, m.id)? {
@@ -48,8 +48,8 @@ impl Store for SqliteStore {
                     "INSERT OR IGNORE INTO attachments (sha256, device_id) VALUES (?1, ?2)",
                     params![a.sha256, self.device.0],
                 )?;
-                // Mesmo sha256, mesmo conteúdo: escreve só se falta (e assim cura uma linha
-                // sem arquivo). Renomeado antes do commit: linha gravada implica arquivo.
+                // Same sha256, same content: write only if missing (which also heals a row
+                // without a file). Renamed before the commit: a written row implies a file.
                 if !attachments::exists(&self.files, &a.sha256)? {
                     attachments::write(&self.files, &a.sha256, bytes)?;
                 }
@@ -124,7 +124,7 @@ impl Store for SqliteStore {
     ) -> Result<Vec<Message>, StoreError> {
         self.read(|c| {
             let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-            // Posição (sent_at, rowid) de `before`; sem ela, nenhum limite superior.
+            // Position (sent_at, rowid) of `before`; without it, no upper bound.
             let (at, row) = match before {
                 None => (None, i64::MAX),
                 Some(b) => {
@@ -139,7 +139,7 @@ impl Store for SqliteStore {
                     (Some(at), row)
                 }
             };
-            // Os `limit` mais novos (desempate pela gravação); o mais antigo primeiro na saída.
+            // The newest `limit` (ties broken by write order); the oldest first in the output.
             let mut st = c.prepare(
                 "SELECT id FROM (SELECT id, sent_at, rowid AS r FROM messages \
                  WHERE ?2 IS NULL OR (sent_at, rowid) < (?2, ?3) \
@@ -158,7 +158,7 @@ impl Store for SqliteStore {
                 return Err(StoreError::NotFound.into());
             }
             let allowed = match b.answers {
-                // Lote comum não retrata: retratações só no complemento de uma resposta.
+                // A plain batch does not retract: retractions only in the complement of an answer.
                 None => {
                     b.retractions.is_empty()
                         && !exists(
@@ -201,7 +201,7 @@ impl Store for SqliteStore {
             for e in &b.new_entities {
                 taken = taken || entity_taken(c, e)?;
             }
-            // Entidade nova que nenhum item do lote cita não tem razão de existir.
+            // A new entity that no item in the batch cites has no reason to exist.
             let uncited = b
                 .new_entities
                 .iter()
@@ -290,7 +290,7 @@ impl Store for SqliteStore {
         })
     }
 
-    /// Sem as que foram fundidas em outra.
+    /// Without the ones that were merged into another.
     async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError> {
         self.read(|c| {
             let merges = Merges::load(c)?;
@@ -322,7 +322,7 @@ impl Store for SqliteStore {
                     return Err(StoreError::NotFound.into());
                 }
             }
-            // Ciclo: a cadeia a partir de `into` já chega em `from` (inclui from == into).
+            // Cycle: the chain from `into` already reaches `from` (includes from == into).
             if Merges::load(c)?.chain(into).contains(&from) {
                 return Err(StoreError::Conflict.into());
             }
@@ -345,7 +345,7 @@ impl Store for SqliteStore {
                 .into_iter()
                 .filter(|&id| merges.resolve(EntityId(id)) == target)
                 .collect();
-            // Em lotes: o SQLite limita os parâmetros de uma consulta.
+            // In chunks: SQLite limits the parameters of a query.
             let mut rowids = BTreeSet::new();
             for chunk in ids.chunks(CHUNK) {
                 let mut st = c.prepare(&format!(
@@ -386,8 +386,8 @@ impl Store for SqliteStore {
             return Ok(vec![]);
         }
         self.read(|c| {
-            // Em lotes: o SQLite limita os parâmetros de uma consulta. Por rowid: sem repetidos,
-            // na ordem de gravação.
+            // In chunks: SQLite limits the parameters of a query. By rowid: no repeats, in write
+            // order.
             let mut found = BTreeMap::new();
             for chunk in ids.chunks(CHUNK) {
                 let list = placeholders(chunk.len());
@@ -455,7 +455,7 @@ impl Store for SqliteStore {
 
     async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError> {
         self.write(|c| {
-            // Toda causa de NotFound antes de qualquer causa de Conflict.
+            // Every cause of NotFound before any cause of Conflict.
             let mut known = exists(c, "SELECT 1 FROM claims WHERE id = ?1", [relation.to.0])?
                 && message_exists(c, new.message)?;
             for e in &new.entities {
@@ -467,7 +467,7 @@ impl Store for SqliteStore {
             if relation.from != new.id || relation.kind != RelationKind::Supersedes {
                 return Err(StoreError::Conflict.into());
             }
-            // Ids repetidos: a chave primária dá Conflict.
+            // Repeated ids: the primary key gives Conflict.
             insert_claim(c, new)?;
             insert_relation(c, self.device, relation)
         })
@@ -483,7 +483,7 @@ impl Store for SqliteStore {
             if relation.kind != RelationKind::Concludes || relation.from != relation.to {
                 return Err(StoreError::Conflict.into());
             }
-            // Id repetido: a chave primária dá Conflict.
+            // Repeated id: the primary key gives Conflict.
             insert_relation(c, self.device, relation)
         })
     }
@@ -654,7 +654,7 @@ impl Store for SqliteStore {
                 let relations = ids("SELECT r.id FROM relations r WHERE r.message_id = ?1 \
                  OR r.from_claim IN (SELECT id FROM claims WHERE message_id = ?1) \
                  OR r.to_claim IN (SELECT id FROM claims WHERE message_id = ?1)")?;
-                // Em cascata: some também a retratação que mirava outra retratação apagada.
+                // Cascading: the retraction that targeted another deleted retraction goes too.
                 let mut st = c.prepare("SELECT id, target_kind, target_id FROM retractions")?;
                 let all: Vec<(Uuid, String, Uuid)> = st
                     .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
@@ -688,7 +688,8 @@ impl Store for SqliteStore {
                  (SELECT search_rowid FROM claims WHERE message_id = ?1)",
                     [id.0],
                 )?;
-                // Pessoas, tópicos, issues e PRs citados só pelos itens apagados vão junto (projetos nunca).
+                // People, topics, issues and PRs cited only by the deleted items go with them
+                // (projects never).
                 let cited: HashSet<Uuid> =
                     ids("SELECT DISTINCT ce.entity_id FROM claim_entities ce \
                      JOIN claims c ON c.id = ce.claim_id WHERE c.message_id = ?1")?;
@@ -746,9 +747,9 @@ impl Store for SqliteStore {
                 orphans
             };
             tx.commit()?;
-            // Depois do commit e ainda com a conexão: apaga só os arquivos que continuam sem
-            // linha (outra conexão pode ter regravado o anexo). Melhor esforço: o que sobrar
-            // é varrido na próxima abertura.
+            // After the commit and still holding the connection: deletes only the files that still
+            // have no row (another connection may have rewritten the attachment). Best effort:
+            // whatever is left is swept on the next open.
             let _ = (|| -> R<()> {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 for h in &orphans {
@@ -759,7 +760,8 @@ impl Store for SqliteStore {
                 tx.commit()?;
                 Ok(())
             })();
-            // Tira do -wal as páginas com o texto apagado; com um leitor ativo, fica devendo.
+            // Removes from the -wal the pages with the deleted text; with an active reader, it
+            // stays owed.
             self.settle_wal(conn);
             Ok(orphans)
         })

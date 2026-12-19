@@ -1,5 +1,5 @@
-//! Ajustes › Orientações: o texto que vai junto com cada nota. Guardado só pelo botão (ou
-//! `Ctrl S`); o texto fica ao sair da tela.
+//! Settings › Guidance: the text that goes along with each note. Saved only by the button (or
+//! `Ctrl S`); the text stays when leaving the screen.
 
 use ibid_core::prompt::DEFAULT_GUIDANCE;
 use rune::{El, Tx, auto_grow, icon, row, text, text_input};
@@ -12,10 +12,11 @@ use crate::screens::settings::{can_save, edited, restore_default, save_guidance}
 use crate::state::{GuidanceStatus, State};
 use crate::theme::{Theme, size, space, type_};
 
-/// Quantas linhas de 24 cabem na caixa de 192 (com 8 em cima e embaixo).
+/// How many 24-high lines fit in the 192 box (with 8 above and below).
 const AREA_LINES: usize = 7;
 
-/// `failed`: a leitura dos ajustes não deu (a tela diz em cima, com «Tentar de novo»).
+/// `failed`: reading the settings did not work (the screen says so at the top, with «Tentar de
+/// novo»).
 pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
     let g = &s.settings.guidance;
     let sec = section(
@@ -25,8 +26,8 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
         tr.guidance_intro(),
         false,
     );
-    // Antes de o banco responder, o campo vazio diria que nada está guardado: sem campo, sem
-    // «Guardar» e sem «Restaurar o padrão» até o texto chegar.
+    // Before the database answers, an empty field would say nothing is saved: no field, no
+    // «Guardar» and no «Restaurar o padrão» until the text arrives.
     if !g.loaded {
         return if failed {
             sec
@@ -138,7 +139,7 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
     .disabled(!can_save(g))
     .on_press(save_guidance)
     .el(t);
-    // `.saved`: o estado à esquerda; «Restaurar o padrão» e «Guardar» no fim.
+    // `.saved`: the state on the left; «Restaurar o padrão» and «Guardar» at the end.
     let mut bar = row()
         .key("guidance-bar")
         .w_full()

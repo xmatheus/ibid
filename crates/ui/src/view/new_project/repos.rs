@@ -1,6 +1,6 @@
-//! A lista de repositórios (`.pick`): o filtro com a contagem, as linhas com a caixa de marcar e
-//! `dono/nome`, e o estado da lista quando ela não veio. Desenha no máximo `SHOWN` linhas: o
-//! filtro (local) acha as outras.
+//! The repository list (`.pick`): the filter with the count, the rows with the checkbox and
+//! `owner/name`, and the list's state when it did not arrive. It draws at most `SHOWN` rows: the
+//! (local) filter finds the others.
 
 use ibid_core::host::RepoRef;
 use ibid_core::ports::HostError;
@@ -26,8 +26,8 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         Purpose::Link { .. } => tr.link_intro(),
     };
     let mut body = col().key("np-repos").w_full().min_h(0.0).shrink();
-    // Com o que não deu, a caixa dele toma o lugar da introdução: na janela baixa, o espaço vai
-    // para as falhas e para a lista.
+    // With what failed, its box takes the place of the intro: in a short window, the space goes
+    // to the failures and to the list.
     match failures(s, n, t, tr) {
         Some(box_) => body = body.child(box_),
         None => {
@@ -77,7 +77,7 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         .gap(space::S8)
         .items_center()
         .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider)
-        // Sem nada a filtrar, o filtro fica apagado.
+        // With nothing to filter, the filter is dimmed.
         .child(icon(&icons::SEARCH, size::ICON).color(if listed.is_some() {
             t.text_muted
         } else {
@@ -139,7 +139,7 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         .child(filter)
         .child(list);
     body = body.child(pick);
-    // Lendo, as dicas já ficam: o diálogo não muda de altura quando as linhas chegam.
+    // While reading, the hints stay: the dialog does not change height when the rows arrive.
     let waiting = matches!(n.repos, None | Some(Repos::Asking(_)));
     if listed.is_some() || waiting {
         body = body.child(
@@ -153,7 +153,7 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
                         tr.ctrl_enter(),
                         match (&n.purpose, n.changes()) {
                             (Purpose::Create, _) => tr.hint_create(),
-                            // O verbo do botão: só desligar, ligar e desligar, ou ligar.
+                            // The button's verb: only unlink, link and unlink, or link.
                             (Purpose::Link { .. }, (l, u)) if l.is_empty() && !u.is_empty() => {
                                 tr.hint_unlink()
                             }
@@ -172,13 +172,14 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
     body
 }
 
-/// O que não deu no último pedido, numa caixa que rola sobre a lista: um bloco por motivo, com
-/// o motivo na primeira linha («Não criados (6)» e por quê, sempre à vista), os nomes numa linha,
-/// a frase com o que fazer e o comando com «Copiar»; os ligados e não lidos; um erro do ibid. A
-/// caixa recebe o foco e rola pelas setas; a lista guarda a altura mínima e o pé fica à vista.
+/// What failed on the last request, in a box that scrolls over the list: one block per reason, with
+/// the reason on the first line («Não criados (6)» and why, always in view), the names on one line,
+/// the sentence with what to do and the command with «Copiar»; the linked and unread; an ibid
+/// error. The box gets focus and scrolls with the arrows; the list keeps its minimum height and the
+/// foot stays in view.
 fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
     let copied = s.copied.as_ref();
-    // Em «Ligar repositórios», o que falhou de desligar continua ligado e desmarcado.
+    // In «Ligar repositórios», what failed to unlink stays linked and unchecked.
     let (_, unlink) = n.changes();
     let mut groups: Vec<((&ImportError, bool), Vec<&RepoRef>)> = Vec::new();
     for (repo, e) in &n.not_made {
@@ -306,7 +307,7 @@ fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
     )
 }
 
-/// `.pick .state`: no meio da lista, cinza, com o que fazer.
+/// `.pick .state`: in the middle of the list, gray, with what to do.
 fn state(_t: &Theme) -> El {
     col()
         .key("np-state")
@@ -325,8 +326,8 @@ fn state_text(t: &Theme, line: &str) -> El {
         .wrap()
 }
 
-/// A lista ainda não veio, ou não deu: lendo, sem `gh`, sem conta, o GitHub não respondeu.
-/// Cada botão pede a lista de novo; criar à mão continua valendo.
+/// The list has not arrived yet, or failed: reading, no `gh`, no account, GitHub did not answer.
+/// Each button asks for the list again; creating by hand is still valid.
 fn not_listed(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
     let copied = s.copied.as_ref();
     let again = |label: &'static str| {
@@ -385,15 +386,16 @@ fn not_listed(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
                 ),
             ))
         }
-        // Pedida e ainda sem resposta (ou, um instante, ainda não pedida).
+        // Requested and still unanswered (or, for a moment, not yet requested).
         _ => waiting(t, tr),
     }
 }
 
-/// Lendo: a frase numa linha, com o giro no lugar da caixa de marcar, e linhas de espera no
-/// formato das de verdade (caixa, nome, motivo), sem brilho; a lista guarda a mesma altura.
+/// Reading: the sentence on one line, with the spinner in place of the checkbox, and waiting rows
+/// in the shape of the real ones (box, name, reason), without shimmer; the list keeps the same
+/// height.
 fn waiting(t: &Theme, tr: &T) -> El {
-    // As larguras do nome e do motivo, variadas como nomes de repositório.
+    // The widths of the name and the reason, varied like repository names.
     const BARS: [(f32, f32); 6] = [
         (208.0, 72.0),
         (152.0, 0.0),
@@ -462,13 +464,13 @@ fn waiting(t: &Theme, tr: &T) -> El {
         .children(rows)
 }
 
-/// `.pick .opt`: a caixa de marcar, `dono/nome` em mono e, no já tomado, por quê. A escolhida
-/// tem só o fundo; a tomada fica marcada e travada e não é parada do ↑ ↓.
+/// `.pick .opt`: the checkbox, `owner/name` in mono and, on one already taken, why. The chosen one
+/// has only the background; the taken one is checked and locked and is not a stop of ↑ ↓.
 fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T) -> El {
     let key = row_key(i);
     let markable = n.markable(r);
-    // Marcado: escolhido agora, ou já ligado. O de mesmo nome de um projeto (ou o reservado) não
-    // está ligado a nada: fica sem visto.
+    // Checked: chosen now, or already linked. The one with the same name as a project (or the
+    // reserved one) is not linked to anything: it stays unchecked.
     let linked = matches!(r.taken, Some(Taken::Here | Taken::Linked { .. }));
     let on = if markable {
         n.marked.contains(&r.repo)
@@ -476,7 +478,7 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
         linked
     };
     let name = r.repo.to_string();
-    // A caixa (`.check`): 16, com o visto; travada, no cinza.
+    // The box (`.check`): 16, with the tick; locked, in gray.
     let mut check = row()
         .key(format!("{key}-check"))
         .w(size::ICON)
@@ -503,7 +505,8 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
     let meta = match (&n.purpose, &r.taken) {
         (_, Some(Taken::Here)) if on && r.gone => Some(tr.gone_from_list().to_owned()),
         (_, Some(Taken::Here)) if on => Some(tr.already_linked().to_owned()),
-        // Desmarcado: ao confirmar, sai deste projeto (uma linha no ibid; o GitHub não muda).
+        // Unchecked: on confirming, it leaves this project (one row in ibid; GitHub does not
+        // change).
         (_, Some(Taken::Here)) => Some(tr.will_unlink().to_owned()),
         (_, Some(Taken::Linked { name, also, .. })) => Some(tr.already_linked_to(name, also)),
         (Purpose::Create, Some(Taken::Name { name, .. })) => Some(tr.already_named(name)),
@@ -539,7 +542,7 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
                 .min_w(0.0)
                 .truncate()
         }));
-    // O de mesmo nome de um projeto: o link liga o repositório a esse projeto.
+    // The one with the same name as a project: the link ties the repository to that project.
     if let (Purpose::Create, Some(Taken::Name { project, name })) = (&n.purpose, &r.taken) {
         let (project, name, repo) = (*project, name.clone(), r.repo.clone());
         line = line.child(

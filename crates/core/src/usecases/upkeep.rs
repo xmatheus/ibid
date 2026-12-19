@@ -1,6 +1,6 @@
-//! Regras de manutenção que a janela aplicava direto na porta `Store`: o que apagar muda, as
-//! notas paradas por falta de resposta do modelo, o erro do ibid, a nota apagada no meio e a
-//! leitura mais antiga dos repositórios.
+//! Maintenance rules that the window used to apply straight on the `Store` port: what deleting
+//! changes, notes stalled for lack of a model response, ibid's error, the note deleted midway and
+//! the oldest read of the repositories.
 
 use chrono::{DateTime, Utc};
 
@@ -9,9 +9,9 @@ use crate::ids::{ClaimId, MessageId};
 use crate::model::{MessageState, StructureFailure};
 use crate::ports::{Clock, Repos, Store, StoreError};
 
-/// As notas cujos cartões mudam quando `id` é apagada: as que apontam para os itens dela
-/// (substituem, concluem ou relacionam) e as que têm itens que voltam a valer. Cada uma uma vez,
-/// sem `id`. Chame antes de apagar.
+/// The notes whose cards change when `id` is deleted: those that point to its items (supersede,
+/// complete or relate) and those that have items that return to effect. Each one once, without
+/// `id`. Call before deleting.
 pub async fn purge_touches<S: Store>(
     store: &S,
     id: MessageId,
@@ -37,8 +37,8 @@ pub async fn purge_touches<S: Store>(
     Ok(out)
 }
 
-/// Entre as `scan` mais recentes, da mais antiga para a mais nova, as que ficaram sem resposta
-/// do modelo (indisponível, deslogado, sem rede, demorou demais), com o motivo.
+/// Among the `scan` most recent, from oldest to newest, those left with no response from the model
+/// (unavailable, logged out, offline, took too long), with the reason.
 pub async fn stalled<S: Store>(
     store: &S,
     scan: usize,
@@ -61,7 +61,7 @@ pub async fn stalled<S: Store>(
     Ok(out)
 }
 
-/// A nota fica "Não organizada" por um erro do próprio ibid e sai da fila.
+/// The note stays "Não organizada" because of an error in ibid itself and leaves the queue.
 pub async fn mark_internal<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -71,13 +71,13 @@ pub async fn mark_internal<S: Store, C: Clock>(
     store.set_message_state(id, broke, clock.now()).await
 }
 
-/// A nota fica "Não organizada" porque a pessoa cancelou; só se ainda está Waiting.
+/// The note stays "Não organizada" because the person cancelled; only if it is still Waiting.
 pub async fn mark_cancelled<S: Store, C: Clock>(
     store: &S,
     clock: &C,
     id: MessageId,
 ) -> Result<(), StoreError> {
-    // Organizada, ou já decidida por outro caminho: o cancelar não fez nada.
+    // Organized, or already decided another way: the cancel did nothing.
     if store.message_state(id).await? != MessageState::Waiting {
         return Ok(());
     }
@@ -85,7 +85,7 @@ pub async fn mark_cancelled<S: Store, C: Clock>(
     store.set_message_state(id, cancelled, clock.now()).await
 }
 
-/// A nota foi apagada (enquanto o modelo pensava, por exemplo).
+/// The note was deleted (while the model was thinking, for example).
 pub async fn gone<S: Store>(store: &S, id: MessageId) -> Result<bool, StoreError> {
     match store.message(id).await {
         Ok(_) => Ok(false),
@@ -94,7 +94,7 @@ pub async fn gone<S: Store>(store: &S, id: MessageId) -> Result<bool, StoreError
     }
 }
 
-/// A leitura bem-sucedida mais antiga entre estes repositórios; `None` se algum nunca foi lido.
+/// The oldest successful read among these repositories; `None` if any was never read.
 pub async fn oldest_read<S: Repos>(
     store: &S,
     repos: &[RepoRef],

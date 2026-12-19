@@ -1,4 +1,4 @@
-//! Qual programa de modelo e qual modelo a pessoa pode escolher, e quais estão instalados.
+//! Which model program and which model the person can choose, and which are installed.
 
 use crate::{ProviderKind, detect_kind_in, kind_named, models};
 use std::path::PathBuf;
@@ -11,16 +11,17 @@ const KINDS: [ProviderKind; 3] = [
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChoiceError {
-    /// Nenhum programa conhecido com esse nome.
+    /// No known program with that name.
     Unknown,
-    /// Conhecido, mas sem como desligar as ferramentas (`ProviderKind::unsupported_reason`).
+    /// Known, but with no way to turn the tools off (`ProviderKind::unsupported_reason`).
     Unsupported(ProviderKind),
     UnknownModel {
         valid: Vec<String>,
     },
 }
 
-/// O programa pelo nome da configuração (`claude`) ou do programa (`cursor-agent`), se pode ser usado.
+/// The program by its configuration name (`claude`) or program name (`cursor-agent`), if it can
+/// be used.
 pub fn provider_choice(name: &str) -> Result<ProviderKind, ChoiceError> {
     let kind = kind_named(name).ok_or(ChoiceError::Unknown)?;
     match kind.unsupported_reason() {
@@ -41,15 +42,15 @@ pub fn model_choice(kind: ProviderKind, model: &str) -> Result<(), ChoiceError> 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
     pub kind: ProviderKind,
-    /// O programa está numa das pastas.
+    /// The program is in one of the folders.
     pub found: bool,
     pub usable: bool,
-    /// A resposta do `--version`; None se não foi rodado ou falhou.
+    /// The answer to `--version`; None if it was not run or failed.
     pub version: Option<String>,
 }
 
-/// Os três programas conhecidos, sempre três linhas, nesta ordem. Roda o `--version` só de um
-/// programa que pode ser usado e foi achado.
+/// The three known programs, always three rows, in this order. Runs `--version` only for a
+/// program that can be used and was found.
 pub fn installed_in(dirs: &[PathBuf]) -> Vec<Installed> {
     KINDS
         .into_iter()

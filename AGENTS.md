@@ -1,35 +1,35 @@
 # AGENTS.md — ibid
 
-Regras para quem edita este repositório (pessoas e modelos de IA). O design completo está em `docs/superpowers/specs/2026-12-18-notas-design.md`.
+Rules for whoever edits this repository (people and AI models). The full design is in `docs/superpowers/specs/2026-12-18-notas-design.md`.
 
-## Direção das dependências
+## Dependency direction
 
 ```
 crates/
-  core/           tipos, regras puras, portas (traits) e casos de uso. Sem I/O.
-  store-sqlite/   adaptador da porta Store
-  providers/      adaptadores da porta Structurer: claude, opencode, cursor-agent
-  github/         adaptador da porta CodeHost: lê o GitHub pelo programa gh
-  ui/             app em Rune (`ibid-ui`); fala só com os casos de uso do core
-  cli/            programa `ibid` de linha de comando; fala só com os casos de uso do core
+  core/           types, pure rules, ports (traits) and use cases. No I/O.
+  store-sqlite/   adapter for the Store port
+  providers/      adapters for the Structurer port: claude, opencode, cursor-agent
+  github/         adapter for the CodeHost port: reads GitHub through the gh program
+  ui/             Rune app (`ibid-ui`); talks only to the core use cases
+  cli/            the `ibid` command-line program; talks only to the core use cases
 ```
 
-- `core` não depende de nenhum outro crate do workspace, nem de `rusqlite`, `std::process`, `std::fs` ou `std::net`.
-- Os adaptadores dependem só de `core`.
-- Só `ui` e `cli` conhecem todos: são as raízes de composição, e é neles que as peças são ligadas.
-- As portas são assíncronas (`async fn` nativo, com `#[allow(async_fn_in_trait)]`) e falíveis. Sem runtime assíncrono no `core` e sem `async-trait`.
+- `core` depends on no other crate in the workspace, nor on `rusqlite`, `std::process`, `std::fs` or `std::net`.
+- Adapters depend only on `core`.
+- Only `ui` and `cli` know all of them: they are the composition roots, and that is where the pieces are wired together.
+- Ports are asynchronous (native `async fn`, with `#[allow(async_fn_in_trait)]`) and fallible. No async runtime in `core` and no `async-trait`.
 
-## As sete regras
+## The seven rules
 
-1. **Regras puras no `core`:** calcular o estado atual, validar a resposta do modelo, escolher candidatas e montar a visão de um projeto são funções sem I/O, testadas sem dublês.
-2. **Estados inválidos não compilam:** identificadores com tipo próprio para cada coisa, enums para tipo de afirmação e de relação, sem strings soltas.
-3. **Um conjunto de testes de contrato por porta:** todo adaptador de `Store`, presente ou futuro, passa pelos mesmos testes.
-4. **Respostas reais de modelos gravadas como arquivos de teste,** incluindo as malformadas, para testar a leitura do JSON sem chamar modelo.
-5. **Interface conferida pelo modo headless do Rune:** testes com `App::headless_runtime` (`crates/ui/src/testing.rs`, janela de 1280×800, cada peça achada pela `.key(..)`), sem abrir janela; imagens só com `--snap`. As cenas com notas de exemplo (`padrao`, `estados`) usam os dublês do core e só existem com a feature `scenes`, desligada no app: `cargo run -p ibid-ui --features scenes -- --snap tela.png --scene padrao`.
-6. **Portões automáticos:** `cargo fmt`, `clippy` sem avisos e testes, rodados antes de qualquer mudança ser aceita.
-7. **Este `AGENTS.md` na raiz** com as regras acima e onde cada tipo de mudança deve ser feita.
+1. **Pure rules in `core`:** computing the current state, validating the model's response, choosing candidates and building a project's view are functions without I/O, tested without test doubles.
+2. **Invalid states do not compile:** identifiers with their own type for each thing, enums for the kind of claim and of relation, no loose strings.
+3. **One set of contract tests per port:** every `Store` adapter, present or future, passes the same tests.
+4. **Real model responses recorded as test files,** including the malformed ones, to test JSON reading without calling a model.
+5. **Interface checked through Rune's headless mode:** tests with `App::headless_runtime` (`crates/ui/src/testing.rs`, 1280×800 window, each piece found by its `.key(..)`), without opening a window; images only with `--snap`. The scenes with sample notes (`padrao`, `estados`) use the core's test doubles and only exist with the `scenes` feature, which is off in the app: `cargo run -p ibid-ui --features scenes -- --snap tela.png --scene padrao`.
+6. **Automatic gates:** `cargo fmt`, `clippy` without warnings and tests, run before any change is accepted.
+7. **This `AGENTS.md` at the root** with the rules above and where each kind of change belongs.
 
-## Portões (rode os três antes de aceitar uma mudança)
+## Gates (run all three before accepting a change)
 
 ```
 cargo fmt --all --check
@@ -37,34 +37,35 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## Invariantes
+## Invariants
 
-- Tabelas de mensagens, afirmações, entidades, relações e retratações só recebem INSERT. A única exceção é a exclusão definitiva.
-- As ligações projeto↔repositório (porta `Repos`) também só recebem INSERT: ligar e desligar são linhas, vale a última gravada.
-- Exceção declarada: o cache de issues e PRs (e a data da última leitura de cada repositório) pode ser sobrescrito; é cópia do GitHub, não dado da pessoa.
-- **O ibid só lê o GitHub.** O crate `github` chama apenas `gh auth status --active` e `gh api` em GET, com os parâmetros na URL. Nos argumentos nunca aparecem `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field` nem `--input` (com `-f`/`-F` o `gh` troca para POST), e nunca `gh auth token`. Testes conferem o argv exato de cada chamada, e nenhum teste roda o `gh` de verdade: usam um `gh` falso no PATH.
-- Na linha de comando, só os comandos `ibid github …` chamam o `gh`; `note`, `retry`, `answer` e `show` usam o cache. A janela também chama o `gh`, pelo mesmo adaptador e só para ler: ao abrir, a cada 15 minutos e no «Tentar» do rodapé.
-- Identificadores são UUIDv7, um tipo por coisa; toda linha guarda `device_id`.
-- Uma mensagem do usuário nunca se perde: é gravada antes de qualquer outra coisa.
-- CLIs de modelo são chamadas com ferramentas desligadas.
-- O modelo nunca cria projetos; pode criar pessoas e tópicos.
-- Sem texto de UI no `core`: erros são enums.
-- Dados de teste em português com acentos ("ação", "não é só", "migração").
+- The tables of messages, claims, entities, relations and retractions only receive INSERT. The only exception is permanent deletion.
+- The project↔repository links (the `Repos` port) also only receive INSERT: linking and unlinking are rows, and the last one written wins.
+- Declared exception: the cache of issues and PRs (and the date of each repository's last read) may be overwritten; it is a copy of GitHub, not the person's data.
+- **ibid only reads GitHub.** The `github` crate calls only `gh auth status --active` and `gh api` as GET, with the parameters in the URL. The arguments never contain `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field` or `--input` (with `-f`/`-F` `gh` switches to POST), and never `gh auth token`. Tests check the exact argv of each call, and no test runs the real `gh`: they use a fake `gh` on the PATH.
+- On the command line, only the `ibid github …` commands call `gh`; `note`, `retry`, `answer` and `show` use the cache. The window also calls `gh`, through the same adapter and only to read: on open, every 15 minutes and on the footer's «Tentar».
+- Identifiers are UUIDv7, one type per thing; every row stores `device_id`.
+- A user's message is never lost: it is written before anything else.
+- Model CLIs are called with tools turned off.
+- The model never creates projects; it may create people and topics.
+- No UI text in `core`: errors are enums.
+- Test data in Portuguese with accents ("ação", "não é só", "migração").
+- Code comments, doc comments, assertion messages and commit messages are written in English; Portuguese is only for UI strings, CLI user text and test data.
 
-## Que mudança vai em qual crate
+## Which change goes in which crate
 
-| Mudança | Crate |
+| Change | Crate |
 |---|---|
-| Novo tipo de domínio, id, enum, regra pura | `core` |
-| Nova porta (trait) ou caso de uso | `core` |
-| Regra do aviso "possivelmente vencido", tipos `RepoRef`/`ItemRef`/`HostItem` | `core` |
-| Ligações projeto↔repositório e cache de issues e PRs (porta `Repos`) | `store-sqlite` |
-| Esquema SQL, migração, consultas | `store-sqlite` |
-| Nova CLI de modelo, prompt, leitura da resposta | `providers` (validação da resposta em `core`) |
-| `RESPONSE_SCHEMA` (`core/prompt.rs`): muda junto com o `CONTRACT` e com a leitura da resposta | `core` |
-| Leitura de issues, PRs e repositórios pelo `gh` (só leitura) | `github` |
-| Comandos `ibid github …` e a seção de issues e PRs do `show` | `cli` |
-| Telas, componentes, ligação das peças | `ui` |
-| Texto visível na janela, nos dois idiomas | `ui/src/i18n.rs` |
-| Cores, espaços e letras | `ui/src/theme.rs`, copiados de `design/guia/tokens.css` |
-| Comandos, argumentos e textos da linha de comando | `cli` |
+| New domain type, id, enum, pure rule | `core` |
+| New port (trait) or use case | `core` |
+| The "possibly outdated" warning rule, the `RepoRef`/`ItemRef`/`HostItem` types | `core` |
+| Project↔repository links and the issue and PR cache (the `Repos` port) | `store-sqlite` |
+| SQL schema, migration, queries | `store-sqlite` |
+| New model CLI, prompt, reading the response | `providers` (response validation in `core`) |
+| `RESPONSE_SCHEMA` (`core/prompt.rs`): changes together with the `CONTRACT` and with the response reading | `core` |
+| Reading issues, PRs and repositories through `gh` (read-only) | `github` |
+| `ibid github …` commands and the issues and PRs section of `show` | `cli` |
+| Screens, components, wiring of the pieces | `ui` |
+| Text visible in the window, in both languages | `ui/src/i18n.rs` |
+| Colors, spacing and type | `ui/src/theme.rs`, copied from `design/guia/tokens.css` |
+| Commands, arguments and texts of the command line | `cli` |

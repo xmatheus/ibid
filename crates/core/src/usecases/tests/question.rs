@@ -37,7 +37,7 @@ fn answering_completes_the_pending_claim() {
         "{}",
         model.calls()[1]
     );
-    // O modelo sabe o que já está gravado e o que precisa reescrever.
+    // The model knows what is already saved and what it needs to rewrite.
     assert!(
         model.calls()[1].contains(
             "\n\nItens já gravados desta mensagem (não repita):\n- [fact] A reunião mudou de dia\n\nItens pendentes desta pergunta (reescreva com a resposta):\n- [task] Remarcar a apresentação\n\nPergunta feita:"
@@ -56,7 +56,7 @@ fn answering_completes_the_pending_claim() {
     );
     assert_eq!(state(&store, id), MessageState::Structured);
     assert_eq!(block_on(store.open_questions()).unwrap(), vec![]);
-    // Quem completou a resposta é o autor da retratação do pendente.
+    // Whoever completed the answer is the author of the pending item's retraction.
     let rs = block_on(store.retractions()).unwrap();
     assert_eq!(rs.len(), 1);
     assert_eq!(rs[0].author, fake_author());
@@ -133,12 +133,12 @@ fn resolved_question_without_claims_does_not_leave_the_message_stuck() {
             question: Some(q),
         } = outcome
         else {
-            panic!("esperava só pergunta: {outcome:?}");
+            panic!("expected only a question: {outcome:?}");
         };
         assert_eq!((message, claims), (id, vec![]));
         q
     };
-    // Volta para Waiting (ex.: execução repetida depois de uma queda) e organiza de novo.
+    // Goes back to Waiting (e.g. a repeated run after a crash) and organizes again.
     let replay = |id| {
         clock.advance(1);
         block_on(store.set_message_state(id, MessageState::Waiting, clock.now())).unwrap();
@@ -153,13 +153,13 @@ fn resolved_question_without_claims_does_not_leave_the_message_stuck() {
         );
     };
 
-    // Descartada.
+    // Dropped.
     let dropped = send(&store, &clock, "migração adiada");
     let q = ask(dropped);
     block_on(dismiss(&store, &clock, q)).unwrap();
     replay(dropped);
 
-    // Respondida e completada.
+    // Answered and completed.
     let answered = send(&store, &clock, "migração adiada de novo");
     let q = ask(answered);
     block_on(answer(&store, &clock, q, "notas")).unwrap();
@@ -177,7 +177,7 @@ fn answer_and_dismiss_move_the_message_in_the_same_write() {
     let model = replying(&[Ok(QUESTION), Ok(QUESTION)]);
     let (answered, q1) = asked(&store, &clock, &model);
     let (dropped, q2) = asked(&store, &clock, &model);
-    // Daqui em diante, uma escrita de estado separada falharia.
+    // From here on, a separate state write would fail.
     store
         .state_writes_fail
         .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -271,7 +271,7 @@ fn an_empty_follow_up_fails_and_keeps_the_pending_item() {
     clock.advance(60);
     block_on(answer(&store, &clock, q, "Migração do banco")).unwrap();
 
-    // Resposta do modelo sem nenhum item: nada é retratado, a resposta continua salva.
+    // Model reply with no item at all: nothing is retracted, the answer stays saved.
     assert_eq!(
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
@@ -315,7 +315,7 @@ fn a_follow_up_with_only_a_new_question_fails_and_keeps_the_pending_item() {
     clock.advance(60);
     block_on(answer(&store, &clock, q, "Migração do banco")).unwrap();
 
-    // Sem item nenhum, a pergunta nova não basta: nada é retratado, nada é perguntado.
+    // With no item at all, the new question is not enough: nothing is retracted, nothing is asked.
     assert_eq!(
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Failed {
@@ -355,7 +355,7 @@ fn a_question_with_nothing_pending_ends_organized_after_an_empty_follow_up() {
     clock.advance(60);
     block_on(answer(&store, &clock, q, "não é só migração")).unwrap();
 
-    // Nada pendente: zero itens é a resposta certa, e a nota fica organizada.
+    // Nothing pending: zero items is the right answer, and the note ends up organized.
     let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
     assert_eq!(
         outcome,

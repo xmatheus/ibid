@@ -67,7 +67,7 @@ fn purging_the_replacing_message_brings_the_old_decision_back() {
     assert_eq!(back, ["Banco: Postgres"]);
     let p = block_on(purge_preview(&store, a)).unwrap();
     assert_eq!((p.items, p.comes_back.len()), (1, 0));
-    // Desfeita e refeita: o item volta a contar.
+    // Undone and redone: the item counts again.
     block_on(undo_message(&store, &clock, b)).unwrap();
     block_on(crate::usecases::redo_message(&store, &clock, b)).unwrap();
     let p = block_on(purge_preview(&store, b)).unwrap();
@@ -95,7 +95,7 @@ fn the_old_decision_card_reads_superseded_by_the_newer_note() {
     assert_eq!(newer.message, b);
 }
 
-/// Grava `text` como item de `message` no projeto `notas`, substituindo `replaces`.
+/// Saves `text` as an item of `message` in the project `notas`, replacing `replaces`.
 pub(super) fn supersede(
     store: &MemStore,
     clock: &FixedClock,
@@ -131,7 +131,7 @@ pub(super) fn supersede(
     claim.id
 }
 
-/// Mensagens A e B, cada uma com um item de `notas` (já organizadas).
+/// Messages A and B, each with one item of `notas` (already organized).
 pub(super) fn two_old_claims(store: &MemStore, clock: &FixedClock) -> [(MessageId, ClaimId); 2] {
     let model = replying(&[
         Ok(&one_claim("fact", "Banco: Postgres", Some("notas"))),
@@ -197,7 +197,7 @@ fn a_message_with_every_claim_retracted_previews_nothing_coming_back() {
     clock.advance(60);
     block_on(undo_message(&store, &clock, b)).unwrap();
     let p = block_on(purge_preview(&store, b)).unwrap();
-    // O item desfeito aparece apagado no cartão e sai do banco junto: conta.
+    // The undone item shows struck out on the card and leaves the database with it: it counts.
     assert_eq!((p.items, p.comes_back), (1, vec![]));
 }
 
@@ -211,7 +211,7 @@ fn an_undone_card_lists_only_what_holds_again_now() {
     block_on(undo_message(&store, &clock, b)).unwrap();
     let card = block_on(card_of(&store, b)).unwrap().unwrap();
     assert_eq!(texts(&card.holds_again), ["Banco: Postgres"]);
-    // Outra nota trocou o mesmo item depois: ele não voltou a valer.
+    // Another note swapped the same item later: it did not come back into force.
     let c = send(&store, &clock, "Banco do #notas: DuckDB");
     supersede(&store, &clock, c, "Banco: DuckDB", x);
     let card = block_on(card_of(&store, b)).unwrap().unwrap();
@@ -240,7 +240,8 @@ fn purge_preview_counts_the_lines_the_card_shows_not_the_retracted_pending_item(
     assert_eq!(block_on(store.claims_of_message(id)).unwrap().len(), 3);
     let card = block_on(card_of(&store, id)).unwrap().unwrap();
     assert_eq!(card.lines.len(), 2);
-    // Apagar leva os três, o que saiu com a pergunta também: a prévia conta o que sai do banco.
+    // Deleting takes the three, and what left with the question too: the preview counts what leaves
+    // the database.
     assert_eq!(block_on(purge_preview(&store, id)).unwrap().items, 3);
 }
 
@@ -248,7 +249,7 @@ fn purge_preview_counts_the_lines_the_card_shows_not_the_retracted_pending_item(
 fn purge_preview_counts_exactly_the_items_purge_removes_on_a_messy_store() {
     let (store, clock) = setup();
     let [(old, x), _] = two_old_claims(&store, &clock);
-    // Desfeita; desfeita e refeita; substitui um item antigo.
+    // Undone; undone and redone; replaces an old item.
     let undone = send(&store, &clock, "Banco do #notas: SQLite");
     supersede(&store, &clock, undone, "Banco: SQLite", x);
     let redone = send(&store, &clock, "Banco do #notas: DuckDB");
@@ -260,7 +261,7 @@ fn purge_preview_counts_exactly_the_items_purge_removes_on_a_messy_store() {
     block_on(undo_message(&store, &clock, undone)).unwrap();
     block_on(undo_message(&store, &clock, redone)).unwrap();
     block_on(crate::usecases::redo_message(&store, &clock, redone)).unwrap();
-    // Pergunta descartada e pergunta respondida (com o complemento organizado).
+    // Dropped question and answered question (with the complement organized).
     let completed = one_claim("task", "Remarcar a apresentação da migração", None);
     let model = replying(&[Ok(QUESTION), Ok(QUESTION), Ok(&completed)]);
     let (dismissed, q1) = asked(&store, &clock, &model);
@@ -275,8 +276,8 @@ fn purge_preview_counts_exactly_the_items_purge_removes_on_a_messy_store() {
         clock.advance(60);
         block_on(crate::usecases::purge(&store, &clock, m)).unwrap();
         let left = block_on(store.claims_of_message(m)).map_or(0, |c| c.len());
-        assert_eq!(left, 0, "{m:?}: nada fica");
-        assert_eq!(p.items, before, "{m:?}: a prévia conta o que saiu");
+        assert_eq!(left, 0, "{m:?}: nothing stays");
+        assert_eq!(p.items, before, "{m:?}: the preview counts what left");
     }
 }
 
@@ -288,7 +289,7 @@ fn a_retracted_superseding_claim_does_not_bring_anything_back() {
     supersede(&store, &clock, b, "Banco: SQLite", x);
     clock.advance(60);
     block_on(undo_message(&store, &clock, b)).unwrap();
-    // O item antigo já voltou a valer com o desfazer: nada "volta" ao apagar.
+    // The old item already came back into force with the undo: nothing "comes back" on deleting.
     assert_eq!(current_of_notas(&store).len(), 2);
     let p = block_on(purge_preview(&store, b)).unwrap();
     assert!(p.comes_back.is_empty());

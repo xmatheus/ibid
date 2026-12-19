@@ -1,10 +1,11 @@
-//! Os boards de `design/telas/chat` conferidos sem janela: cada um montado das notas de exemplo
-//! (as mesmas cenas de `--snap`), com as peças que ele pede presentes e dentro da janela, nos
-//! dois temas; nenhum texto de botão, link, etiqueta ou faixa cortado, nos dois idiomas, a 720 e
-//! a 1280; e o caminho do Tab.
+//! The boards of `design/telas/chat` checked without a window: each one built from the sample notes
+//! (the same scenes as `--snap`), with the pieces it asks for present and inside the window, in
+//! both themes; no button, link, label or banner text cut off, in both languages, at 720 and at
+//! 1280; and the Tab path.
 //!
-//! Fica dentro do crate, e não em `tests/`, porque as cenas e as notas de exemplo só existem com
-//! `cfg(test)` ou a feature `scenes`: assim `cargo test --workspace`, sem feature, já os roda.
+//! It lives inside the crate, not in `tests/`, because the scenes and the sample notes only exist
+//! with `cfg(test)` or the `scenes` feature: so `cargo test --workspace`, without a feature,
+//! already runs them.
 
 use rune::{ElementInfo, Key, Mods, Runtime};
 
@@ -15,12 +16,12 @@ use crate::state::{Screen, State};
 use crate::testing::{chat_state, el, press, rt_sized, text_of};
 use crate::theme::size::MIN_WINDOW;
 
-/// A cena `name` em `lang`, numa janela de `size`.
+/// The scene `name` in `lang`, in a window of `size`.
 pub(crate) fn scene(name: &str, lang: Lang, size: (f32, f32), dark: bool) -> Runtime<State> {
     let (_, apply) = SCENES
         .iter()
         .find(|(n, _)| *n == name)
-        .unwrap_or_else(|| panic!("sem a cena «{name}»"));
+        .unwrap_or_else(|| panic!("no scene «{name}»"));
     let mut s = State {
         lang,
         ..chat_state(Default::default())
@@ -39,21 +40,24 @@ fn matches(e: &ElementInfo, prefix: &str) -> bool {
         .is_some_and(|k| k == prefix || k.starts_with(&format!("{prefix}-")))
 }
 
-/// Cada chave (ou prefixo de chave: `msg` vale por `msg-<id>`) aparece, e ao menos uma delas
-/// inteira dentro da janela; nenhuma de `absent` aparece.
+/// Each key (or key prefix: `msg` matches `msg-<id>`) appears, and at least one of them is entirely
+/// inside the window; none of `absent` appears.
 fn board(rt: &Runtime<State>, size: (f32, f32), keys: &[&str], absent: &[&str]) {
     let all = rt.elements();
     for k in keys {
         let found: Vec<_> = all.iter().filter(|e| matches(e, k)).collect();
-        assert!(!found.is_empty(), "sem «{k}»");
+        assert!(!found.is_empty(), "no «{k}»");
         assert!(
             found.iter().any(|e| inside(e.rect, size)),
-            "«{k}» fora da janela: {:?}",
+            "«{k}» outside the window: {:?}",
             found.iter().map(|e| e.rect).collect::<Vec<_>>()
         );
     }
     for k in absent {
-        assert!(!all.iter().any(|e| matches(e, k)), "«{k}» não devia estar");
+        assert!(
+            !all.iter().any(|e| matches(e, k)),
+            "«{k}» should not be there"
+        );
     }
 }
 
@@ -150,27 +154,30 @@ fn board_05_the_narrow_window() {
             &[&["topbar", "drawer-open", "msg", "time", "more"], COMPOSER].concat(),
             &["sidebar"],
         );
-        // A coluna da hora continua com 48, e o "mais" sob a hora, sem chegar ao texto.
+        // The time column stays at 48, and the "more" under the time, without reaching the text.
         let newest = rt
             .elements()
             .into_iter()
             .filter(|e| matches(e, "msg"))
             .max_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
             .and_then(|e| e.key)
-            .expect("uma mensagem");
+            .expect("one message");
         let id = &newest["msg-".len()..];
         let time = el(&rt, &format!("time-{id}")).rect;
         let more = el(&rt, &format!("more-{id}")).rect;
         let text = el(&rt, &format!("text-{id}")).rect;
         assert_eq!(time[2], crate::theme::size::TIME);
-        assert!(more[1] >= time[1] + time[3] - 0.5, "{more:?} sob {time:?}");
-        assert!(more[0] + more[2] <= text[0], "{more:?} antes de {text:?}");
+        assert!(
+            more[1] >= time[1] + time[3] - 0.5,
+            "{more:?} under {time:?}"
+        );
+        assert!(more[0] + more[2] <= text[0], "{more:?} before {text:?}");
         assert!(inside(more, MIN_WINDOW));
     }
 }
 
-/// `projeto/01`, terceira tela (sem a seção do GitHub), o projeto criado à mão e "Notas sem
-/// projeto": o cabeçalho, o vazio e o campo de escrever na página.
+/// `projeto/01`, third screen (without the GitHub section), the hand-made project and "Notas sem
+/// projeto": the header, the empty state and the compose field on the page.
 #[test]
 fn projeto_01_the_empty_pages() {
     const PAGE: &[&str] = &["page", "page-head", "page-name", "page-empty"];
@@ -218,9 +225,9 @@ fn projeto_01_the_empty_pages() {
     }
 }
 
-/// Os ajustes enquanto o banco não respondeu (`ajustes-carregando`) e enquanto os programas são
-/// procurados (`ajustes-procurando`): nada vazio que pareça guardado, nenhum menu sem escolha, e
-/// nenhum campo de escrever.
+/// Settings while the database has not answered (`ajustes-carregando`) and while the programs are
+/// being looked for (`ajustes-procurando`): nothing empty that looks saved, no menu without a
+/// choice, and no compose field.
 #[test]
 fn ajustes_the_loading_states() {
     const NEVER: &[&str] = &["settings-model-button", "look-again", "guidance-status"];
@@ -268,7 +275,7 @@ fn board_06_the_window_in_english() {
         assert_eq!(text_of(&rt, "send"), "Send");
         assert_eq!(text_of(&rt, "attach"), "Attach");
         let texts: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-        assert!(texts.iter().any(|t| t == "14:03"), "a hora com dois pontos");
+        assert!(texts.iter().any(|t| t == "14:03"), "the time with a colon");
         if size == SIZE {
             assert_eq!(text_of(&rt, "nav-inbox-label"), "Notes without a project");
             for (k, want) in [("undo", "Undo"), ("dismiss", "Dismiss")] {
@@ -299,16 +306,16 @@ fn board_07_the_sheet_of_states() {
             &["compact", "open", "superseded", "show-more", "undo"],
             &[],
         );
-        // O "Ctrl Z" do botão Desfazer: a tecla do botão, `undo-<id>-cap`.
+        // The "Ctrl Z" of the Desfazer button: the button's key, `undo-<id>-cap`.
         assert!(
             rt.elements().iter().any(|e| e
                 .key
                 .as_deref()
                 .is_some_and(|k| k.starts_with("undo-") && k.ends_with("-cap"))
                 && inside(e.rect, SIZE)),
-            "sem o Ctrl Z do Desfazer"
+            "no Ctrl Z on Desfazer"
         );
-        // O texto longo cortado, com "Mostrar tudo", fica acima, rolando o fluxo.
+        // The long text that is cut, with "Mostrar tudo", sits above, scrolling the stream.
         assert!(rt.elements().iter().any(|e| matches(e, "show-all")));
     }
 }
@@ -333,9 +340,9 @@ fn board_10_the_narrow_window_with_the_sidebar_open() {
                 &[],
             );
             assert_eq!(el(&rt, "sidebar").rect, [0.0, 0.0, 240.0, 480.0]);
-            assert!(el(&rt, "nav-chat").focused, "o foco já dentro, em Chat");
+            assert!(el(&rt, "nav-chat").focused, "focus already inside, on Chat");
             if name == "barra-aberta-faixa" {
-                assert!(el(&rt, "banner").inert, "a faixa fica atrás");
+                assert!(el(&rt, "banner").inert, "the banner stays behind");
             }
         }
     }
@@ -413,16 +420,16 @@ fn busca_01_the_search_over_the_project_page() {
             board(&rt, size, &keys, &[]);
             assert!(
                 el(&rt, "composer").inert,
-                "{name}: a tela atrás não recebe nada"
+                "{name}: the screen behind receives nothing"
             );
         }
     }
 }
 
-/// Os textos que podem terminar em "…" (ou ficar só nas três linhas): os nomes de projeto (na
-/// barra lateral e no título das issues da lista de `#`), o texto de uma mensagem longa, as
-/// opções da lista de `#` e `@`, e o prazo e a pessoa no fim de uma linha da página de projeto
-/// (até 40 % da largura). Nenhum outro (o nome de uma imagem recusada quebra a linha).
+/// The texts that may end in "…" (or stay at just three lines): the project names (in the sidebar
+/// and in the title of the issues in the `#` list), the text of a long message, the options of the
+/// `#` and `@` list, and the deadline and the person at the end of a project page row (up to 40 %
+/// of the width). No other (the name of a refused image breaks the line).
 fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
     let key = e.key.as_deref().unwrap_or("");
     let parent = e.parent.and_then(|p| all[p].key.as_deref()).unwrap_or("");
@@ -430,26 +437,27 @@ fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
         || (key.starts_with("popup-") && key.ends_with("-place"))
         || key.starts_with("text-")
         || (key.starts_with("row-") && key.ends_with("-meta") && e.truncate)
-        // Numa opção da lista, só o nome (o filho que corta com reticências); o número e o ↵ não.
+        // In a list option, only the name (the child that cuts with an ellipsis); the number and
+        // the ↵ do not.
         || (parent.starts_with("opt-") && e.truncate)
-        // Na busca, o nome ou o texto de uma linha, os projetos de um item, a pessoa do filtro
-        // e o título de uma seção com o nome dela.
+        // In the search, the name or the text of a row, the projects of an item, the filter's
+        // person and the title of a section with its name.
         || (parent.starts_with("palette-") && e.truncate)
         || key.starts_with("palette-row-") && e.truncate
         || key.starts_with("palette-sec-")
-        // Na lista de repositórios de «Novo projeto», o `dono/nome` (`.pick .opt .label`).
+        // In the repository list of «Novo projeto», the `dono/nome` (`.pick .opt .label`).
         || (key.starts_with("np-row-") && key.ends_with("-name") && e.truncate)
-        // A nota de onde o item veio, presa em três linhas com «Mostrar tudo».
+        // The note of where the item came from, held to three lines with «Mostrar tudo».
         || key == "item-origin-text"
-        // O nome de um projeto na lista de «Mover», ao lado de «está aqui».
+        // The name of a project in the «Mover» list, next to «está aqui».
         || (parent.starts_with("picker-opt-") && e.truncate)
-        // Num bloco do que não deu, os nomes numa linha, com reticências.
+        // In a block of what failed, the names on one line, with ellipses.
         || (key.starts_with("np-fail-") && key.ends_with("-names") && e.truncate)
 }
 
-/// O texto cortado de `rt`: com reticências, mais largo ou mais alto que a própria caixa, fora de
-/// quem o contém (onde quem o contém não rola), escondido pelos lados ou fora da janela. Fora
-/// de `may_truncate`, só quebra de linha é aceita.
+/// The cut text of `rt`: with ellipses, wider or taller than its own box, outside the one that
+/// contains it (where the container does not scroll), hidden on the sides or outside the window.
+/// Outside `may_truncate`, only a line break is accepted.
 fn cut(rt: &Runtime<State>, size: (f32, f32)) -> Vec<String> {
     let all = rt.elements();
     let mut bad = Vec::new();
@@ -478,12 +486,10 @@ fn cut(rt: &Runtime<State>, size: (f32, f32)) -> Vec<String> {
             let [px, py, pw, ph] = p.rect;
             let [sx, sy] = p.scroll_axes;
             if !sx && (x < px - 0.5 || x + rw > px + pw + 0.5) {
-                bad.push(format!("fora de quem o contém, nos lados: {shown}"));
+                bad.push(format!("outside its container, on the sides: {shown}"));
             }
             if !sy && (y < py - 0.5 || y + rh > py + ph + 0.5) {
-                bad.push(format!(
-                    "fora de quem o contém, em cima ou embaixo: {shown}"
-                ));
+                bad.push(format!("outside its container, above or below: {shown}"));
             }
         }
         if vh > 0.0 && (vx > x + 0.5 || vx + vw < x + rw - 0.5) {
@@ -496,10 +502,10 @@ fn cut(rt: &Runtime<State>, size: (f32, f32)) -> Vec<String> {
     bad
 }
 
-/// Um quarto das cenas (`part` de 0 a 3, para rodarem em paralelo), cada uma nos dois idiomas, a
-/// 720×480 e a 1280; as que têm a linha do GitHub também com a barra lateral aberta por cima do
-/// chat a 720 (na janela estreita, é ela que mostra essa linha). Um só app por cena: o idioma e
-/// o tamanho mudam nele.
+/// A quarter of the scenes (`part` from 0 to 3, so they run in parallel), each one in both
+/// languages, at 720×480 and at 1280; the ones with the GitHub line also with the sidebar open on
+/// top of the chat at 720 (on the narrow window, that is what shows this line). One app per scene:
+/// the language and the size change in it.
 fn walk(part: usize) {
     use crate::health::HostHealth;
     let mut bad = Vec::new();
@@ -558,8 +564,8 @@ fn no_label_is_cut_in_either_language_at_720_or_1280_fourth_quarter() {
     walk(3);
 }
 
-/// Os estados que nenhuma cena mostra, cada um sobre uma cena: o que ele muda e as chaves (ou
-/// prefixos) que têm de aparecer, para o passeio provar que passou por elas.
+/// The states that no scene shows, each one over a scene: what it changes and the keys (or
+/// prefixes) that must appear, so the walk proves it went through them.
 type Extra = (
     &'static str,
     &'static str,
@@ -569,22 +575,22 @@ type Extra = (
 
 fn chat_mut(s: &mut State) -> &mut crate::state::Chat {
     match &s.screen {
-        Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
+        Screen::Fatal(e) => panic!("error screen: {e:?}"),
         _ => &mut s.chat,
     }
 }
 
-/// A página de projeto que a cena abriu.
+/// The project page that the scene opened.
 fn page_mut(s: &mut State) -> &mut crate::screens::project::ProjectScreen {
     match &mut s.screen {
         Screen::Project(p) => p,
-        _ => panic!("a cena abre uma página de projeto"),
+        _ => panic!("the scene opens a project page"),
     }
 }
 
-/// A página do projeto sem nenhuma leitura do GitHub ainda: sem lista e sem «lidos há».
+/// The project page with no GitHub read yet: no list and no «lidos há».
 fn never_read(s: &mut State) {
-    let page = page_mut(s).page.as_mut().expect("página lida");
+    let page = page_mut(s).page.as_mut().expect("page read");
     page.host_items.clear();
     page.recently_closed.clear();
     page.stale.clear();
@@ -625,7 +631,7 @@ const EXTRAS: &[Extra] = &[
         },
         &["host-read-spin", "issue"],
     ),
-    // «O gh está sem conta: a lista fica, e diz o que fazer» (nos ajustes).
+    // «O gh está sem conta: a lista fica, e diz o que fazer» (in settings).
     (
         "projeto-sem-conta",
         "projeto-issues",
@@ -636,12 +642,12 @@ const EXTRAS: &[Extra] = &[
         },
         &["host-settings", "issue"],
     ),
-    // Várias notas marcadas com o projeto que não foram organizadas.
+    // Several notes marked with the project that were not structured.
     (
         "projeto-varias-sem-organizar",
         "projeto",
         |s| {
-            let page = page_mut(s).page.as_mut().expect("página lida");
+            let page = page_mut(s).page.as_mut().expect("page read");
             let one = page.unorganized[0].clone();
             page.unorganized.extend([one.clone(), one]);
         },
@@ -662,7 +668,7 @@ const EXTRAS: &[Extra] = &[
         },
         &["page-name"],
     ),
-    // Uma issue escolhida pelo teclado: as teclas dela no campo.
+    // An issue chosen by keyboard: its keys in the field.
     (
         "projeto-issue-escolhida",
         "projeto-issues",
@@ -677,14 +683,15 @@ const EXTRAS: &[Extra] = &[
         },
         &["page-hint"],
     ),
-    // As imagens no campo sem nada recusado: a dica "2 imagens · 1,4 MB" no lugar das teclas.
+    // The images in the field with nothing refused: the hint "2 imagens · 1,4 MB" in place of the
+    // keys.
     (
         "campo-imagens-sem-recusa",
         "campo-imagens",
         |s| {
             let c = chat_mut(s);
             c.composer.refused = None;
-            assert!(!c.composer.attached.is_empty(), "a cena tem imagens");
+            assert!(!c.composer.attached.is_empty(), "the scene has images");
         },
         &["attach-hint"],
     ),
@@ -694,7 +701,7 @@ const EXTRAS: &[Extra] = &[
         |s| {
             use crate::worker::{Job, JobError};
             let c = chat_mut(s);
-            let id = c.stream.cards.last().expect("cartão").message.id;
+            let id = c.stream.cards.last().expect("card").message.id;
             let full = ibid_core::ports::StoreError::Backend("disco cheio na migração".into());
             c.stream.purge = Some(crate::state::PurgeDialog {
                 id,
@@ -710,7 +717,7 @@ const EXTRAS: &[Extra] = &[
         |s| {
             use crate::worker::{Job, JobError};
             let c = chat_mut(s);
-            let id = c.stream.cards.last().expect("cartão").message.id;
+            let id = c.stream.cards.last().expect("card").message.id;
             let full = ibid_core::ports::StoreError::Backend("disco cheio".into());
             c.stream.purge = Some(crate::state::PurgeDialog {
                 id,
@@ -794,20 +801,21 @@ const EXTRAS: &[Extra] = &[
         "padrao",
         |s| {
             let c = chat_mut(s);
-            c.stream.menu = Some(c.stream.cards.last().expect("cartão").message.id);
+            c.stream.menu = Some(c.stream.cards.last().expect("card").message.id);
         },
         &["menu-purge"],
     ),
 ];
 
-/// Os estados de `EXTRAS` e o botão "Ir para a última" (o fluxo rolado para cima) passam pelo
-/// mesmo `cut`, nos dois idiomas, a 720×480 e a 1280; os da linha do GitHub também na barra
-/// aberta. A dica das imagens já está na cena `campo-imagens`: a cena é conferida aqui também.
+/// The states of `EXTRAS` and the "Ir para a última" button (the stream scrolled up) go through the
+/// same `cut`, in both languages, at 720×480 and at 1280; the ones of the GitHub line also on the
+/// open sidebar. The images hint is already in the scene `campo-imagens`: the scene is checked here
+/// too.
 #[test]
 fn no_label_is_cut_in_the_states_no_scene_shows() {
     let mut bad = Vec::new();
     for (name, base, change, keys) in EXTRAS {
-        let (_, apply) = SCENES.iter().find(|(n, _)| n == base).expect("cena");
+        let (_, apply) = SCENES.iter().find(|(n, _)| n == base).expect("scene");
         let mut s = chat_state(Default::default());
         apply(&mut s);
         change(&mut s);
@@ -830,18 +838,18 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
                     "{name} {lang:?} {size:?}{}",
                     if drawer { " aberta" } else { "" }
                 );
-                // Na janela estreita e fechada, a linha do GitHub não está à mostra.
+                // On the narrow, closed window, the GitHub line is not on show.
                 if !(host && size == MIN_WINDOW && !drawer) {
                     let all = rt.elements();
                     for k in *keys {
-                        assert!(all.iter().any(|e| matches(e, k)), "{at}: sem «{k}»");
+                        assert!(all.iter().any(|e| matches(e, k)), "{at}: no «{k}»");
                     }
                 }
                 bad.extend(cut(&rt, size).into_iter().map(|b| format!("{at}: {b}")));
             }
         }
     }
-    // Rolado para cima: "Ir para a última".
+    // Scrolled up: "Ir para a última".
     let notes = crate::sample::Notes::new();
     for i in 0..60 {
         notes.note(&format!("nota {i}: migração da ação"), None);
@@ -856,7 +864,7 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
             rt.set_viewport(size, 1.0);
             rt.frame(0.016);
             rt.frame(0.016);
-            assert!(rt.find("jump").is_some(), "{lang:?} {size:?}: sem «jump»");
+            assert!(rt.find("jump").is_some(), "{lang:?} {size:?}: no «jump»");
             bad.extend(
                 cut(&rt, size)
                     .into_iter()
@@ -867,12 +875,12 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Do campo com texto, o Tab passa, nesta ordem, por anexar, enviar, as linhas da barra lateral
-/// (chat, "Notas sem projeto", os projetos), a linha do GitHub (tentar e a caixa da frase, que
-/// rola pelo teclado), a mensagem mais nova (o fluxo é uma parada só; o anel fica em volta do
-/// corpo dela) e as ações dela (mais, as opções, a resposta em texto, descartar), e volta ao
-/// campo; as do cartão anterior ficam para as setas. O anel de foco só aparece depois de uma
-/// tecla, e um clique não o acende.
+/// From the field with text, Tab goes through, in this order, attach, send, the sidebar rows (chat,
+/// "Notas sem projeto", the projects), the GitHub line (try and the sentence box, which scrolls by
+/// keyboard), the newest message (the stream is a single stop; the ring goes around its body) and
+/// its actions (more, the options, the text answer, dismiss), and back to the field; the previous
+/// card's actions are left to the arrows. The focus ring only appears after a key, and a click does
+/// not light it.
 #[test]
 fn tab_in_the_narrow_window_reaches_the_search_control_in_the_bar() {
     let mut rt = scene("padrao", Lang::Pt, MIN_WINDOW, false);
@@ -891,11 +899,11 @@ fn tab_in_the_narrow_window_reaches_the_search_control_in_the_bar() {
         reached.push(k);
     }
     let at = reached.iter().position(|k| k == "drawer-open");
-    let at = at.expect("o botão da barra no Tab");
+    let at = at.expect("the bar button in the Tab order");
     assert_eq!(
         reached.get(at + 1).map(String::as_str),
         Some("find-control-top"),
-        "depois do botão da barra, «Buscar ou ir para»: {reached:?}"
+        "after the bar button, «Buscar ou ir para»: {reached:?}"
     );
 }
 
@@ -908,10 +916,10 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         }
     });
     rt.frame(0.016);
-    assert!(el(&rt, "field").focused, "o campo começa com o foco");
+    assert!(el(&rt, "field").focused, "the field starts with focus");
     assert!(
         !rt.elements().iter().any(|e| e.focus_visible),
-        "sem anel antes de uma tecla"
+        "no ring before a key"
     );
     crate::testing::typ(&mut rt, "ação");
     let cards = &crate::testing::chat_of(&rt).stream.cards;
@@ -946,35 +954,39 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
             .elements()
             .into_iter()
             .find(|e| e.focused)
-            .expect("algo em foco");
+            .expect("something in focus");
         let k = now.key.clone().unwrap_or_default();
-        assert!(now.focus_visible, "«{k}» sem anel depois do Tab");
+        assert!(now.focus_visible, "«{k}» without a ring after Tab");
         if k == "field" {
             break;
         }
         let ring = k.replace("msg-", "body-");
         assert!(
             crate::testing::drawn_ring(&rt, &ring),
-            "«{k}»: o quadro não desenhou o anel em «{ring}»"
+            "«{k}»: the frame did not draw the ring on «{ring}»"
         );
         reached.push(k);
     }
-    assert_eq!(reached, wanted, "a ordem do Tab");
+    assert_eq!(reached, wanted, "the Tab order");
 
     crate::testing::click(&mut rt, "host-details");
     let now = rt
         .elements()
         .into_iter()
         .find(|e| e.focused)
-        .expect("algo em foco");
-    assert_eq!(now.key.as_deref(), Some("host-details"), "o clique foca");
+        .expect("something in focus");
+    assert_eq!(
+        now.key.as_deref(),
+        Some("host-details"),
+        "the click focuses"
+    );
     assert!(
         !rt.elements().iter().any(|e| e.focus_visible),
-        "um clique não acende o anel"
+        "a click does not light the ring"
     );
 }
 
-/// Dois textos que não estão um dentro do outro e se cobrem na tela de `rt`.
+/// Two texts that are not one inside the other and cover each other on the screen of `rt`.
 fn overlaps(rt: &Runtime<State>) -> Vec<String> {
     let all = rt.elements();
     let texts: Vec<usize> = (0..all.len())
@@ -999,7 +1011,7 @@ fn overlaps(rt: &Runtime<State>) -> Vec<String> {
                 && by < ay + ah - 0.5;
             if cross && !inside(a, b) && !inside(b, a) {
                 bad.push(format!(
-                    "{} «{}» cobre {} «{}»",
+                    "{} «{}» covers {} «{}»",
                     all[a].key.as_deref().unwrap_or("?"),
                     all[a].text.clone().unwrap_or_default(),
                     all[b].key.as_deref().unwrap_or("?"),
@@ -1011,8 +1023,8 @@ fn overlaps(rt: &Runtime<State>) -> Vec<String> {
     bad
 }
 
-/// O cartão da primeira abertura e a orientação do chat vazio não se cobrem, nem a 720×480:
-/// nos dois idiomas e temas, e nenhum texto das duas cenas cobre outro.
+/// The first-launch card and the empty chat's guidance do not cover each other, not even at
+/// 720×480: in both languages and themes, and no text of the two scenes covers another.
 #[test]
 fn the_first_run_card_and_the_empty_chat_do_not_overlap() {
     let mut bad = Vec::new();
@@ -1021,7 +1033,7 @@ fn the_first_run_card_and_the_empty_chat_do_not_overlap() {
             for dark in [false, true] {
                 for size in [MIN_WINDOW, SIZE] {
                     let rt = scene(name, lang, size, dark);
-                    let at = format!("{name} {lang:?} {size:?} escuro={dark}");
+                    let at = format!("{name} {lang:?} {size:?} dark={dark}");
                     let (card, empty) = (el(&rt, "first-run").visible, el(&rt, "empty").visible);
                     let cross = card[1] < empty[1] + empty[3] - 0.5
                         && empty[1] < card[1] + card[3] - 0.5
@@ -1029,7 +1041,7 @@ fn the_first_run_card_and_the_empty_chat_do_not_overlap() {
                         && empty[3] > 0.0;
                     if cross {
                         bad.push(format!(
-                            "{at}: o cartão {card:?} cobre a orientação {empty:?}"
+                            "{at}: the card {card:?} covers the guidance {empty:?}"
                         ));
                     }
                     bad.extend(overlaps(&rt).into_iter().map(|b| format!("{at}: {b}")));
@@ -1055,7 +1067,7 @@ fn board_08_cancel_organizing() {
             .into_iter()
             .filter(|e| matches(e, "cancel"))
             .collect();
-        assert_eq!(cancels.len(), 1, "só na nota com o modelo");
+        assert_eq!(cancels.len(), 1, "only on the note with the model");
         assert!(!cancels[0].disabled);
 
         let rt = scene("cancelando", Lang::Pt, SIZE, dark);
@@ -1070,7 +1082,7 @@ fn board_08_cancel_organizing() {
             .into_iter()
             .find(|e| matches(e, "cancel"))
             .unwrap();
-        assert!(cancel.disabled, "desligado enquanto cancela");
+        assert!(cancel.disabled, "disabled while cancelling");
 
         let rt = scene("cancelada", Lang::Pt, SIZE, dark);
         board(
@@ -1082,9 +1094,9 @@ fn board_08_cancel_organizing() {
     }
 }
 
-/// Board 09, primeira metade: a lista de projetos sobre um resultado, pendendo do link da linha,
-/// dentro da janela a 1280 e a 720, nos dois temas e nos dois idiomas; e os outros estados da
-/// folha (filtro, criar, muitos, os dois passos, movido, não movido).
+/// Board 09, first half: the project list over a result, hanging from the row's link, inside the
+/// window at 1280 and 720, in both themes and both languages; and the other states of the sheet
+/// (filter, create, many, the two steps, moved, not moved).
 #[test]
 fn board_09_the_list_over_a_result() {
     let narrow = (MIN_WINDOW.0, MIN_WINDOW.1);
@@ -1109,20 +1121,20 @@ fn board_09_the_list_over_a_result() {
             ],
             &["picker-question", "picker-section", "picker-note"],
         );
-        let p = rt.state.picker.as_ref().expect("a lista aberta");
+        let p = rt.state.picker.as_ref().expect("the open list");
         let link = el(&rt, &p.anchor).rect;
         let list = el(&rt, "picker").rect;
-        assert!((list[2] - 320.0).abs() < 0.5, "320 de largura");
+        assert!((list[2] - 320.0).abs() < 0.5, "320 wide");
         assert!(
             (list[0] + list[2] - (link[0] + link[2])).abs() < 1.0,
-            "alinhada ao fim do link: {list:?} {link:?}"
+            "aligned to the end of the link: {list:?} {link:?}"
         );
         assert!(
             list[1] >= link[1] + link[3] || list[1] + list[3] <= link[1],
-            "sob o link, ou acima dele sem lugar embaixo"
+            "under the link, or above it with no room below"
         );
-        assert!(inside(list, size), "dentro da janela {size:?}: {list:?}");
-        // A escolhida é só o fundo: sem barra do lado, o peso igual ao das outras.
+        assert!(inside(list, size), "inside the window {size:?}: {list:?}");
+        // The chosen one is only the background: no bar on the side, the same weight as the others.
         let sel = el(&rt, &format!("picker-opt-{}", p.selected));
         assert!(sel.effective_fill.is_some());
         assert_eq!(sel.border_color, None);
@@ -1150,7 +1162,7 @@ fn board_09_the_list_over_a_result() {
         board(&rt, SIZE, &["picker", "picker-filter", "picker-list"], &[]);
         assert!(
             el(&rt, "picker-list").rect[3] <= crate::theme::size::POPUP_LIST + 0.5,
-            "a lista rola depois de 272"
+            "the list scrolls after 272"
         );
         assert!(inside(el(&rt, "picker").rect, SIZE));
 
@@ -1183,8 +1195,8 @@ fn board_09_the_list_over_a_result() {
     }
 }
 
-/// `novo-projeto/01`: o diálogo à mão e a partir de repositórios, cada estado da lista e
-/// «Ligar repositórios», nos dois temas.
+/// `novo-projeto/01`: the hand-made dialog and the one from repositories, each state of the list
+/// and «Ligar repositórios», in both themes.
 #[test]
 fn novo_projeto_01_the_dialog_and_its_states() {
     type Board<'a> = (&'a str, &'a [&'a str], &'a [&'a str]);
@@ -1343,13 +1355,17 @@ fn novo_projeto_01_the_dialog_and_its_states() {
     let rt = scene("ligar-repositorios", Lang::Pt, SIZE, false);
     assert_eq!(text_of(&rt, "np-title"), "Ligar repositórios");
     assert_eq!(text_of(&rt, "np-create"), "Ligar 1 repositório");
-    assert!(rt.find("np-row-1-on").is_some(), "o já ligado vem marcado");
+    assert!(
+        rt.find("np-row-1-on").is_some(),
+        "the one already linked comes marked"
+    );
     let rt = scene("novo-projeto-github", Lang::En, SIZE, false);
     assert_eq!(text_of(&rt, "np-create"), "Create 3 projects");
     assert_eq!(text_of(&rt, "np-chosen"), "3 chosen");
 }
 
-/// Board `item/01`: o painel ao lado da página, por cima a 720, sobre o chat e a folha de estados.
+/// Board `item/01`: the panel beside the page, on top at 720, over the chat and the sheet of
+/// states.
 #[test]
 fn item_01_the_item_panel() {
     const PANEL: &[&str] = &[

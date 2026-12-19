@@ -89,7 +89,7 @@ fn provider_down_keeps_message_as_unstructured() {
         state(&store, id),
         MessageState::Unstructured(StructureFailure::ProviderUnavailable)
     );
-    // Falhou: não fica em laço.
+    // Failed: it does not loop.
     assert_eq!(
         block_on(structure_next(&store, &model, &clock)),
         Ok(StructureOutcome::Nothing)
@@ -167,7 +167,7 @@ fn late_message_cannot_supersede_newer_claims() {
     );
     let b = block_on(structure_next(&store, &model, &clock)).unwrap();
     assert!(matches!(b, StructureOutcome::Stored { .. }));
-    // B viu A? Não: A ainda não tinha itens.
+    // Did B see A? No: A had no items yet.
     clock.advance(1);
     block_on(retry(&store, &clock, a)).unwrap();
     let again = block_on(structure_next(&store, &model, &clock)).unwrap();
@@ -188,7 +188,7 @@ fn resumes_waiting_messages_after_restart() {
     ))
     .unwrap();
 
-    // Reinício: casos de uso novos, relógio novo, mesmo store.
+    // Restart: new use cases, new clock, same store.
     let clock = FixedClock::at("2026-12-18T15:00:00Z");
     let reply = one_claim("fact", "Lousa da migração fotografada", None);
     let model = replying(&[Ok(&reply)]).accepting_images();
@@ -256,7 +256,7 @@ fn question_leaves_dependent_claim_pending() {
         question: Some(q), ..
     } = block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava itens com pergunta");
+        panic!("expected items with a question");
     };
     assert_eq!(state(&store, id), MessageState::AwaitingAnswer);
     assert_eq!(
@@ -291,7 +291,7 @@ fn images_go_only_to_models_that_accept_them() {
     );
     assert_eq!(m.attachments[1].mime, "image/jpeg");
 
-    // Sem texto e sem imagem que o modelo aceite: nada a mandar, organizada sem itens.
+    // No text and no image the model accepts: nothing to hand over, organized with no items.
     let text_only = replying(&[Ok(&reply)]);
     assert_eq!(
         block_on(structure_next(&store, &text_only, &clock)),
@@ -319,7 +319,7 @@ fn conflict_from_another_cause_keeps_message_retryable() {
         kind: EntityKind::Person,
         name: "Maria".into(),
     };
-    // Outra execução cria "Maria" entre a resolução das entidades e o commit.
+    // Another run creates "Maria" between the entity resolution and the commit.
     let store = SpyStore::over(store).sneaking_in(maria);
     let reply = r#"{"claims":[{"label":"c1","kind":"task","text":"Pedir a ação à Maria","entities":[{"kind":"person","name":"Maria"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
     let model = replying(&[Ok(reply), Ok(reply)]);
@@ -347,7 +347,7 @@ fn conflict_from_another_cause_keeps_message_retryable() {
 #[test]
 fn today_is_the_users_local_date() {
     let (store, _) = setup();
-    // 22:30 de sexta em Brasília (UTC-3) já é sábado no UTC.
+    // 22:30 on Friday in Brasília (UTC-3) is already Saturday in UTC.
     let clock = FixedClock::at("2026-12-19T01:30:00Z").with_offset(-3 * 3600);
     let reply = one_claim("task", "Remarcar a migração", None);
     let model = replying(&[Ok(&reply)]);
@@ -417,7 +417,7 @@ fn tags_need_a_boundary_and_skip_numbers() {
 fn superseded_candidate_stays_hidden_when_its_successor_is_not_found() {
     let (store, clock) = setup();
     let old = one_claim("decision", "Banco: Postgres", Some("notas"));
-    // Sucessor sem entidade e com palavras que a 3ª mensagem não usa.
+    // Successor with no entity and with words the 3rd message does not use.
     let successor = r#"{"claims":[{"label":"c1","kind":"decision","text":"Usar SQLite","entities":[],"due":null,"needs_answer":false}],"relations":[{"kind":"supersedes","from":"c1","to":"k1"}],"question":null}"#;
     let third = one_claim("task", "Revisar a ação", Some("notas"));
     let model = replying(&[Ok(&old), Ok(successor), Ok(&third)]);
@@ -451,7 +451,7 @@ fn default_prompt_setting_overrides_the_builtin() {
     send(&store, &clock, "migração adiada");
     block_on(structure_next(&store, &model, &clock)).unwrap();
     let prompt = &model.calls()[0];
-    // As orientações trocam; o contrato da resposta fica.
+    // The guidance changes; the reply contract stays.
     assert!(
         prompt.starts_with(&format!(
             "Organize a nota; não é só listar.\n\n{}\n\nHoje:",
@@ -497,7 +497,7 @@ fn failed_model_call_is_invalid_response() {
             ))
         })
     );
-    // O detalhe não é gravado: o estado é o de sempre.
+    // The detail is not saved: the state is the usual one.
     assert_eq!(
         state(&store, id),
         MessageState::Unstructured(StructureFailure::InvalidResponse)
@@ -509,7 +509,7 @@ fn failed_model_call_is_invalid_response() {
         ..
     }) = block_on(structure_next(&store, &model, &clock))
     else {
-        panic!("esperava falha com detalhe");
+        panic!("expected a failure with detail");
     };
     assert_eq!(cut.chars().count(), DETAIL_CAP);
     assert!(long.starts_with(&cut));
@@ -623,7 +623,7 @@ fn stored_items_and_the_new_state_are_one_write() {
     let reply = one_claim("task", "Revisar a migração", Some("notas"));
     let model = replying(&[Ok(&reply)]);
     let id = block_on(capture(&store, &clock, "revisar a migração #notas", vec![])).unwrap();
-    // Uma escrita de estado separada falharia: a queda entre as duas não pode acontecer.
+    // A separate state write would fail: a crash between the two must not be possible.
     store
         .state_writes_fail
         .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -656,14 +656,14 @@ fn a_note_organized_with_zero_items_can_be_retried() {
         matches!(again, StructureOutcome::Stored { ref claims, .. } if claims.len() == 1),
         "{again:?}"
     );
-    // Com itens, não há o que tentar de novo.
+    // With items, there is nothing to retry.
     assert_eq!(block_on(retryable(&store, id)), Ok(false));
     assert_eq!(
         block_on(retry(&store, &clock, id)),
         Err(StoreError::Conflict)
     );
 
-    // Organizada só com uma pergunta (depois descartada): também não.
+    // Organized with only a question (later dropped): nothing to retry either.
     let only_question = r#"{"claims":[],"relations":[],"question":{"text":"De qual projeto?","options":["notas"]}}"#;
     let asks = replying(&[Ok(only_question)]);
     let other = send(&store, &clock, "não é só um oi");
@@ -733,7 +733,7 @@ fn a_person_named_by_the_model_with_quotes_or_line_breaks_is_stored_with_a_tagga
     assert_eq!(
         state(&store, id),
         MessageState::Structured,
-        "a resposta não é recusada"
+        "the reply is not refused"
     );
     let mut people: Vec<String> = block_on(store.entities(EntityKind::Person))
         .unwrap()
@@ -748,7 +748,7 @@ fn a_person_named_by_the_model_with_quotes_or_line_breaks_is_stored_with_a_tagga
 #[test]
 fn existing_names_with_a_tag_sign_still_resolve_and_no_empty_name_is_created() {
     let (store, clock) = setup();
-    // Gravados por uma versão anterior à regra de `valid_name`.
+    // Saved by a version prior to the `valid_name` rule.
     for (kind, name) in [
         (EntityKind::Project, "#sede"),
         (EntityKind::Person, "@joão"),
@@ -772,12 +772,12 @@ fn existing_names_with_a_tag_sign_still_resolve_and_no_empty_name_is_created() {
         .map(|e| e.name)
         .collect();
     people.sort();
-    assert_eq!(people, ["@joão", "Maria"], "nenhum «joão» a mais");
+    assert_eq!(people, ["@joão", "Maria"], "no extra «joão»");
     let sede = block_on(store.entity_by_name(EntityKind::Project, "#sede"))
         .unwrap()
         .unwrap();
     assert_eq!(block_on(store.claims_of_entity(sede.id)).unwrap().len(), 1);
-    // Um nome que fica vazio sem o sinal: resposta inválida, como um nome vazio.
+    // A name that becomes empty without the sign: invalid reply, like an empty name.
     for empty in ["@", "# @ "] {
         let reply = format!(
             r#"{{"claims":[{{"label":"c1","kind":"task","text":"Ligar","entities":[{{"kind":"person","name":"{empty}"}}],"due":null,"needs_answer":false}}],"relations":[],"question":null}}"#

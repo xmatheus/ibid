@@ -1,5 +1,5 @@
-//! O texto dos ajustes, do menu de modelo no campo, da primeira abertura e do bloco de comando
-//! para copiar.
+//! The text of the settings, the model menu in the field, the first run and the command block to
+//! copy.
 
 use super::{Lang, T, provider_name};
 
@@ -91,7 +91,7 @@ strings! {
 }
 
 impl T {
-    /// "instalado · 2.1.4 (Claude Code)": a primeira linha do `--version`; sem ela, só
+    /// "instalado · 2.1.4 (Claude Code)": the first line of `--version`; without it, only
     /// "instalado".
     pub fn installed_v(&self, version: Option<&str>) -> String {
         let word = match self.0 {
@@ -104,7 +104,7 @@ impl T {
         }
     }
 
-    /// O nome do modelo como aparece: "Sonnet"; um que não é da família do Claude, como veio.
+    /// The model's name as it appears: "Sonnet"; one that is not from Claude's family, as it came.
     pub fn model_name<'a>(&self, model: &'a str) -> &'a str {
         match model {
             "sonnet" => "Sonnet",
@@ -114,12 +114,12 @@ impl T {
         }
     }
 
-    /// O nome do programa como aparece: "Claude Code".
+    /// The program's name as it appears: "Claude Code".
     pub fn program_name<'a>(&self, provider: &'a str) -> &'a str {
         provider_name(provider)
     }
 
-    /// "lido há 12 min" / "read 12 min ago"; no mesmo formato da linha de estado.
+    /// "lido há 12 min" / "read 12 min ago"; in the same format as the status line.
     pub fn repo_read(&self, minutes: i64, on: &str) -> String {
         match (self.0, minutes) {
             (Lang::Pt, ..1) => "lido agora".into(),
@@ -133,9 +133,10 @@ impl T {
         }
     }
 
-    /// "não respondeu às 14h20 · lido às 13h08": a leitura que falhou e, se houve, a última que
-    /// deu (`at` e `last` de `read_at`). Só a demora e a rede «não responderam»; com qualquer
-    /// outro motivo o GitHub respondeu, e a frase é "não lido às 18h00".
+    /// "não respondeu às 14h20 · lido às 13h08": the read that failed and, if there was one, the
+    /// last that worked (`at` and `last` from `read_at`). Only the delay and the network «não
+    /// responderam»; with any other reason GitHub did answer, and the sentence is "não lido às
+    /// 18h00".
     pub fn repo_failed(
         &self,
         at: &str,
@@ -157,7 +158,7 @@ impl T {
         }
     }
 
-    /// O tamanho do arquivo de notas: "48 MB", "4,2 MB" abaixo de 10 MB, "menos de 1 MB".
+    /// The size of the notes file: "48 MB", "4,2 MB" below 10 MB, "menos de 1 MB".
     pub fn db_size(&self, bytes: u64) -> String {
         const MB: u64 = 1024 * 1024;
         if bytes < MB {
@@ -174,7 +175,7 @@ impl T {
         format!("{}{sep}{} MB", tenths / 10, tenths % 10)
     }
 
-    /// A nota do menu de modelo enquanto uma nota é organizada.
+    /// The model menu's note while a note is being organized.
     pub fn switch_note(&self, model: &str) -> String {
         let m = self.model_name(model);
         match self.0 {
@@ -187,7 +188,7 @@ impl T {
         }
     }
 
-    /// O cartão da primeira abertura com o programa escolhido.
+    /// The first-run card with the chosen program.
     pub fn first_chosen(&self, provider: &str, model: &str) -> String {
         let (p, m) = (provider_name(provider), self.model_name(model));
         match self.0 {
@@ -196,7 +197,7 @@ impl T {
         }
     }
 
-    /// A linha de estado sem rede: quando issues e PRs foram lidos (`at` de `read_at`).
+    /// The status line without a network: when issues and PRs were read (`at` from `read_at`).
     pub fn no_network_read_at(&self, at: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Sem rede · issues e PRs lidos {at}"),

@@ -1,5 +1,5 @@
-//! Para onde a janela vai: o único código que troca `State::screen` depois de abrir, e o `Esc`
-//! da janela inteira.
+//! Where the window goes: the only code that changes `State::screen` after opening, and the
+//! `Esc` of the whole window.
 
 use ibid_core::ids::{EntityId, MessageId};
 use rune::{Key, KeyEvent, Tx};
@@ -7,35 +7,36 @@ use rune::{Key, KeyEvent, Tx};
 use crate::screens::project::{self, ProjectScreen};
 use crate::state::{Screen, State};
 
-/// Um destino da barra lateral (ou de um link que leva a uma tela).
+/// A sidebar destination (or of a link that leads to a screen).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dest {
     Chat,
-    /// O chat, com o foco nesta mensagem.
+    /// The chat, with the focus on this message.
     ChatAt(MessageId),
-    /// A página de "Notas sem projeto".
+    /// The "Notas sem projeto" page.
     Inbox,
     Project(EntityId),
-    /// Os ajustes.
+    /// The settings.
     Settings,
-    /// «Novo projeto», aberto por cima da tela atual (a tela não muda).
+    /// «Novo projeto», opened on top of the current screen (the screen does not change).
     NewProject,
 }
 
-/// Vai para `to`: fecha a barra lateral aberta por cima, o menu, o diálogo e a lista de `#`,
-/// pede a página ao trabalhador e põe o foco no campo de escrever (que está em toda tela), não
-/// de volta no botão da barra. Da tela de erro do banco, nada.
+/// Goes to `to`: closes the sidebar opened on top, the menu, the dialog and the `#` list,
+/// asks the worker for the page and puts the focus on the composer field (which is on every
+/// screen), not back on the sidebar button. From the database error screen, nothing.
 pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     if !s.screen.live() {
         return;
     }
     s.picker = None;
     s.panel = None;
-    // O menu do botão ao lado de «Enviar» não fica aberto sem o botão (os ajustes não o têm).
+    // The menu of the button next to «Enviar» does not stay open without the button (the
+    // settings do not have it).
     s.settings
         .model_menu
         .take_if(|m| *m == crate::screens::settings::MenuFrom::Field);
-    // «Ver no chat» de antes para de procurar: a pessoa foi para outro lugar.
+    // The earlier «Ver no chat» stops searching: the person went somewhere else.
     s.chat.stream.seeking = None;
     let c = &mut s.chat;
     c.shell.drawer = false;
@@ -46,8 +47,8 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         crate::screens::new_project::open(s, tx, crate::screens::new_project::Purpose::Create);
         return;
     }
-    // A página que já está aberta fica como está (o que foi lido, a nota escrita nela): só pede
-    // de novo.
+    // The page that is already open stays as it is (what was read, the note written in it): it only
+    // asks again.
     let same = match (&s.screen, to) {
         (Screen::Project(p), Dest::Project(id)) => p.id == Some(id),
         (Screen::Project(p), Dest::Inbox) => p.id.is_none(),
@@ -88,8 +89,8 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     }
 }
 
-/// Onde o foco volta (abrir uma tela, Esc): o campo de escrever; nos ajustes, que não têm
-/// campo, o primeiro controle da página.
+/// Where the focus goes back to (opening a screen, Esc): the composer field; in the settings,
+/// which have no field, the first control of the page.
 pub(crate) fn focus_home(s: &State, tx: &mut Tx) {
     if matches!(s.screen, Screen::Settings(_)) {
         tx.focus_next_in("page", false);
@@ -98,8 +99,8 @@ pub(crate) fn focus_home(s: &State, tx: &mut Tx) {
     }
 }
 
-/// O foco na mensagem `id`, à vista. Mais antiga que as carregadas: as anteriores são pedidas,
-/// página a página (`seek_more`), até ela chegar.
+/// The focus on message `id`, in view. Older than the loaded ones: the earlier ones are asked
+/// for, page by page (`seek_more`), until it arrives.
 fn seek(s: &mut State, tx: &mut Tx, id: MessageId) {
     let key = format!("msg-{}", id.0);
     tx.focus_when_shown(key.clone(), true);
@@ -118,44 +119,45 @@ fn seek(s: &mut State, tx: &mut Tx, id: MessageId) {
     }
 }
 
-/// Chegaram as mensagens anteriores: se «Ver no chat» procura uma delas, pede mais ou a mostra.
+/// The earlier messages arrived: if «Ver no chat» is looking for one of them, it asks for more or
+/// shows it.
 pub fn seek_more(s: &mut State, tx: &mut Tx) {
     if let Some(id) = s.chat.stream.seeking {
         seek(s, tx, id);
     }
 }
 
-/// Vai para os ajustes com o foco em `key`: o controle que resolve o que a faixa disse.
+/// Goes to the settings with the focus on `key`: the control that resolves what the banner said.
 pub fn settings_at(s: &mut State, tx: &mut Tx, key: &str) {
     go(s, tx, Dest::Settings);
     tx.focus_when_shown(key, true);
 }
 
-/// `Esc` da janela inteira, depois dos atalhos que já existem: a busca fecha primeiro; o que está aberto por cima (o
-/// menu "mais", o diálogo, a barra lateral) fecha sozinho e devolve o foco a quem o abriu; a
-/// lista de `#` e `@` fecha até a consulta mudar; o campo de uma resposta volta às opções. Com
-/// nada disso, o cursor vai para o campo de escrever.
+/// `Esc` of the whole window, after the shortcuts that already exist: the search closes first;
+/// what is open on top (the "more" menu, the dialog, the sidebar) closes by itself and returns
+/// the focus to whoever opened it; the `#` and `@` list closes until the query changes; the field
+/// of an answer goes back to the options. With none of that, the cursor goes to the composer field.
 pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     if !s.screen.live() {
         return false;
     }
-    // A lista de projetos fecha antes de tudo (ou volta ao primeiro passo).
+    // The project list closes before everything else (or goes back to the first step).
     if s.picker.is_some() {
         return crate::screens::picker::escape(s, tx);
     }
-    // Depois, «Novo projeto»: fecha (menos enquanto cria) e devolve o foco. Os dois nunca
-    // estão abertos juntos: cada um prende as teclas e o clique enquanto está aberto.
+    // Then «Novo projeto»: it closes (except while it is creating) and returns the focus. The
+    // two are never open together: each one traps the keys and the click while it is open.
     if s.new_project.is_some() {
         crate::screens::new_project::close(s, tx);
         return true;
     }
-    // Depois, a busca: fecha e devolve o foco a quem o tinha.
+    // Then the search: it closes and returns the focus to whoever had it.
     if s.palette.is_some() {
         crate::screens::palette::close(s, tx);
         return true;
     }
     let c = &mut s.chat;
-    // Abertos por cima, com o Esc deles: o Rune os fecha e devolve o foco.
+    // Opened on top, with their own Esc: Rune closes them and returns the focus.
     if c.stream.menu.is_some()
         || c.stream.purge.is_some()
         || c.shell.drawer
@@ -163,7 +165,7 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     {
         return false;
     }
-    // Outro campo (a resposta de uma pergunta) tem o seu Esc.
+    // Another field (the answer to a question) has its own Esc.
     if tx.text_focused() && tx.focused() != Some("field") {
         return false;
     }
@@ -173,7 +175,7 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    // O painel do item fecha, e o foco volta a quem o abriu.
+    // The item panel closes, and the focus goes back to whoever opened it.
     if s.panel.is_some() {
         crate::screens::item::close(s, tx);
         return true;
@@ -182,20 +184,20 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// As teclas da janela inteira (`App::on_key_capture`): as de «Novo projeto» aberto, sozinhas;
-/// `Ctrl K` e as da busca aberta; com a
-/// busca fechada, `Ctrl Z` e `Ctrl Shift Z`, `Ctrl S` nos ajustes, ↑ ↓ e Enter na página de um
-/// projeto; depois `Esc`.
+/// The keys of the whole window (`App::on_key_capture`): those of an open «Novo projeto», alone;
+/// `Ctrl K` and those of the open search; with the search closed, `Ctrl Z` and `Ctrl Shift Z`,
+/// `Ctrl S` in the settings, ↑ ↓ and Enter on a project page; then `Esc`.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    // Com a lista de projetos aberta, nenhuma tecla chega à página atrás dela.
+    // With the project list open, no key reaches the page behind it.
     if s.picker.is_some() {
         return crate::screens::picker::on_key(s, ev, tx);
     }
-    // Com «Novo projeto» aberto, só as teclas dele: nenhuma chega à tela de baixo.
+    // With «Novo projeto» open, only its keys: none reaches the screen below.
     if s.new_project.is_some() {
         return crate::screens::new_project::on_key(s, ev, tx);
     }
-    // Ctrl K abre ou fecha a busca, de qualquer tela menos a de erro; o texto de um campo fica.
+    // Ctrl K opens or closes the search, from any screen except the error one; a field's text
+    // stays.
     if ev.is_command('k') && !ev.mods.shift && !ev.mods.alt && s.screen.live() {
         if s.palette.is_some() {
             crate::screens::palette::close(s, tx);
@@ -207,8 +209,8 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::screens::palette::on_key(s, ev, tx) {
         return true;
     }
-    // Com o painel do item aberto, ↑ ↓ andam pelos itens da página e ele acompanha; com o foco
-    // nele, nenhuma tecla da página age atrás.
+    // With the item panel open, ↑ ↓ walk the page's items and it follows; with the focus on it, no
+    // page key acts behind it.
     if s.palette.is_none() && crate::screens::item::on_key(s, ev, tx) {
         return true;
     }
@@ -225,7 +227,7 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     match ev.key {
         Key::Escape => escape(s, tx),
-        // Enter na mensagem com o foco (não num controle dela) abre ou fecha o cartão.
+        // Enter on the message with the focus (not on a control of it) opens or closes the card.
         Key::Enter => {
             let id = s
                 .screen
@@ -271,7 +273,7 @@ mod tests {
             .projects
             .iter()
             .find(|p| p.name == name)
-            .unwrap_or_else(|| panic!("sem o projeto {name}"))
+            .unwrap_or_else(|| panic!("no project {name}"))
             .id
     }
 
@@ -289,32 +291,29 @@ mod tests {
         let row = format!("project-{}", api.0);
         assert!(
             el(&rt, "nav-chat").effective_fill.is_some(),
-            "o chat aberto"
+            "the chat open"
         );
         click(&mut rt, &row);
-        // O fundo da linha que deixou de ser a aberta some com a transição.
+        // The background of the row that stopped being the open one goes away with the transition.
         rt.frame(0.5);
         assert_eq!(open_project(&rt), Some(Some(api)));
         assert_eq!(
             text_of(&rt, "page-name"),
             "api",
-            "o nome antes de a página chegar"
+            "the name before the page arrives"
         );
-        assert!(
-            el(&rt, &row).effective_fill.is_some(),
-            "a linha dele selecionada"
-        );
+        assert!(el(&rt, &row).effective_fill.is_some(), "its row selected");
         assert_eq!(
             el(&rt, "nav-chat").effective_fill,
             None,
-            "só uma selecionada"
+            "only one selected"
         );
         assert_eq!(
             focused(&rt).as_deref(),
             Some("field"),
-            "o foco no campo da página"
+            "the focus on the page field"
         );
-        assert!(rt.find("composer").is_some(), "o campo em toda tela");
+        assert!(rt.find("composer").is_some(), "the field on every screen");
         click(&mut rt, "nav-chat");
         rt.frame(0.5);
         assert!(matches!(rt.state.screen, Screen::Chat));
@@ -327,16 +326,20 @@ mod tests {
         let api = format!("project-{}", project_named(&rt, "api").0);
         click(&mut rt, "drawer-open");
         click(&mut rt, &api);
-        assert!(rt.find("drawer-scrim").is_none(), "o clique fecha a barra");
+        assert!(
+            rt.find("drawer-scrim").is_none(),
+            "the click closes the sidebar"
+        );
         assert!(!chat_of(&rt).shell.drawer);
         assert_eq!(
             focused(&rt).as_deref(),
             Some("field"),
-            "o foco vai para a página"
+            "the focus goes to the page"
         );
         assert!(!el(&rt, "composer").inert);
 
-        // Pelo teclado: o foco começa na linha da tela aberta; Enter na de "Notas sem projeto".
+        // By keyboard: the focus starts on the row of the open screen; Enter on that of "Notas sem
+        // projeto".
         click(&mut rt, "drawer-open");
         assert_eq!(focused(&rt).as_deref(), Some(api.as_str()));
         tab_to(&mut rt, "nav-inbox");
@@ -354,13 +357,13 @@ mod tests {
         assert_eq!(open_project(&rt), Some(None));
         assert_eq!(text_of(&rt, "page-name"), "Notas sem projeto");
         assert!(rt.find("page-icon-folder").is_some());
-        assert!(rt.find("page-meta").is_none(), "sem linha de repositório");
+        assert!(rt.find("page-meta").is_none(), "no repository line");
         assert!(el(&rt, "nav-inbox").effective_fill.is_some());
         assert_eq!(el(&rt, "nav-chat").effective_fill, None);
         assert_eq!(
             el(&rt, "field").label.as_deref(),
             Some("Escreva uma nota"),
-            "nada é marcado nela"
+            "nothing is marked in it"
         );
     }
 
@@ -388,9 +391,9 @@ mod tests {
         assert_eq!(
             text_of(&rt, "page-name"),
             "infra",
-            "a página de api não entra"
+            "the api page does not enter"
         );
-        assert!(rt.find("page-meta").is_none(), "nem a data dela");
+        assert!(rt.find("page-meta").is_none(), "nor its date");
         let infra_page = Box::new(page(&notes, infra));
         rt.update(move |s, tx| {
             crate::events::apply(s, tx, Event::Project(second, Some(infra_page)))
@@ -399,8 +402,8 @@ mod tests {
         assert_eq!(text_of(&rt, "page-created"), "Criado em 20/11");
     }
 
-    /// Um pedido de página que falhou depois de sair dela (ou que outro pedido da mesma página
-    /// já substituiu) não diz nada no campo de escrever.
+    /// A page request that failed after leaving it (or that another request for the same page
+    /// already replaced) says nothing in the composer field.
     #[test]
     fn a_stale_failed_page_request_says_nothing_in_the_field() {
         let notes = board_01();
@@ -421,14 +424,18 @@ mod tests {
             rt.update(move |s, tx| crate::events::apply(s, tx, Event::Failed(Some(seq), e)));
             rt.frame(0.016);
         };
-        // Saiu da página.
+        // Left the page.
         to(&mut rt, Dest::Project(api));
         let left = asked(&inbox)[0];
         to(&mut rt, Dest::Chat);
         fail(&mut rt, left);
-        assert_eq!(chat_of(&rt).composer.send_error, None, "nada no campo");
+        assert_eq!(
+            chat_of(&rt).composer.send_error,
+            None,
+            "nothing in the field"
+        );
         assert!(rt.find("send-error").is_none());
-        // Um pedido mais antigo da mesma página, substituído pelo da barra lateral.
+        // An older request for the same page, replaced by the one from the sidebar.
         to(&mut rt, Dest::Project(api));
         let older = asked(&inbox)[0];
         let (n, rows) = (
@@ -437,10 +444,13 @@ mod tests {
         );
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Sidebar(n, rows)));
         rt.frame(0.016);
-        assert_eq!(asked(&inbox).len(), 1, "a barra lateral pede de novo");
+        assert_eq!(asked(&inbox).len(), 1, "the sidebar asks again");
         fail(&mut rt, older);
         assert_eq!(chat_of(&rt).composer.send_error, None);
-        assert!(rt.find("page-error-row").is_none(), "nem erro na página");
+        assert!(
+            rt.find("page-error-row").is_none(),
+            "no error on the page either"
+        );
     }
 
     #[test]
@@ -463,15 +473,15 @@ mod tests {
             rt.frame(0.016);
         };
         sidebar(&mut rt);
-        assert_eq!(pages(&inbox), 0, "no chat, nada");
+        assert_eq!(pages(&inbox), 0, "in the chat, nothing");
         to(&mut rt, Dest::Inbox);
         assert_eq!(pages(&inbox), 1);
         sidebar(&mut rt);
-        assert_eq!(pages(&inbox), 1, "uma vez");
+        assert_eq!(pages(&inbox), 1, "once");
     }
 
-    /// `Ctrl Z` numa página só age na nota escrita nela (`sent_here`), guardada com o número do
-    /// pedido; saindo e voltando, nada.
+    /// `Ctrl Z` on a page only acts on the note written in it (`sent_here`), kept with the request
+    /// number; leaving and coming back, nothing.
     #[test]
     fn ctrl_z_on_a_page_acts_only_on_the_note_sent_there() {
         let notes = crate::sample::Notes::new();
@@ -497,34 +507,32 @@ mod tests {
         };
         to(&mut rt, Dest::Project(api));
         press(&mut rt, Key::Command('z'), CTRL);
-        assert!(undos(&inbox).is_empty(), "nenhuma nota escrita aqui");
-        // Uma nota escrita na página: guardada como a mais nova.
+        assert!(undos(&inbox).is_empty(), "no note written here");
+        // A note written on the page: kept as the newest.
         typ(&mut rt, "ação");
         press(&mut rt, Key::Enter, Mods::default());
         let seq = inbox
             .try_iter()
             .find(|(_, j)| matches!(j, Job::Send { .. }))
             .map(|(s, _)| s)
-            .expect("o envio");
-        let newest = chat_of(&rt)
-            .stream
-            .cards
-            .last()
-            .expect("organizada")
-            .clone();
+            .expect("the send");
+        let newest = chat_of(&rt).stream.cards.last().expect("organised").clone();
         let id = newest.message.id;
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Captured(seq, newest)));
         rt.frame(0.016);
         press(&mut rt, Key::Command('z'), CTRL);
         assert_eq!(undos(&inbox), [Job::Undo(id)]);
-        // Saindo e voltando, a página não lembra.
+        // Leaving and coming back, the page does not remember.
         to(&mut rt, Dest::Chat);
         to(&mut rt, Dest::Project(api));
         rt.update(|s, _| {
             s.chat.stream.acting.clear();
         });
         press(&mut rt, Key::Command('z'), CTRL);
-        assert!(undos(&inbox).is_empty(), "nada depois de sair e voltar");
+        assert!(
+            undos(&inbox).is_empty(),
+            "nothing after leaving and coming back"
+        );
     }
 
     #[test]
@@ -554,14 +562,14 @@ mod tests {
         to(&mut rt, Dest::Project(api));
         match &rt.state.screen {
             Screen::Project(p) => {
-                assert!(p.page.is_some(), "a página lida fica");
-                assert!(p.sent_here.is_some(), "e a nota escrita nela");
+                assert!(p.page.is_some(), "the page that was read stays");
+                assert!(p.sent_here.is_some(), "and the note written in it");
             }
-            _ => panic!("na página"),
+            _ => panic!("on the page"),
         }
     }
 
-    /// A linha da tela aberta é a página atual para o leitor de tela (`aria-current`).
+    /// The row of the open screen is the current page for the screen reader (`aria-current`).
     #[test]
     fn the_open_row_is_the_current_page_for_assistive_tech() {
         let mut rt = chat_rt(board_01().chat());
@@ -576,8 +584,8 @@ mod tests {
         assert_eq!(current, ["Notas sem projeto"]);
     }
 
-    /// Sem trabalhador para pedir (fechando), a página não diz que o projeto não existe nem
-    /// mostra o vazio: só o cabeçalho.
+    /// Without a worker to ask (closing), the page does not say the project does not exist nor
+    /// show the empty state: only the header.
     #[test]
     fn a_page_that_could_not_be_asked_shows_only_its_header() {
         let mut rt = chat_rt(board_01().chat());
@@ -586,8 +594,11 @@ mod tests {
         rt.update(|s, _| s.worker = Some(worker));
         let api = project_named(&rt, "api");
         to(&mut rt, Dest::Project(api));
-        assert!(rt.find("page-gone").is_none(), "não diz que não existe");
-        assert!(rt.find("page-empty").is_none(), "nem o vazio");
+        assert!(
+            rt.find("page-gone").is_none(),
+            "does not say it does not exist"
+        );
+        assert!(rt.find("page-empty").is_none(), "nor the empty state");
         to(&mut rt, Dest::Inbox);
         assert!(rt.find("page-empty").is_none());
     }
@@ -607,10 +618,10 @@ mod tests {
         });
         rt.frame(0.016);
         assert!(rt.find("page-error-row").is_some());
-        assert!(rt.find("page-empty").is_none(), "um ou outro");
+        assert!(rt.find("page-empty").is_none(), "one or the other");
     }
 
-    /// Um nome longo de projeto não faz o campo de escrever crescer: a dica fica numa linha.
+    /// A long project name does not make the composer field grow: the hint stays on one line.
     #[test]
     fn a_very_long_project_name_keeps_the_field_at_one_line() {
         let long = "relatórios trimestrais da diretoria e do conselho fiscal da cooperativa de água viva do sul, migração de 2027 incluída";
@@ -621,11 +632,11 @@ mod tests {
         let short = el(&rt, "field").rect[3];
         let id = project_named(&rt, long);
         to(&mut rt, Dest::Project(id));
-        assert_eq!(el(&rt, "field").rect[3], short, "uma linha");
+        assert_eq!(el(&rt, "field").rect[3], short, "one line");
         assert_eq!(
             el(&rt, "field").label.as_deref(),
             Some(format!("Escreva uma nota em {long}").as_str()),
-            "o leitor de tela ouve o nome inteiro"
+            "the screen reader hears the whole name"
         );
     }
 
@@ -634,13 +645,13 @@ mod tests {
         let mut rt = chat_rt(board_01().chat());
         tab_to(&mut rt, "nav-inbox");
         press(&mut rt, Key::Escape, Mods::default());
-        assert_eq!(focused(&rt).as_deref(), Some("field"), "no chat");
+        assert_eq!(focused(&rt).as_deref(), Some("field"), "in the chat");
         let api = project_named(&rt, "api");
         to(&mut rt, Dest::Project(api));
         tab_to(&mut rt, "nav-chat");
         press(&mut rt, Key::Escape, Mods::default());
-        assert_eq!(focused(&rt).as_deref(), Some("field"), "numa página");
-        // No campo, Esc não tira o foco dele.
+        assert_eq!(focused(&rt).as_deref(), Some("field"), "on a page");
+        // In the field, Esc does not take the focus off it.
         press(&mut rt, Key::Escape, Mods::default());
         assert_eq!(focused(&rt).as_deref(), Some("field"));
     }
@@ -654,14 +665,14 @@ mod tests {
         typ(&mut rt, "rever #");
         assert!(rt.find("popup").is_some());
         press(&mut rt, Key::Escape, Mods::default());
-        assert!(rt.find("popup").is_none(), "a lista fecha");
+        assert!(rt.find("popup").is_none(), "the list closes");
         assert_eq!(focused(&rt).as_deref(), Some("field"));
         assert_eq!(chat_of(&rt).composer.field.text, "rever #");
     }
 
-    /// 56 mensagens: o Tab entra no fluxo uma vez só, na mais nova, passa pelos controles dela
-    /// e vai para o campo; as setas andam entre as mensagens, Home e End vão às pontas e Enter
-    /// abre ou fecha o cartão.
+    /// 56 messages: Tab enters the flow just once, on the newest, goes through its controls and
+    /// then to the field; the arrows walk between the messages, Home and End go to the ends and
+    /// Enter opens or closes the card.
     #[test]
     fn the_stream_is_one_tab_stop_and_arrows_walk_it() {
         let notes = Notes::new();
@@ -686,12 +697,12 @@ mod tests {
             cards[cards.len() - 1].message.id,
         );
         let msg = |id: ibid_core::ids::MessageId| format!("msg-{}", id.0);
-        // Do fim da barra lateral até o campo.
+        // From the end of the sidebar to the field.
         tab_to(&mut rt, "nav-settings");
         let mut walk = Vec::new();
         for _ in 0..60 {
             press(&mut rt, Key::Tab, Mods::default());
-            let k = focused(&rt).expect("algo em foco");
+            let k = focused(&rt).expect("something focused");
             if k == "field" {
                 break;
             }
@@ -701,14 +712,14 @@ mod tests {
         assert_eq!(
             walk.first(),
             Some(&msg(newest)),
-            "entra na mais nova: {walk:?}"
+            "enters on the newest: {walk:?}"
         );
         assert!(
             walk[1..].iter().all(|k| k.contains(&newest_id)),
-            "depois, só os controles dela: {walk:?}"
+            "then, only its controls: {walk:?}"
         );
         assert!(walk.len() > 1 && walk.len() < 8, "{walk:?}");
-        // Shift+Tab do campo volta à mensagem mais nova.
+        // Shift+Tab from the field goes back to the newest message.
         press(
             &mut rt,
             Key::Tab,
@@ -720,7 +731,7 @@ mod tests {
         assert_eq!(focused(&rt), Some(msg(newest)));
         assert!(
             crate::testing::drawn_ring(&rt, &format!("body-{newest_id}")),
-            "o anel em volta do corpo"
+            "the ring around the body"
         );
         press(&mut rt, Key::Up, Mods::default());
         assert_eq!(focused(&rt), Some(msg(prev)));
@@ -728,39 +739,39 @@ mod tests {
         assert_eq!(focused(&rt), Some(msg(first)));
         press(&mut rt, Key::End, Mods::default());
         assert_eq!(focused(&rt), Some(msg(newest)));
-        // Enter fecha o cartão aberto da mais nova e abre de novo.
+        // Enter closes the open card of the newest and opens it again.
         let card = format!("result-{newest_id}");
-        assert!(rt.find(&card).is_some(), "aberto");
+        assert!(rt.find(&card).is_some(), "open");
         press(&mut rt, Key::Enter, Mods::default());
-        assert!(rt.find(&card).is_none(), "Enter fecha");
+        assert!(rt.find(&card).is_none(), "Enter closes");
         press(&mut rt, Key::Enter, Mods::default());
-        assert!(rt.find(&card).is_some(), "Enter abre");
-        // Uma mais antiga abre com Enter.
+        assert!(rt.find(&card).is_some(), "Enter opens");
+        // An older one opens with Enter.
         press(&mut rt, Key::Up, Mods::default());
         let older = format!("result-{}", prev.0);
         assert!(rt.find(&older).is_none());
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.find(&older).is_some());
 
-        // De uma mensagem mais antiga, o Tab passa pelos controles DELA e vai para o campo.
+        // From an older message, Tab goes through ITS controls and on to the field.
         let walk_from = |rt: &mut Runtime<State>| {
             let mut walk = Vec::new();
             for _ in 0..20 {
                 press(rt, Key::Tab, Mods::default());
-                let k = focused(rt).expect("algo em foco");
+                let k = focused(rt).expect("something focused");
                 if k == "field" {
                     return walk;
                 }
                 walk.push(k);
             }
-            panic!("o Tab não chega ao campo: {walk:?}");
+            panic!("Tab does not reach the field: {walk:?}");
         };
         let walk = walk_from(&mut rt);
         assert!(
             walk.iter().all(|k| k.contains(&prev.0.to_string())),
-            "só os controles da anterior: {walk:?}"
+            "only the controls of the previous one: {walk:?}"
         );
-        // Da mais antiga, depois de Home.
+        // From the oldest, after Home.
         press(
             &mut rt,
             Key::Tab,
@@ -775,7 +786,7 @@ mod tests {
         assert!(
             walk.iter()
                 .all(|k| k.ends_with(&first.0.to_string()) || k == "jump"),
-            "só os controles da mais antiga: {walk:?}"
+            "only the controls of the oldest: {walk:?}"
         );
     }
 
@@ -800,7 +811,7 @@ mod tests {
         assert!(on_edge.is_empty(), "{on_edge:?}");
         assert_eq!(row.border_color, None);
         let weight = |k: &str| el(&rt, &format!("{k}-label")).text_style.unwrap().weight;
-        assert_eq!(weight(&api), weight(&infra), "o peso não muda");
+        assert_eq!(weight(&api), weight(&infra), "the weight does not change");
         assert_eq!(el(&rt, &api).rect[0], el(&rt, &infra).rect[0]);
         assert_eq!(el(&rt, &api).rect[2], el(&rt, &infra).rect[2]);
     }

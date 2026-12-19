@@ -1,4 +1,4 @@
-//! O cartão da mensagem: o que uma nota virou depois de organizada, como dado puro.
+//! The message card: what a note became once structured, as pure data.
 
 use crate::ids::{ClaimId, EntityId};
 use crate::model::{Claim, Entity, EntityKind, Message, MessageState, Question, Relation};
@@ -11,29 +11,30 @@ use chrono::{DateTime, Utc};
 pub struct Card {
     pub message: Message,
     pub state: MessageState,
-    /// Itens não retratados, na ordem de gravação (inclui os já substituídos ou concluídos).
+    /// Non-retracted items, in recording order (includes those already superseded or concluded).
     pub lines: Vec<CardLine>,
-    /// A pergunta ainda aberta.
+    /// The still open question.
     pub question: Option<Question>,
-    /// Perguntas respondidas e o texto da resposta.
+    /// Answered questions and the text of the answer.
     pub answered: Vec<(Question, String)>,
-    /// Todos os itens da mensagem foram retratados.
+    /// All the items of the message were retracted.
     pub undone: bool,
-    /// Numa mensagem desfeita, quando: a retratação em vigor mais recente dos itens dela.
+    /// In an undone message, when: the most recent retraction in force on its items.
     pub undone_at: Option<DateTime<Utc>>,
-    /// Numa mensagem desfeita, os itens como eram (com o que substituíam), para o cartão
-    /// desfeito mostrá-los apagados; vazio nas outras. Sem os itens que esperavam uma pergunta
-    /// já respondida ou descartada: esses saíram pela pergunta, não por desfazer.
+    /// In an undone message, the items as they were (with what they superseded), so the undone card
+    /// can show them struck out; empty in the others. Without the items that were waiting on a
+    /// question already answered or discarded: those left through the question, not through
+    /// undoing.
     pub undone_lines: Vec<CardLine>,
-    /// Numa mensagem desfeita, os itens que ela substituía ou concluía e que valem agora; quem
-    /// preenche é `card_of` (o `card` puro não sabe o estado deles no banco todo).
+    /// In an undone message, the items it superseded or concluded that are current now; whoever
+    /// fills it is `card_of` (the pure `card` does not know their state across the whole database).
     pub holds_again: Vec<Claim>,
-    /// A pessoa descartou uma pergunta desta mensagem.
+    /// The person discarded a question of this message.
     pub dismissed: bool,
 }
 
-/// Retratado porque esperava uma pergunta já resolvida (respondida ou descartada): some do
-/// cartão sem que a mensagem tenha sido desfeita.
+/// Retracted because it was waiting on an already resolved question (answered or discarded): it
+/// disappears from the card without the message having been undone.
 pub fn left_with_its_question(c: &Claim, retracted: bool, questions: &[AskedQuestion]) -> bool {
     retracted
         && c.pending_on.is_some_and(|q| {
@@ -46,28 +47,28 @@ pub fn left_with_its_question(c: &Claim, retracted: bool, questions: &[AskedQues
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardLine {
     pub claim: Claim,
-    /// O estado do item no banco todo, com relações e retratações de qualquer mensagem.
+    /// The item's state across the whole database, with relations and retractions of any message.
     pub standing: Standing,
-    /// Nomes como gravados (o projeto reservado vem como `INBOX_NAME`).
+    /// Names as recorded (the reserved project comes as `INBOX_NAME`).
     pub projects: Vec<String>,
-    /// Os ids dos projetos, na ordem de `projects`: de onde um item sai ao ser movido.
+    /// The project ids, in the order of `projects`: where an item leaves from when moved.
     pub project_ids: Vec<EntityId>,
     pub people: Vec<String>,
-    /// Os itens que este substitui.
+    /// The items this one supersedes.
     pub replaces: Vec<Claim>,
-    /// Os itens que este conclui.
+    /// The items this one concludes.
     pub concludes: Vec<Claim>,
-    /// Preenchido quando `standing` é `SupersededBy`.
+    /// Filled when `standing` is `SupersededBy`.
     pub replaced_by: Option<Claim>,
-    /// Preenchido quando `standing` é `ConcludedBy`.
+    /// Filled when `standing` is `ConcludedBy`.
     pub concluded_by: Option<Claim>,
-    /// Quando deixou de valer: a relação que o substituiu ou concluiu (à mão também), ou a
-    /// retratação em vigor que o desfez. `None` enquanto vale ou espera.
+    /// When it stopped being current: the relation that superseded or concluded it (by hand too),
+    /// or the retraction in force that undid it. `None` while it is current or waiting.
     pub ended_at: Option<DateTime<Utc>>,
 }
 
 impl CardLine {
-    /// Concluído à mão: quem o concluiu é ele mesmo.
+    /// Concluded by hand: whoever concluded it is itself.
     pub fn completed_by_hand(&self) -> bool {
         self.concluded_by
             .as_ref()
@@ -75,27 +76,30 @@ impl CardLine {
     }
 }
 
-/// As linhas que a `Store` devolve para montar um cartão.
+/// The rows the `Store` returns to build a card.
 #[derive(Debug, Clone, Default)]
 pub struct CardParts {
-    /// Itens da mensagem.
+    /// Items of the message.
     pub claims: Vec<Claim>,
-    /// Relações que tocam esses itens.
+    /// Relations that touch those items.
     pub relations: Vec<Relation>,
     pub retractions: Vec<Retraction>,
-    /// Entidades citadas pelos itens (as que não existem ficam de fora).
+    /// Entities mentioned by the items (those that do not exist are left out).
     pub entities: Vec<Entity>,
-    /// Itens que as relações acima apontam (`to`), para o texto de quem foi substituído ou concluído.
+    /// Items the relations above point to (`to`), for the text of whoever was superseded or
+    /// concluded.
     pub targets: Vec<Claim>,
-    /// Itens de outras mensagens que substituem ou concluem os itens acima (a origem das relações).
+    /// Items from other messages that supersede or conclude the items above (the origin of the
+    /// relations).
     pub sources: Vec<Claim>,
     pub questions: Vec<AskedQuestion>,
-    /// Projetos fundidos em outro: (o fundido, o que sobrou).
+    /// Projects merged into another: (the merged one, the survivor).
     pub survivors: Vec<(EntityId, EntityId)>,
 }
 
-/// Uma linha para cada item de `parts.claims`, na mesma ordem, retratados também: o estado de
-/// cada um no banco todo, os nomes que cita e o que substitui, conclui ou o substituiu.
+/// One row for each item of `parts.claims`, in the same order, retracted ones too: the state of
+/// each across the whole database, the names it mentions and what it supersedes, concludes or was
+/// superseded by.
 pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
     let mut pool = parts.claims.clone();
     pool.extend(parts.sources.iter().cloned());
@@ -118,7 +122,8 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
         parts
             .relations
             .iter()
-            // A conclusão à mão é uma relação do item com ele mesmo: ele não «conclui» a si.
+            // A manual conclusion is a relation of the item with itself: it does not «conclude»
+            // itself.
             .filter(|r| r.kind == kind && r.from == c.id && r.to != c.id)
             .filter_map(|r| parts.targets.iter().find(|t| t.id == r.to).cloned())
             .collect()
@@ -179,7 +184,8 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
     let all = card_lines(&parts);
     let st: std::collections::HashMap<ClaimId, Standing> =
         all.iter().map(|l| (l.claim.id, l.standing)).collect();
-    // Só os itens retratados somem; substituído ou concluído continua no cartão, com quem o substituiu.
+    // Only retracted items disappear; superseded or concluded stays on the card, with whoever
+    // superseded it.
     let lines = all
         .iter()
         .filter(|l| l.standing != Standing::Retracted)
@@ -412,7 +418,7 @@ mod tests {
             at: at(min),
             author: Author::User,
         };
-        // Desfeita, refeita e desfeita de novo: vale a retratação em vigor.
+        // Undone, redone and undone again: the retraction in force wins.
         let first = retract(RetractionTarget::Claim(undone.id), 100);
         let redo = retract(RetractionTarget::Retraction(first.id), 110);
         let again = retract(RetractionTarget::Claim(undone.id), 120);
@@ -482,10 +488,11 @@ mod tests {
             questions: vec![dismissed()],
             ..Default::default()
         });
-        assert!(!c.undone && c.dismissed, "descartada, não desfeita");
+        assert!(!c.undone && c.dismissed, "discarded, not undone");
         assert!(c.lines.is_empty() && c.undone_lines.is_empty());
         assert_eq!(c.undone_at, None);
-        // Desfeita depois de descartar: só o item que não esperava a pergunta volta, apagado.
+        // Undone after discarding: only the item that was not waiting on the question comes back,
+        // struck out.
         let c = build(CardParts {
             claims: vec![pending.clone(), kept.clone()],
             retractions: vec![retract(&pending), retract(&kept)],
