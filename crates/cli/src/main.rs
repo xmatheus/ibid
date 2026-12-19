@@ -563,7 +563,7 @@ async fn note(s: &SqliteStore, text: Option<&str>, images: &[PathBuf]) -> Res<u8
     let done = organize_with(s, &code, model::load(s).await, id).await?;
     if done.zero_items {
         done.print(false);
-        emit(messages::ZERO_ITEMS);
+        emit(&messages::zero_items(&code));
         return Ok(0);
     }
     done.print(true);
@@ -579,17 +579,24 @@ async fn retry(s: &SqliteStore, given: &str) -> Res<u8> {
     let state = s.message_state(id).await.map_err(store_err)?;
     match state {
         MessageState::AwaitingAnswer => return Err(messages::AWAITS_ANSWER.into()),
-        MessageState::Structured => return Err(messages::ALREADY_ORGANIZED.into()),
-        MessageState::Waiting | MessageState::Unstructured(_) => {}
+        // Organizada com zero itens ainda pode ser tentada de novo.
+        MessageState::Structured if !usecases::retryable(s, id).await.map_err(store_err)? => {
+            return Err(messages::ALREADY_ORGANIZED.into());
+        }
+        MessageState::Structured | MessageState::Waiting | MessageState::Unstructured(_) => {}
     }
     // Sem modelo, nada muda: o estado e o motivo da falha anterior continuam como estavam.
     let m = model::load(s)
         .await
         .map_err(|reason| messages::not_organized(&reason, &code))?;
-    if matches!(state, MessageState::Unstructured(_)) {
+    if state != MessageState::Waiting {
         usecases::retry(s, &SystemClock, id)
             .await
-            .map_err(store_err)?;
+            .map_err(|e| match e {
+                // Outra execução organizou entre a leitura do estado e agora.
+                StoreError::Conflict => messages::ALREADY_ORGANIZED.to_owned(),
+                e => store_err(e),
+            })?;
     }
     let done = organize(s, &m, id).await?;
     done.print(false);
@@ -597,7 +604,7 @@ async fn retry(s: &SqliteStore, given: &str) -> Res<u8> {
         Some(reason) => Err(messages::organize_failed(&reason, &code)),
         None => {
             if done.zero_items {
-                emit(messages::ZERO_ITEMS_AFTER);
+                emit(&messages::zero_items_after(&code));
             } else {
                 for l in &done.target {
                     emit(l);

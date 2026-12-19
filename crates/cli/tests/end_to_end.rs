@@ -917,8 +917,32 @@ fn an_empty_claims_list_is_a_saved_note_with_no_items() {
     let lines: Vec<&str> = o.stdout.lines().collect();
     assert_eq!(lines.len(), 2, "{}", o.stdout);
     assert!(lines[0].starts_with("Nota salva (código "), "{}", o.stdout);
-    assert_eq!(lines[1], "Não encontrei nenhum item nela.");
+    let id = id_of(&o.stdout);
+    assert_eq!(
+        lines[1],
+        format!("Não encontrei nenhum item nela. Para tentar de novo, rode `ibid retry {id}`.")
+    );
     assert!(e.run(&["log"]).stdout.contains("organizada"));
+    // Zero itens não é beco sem saída: `retry` chama o modelo de novo.
+    let r = e.run(&["retry", &id]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stdout.trim(),
+        format!(
+            "Organizei a nota, mas não encontrei nenhum item nela. Para tentar de novo, rode `ibid retry {id}`."
+        )
+    );
+    e.model_says(POSTGRES);
+    let r = e.run(&["retry", &id]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("Banco: Postgres"), "{}", r.stdout);
+    let again = e.run(&["retry", &id]);
+    assert_eq!(again.code, 1);
+    assert!(
+        again.stderr.contains("já foi organizada"),
+        "{}",
+        again.stderr
+    );
 }
 
 #[test]

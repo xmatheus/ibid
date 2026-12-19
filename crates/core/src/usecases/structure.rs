@@ -8,7 +8,7 @@ use crate::model::{
 };
 use crate::ports::{Clock, Resolution, Store, StoreError, Structurer, StructurerError};
 use crate::prompt::{DEFAULT_GUIDANCE, PromptInput, build_prompt};
-use crate::response::{ResponseError, parse_response};
+use crate::response::{Draft, ResponseError, parse_response};
 use crate::state::Standing;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -110,29 +110,38 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         }
     }
 
-    let raw = match model.complete(&prompt, &images).await {
-        Ok(raw) => raw,
-        Err(e) => {
-            let (why, detail) = match e {
-                StructurerError::Unavailable => (StructureFailure::ProviderUnavailable, None),
-                StructurerError::Timeout => (StructureFailure::Timeout, None),
-                StructurerError::Failed(text) => (
-                    StructureFailure::InvalidResponse,
-                    Some(FailureDetail::Provider(
-                        text.chars().take(DETAIL_CAP).collect(),
-                    )),
-                ),
-            };
-            return fail_with(store, id, why, detail, clock.now()).await;
+    // Nada a mandar (só imagem, e o modelo não vê imagens): organizada sem itens, sem chamada.
+    let draft = if answered.is_none() && message.text.trim().is_empty() && images.is_empty() {
+        Draft {
+            claims: vec![],
+            relations: vec![],
+            question: None,
         }
-    };
-    let project_refs: Vec<&str> = projects.iter().map(String::as_str).collect();
-    let draft = match parse_response(&raw, candidates.len(), &project_refs) {
-        Ok(draft) => draft,
-        Err(e) => {
-            let detail = Some(FailureDetail::Response(e));
-            let why = StructureFailure::InvalidResponse;
-            return fail_with(store, id, why, detail, clock.now()).await;
+    } else {
+        let raw = match model.complete(&prompt, &images).await {
+            Ok(raw) => raw,
+            Err(e) => {
+                let (why, detail) = match e {
+                    StructurerError::Unavailable => (StructureFailure::ProviderUnavailable, None),
+                    StructurerError::Timeout => (StructureFailure::Timeout, None),
+                    StructurerError::Failed(text) => (
+                        StructureFailure::InvalidResponse,
+                        Some(FailureDetail::Provider(
+                            text.chars().take(DETAIL_CAP).collect(),
+                        )),
+                    ),
+                };
+                return fail_with(store, id, why, detail, clock.now()).await;
+            }
+        };
+        let project_refs: Vec<&str> = projects.iter().map(String::as_str).collect();
+        match parse_response(&raw, candidates.len(), &project_refs) {
+            Ok(draft) => draft,
+            Err(e) => {
+                let detail = Some(FailureDetail::Response(e));
+                let why = StructureFailure::InvalidResponse;
+                return fail_with(store, id, why, detail, clock.now()).await;
+            }
         }
     };
     // Lista vazia vale como "nota sem itens" só na primeira organização; depois de uma resposta
@@ -199,20 +208,31 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
     }
 }
 
-/// Volta uma mensagem Unstructured para Waiting; outro estado é `Conflict`.
+/// Se `retry` aceitaria a mensagem: Unstructured, ou Structured sem nenhum item nem pergunta
+/// (organizada com zero itens). Com itens ou pergunta, um lote novo seria recusado pela Store.
+pub async fn retryable<S: Store>(store: &S, id: MessageId) -> Result<bool, StoreError> {
+    Ok(match store.message_state(id).await? {
+        MessageState::Unstructured(_) => true,
+        MessageState::Structured => {
+            store.claims_of_message(id).await?.is_empty()
+                && store.questions_of_message(id).await?.is_empty()
+        }
+        MessageState::Waiting | MessageState::AwaitingAnswer => false,
+    })
+}
+
+/// Volta para Waiting uma mensagem que `retryable` aceita; outra é `Conflict`.
 pub async fn retry<S: Store, C: Clock>(
     store: &S,
     clock: &C,
     id: MessageId,
 ) -> Result<(), StoreError> {
-    match store.message_state(id).await? {
-        MessageState::Unstructured(_) => {
-            store
-                .set_message_state(id, MessageState::Waiting, clock.now())
-                .await
-        }
-        _ => Err(StoreError::Conflict),
+    if !retryable(store, id).await? {
+        return Err(StoreError::Conflict);
     }
+    store
+        .set_message_state(id, MessageState::Waiting, clock.now())
+        .await
 }
 
 async fn fail<S: Store>(

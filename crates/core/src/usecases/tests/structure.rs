@@ -262,9 +262,18 @@ fn images_go_only_to_models_that_accept_them() {
     );
     assert_eq!(m.attachments[1].mime, "image/jpeg");
 
+    // Sem texto e sem imagem que o modelo aceite: nada a mandar, organizada sem itens.
     let text_only = replying(&[Ok(&reply)]);
-    block_on(structure_next(&store, &text_only, &clock)).unwrap();
-    assert_eq!(text_only.images_received(), vec![0]);
+    assert_eq!(
+        block_on(structure_next(&store, &text_only, &clock)),
+        Ok(StructureOutcome::Stored {
+            message: id,
+            claims: vec![],
+            question: None
+        })
+    );
+    assert!(text_only.calls().is_empty());
+    assert_eq!(state(&store, id), MessageState::Structured);
 
     clock.advance(60);
     block_on(capture(&store, &clock, "lousa de novo", images())).unwrap();
@@ -597,5 +606,48 @@ fn stored_items_and_the_new_state_are_one_write() {
     assert_eq!(
         block_on(store.message_state(id)).unwrap(),
         MessageState::Structured
+    );
+}
+
+#[test]
+fn a_note_organized_with_zero_items_can_be_retried() {
+    let (store, clock) = setup();
+    let reply = one_claim("task", "Responder o oi da migração", Some("notas"));
+    let model = replying(&[Ok(EMPTY), Ok(&reply), Ok(EMPTY)]);
+    let id = send(&store, &clock, "só um oi");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(state(&store, id), MessageState::Structured);
+    assert_eq!(block_on(retryable(&store, id)), Ok(true));
+
+    clock.advance(1);
+    block_on(retry(&store, &clock, id)).unwrap();
+    assert_eq!(state(&store, id), MessageState::Waiting);
+    let again = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(
+        matches!(again, StructureOutcome::Stored { ref claims, .. } if claims.len() == 1),
+        "{again:?}"
+    );
+    // Com itens, não há o que tentar de novo.
+    assert_eq!(block_on(retryable(&store, id)), Ok(false));
+    assert_eq!(
+        block_on(retry(&store, &clock, id)),
+        Err(StoreError::Conflict)
+    );
+
+    // Organizada só com uma pergunta (depois descartada): também não.
+    let only_question = r#"{"claims":[],"relations":[],"question":{"text":"De qual projeto?","options":["notas"]}}"#;
+    let asks = replying(&[Ok(only_question)]);
+    let other = send(&store, &clock, "não é só um oi");
+    let StructureOutcome::Stored {
+        question: Some(q), ..
+    } = block_on(structure_next(&store, &asks, &clock)).unwrap()
+    else {
+        panic!("esperava pergunta");
+    };
+    block_on(dismiss(&store, &clock, q)).unwrap();
+    assert_eq!(state(&store, other), MessageState::Structured);
+    assert_eq!(
+        block_on(retry(&store, &clock, other)),
+        Err(StoreError::Conflict)
     );
 }
