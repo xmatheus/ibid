@@ -19,6 +19,8 @@ pub struct MemStore {
     db: Mutex<Db>,
     /// Quantas das próximas `oldest_waiting` falham: um banco que não respondeu.
     queue_failures: AtomicUsize,
+    /// Quantos dos próximos `commit_batch` falham: o banco não guardou o que o modelo respondeu.
+    commit_failures: AtomicUsize,
     /// Quantas vezes `repos_of_project` foi chamada.
     repo_reads: AtomicUsize,
 }
@@ -50,6 +52,7 @@ impl MemStore {
             device,
             db: Mutex::new(Db::default()),
             queue_failures: AtomicUsize::new(0),
+            commit_failures: AtomicUsize::new(0),
             repo_reads: AtomicUsize::new(0),
         }
     }
@@ -57,6 +60,11 @@ impl MemStore {
     /// As próximas `times` leituras da fila (`oldest_waiting`) devolvem `StoreError::Backend`.
     pub fn fail_queue(&self, times: usize) {
         self.queue_failures.store(times, Ordering::SeqCst);
+    }
+
+    /// Os próximos `times` `commit_batch` devolvem `StoreError::Backend`.
+    pub fn fail_commits(&self, times: usize) {
+        self.commit_failures.store(times, Ordering::SeqCst);
     }
 
     /// Quantas vezes `repos_of_project` foi chamada até agora.
@@ -311,6 +319,11 @@ impl Store for MemStore {
     }
 
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {
+        let left = self.commit_failures.load(Ordering::SeqCst);
+        if left > 0 {
+            self.commit_failures.store(left - 1, Ordering::SeqCst);
+            return Err(StoreError::Backend("banco de teste fora do ar".into()));
+        }
         let mut db = self.db();
         db.message(b.message)?;
         let structured = db.claims.iter().any(|c| c.message == b.message)

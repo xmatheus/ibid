@@ -132,12 +132,16 @@ fn jump(t: &Theme, tr: &T) -> El {
 /// As mensagens anteriores chegaram (o trabalhador chama isto): entram no topo, e a mensagem
 /// que estava no alto da tela fica onde estava.
 pub fn apply_older(s: &mut State, tx: &mut Tx, older: Vec<Card>, limit: usize) {
-    with_chat(s, |c| {
-        if let Some(first) = c.cards.first() {
-            tx.keep_on_screen(format!("msg-{}", first.message.id.0));
-        }
-        add_older(c, older, limit);
-    });
+    with_chat(s, |c| older_into(c, tx, older, limit));
+}
+
+/// `apply_older` sobre o chat: a primeira mensagem de agora fica onde está na tela.
+pub(crate) fn older_into(c: &mut Chat, tx: &mut Tx, older: Vec<Card>, limit: usize) {
+    if let Some(first) = c.cards.first() {
+        tx.keep_on_screen(format!("msg-{}", first.message.id.0));
+    }
+    add_older(c, older, limit);
+    c.stream_rev = c.stream_rev.wrapping_add(1);
 }
 
 #[cfg(test)]

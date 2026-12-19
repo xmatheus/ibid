@@ -8,7 +8,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use ibid_core::ports::{Clock, Store, StoreError};
 use ibid_github::GhHost;
-use ibid_providers::{CliStructurer, DEFAULT_MODEL, Model, detect_in, kind_named};
+use ibid_providers::{CliStructurer, DEFAULT_MODEL, Model, detect_kind_in, kind_named};
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
 
@@ -161,7 +161,7 @@ fn load_model<S: Store>(store: &S, vars: &ModelVars) -> Option<Model> {
     let setting = |k| block_on(store.setting(k)).ok().flatten();
     let kind = kind_named(&setting("provider")?)?;
     let dirs: Vec<PathBuf> = std::env::split_paths(vars.path.as_ref()?).collect();
-    let found = detect_in(&dirs).into_iter().find(|d| d.kind == kind)?;
+    let found = detect_kind_in(&dirs, kind)?;
     let model = setting("model").unwrap_or_else(|| DEFAULT_MODEL.into());
     Some(Model::Cli(CliStructurer::from_detected(&found, &model)))
 }

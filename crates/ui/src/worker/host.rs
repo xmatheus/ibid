@@ -45,6 +45,12 @@ impl Health {
             .is_some_and(|d| d.why == StructureFailure::Timeout)
     }
 
+    /// A falha mais recente da queda foi "indisponível": o programa pode ter saído do `PATH`.
+    pub(super) fn unavailable(&self) -> bool {
+        self.down
+            .is_some_and(|d| d.why == StructureFailure::ProviderUnavailable)
+    }
+
     /// Uma falha de organizar em `at`.
     pub(super) fn failed(&mut self, why: StructureFailure, at: DateTime<Utc>) {
         let was = self.down.is_some();
@@ -525,8 +531,10 @@ mod tests {
                 seen = provider(&r);
             }
             assert_eq!(seen, want, "{err:?}");
+            // Fora do ar, a nota nova espera; "Tentar agora" a leva.
             r.send("o healthcheck da Fly tava com timeout");
             r.captured();
+            r.worker.send(Job::RetryNow).unwrap();
             r.started();
             r.answer(task("Subir o timeout do healthcheck"));
             r.finished();
@@ -546,21 +554,21 @@ mod tests {
             block_on(store.set_message_state(id, unavailable, clock.now())).unwrap();
         }
         let r = rig_on(store);
-        // Ao abrir ainda não se sabe da queda: as duas tentam, e a queda começa às 14h02.
+        // Ao abrir as duas voltam para a fila; a primeira chamada começa a queda, às 14h02, e a
+        // outra espera a sondagem.
         for _ in 0..2 {
             r.changed();
         }
-        for _ in 0..2 {
-            r.started();
-            r.answer(Reply::Err(StructurerError::Offline));
-            r.finished();
-        }
+        assert_eq!(r.started(), old);
+        r.answer(Reply::Err(StructurerError::Offline));
+        r.finished();
         let calls = |r: &Rig| r.calls.load(std::sync::atomic::Ordering::SeqCst);
         let tick = |r: &Rig, secs: i64| {
             r.clock.advance(secs);
             r.worker.send(Job::RetryStalled).unwrap();
         };
-        // A cada pedido de 60 s; tentativa só aos 1, 3 (1 + 2), 8 (+ 5) e 23 (+ 15) minutos.
+        // A cada pedido de 60 s; tentativa só aos 1, 3 (1 + 2), 8 (+ 5) e 23 (+ 15) minutos. A
+        // primeira leva a que esperava na fila; depois, a parada mais nova volta para a fila.
         let mut minute = 0;
         for probe_at in [1, 3, 8, 23] {
             while minute + 1 < probe_at {
@@ -572,11 +580,13 @@ mod tests {
             }
             tick(&r, 60);
             minute += 1;
-            assert_eq!(
-                r.changed().message.id,
-                new,
-                "aos {minute} min, só a mais nova"
-            );
+            if probe_at > 1 {
+                assert_eq!(
+                    r.changed().message.id,
+                    new,
+                    "aos {minute} min, só a mais nova"
+                );
+            }
             assert_eq!(r.started(), new);
             r.answer(Reply::Err(StructurerError::Offline));
             r.finished();
@@ -633,11 +643,11 @@ mod tests {
         r.worker.send(Job::RetryStalled).unwrap();
         r.quiet(150);
         assert_eq!(calls(&r), 2, "aos 30 s, nada");
-        // Ao 1 minuto, uma sondagem; sem resposta de novo, continua a queda.
+        // Ao 1 minuto, uma sondagem leva a que esperava na fila; sem resposta de novo, continua
+        // a queda.
         r.clock.advance(30);
         r.worker.send(Job::RetryStalled).unwrap();
-        r.changed();
-        r.started();
+        assert_eq!(r.started(), ids[2]);
         r.answer(Reply::Err(StructurerError::Timeout));
         r.finished();
         r.quiet(150);
@@ -664,6 +674,102 @@ mod tests {
         }
         assert_eq!(organized, ids.into_iter().collect());
         assert_eq!(calls(&r), 6, "a sondagem que respondeu e as outras duas");
+    }
+
+    /// Ao abrir sem rede, as paradas voltam para a fila, mas só a primeira chama o modelo: a
+    /// queda começa nela e as outras esperam a sondagem.
+    #[test]
+    fn at_start_during_an_outage_only_one_stalled_note_calls_the_model() {
+        let store = store();
+        let clock = FixedClock::at(AT);
+        let offline = MessageState::Unstructured(StructureFailure::ProviderOffline);
+        for n in 0..8 {
+            let id = block_on(capture(
+                &*store,
+                &clock,
+                &format!("sem rede: ação {n}"),
+                vec![],
+            ))
+            .unwrap();
+            block_on(store.set_message_state(id, offline, clock.now())).unwrap();
+            clock.advance(1);
+        }
+        let r = rig_on(store);
+        for _ in 0..8 {
+            r.changed();
+        }
+        r.started();
+        r.answer(Reply::Err(StructurerError::Offline));
+        r.finished();
+        r.quiet(200);
+        assert_eq!(
+            r.calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "1, não 8"
+        );
+    }
+
+    /// Duas notas lentas começam a queda; uma nota curta enviada depois vai na próxima
+    /// sondagem, antes de qualquer lenta.
+    #[test]
+    fn during_a_slow_outage_the_probe_tries_a_waiting_note_before_a_timed_out_one() {
+        let store = store();
+        let clock = FixedClock::at(AT);
+        for text in ["migração inteira do importador", "ação longa do deploy"] {
+            block_on(capture(&*store, &clock, text, vec![])).unwrap();
+            clock.advance(1);
+        }
+        let r = rig_on(store);
+        let calls = |r: &Rig| r.calls.load(std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..2 {
+            r.started();
+            r.answer(Reply::Err(StructurerError::Timeout));
+            r.finished();
+        }
+        r.send("não é só a rede");
+        let short = r.captured().message.id;
+        r.quiet(150);
+        assert_eq!(calls(&r), 2, "fora do ar, a nota nova espera a sondagem");
+        r.clock.advance(60);
+        r.worker.send(Job::RetryStalled).unwrap();
+        assert_eq!(r.started(), short, "a sondagem leva a que espera");
+        r.answer(task("Conferir a rede"));
+        let done = r.finished();
+        assert_eq!(done.message.id, short);
+        assert_eq!(done.state, MessageState::Structured);
+        assert_eq!(calls(&r), 3);
+    }
+
+    /// Indisponível: o modelo é procurado de novo; desinstalado, a faixa diz que falta o programa.
+    #[test]
+    fn after_an_unavailable_call_the_model_is_looked_for_again() {
+        let store = store();
+        let (model, replies, _) = crate::testing::Scripted::new();
+        let backend = TestBackend::new(store, FixedClock::at(AT), Some(model));
+        let found = backend.model.clone();
+        let (tx, events) = channel();
+        let (worker, events) = spawned(backend, tx, events);
+        send(&worker, "cliente pediu export em csv #api");
+        let mut started = false;
+        while !started {
+            started = matches!(next(&events), Event::Started(_));
+        }
+        // Desinstalado enquanto pensava.
+        *found.lock().unwrap() = None;
+        replies
+            .send(Reply::Err(StructurerError::Unavailable))
+            .unwrap();
+        send(&worker, "outra nota: migração");
+        let p = wait(&events, "Missing", |e| match e {
+            Event::Provider(p @ ProviderHealth::Missing { .. }) => Some(p),
+            _ => None,
+        });
+        assert_eq!(
+            p,
+            ProviderHealth::Missing {
+                provider: "claude".into()
+            }
+        );
     }
 
     #[test]

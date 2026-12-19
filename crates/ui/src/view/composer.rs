@@ -276,7 +276,7 @@ fn error(t: &Theme, tr: &T, e: &SendError) -> El {
     };
     let (what, why) = match e {
         SendError::Note => (tr.not_saved(), tr.store_no_answer()),
-        SendError::Reload => (tr.not_shown(), tr.reload_no_answer()),
+        SendError::NotShown => (tr.not_shown(), tr.reload_no_answer()),
         SendError::Project(n) => (tr.project_not_created(), why(n, tr.project_taken())),
         SendError::Person(n) => (tr.person_not_created(), why(n, tr.person_taken())),
         SendError::Store => (tr.not_done(), tr.create_no_answer()),
@@ -1062,7 +1062,7 @@ mod tests {
             .unwrap();
         assert_eq!(n, 1, "guardada");
         assert_eq!(text(&rt), "", "guardada: o campo limpa");
-        assert_eq!(chat_of(&rt).send_error, Some(SendError::Reload));
+        assert_eq!(chat_of(&rt).send_error, Some(SendError::NotShown));
         assert_eq!(text_of(&rt, "send-error-tag"), "Guardada, não mostrada");
     }
 

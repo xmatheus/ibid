@@ -106,8 +106,9 @@ pub enum Reply {
 
 /// Modelo de mentira que espera cada resposta pelo canal: a chamada fica parada até o teste
 /// mandar. Diz ser o Sonnet do Claude Code. Sem quem mande, responde "indisponível".
+#[derive(Clone)]
 pub struct Scripted {
-    replies: Mutex<Receiver<Reply>>,
+    replies: Arc<Mutex<Receiver<Reply>>>,
     calls: Arc<AtomicUsize>,
 }
 
@@ -116,7 +117,7 @@ impl Scripted {
         let (tx, rx) = channel();
         let calls = Arc::new(AtomicUsize::new(0));
         let me = Self {
-            replies: Mutex::new(rx),
+            replies: Arc::new(Mutex::new(rx)),
             calls: calls.clone(),
         };
         (me, tx, calls)
@@ -152,8 +153,8 @@ pub struct TestBackend<S> {
     pub store: Arc<S>,
     /// Compartilhado: o teste anda com o relógio do trabalhador.
     pub clock: Arc<FixedClock>,
-    /// Achado na primeira procura depois de posto aqui; até lá, cada procura diz que não há
-    /// modelo. O teste guarda um clone para "configurar" o modelo com o app aberto.
+    /// Achado em cada procura enquanto estiver aqui; sem ele, a procura diz que não há modelo
+    /// (desinstalado). O teste guarda um clone para "configurar" o modelo com o app aberto.
     pub model: Arc<Mutex<Option<Scripted>>>,
     /// A procura do modelo espera um sinal aqui antes de responder: um `--version` demorado.
     pub gate: Option<Mutex<Receiver<()>>>,
@@ -228,7 +229,7 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
-        self.model.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.model.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
     fn configured_provider(&self) -> Option<String> {
         self.configured.then(|| "claude".into())

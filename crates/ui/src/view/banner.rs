@@ -16,7 +16,7 @@ const MIN_H: f32 = 40.0;
 
 /// A faixa que o estado de quem organiza pede, se pede.
 pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
-    let which = banner(&chat.health, &chat.host)?;
+    let which = banner(&chat.health)?;
     let (ic, ink) = match which {
         Banner::Offline | Banner::NoAnswer => (&icons::OFFLINE, t.text_muted),
         Banner::NotConfigured | Banner::Missing { .. } | Banner::LoggedOut => {

@@ -1,8 +1,11 @@
 //! Como estão quem organiza e a leitura do GitHub, e a faixa de aviso que isso pede. Puro: quem
 //! conta as falhas é o trabalhador; quem mostra é a janela.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Duration, Utc};
 use ibid_core::host::RepoRef;
+use ibid_core::ids::MessageId;
 use ibid_core::model::StructureFailure;
 use ibid_core::ports::HostError;
 
@@ -154,9 +157,97 @@ pub fn probe_gap(probes: u32) -> Duration {
     })
 }
 
+/// Quantas vezes por sessão uma mensagem sem resposta do modelo é tentada de novo sozinha.
+pub const MAX_RETRIES: u32 = 5;
+
+/// O que a thread de organizar faz a cada aviso, antes de organizar a fila.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Plan {
+    /// Estas paradas voltam para a fila; depois a fila é organizada.
+    Requeue(Vec<MessageId>),
+    /// Fora do ar, uma nota vai para ver se voltou: a mais antiga na fila (`None`) ou, sem
+    /// nenhuma esperando, esta parada, que volta para a fila.
+    Probe(Option<MessageId>),
+    /// Fora do ar e sem sondagem: ninguém é chamado.
+    Stop,
+}
+
+/// O que a thread de organizar sabe a cada aviso.
+#[derive(Debug, Clone, Copy)]
+pub struct Poked<'a> {
+    /// Sem resposta do modelo agora (qualquer causa).
+    pub down: bool,
+    /// Há nota na fila.
+    pub waiting: bool,
+    /// As paradas por falta de resposta do modelo, da mais antiga para a mais nova.
+    pub stalled: &'a [MessageId],
+    /// O aviso pede para tentar as paradas (o de 60 s, ao abrir ou "Tentar agora").
+    pub retry: bool,
+    /// Fora do ar, a sondagem está na hora ou a pessoa pediu.
+    pub probe: bool,
+}
+
+/// Fora do ar, só a sondagem chama o modelo, e uma nota que espera vai antes de uma parada (a
+/// parada pode ser a que demora, e a nova talvez responda). No ar, o pedido de tentar devolve as
+/// paradas à fila, cada uma até `MAX_RETRIES` vezes.
+pub fn plan(p: &Poked, tries: &mut HashMap<MessageId, u32>) -> Plan {
+    if p.down {
+        return match (p.retry && p.probe, p.waiting, p.stalled.last()) {
+            (false, _, _) => Plan::Stop,
+            (true, true, _) => Plan::Probe(None),
+            (true, false, Some(newest)) => Plan::Probe(Some(*newest)),
+            (true, false, None) => Plan::Stop,
+        };
+    }
+    if !p.retry {
+        return Plan::Requeue(vec![]);
+    }
+    Plan::Requeue(count_tries(p.stalled.iter().copied(), tries))
+}
+
+/// As que ainda têm tentativa, contando esta.
+fn count_tries(
+    ids: impl Iterator<Item = MessageId>,
+    tries: &mut HashMap<MessageId, u32>,
+) -> Vec<MessageId> {
+    ids.filter(|id| {
+        let n = tries.entry(*id).or_default();
+        let left = *n < MAX_RETRIES;
+        if left {
+            *n += 1;
+        }
+        left
+    })
+    .collect()
+}
+
+/// O modelo voltou: as paradas voltam para a fila. `stalled`: cada uma e se a falha mais recente
+/// foi demorar demais; essas guardam as tentativas, para que uma nota que sempre demora não
+/// recomece a queda a cada volta sem limite. As outras recomeçam a conta.
+pub fn recovered(
+    stalled: &[(MessageId, bool)],
+    tries: &mut HashMap<MessageId, u32>,
+) -> Vec<MessageId> {
+    tries.retain(|id, _| stalled.iter().any(|(s, slow)| s == id && *slow));
+    count_tries(stalled.iter().map(|(id, _)| *id), tries)
+}
+
+/// Seguir organizando a fila: fora do ar (qualquer causa), só a nota da sondagem vai.
+pub fn keep_draining(down: bool, probing: bool) -> bool {
+    probing || !down
+}
+
+/// O banco falhou ao guardar o que o modelo respondeu para `id`: na segunda vez a nota sai da
+/// fila como erro do ibid, para o modelo não ser chamado de novo a cada aviso.
+pub fn give_up(errors: &mut HashMap<MessageId, u32>, id: MessageId) -> bool {
+    let n = errors.entry(id).or_default();
+    *n += 1;
+    *n >= 2
+}
+
 /// No máximo uma faixa; os problemas de quem organiza vêm antes. Os do GitHub ficam na linha de
 /// estado da barra lateral, não numa faixa.
-pub fn banner(p: &ProviderHealth, _h: &HostHealth) -> Option<Banner> {
+pub fn banner(p: &ProviderHealth) -> Option<Banner> {
     match p {
         ProviderHealth::Ready => None,
         ProviderHealth::NotConfigured => Some(Banner::NotConfigured),
@@ -288,6 +379,106 @@ mod tests {
         assert_eq!(after_failure(offline, timeout, second, None), offline);
     }
 
+    fn id(n: i64) -> MessageId {
+        MessageId::new(t("2026-12-18T17:00:00Z") + Duration::seconds(n))
+    }
+
+    /// Cada linha: fora do ar, nota esperando, paradas, pedido de tentar as paradas, sondagem
+    /// (devida ou pedida) e o que fazer.
+    #[test]
+    fn each_poke_decides_what_goes_to_the_model() {
+        let (a, b) = (id(1), id(2));
+        let none = HashMap::new();
+        type Row<'a> = (bool, bool, &'a [MessageId], bool, bool, Plan);
+        let rows: &[Row] = &[
+            // No ar: a fila segue; com o pedido, as paradas voltam.
+            (false, false, &[], false, false, Plan::Requeue(vec![])),
+            (false, true, &[a, b], false, false, Plan::Requeue(vec![])),
+            (
+                false,
+                false,
+                &[a, b],
+                true,
+                false,
+                Plan::Requeue(vec![a, b]),
+            ),
+            // Fora do ar, sem sondagem: ninguém é chamado, nem a nota nova.
+            (true, true, &[a, b], false, false, Plan::Stop),
+            (true, true, &[a, b], true, false, Plan::Stop),
+            // Sondagem: a que espera vai antes de qualquer parada.
+            (true, true, &[a, b], true, true, Plan::Probe(None)),
+            // Sem nenhuma esperando, a parada mais nova volta para a fila.
+            (true, false, &[a, b], true, true, Plan::Probe(Some(b))),
+            (true, false, &[], true, true, Plan::Stop),
+        ];
+        for (down, waiting, stalled, retry, probe, want) in rows {
+            let mut tries = none.clone();
+            let p = Poked {
+                down: *down,
+                waiting: *waiting,
+                stalled,
+                retry: *retry,
+                probe: *probe,
+            };
+            assert_eq!(
+                &plan(&p, &mut tries),
+                want,
+                "{down} {waiting} {stalled:?} {retry} {probe}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stalled_note_goes_back_at_most_max_retries_times() {
+        let a = id(1);
+        let mut tries = HashMap::new();
+        let p = Poked {
+            down: false,
+            waiting: false,
+            stalled: &[a],
+            retry: true,
+            probe: false,
+        };
+        for _ in 0..MAX_RETRIES {
+            assert_eq!(plan(&p, &mut tries), Plan::Requeue(vec![a]));
+        }
+        assert_eq!(plan(&p, &mut tries), Plan::Requeue(vec![]));
+    }
+
+    #[test]
+    fn on_recovery_the_slow_notes_keep_their_tries_and_the_others_start_over() {
+        let (slow, offline) = (id(1), id(2));
+        let mut tries = HashMap::from([(slow, MAX_RETRIES), (offline, MAX_RETRIES)]);
+        let back = recovered(&[(slow, true), (offline, false)], &mut tries);
+        assert_eq!(back, [offline], "a que demorou já usou as tentativas");
+        assert_eq!(tries[&slow], MAX_RETRIES);
+        assert_eq!(tries[&offline], 1);
+    }
+
+    #[test]
+    fn the_queue_drains_only_while_up_or_for_the_probe() {
+        assert!(keep_draining(false, false));
+        assert!(keep_draining(true, true));
+        assert!(
+            !keep_draining(true, false),
+            "fora do ar (qualquer causa), para"
+        );
+    }
+
+    #[test]
+    fn a_note_whose_store_fails_twice_is_given_up() {
+        let a = id(1);
+        let mut errors = HashMap::new();
+        assert!(
+            !give_up(&mut errors, a),
+            "a primeira: tenta no próximo aviso"
+        );
+        assert!(
+            give_up(&mut errors, a),
+            "a segunda: erro do ibid, segue a fila"
+        );
+    }
+
     #[test]
     fn probes_wait_one_two_five_then_fifteen_minutes() {
         let gaps: Vec<i64> = (0..6).map(|n| probe_gap(n).num_minutes()).collect();
@@ -297,60 +488,30 @@ mod tests {
     #[test]
     fn each_provider_problem_has_its_banner() {
         let since = t("2026-12-18T17:20:00Z");
-        let h = HostHealth::NoGh;
-        assert_eq!(banner(&ProviderHealth::Ready, &h), None);
+        assert_eq!(banner(&ProviderHealth::Ready), None);
         assert_eq!(
-            banner(&ProviderHealth::NotConfigured, &h),
+            banner(&ProviderHealth::NotConfigured),
             Some(Banner::NotConfigured)
         );
         assert_eq!(
-            banner(
-                &ProviderHealth::Missing {
-                    provider: "claude".into()
-                },
-                &h
-            ),
+            banner(&ProviderHealth::Missing {
+                provider: "claude".into()
+            }),
             Some(Banner::Missing {
                 provider: "claude".into()
             })
         );
         assert_eq!(
-            banner(&ProviderHealth::LoggedOut { since }, &h),
+            banner(&ProviderHealth::LoggedOut { since }),
             Some(Banner::LoggedOut)
         );
         assert_eq!(
-            banner(&ProviderHealth::Offline { since }, &h),
+            banner(&ProviderHealth::Offline { since }),
             Some(Banner::Offline)
         );
         assert_eq!(
-            banner(&ProviderHealth::NoAnswer { since }, &h),
+            banner(&ProviderHealth::NoAnswer { since }),
             Some(Banner::NoAnswer)
-        );
-    }
-
-    #[test]
-    fn github_problems_never_take_the_banner_and_provider_problems_win() {
-        let failed = HostHealth::Failed {
-            failed: vec![("cooperativa-sul/site".parse().unwrap(), HostError::Offline)],
-            of: 1,
-            last: Some(t("2026-12-18T17:18:00Z")),
-        };
-        for h in [
-            HostHealth::NotYet,
-            HostHealth::NoGh,
-            HostHealth::NoRepos,
-            HostHealth::NotRead,
-            HostHealth::Reading,
-            HostHealth::Read {
-                at: t("2026-12-18T17:18:00Z"),
-            },
-            failed.clone(),
-        ] {
-            assert_eq!(banner(&ProviderHealth::Ready, &h), None, "{h:?}");
-        }
-        assert_eq!(
-            banner(&ProviderHealth::NotConfigured, &failed),
-            Some(Banner::NotConfigured)
         );
     }
 }

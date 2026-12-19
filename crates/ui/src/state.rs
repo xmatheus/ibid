@@ -49,7 +49,7 @@ pub struct Chat {
     pub tz: FixedOffset,
     /// O fluxo está longe do fim: aparece "Ir para a última".
     pub far_from_bottom: bool,
-    /// Chegou ao topo e pediu as mensagens anteriores; quem as busca é o trabalhador (etapa 6).
+    /// Chegou ao topo e pediu as mensagens anteriores; quem as busca é o trabalhador.
     pub loading_older: bool,
     /// O programa que organiza (`claude`…), quando se sabe: nomeia a falta de resposta.
     pub provider: Option<String>,
@@ -159,8 +159,8 @@ pub struct PopupState {
 pub enum SendError {
     /// A nota não foi guardada.
     Note,
-    /// Guardada, mas a releitura falhou: o fluxo ainda não mostra a nota.
-    Reload,
+    /// Guardada, mas a leitura dela falhou: o fluxo ainda não mostra a nota.
+    NotShown,
     /// "Criar o projeto" não criou.
     Project(NameError),
     /// "Criar a pessoa" não criou.

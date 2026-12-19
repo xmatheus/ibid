@@ -28,7 +28,9 @@ use ibid_core::usecases::{
 use pollster::block_on;
 
 use crate::attach::Pending;
-use crate::health::{HostHealth, ProviderHealth};
+use crate::health::{
+    HostHealth, Plan, Poked, ProviderHealth, give_up, keep_draining, plan, recovered,
+};
 use crate::load::{PAGE, load_chat, load_older};
 use crate::state::Chat;
 
@@ -76,6 +78,21 @@ pub enum Job {
 }
 
 impl Job {
+    /// Só lê o banco (ou só acorda quem organiza): ao fechar, não é feito.
+    fn reads(&self) -> bool {
+        matches!(
+            self,
+            Job::Reload
+                | Job::LoadOlder(_)
+                | Job::LoadSource(_)
+                | Job::Thumbs(_)
+                | Job::Preview(_)
+                | Job::RetryStalled
+                | Job::RetryNow
+                | Job::ReadHost
+        )
+    }
+
     /// Pedido pela janela sozinha, não pela pessoa: terminar bem não tira a linha de erro.
     fn background(&self) -> bool {
         matches!(
@@ -154,8 +171,6 @@ pub enum JobError {
     Panicked,
 }
 
-/// Quantas vezes por sessão uma mensagem sem resposta do modelo é tentada de novo sozinha.
-pub const MAX_RETRIES: u32 = 5;
 /// Quantas mensagens recentes `RetryStalled` olha.
 // shortcut: a Store não sabe listar por estado; olha só as últimas 200. Com uma consulta por
 // estado na porta, olharia todas.
@@ -244,7 +259,7 @@ impl Worker {
             .name("ibid-guardar".into())
             .spawn(move || {
                 let quick = Quick {
-                    deps: &*deps,
+                    deps: &deps,
                     report: &report,
                     turn: &turn,
                     wake,
@@ -311,7 +326,8 @@ impl Worker {
 
 /// A thread dos trabalhos curtos.
 struct Quick<'a, D: Backend> {
-    deps: &'a D,
+    /// Compartilhado: as miniaturas leem o banco numa tarefa à parte.
+    deps: &'a Arc<D>,
     report: &'a Report,
     turn: &'a Mutex<()>,
     /// Acorda a thread de organizar.
@@ -321,8 +337,9 @@ struct Quick<'a, D: Backend> {
 
 impl<D: Backend> Quick<'_, D> {
     fn run(&self, seq: Seq, job: Job) {
-        let send = matches!(job, Job::Send { .. });
-        if self.closing.load(Ordering::SeqCst) && !send {
+        // Fechando: o que só lê não serve a mais ninguém; o que grava (a nota, a resposta,
+        // desfazer, apagar…) a pessoa pediu e é feito.
+        if self.closing.load(Ordering::SeqCst) && job.reads() {
             return;
         }
         // Quebrou no meio: a nota não foi guardada, as anteriores não vieram.
@@ -481,19 +498,13 @@ impl<D: Backend> Quick<'_, D> {
             // Vai direto para a thread de ler (`Worker::send`); aqui não chega.
             Job::ReadHost => Ok(()),
             Job::Thumbs(shas) => {
-                // Os bytes saem do banco aqui; desenhar leva tempo, então uma tarefa só desenha
-                // todas, na ordem, fora desta thread que guarda as notas.
-                let found: Vec<_> = shas
-                    .into_iter()
-                    .map(|sha| {
-                        let bytes = block_on(store.attachment(&sha)).ok();
-                        (sha, bytes)
-                    })
-                    .collect();
-                let report = report.clone();
+                // Ler e desenhar leva tempo: uma tarefa só lê e desenha todas, na ordem, fora
+                // desta thread que guarda as notas e sem segurar a vez da janela.
+                let (deps, report) = (self.deps.clone(), report.clone());
                 let _ = rune::task::spawn("ibid-miniaturas", move || {
-                    for (sha, bytes) in found {
+                    for sha in shas {
                         // Sem os bytes, fica o ícone no lugar da miniatura.
+                        let bytes = block_on(deps.store().attachment(&sha)).ok();
                         let thumb = bytes.and_then(|b| crate::attach::thumb(&b));
                         report(Event::Thumb(sha, thumb));
                     }
@@ -534,24 +545,25 @@ impl<D: Backend> Quick<'_, D> {
     }
 }
 
-/// A thread de organizar: a cada aviso, procura o modelo se ainda não achou, tenta de novo as
-/// paradas se pediram e organiza até não haver mais nada esperando. Um erro do banco para a
+/// A thread de organizar: a cada aviso, procura o modelo se ainda não achou, decide (`plan`) o
+/// que vai ao modelo e organiza a fila até ela acabar ou o modelo cair. Um erro do banco para a
 /// volta; o próximo aviso (um trabalho ou o pedido de 60 s) começa outra.
 fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Receiver<Poke>) {
     let mut model: Option<D::Model> = None;
     let mut told: Option<Option<String>> = None;
     let mut tries: HashMap<MessageId, u32> = HashMap::new();
+    let mut errors: HashMap<MessageId, u32> = HashMap::new();
     let mut health = Health::default();
     while let Ok(first) = woken.recv() {
         // Vários avisos juntos valem um.
-        let mut stalled = false;
+        let mut retry = false;
         let mut asked = Vec::new();
         for p in std::iter::once(first).chain(woken.try_iter()) {
             match p {
                 Poke::Organize => {}
-                Poke::Stalled => stalled = true,
+                Poke::Stalled => retry = true,
                 Poke::Now(seq) => {
-                    stalled = true;
+                    retry = true;
                     asked.push(seq);
                 }
             }
@@ -575,32 +587,41 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
             });
         }
         health.tell(report, model.is_some());
-        if let Some(model) = &model {
+        if let Some(m) = &model {
             let round = catch_unwind(AssertUnwindSafe(|| -> Result<(), StoreError> {
-                // Sem resposta porque o modelo demora: só a sondagem vai; as outras esperam.
-                let mut probe = false;
                 // Nenhuma nota parada por falta de resposta (apagadas): a faixa não teria o que
                 // mostrar.
-                if health.down() && stalled_ids(deps, !health.slow())?.is_empty() {
+                // (Fora do ar por outra causa, as que demoraram não contam.)
+                let st = stalled(deps)?;
+                let only_down = !health.slow();
+                if health.down() && st.iter().all(|(_, slow)| only_down && *slow) {
                     health.answered();
                     health.tell(report, true);
                 }
-                if stalled && health.down() {
-                    // Fora do ar: uma nota só vai, para ver se voltou; a pessoa pede na hora, o
-                    // pedido de 60 s espera 1, 2, 5 e depois 15 minutos.
-                    let now = deps.clock().now();
-                    probe = health.try_one(!asked.is_empty(), now);
-                    if probe {
-                        let newest = stalled_ids(deps, false)?.pop();
-                        back_to_queue(deps, report, newest.as_slice())?;
+                let parked: Vec<MessageId> = st.into_iter().map(|(id, _)| id).collect();
+                let now = deps.clock().now();
+                let poked = Poked {
+                    down: health.down(),
+                    waiting: block_on(deps.store().oldest_waiting())?.is_some(),
+                    stalled: &parked,
+                    retry,
+                    // Fora do ar, a pessoa pede na hora; o pedido de 60 s espera 1, 2, 5 e
+                    // depois 15 minutos.
+                    probe: retry && health.down() && health.try_one(!asked.is_empty(), now),
+                };
+                let mut probe = false;
+                match plan(&poked, &mut tries) {
+                    Plan::Stop => return Ok(()),
+                    Plan::Requeue(ids) => back_to_queue(deps, report, turn, &ids)?,
+                    Plan::Probe(id) => {
+                        probe = true;
+                        back_to_queue(deps, report, turn, id.as_slice())?;
                     }
-                } else if stalled {
-                    retry_stalled(deps, report, &mut tries)?;
                 }
                 loop {
                     let was_down = health.down();
-                    while (probe || !health.slow())
-                        && organize_one(deps, model, report, turn, &mut health)?
+                    while keep_draining(health.down(), probe)
+                        && organize_one(deps, m, report, turn, &mut health, &mut errors)?
                     {
                         probe = false;
                     }
@@ -608,10 +629,11 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
                     if !(was_down && !health.down()) {
                         break;
                     }
-                    tries.clear();
-                    if retry_stalled(deps, report, &mut tries)? == 0 {
+                    let back = recovered(&stalled(deps)?, &mut tries);
+                    if back.is_empty() {
                         break;
                     }
+                    back_to_queue(deps, report, turn, &back)?;
                 }
                 Ok(())
             }));
@@ -620,6 +642,11 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
                 Ok(Err(e)) => report(Event::Failed(None, JobError::Store(e))),
                 Err(_) => report(Event::Failed(None, JobError::Panicked)),
             }
+            // Indisponível: o programa pode ter sido desinstalado ou trocado pela CLI; o próximo
+            // aviso procura de novo (e, sem ele, a faixa diz que falta).
+            if health.unavailable() {
+                model = None;
+            }
         }
         for seq in asked {
             report(Event::Done(seq));
@@ -627,37 +654,37 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
     }
 }
 
-/// As recentes que ficaram sem resposta do modelo (com `only_down`, sem as que demoraram), da
-/// mais antiga para a mais nova.
-fn stalled_ids<D: Backend>(deps: &D, only_down: bool) -> Result<Vec<MessageId>, StoreError> {
+/// As recentes que ficaram sem resposta do modelo, da mais antiga para a mais nova, e se a falha
+/// mais recente de cada uma foi demorar demais.
+fn stalled<D: Backend>(deps: &D) -> Result<Vec<(MessageId, bool)>, StoreError> {
     let store = deps.store();
     let mut out = Vec::new();
     for m in block_on(store.messages_before(None, RETRY_SCAN))? {
         let MessageState::Unstructured(why) = block_on(store.message_state(m.id))? else {
             continue;
         };
-        let stalled = match why {
+        match why {
             StructureFailure::ProviderUnavailable
             | StructureFailure::ProviderLoggedOut
-            | StructureFailure::ProviderOffline => true,
-            StructureFailure::Timeout => !only_down,
-            StructureFailure::InvalidResponse | StructureFailure::Internal => false,
-        };
-        if stalled {
-            out.push(m.id);
+            | StructureFailure::ProviderOffline => out.push((m.id, false)),
+            StructureFailure::Timeout => out.push((m.id, true)),
+            StructureFailure::InvalidResponse | StructureFailure::Internal => {}
         }
     }
     Ok(out)
 }
 
-/// Estas voltam para a fila, e os cartões delas dizem isso.
+/// Estas voltam para a fila, e os cartões delas dizem isso (na vez da janela, para ela ouvir o
+/// `Changed` antes do `Started`).
 fn back_to_queue<D: Backend>(
     deps: &D,
     report: &Report,
+    turn: &Mutex<()>,
     ids: &[MessageId],
 ) -> Result<(), StoreError> {
     let (store, clock) = (deps.store(), deps.clock());
     for &id in ids {
+        let _turn = take(turn);
         block_on(retry(store, clock, id))?;
         if let Some(card) = block_on(card_of(store, id))? {
             report(Event::Changed(card));
@@ -666,32 +693,16 @@ fn back_to_queue<D: Backend>(
     Ok(())
 }
 
-/// As recentes paradas voltam para a fila, cada uma até `MAX_RETRIES` vezes. Quantas voltaram.
-fn retry_stalled<D: Backend>(
-    deps: &D,
-    report: &Report,
-    tries: &mut HashMap<MessageId, u32>,
-) -> Result<usize, StoreError> {
-    let mut back = Vec::new();
-    for id in stalled_ids(deps, false)? {
-        let tries = tries.entry(id).or_default();
-        if *tries < MAX_RETRIES {
-            *tries += 1;
-            back.push(id);
-        }
-    }
-    back_to_queue(deps, report, &back)?;
-    Ok(back.len())
-}
-
-/// Organiza a mais antiga na fila; `false` se não havia nenhuma. Se a organização quebra, a
-/// mensagem fica "Não organizada" por um erro do ibid e sai da fila.
+/// Organiza a mais antiga na fila; `false` se não havia nenhuma. Se a organização quebra, ou o
+/// banco falha duas vezes ao guardar a resposta (`give_up`), a mensagem fica "Não organizada"
+/// por um erro do ibid e sai da fila.
 fn organize_one<D: Backend>(
     deps: &D,
     model: &D::Model,
     report: &Report,
     turn: &Mutex<()>,
     health: &mut Health,
+    errors: &mut HashMap<MessageId, u32>,
 ) -> Result<bool, StoreError> {
     let (store, clock) = (deps.store(), deps.clock());
     let next = {
@@ -714,6 +725,7 @@ fn organize_one<D: Backend>(
         block_on(structure_message(store, model, clock, next))
     }));
     let took = began.elapsed();
+    let broke = MessageState::Unstructured(StructureFailure::Internal);
     match done {
         // Apagada enquanto o modelo pensava: não é erro, a fila segue.
         Ok(Err(StoreError::NotFound))
@@ -721,19 +733,30 @@ fn organize_one<D: Backend>(
         {
             return Ok(true);
         }
-        Ok(outcome) => match outcome? {
+        Ok(Err(e)) => {
+            if !give_up(errors, id) {
+                return Err(e);
+            }
+            block_on(store.set_message_state(id, broke, clock.now()))?;
+        }
+        Ok(Ok(outcome)) => match outcome {
             StructureOutcome::Failed { why, .. } => health.failed(why, clock.now()),
             StructureOutcome::Stored { .. } => health.answered(),
             StructureOutcome::Nothing => {}
         },
         Err(_) => {
-            let broke = MessageState::Unstructured(StructureFailure::Internal);
             block_on(store.set_message_state(id, broke, clock.now()))?;
         }
     }
-    if let Some(card) = block_on(card_of(store, id))? {
-        report(Event::Finished(card, took));
+    errors.remove(&id);
+    {
+        let _turn = take(turn);
+        if let Some(card) = block_on(card_of(store, id))? {
+            report(Event::Finished(card, took));
+        }
     }
+    // Os itens novos podem citar um item que já fechou.
+    report(Event::Stale(block_on(stale_notes(store))?));
     health.tell(report, true);
     let (inbox, rows) = block_on(sidebar(store))?;
     report(Event::Sidebar(inbox, rows));
@@ -982,18 +1005,70 @@ mod tests {
         }
     }
 
+    /// O banco não guarda o que o modelo respondeu: na segunda vez a nota fica "Não organizada"
+    /// por um erro do ibid, e a fila segue.
+    #[test]
+    fn a_store_that_fails_twice_after_the_answer_stops_calling_the_model_for_that_note() {
+        let store = store();
+        store.fail_commits(2);
+        let r = rig_on(store);
+        r.send("migração do banco");
+        let a = r.captured().message.id;
+        assert_eq!(r.started(), a);
+        r.send("ação seguinte");
+        let b = r.captured().message.id;
+        r.answer(task("Migrar o banco"));
+        assert!(matches!(r.next(), Event::Failed(None, JobError::Store(_))));
+        // O próximo aviso começa outra volta (o envio de `b` pode já ter avisado).
+        r.worker.send(Job::RetryStalled).unwrap();
+        assert_eq!(r.started(), a, "a primeira ainda espera");
+        r.answer(task("Migrar o banco"));
+        let failed = r.finished();
+        assert_eq!(failed.message.id, a);
+        assert_eq!(
+            failed.state,
+            MessageState::Unstructured(StructureFailure::Internal)
+        );
+        assert_eq!(r.started(), b, "a fila segue");
+        r.answer(task("Ação seguinte"));
+        assert_eq!(r.finished().state, MessageState::Structured);
+        assert_eq!(
+            r.calls.load(Ordering::SeqCst),
+            3,
+            "2 chamadas para a primeira"
+        );
+    }
+
+    /// Uma nota organizada pode citar um item que já fechou: o aviso é refeito.
+    #[test]
+    fn organizing_a_note_redoes_the_stale_warning() {
+        let r = rig();
+        r.send("revisar acme/site#14 na migração");
+        r.captured();
+        r.started();
+        r.answer(task("Revisar a migração"));
+        r.finished();
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        let mut stale = false;
+        while !stale && let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+            stale = matches!(r.events.recv_timeout(left), Ok(Event::Stale(_)));
+        }
+        assert!(stale, "o aviso de possivelmente vencido refeito");
+    }
+
     #[test]
     fn a_model_error_finishes_unorganized_and_the_next_job_runs() {
         let r = rig();
         r.send("deploy na Fly falhou");
         let a = r.captured().message.id;
         r.started();
-        r.answer(Reply::Err(StructurerError::Unavailable));
+        // Uma resposta que não se lê é uma resposta: não começa queda nenhuma.
+        r.answer(Reply::Err(StructurerError::Failed("quebrou".into())));
         let done = r.finished();
         assert_eq!(done.message.id, a);
         assert_eq!(
             done.state,
-            MessageState::Unstructured(StructureFailure::ProviderUnavailable)
+            MessageState::Unstructured(StructureFailure::InvalidResponse)
         );
         r.send("ação seguinte");
         let b = r.captured().message.id;
@@ -1178,7 +1253,7 @@ mod tests {
     }
 
     #[test]
-    fn while_closing_only_notes_are_written() {
+    fn while_closing_reads_are_skipped_and_writes_are_carried_out() {
         let store = store();
         let backend = TestBackend::new(store.clone(), FixedClock::at(AT), None);
         let (wake, _woken) = channel();
@@ -1188,6 +1263,7 @@ mod tests {
             let _ = tx.lock().unwrap().send(ev);
         });
         let closing = std::sync::atomic::AtomicBool::new(true);
+        let backend = Arc::new(backend);
         let quick = super::Quick {
             deps: &backend,
             report: &report,
@@ -1196,16 +1272,21 @@ mod tests {
             closing: &closing,
         };
         quick.run(1, Job::Reload);
-        quick.run(2, Job::CreateProject("água viva".into()));
+        quick.run(2, Job::LoadSource(vec![]));
+        quick.run(3, Job::CreateProject("água viva".into()));
         quick.run(
-            3,
+            4,
             Job::Send {
                 text: "ao fechar: ação".into(),
                 images: vec![],
             },
         );
         let got: Vec<&str> = events.try_iter().map(|e| name(&e)).collect();
-        assert_eq!(got, ["Captured", "Done"], "nem chat, nem projeto");
+        assert_eq!(
+            got,
+            ["Created", "Sidebar", "Done", "Captured", "Done"],
+            "sem ler o chat nem a lista; o projeto e a nota, sim"
+        );
         assert_eq!(block_on(store.messages_before(None, 10)).unwrap().len(), 1);
     }
 

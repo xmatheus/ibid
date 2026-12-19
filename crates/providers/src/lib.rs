@@ -11,7 +11,7 @@ use ibid_core::ports::{Structurer, StructurerError};
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub use detect::{Detected, detect, detect_in};
+pub use detect::{Detected, detect, detect_in, detect_kind_in};
 pub use model::{DEFAULT_MODEL, Model, kind_named};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

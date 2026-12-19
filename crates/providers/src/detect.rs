@@ -22,18 +22,23 @@ pub fn detect_in(dirs: &[PathBuf]) -> Vec<Detected> {
         ProviderKind::Cursor,
     ]
     .into_iter()
-    .filter(|k| k.unsupported_reason().is_none())
-    .filter_map(|kind| {
-        let found = dirs
-            .iter()
-            .map(|d| d.join(kind.program()))
-            .find(|p| p.is_file())?;
-        let version = cli::run(&found, &["--version".into()], "", Duration::from_secs(10)).ok()?;
-        Some(Detected {
-            kind,
-            path: found,
-            version: version.trim().to_string(),
-        })
-    })
+    .filter_map(|kind| detect_kind_in(dirs, kind))
     .collect()
+}
+
+/// Só o provedor `kind`, se habilitado: roda o `--version` dele e de nenhum outro.
+pub fn detect_kind_in(dirs: &[PathBuf], kind: ProviderKind) -> Option<Detected> {
+    if kind.unsupported_reason().is_some() {
+        return None;
+    }
+    let found = dirs
+        .iter()
+        .map(|d| d.join(kind.program()))
+        .find(|p| p.is_file())?;
+    let version = cli::run(&found, &["--version".into()], "", Duration::from_secs(10)).ok()?;
+    Some(Detected {
+        kind,
+        path: found,
+        version: version.trim().to_string(),
+    })
 }

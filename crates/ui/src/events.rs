@@ -40,9 +40,7 @@ pub fn report_to(handle: AppHandle<State>) -> impl Fn(Event) + Send + Sync + 'st
 pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     // A frase de um repositório renomeado nomeia o projeto dele: as ligações de agora.
     let relink = matches!(ev, Event::Host(crate::health::HostHealth::Failed { .. }));
-    if let Event::Older(older) = ev {
-        crate::view::stream::apply_older(s, tx, older, PAGE);
-    } else if let Screen::Chat(c) = &mut s.screen {
+    if let Screen::Chat(c) = &mut s.screen {
         change(c, tx, ev);
     }
     if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
@@ -87,7 +85,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         }
         Event::Captured(seq, card) => {
             c.sending.retain(|(s, ..)| *s != seq);
-            upsert(c, card);
+            upsert(c, card, true);
             tx.scroll_to_bottom("stream");
         }
         Event::Started(id) => {
@@ -105,7 +103,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         Event::Finished(card, took) => {
             c.started.remove(&card.message.id);
             c.took.insert(card.message.id, took);
-            upsert(c, card);
+            upsert(c, card, false);
         }
         // Só redesenha um cartão carregado: uma mensagem antiga, fora da página, não entra no fim.
         Event::Changed(card) => {
@@ -147,7 +145,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
                 d.error = None;
             }
         }
-        Event::Older(_) => {}
+        Event::Older(older) => crate::view::stream::older_into(c, tx, older, PAGE),
         Event::Sidebar(inbox, rows) => {
             c.inbox_open = inbox;
             c.projects = rows;
@@ -211,11 +209,23 @@ pub(crate) fn read_host(c: &mut Chat, w: &crate::worker::Worker) -> bool {
     true
 }
 
-/// Põe o cartão no lugar do de mesma mensagem, ou no fim.
-fn upsert(c: &mut Chat, card: Card) {
-    match c.cards.iter_mut().find(|k| k.message.id == card.message.id) {
+/// Põe o cartão no lugar do de mesma mensagem. Sem ele: a nota que acabou de ser guardada
+/// (`new`) vai para o fim; outra, na ordem das mensagens, se cabe na página carregada (é mais
+/// nova que a primeira, ou não há nada acima). Uma mais antiga que a página fica de fora:
+/// entraria no fim e viraria o alvo do Ctrl Z.
+fn upsert(c: &mut Chat, card: Card, new: bool) {
+    let id = card.message.id;
+    match c.cards.iter_mut().find(|k| k.message.id == id) {
         Some(k) => *k = card,
-        None => c.cards.push(card),
+        None if new => c.cards.push(card),
+        None => {
+            let above = c.more_above && c.cards.first().is_some_and(|f| id.0 < f.message.id.0);
+            if above {
+                return;
+            }
+            let at = c.cards.partition_point(|k| k.message.id.0 < id.0);
+            c.cards.insert(at, card);
+        }
     }
     c.stream_rev = c.stream_rev.wrapping_add(1);
     drop_closed_drafts(c);
@@ -261,7 +271,7 @@ fn failed(c: &mut Chat, seq: Option<Seq>, e: JobError) {
     }
     c.send_error = match e {
         JobError::Note => Some(SendError::Note),
-        JobError::NotShown => Some(SendError::Reload),
+        JobError::NotShown => Some(SendError::NotShown),
         JobError::Project(n) => Some(SendError::Project(n)),
         JobError::Person(n) => Some(SendError::Person(n)),
         JobError::Older => {
@@ -386,6 +396,59 @@ mod tests {
             f.pills()
                 .map(|(r, id)| format!("{id}@{}", r.start))
                 .collect()
+        }
+
+        /// 56 notas, a mais antiga parada: organizada fora da página carregada, não entra no
+        /// fim do fluxo nem vira o alvo do Ctrl Z; uma que caiba entre as carregadas entra no
+        /// lugar dela.
+        #[test]
+        fn a_card_outside_the_loaded_page_does_not_land_at_the_end() {
+            use crate::view::actions::undo_target;
+            let notes = Notes::new();
+            let first = notes.note("a mais antiga: migração parada", None);
+            for n in 1..56 {
+                notes.note(
+                    &format!("nota {n}: ação"),
+                    Some(Ok(crate::sample::reply(
+                        &[crate::sample::item("task", &format!("Ação {n}"), &[])],
+                        &[],
+                        None,
+                    ))),
+                );
+            }
+            let chat = notes.chat();
+            assert!(chat.more_above);
+            assert!(!chat.cards.iter().any(|c| c.message.id == first));
+            let target = undo_target(&chat).map(|c| c.message.id);
+            let fifth = chat.cards[4].clone();
+            let mut rt = chat_rt(chat);
+            rt.update(|s, _| {
+                if let Screen::Chat(c) = &mut s.screen {
+                    c.cards.remove(4);
+                }
+            });
+            let card = pollster::block_on(ibid_core::usecases::card_of(notes.store(), first))
+                .unwrap()
+                .unwrap();
+            tell(
+                &mut rt,
+                Event::Finished(card, std::time::Duration::from_secs(4)),
+            );
+            let c = chat_of(&rt);
+            assert!(
+                !c.cards.iter().any(|k| k.message.id == first),
+                "fora da página"
+            );
+            assert_eq!(undo_target(c).map(|k| k.message.id), target);
+            tell(
+                &mut rt,
+                Event::Finished(fifth.clone(), std::time::Duration::from_secs(4)),
+            );
+            assert_eq!(
+                chat_of(&rt).cards[4].message.id,
+                fifth.message.id,
+                "no lugar dela"
+            );
         }
 
         #[test]
