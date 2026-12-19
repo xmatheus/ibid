@@ -173,17 +173,18 @@ async fn resolve_entity<S: Store>(
     e: &DraftEntity,
     now: DateTime<Utc>,
 ) -> Result<Option<EntityId>, StoreError> {
-    if let Some(found) = store.entity_by_name(e.kind, &e.name).await? {
+    let name = taggable(&e.name);
+    if let Some(found) = store.entity_by_name(e.kind, &name).await? {
         return Ok(Some(found.id));
     }
-    let same = |n: &&Entity| n.kind == e.kind && n.name.to_lowercase() == e.name.to_lowercase();
+    let same = |n: &&Entity| n.kind == e.kind && n.name.to_lowercase() == name.to_lowercase();
     if let Some(n) = new_entities.iter().find(same) {
         return Ok(Some(n.id));
     }
     let name = match e.kind {
-        EntityKind::Project if e.name.eq_ignore_ascii_case(INBOX_NAME) => INBOX_NAME.to_owned(),
+        EntityKind::Project if name.eq_ignore_ascii_case(INBOX_NAME) => INBOX_NAME.to_owned(),
         EntityKind::Project => return Ok(None),
-        _ => e.name.clone(),
+        _ => name,
     };
     let created = Entity {
         id: EntityId::new(now),
@@ -193,4 +194,13 @@ async fn resolve_entity<S: Store>(
     let id = created.id;
     new_entities.push(created);
     Ok(Some(id))
+}
+
+/// O nome que o modelo deu, legível por uma marcação `@"…"`: aspas viram `'` e cada trecho de
+/// espaços ou quebras de linha vira um espaço só. A resposta nunca é recusada por isso.
+fn taggable(name: &str) -> String {
+    name.replace('"', "'")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }

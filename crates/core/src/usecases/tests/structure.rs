@@ -693,3 +693,25 @@ fn quoted_tags_give_the_name_without_quotes() {
         ]
     );
 }
+
+#[test]
+fn a_person_named_by_the_model_with_quotes_or_line_breaks_is_stored_with_a_taggable_name() {
+    let (store, clock) = setup();
+    let reply = r#"{"claims":[{"label":"c1","kind":"task","text":"Revisar a migração","entities":[{"kind":"person","name":" João \"Jota\"\r\n Silva "},{"kind":"person","name":"Ana\nPaula"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+    let model = replying(&[Ok(reply)]);
+    let id = send(&store, &clock, "o João revê a migração com a Ana");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(
+        state(&store, id),
+        MessageState::Structured,
+        "a resposta não é recusada"
+    );
+    let mut people: Vec<String> = block_on(store.entities(EntityKind::Person))
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    people.sort();
+    assert_eq!(people, ["Ana Paula", "João 'Jota' Silva"]);
+    assert!(people.iter().all(|n| valid_name(n)));
+}
