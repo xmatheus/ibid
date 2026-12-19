@@ -9,10 +9,12 @@ use ibid_core::host::RepoRef;
 use ibid_core::model::StructureFailure;
 use ibid_core::ports::{Cancel, Clock, Repos, StoreError};
 use ibid_core::project_view::stale_notes;
-use ibid_core::usecases::{oldest_read, read_host};
+use ibid_core::usecases::{
+    ListError, import_and_read, importable, link_and_read, oldest_read, read_host, sidebar,
+};
 use pollster::block_on;
 
-use super::{Backend, Event, Job, Report, Seq};
+use super::{Backend, Event, Job, JobError, Report, ReposError, Seq};
 use crate::health::{Down, HostHealth, ProviderHealth, after_failure, probe_gap, provider_health};
 
 /// O que a thread de organizar sabe de quem organiza: a queda em curso (se há) e as tentativas
@@ -99,8 +101,9 @@ impl Health {
     }
 }
 
-/// A thread de ler o GitHub: um pedido de cada vez; os que chegam durante uma leitura viram um
-/// só. Nunca escreve no GitHub (`read_host` só lê).
+/// A thread de ler o GitHub: um pedido de cada vez, na ordem em que chegaram; os `ReadHost` que
+/// chegam durante uma leitura viram um só. Nunca escreve no GitHub (`read_host`, `importable`,
+/// `import_and_read` e `link_and_read` só leem lá).
 /// Cortada (`cancel`, a janela fechando), não lê mais nada.
 pub(super) fn reader<D: Backend>(
     deps: &D,
@@ -108,17 +111,94 @@ pub(super) fn reader<D: Backend>(
     inbox: Receiver<(Seq, Job)>,
     cancel: &Cancel,
 ) {
-    while inbox.recv().is_ok() {
-        while inbox.try_recv().is_ok() {}
-        if cancel.cancelled() {
-            return;
+    while let Ok(first) = inbox.recv() {
+        let waiting: Vec<_> = inbox.try_iter().collect();
+        let mut read = false;
+        for (seq, job) in std::iter::once(first).chain(waiting) {
+            if cancel.cancelled() {
+                return;
+            }
+            match job {
+                Job::ReadHost if read => {}
+                Job::ReadHost => {
+                    read = true;
+                    let done = catch_unwind(AssertUnwindSafe(|| read_once(deps, report, cancel)));
+                    // Sem resposta do banco, ou um erro do ibid: a linha diz que não leu (nunca
+                    // fica vazia).
+                    report(Event::Host(match done {
+                        Ok(Ok(now)) => now,
+                        Ok(Err(_)) | Err(_) => HostHealth::NotRead,
+                    }));
+                }
+                job => {
+                    let done = catch_unwind(AssertUnwindSafe(|| {
+                        repos_job(deps, report, seq, job, cancel)
+                    }));
+                    if done.is_err() {
+                        report(Event::Failed(Some(seq), JobError::Panicked));
+                    }
+                }
+            }
         }
-        let read = catch_unwind(AssertUnwindSafe(|| read_once(deps, report, cancel)));
-        // Sem resposta do banco, ou um erro do ibid: a linha diz que não leu (nunca fica vazia).
-        report(Event::Host(match read {
-            Ok(Ok(now)) => now,
-            Ok(Err(_)) | Err(_) => HostHealth::NotRead,
-        }));
+    }
+}
+
+/// «Novo projeto» e «Ligar repositórios»: a lista, criar a partir dela ou ligar. Sem `gh`, nada é
+/// criado nem ligado, e a resposta diz que ele falta.
+fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: &Cancel) {
+    let (store, clock) = (deps.store(), deps.clock());
+    let Some(host) = deps.find_host(cancel) else {
+        report(Event::Repos(seq, Err(ReposError::NoGh)));
+        return;
+    };
+    // Os projetos novos (ou o ícone do ligado) na barra lateral e o que vence com a leitura.
+    let tell = || {
+        if let Ok((inbox, rows)) = block_on(sidebar(store)) {
+            report(Event::Sidebar(inbox, rows));
+        }
+        if let Ok(stale) = block_on(stale_notes(store)) {
+            report(Event::Stale(stale));
+        }
+    };
+    match job {
+        Job::Repos(project) => {
+            let rows = block_on(importable(store, &host, project)).map_err(|e| match e {
+                ListError::Host(e) => ReposError::Host(e),
+                ListError::Store(_) => ReposError::Store,
+            });
+            report(Event::Repos(seq, rows));
+        }
+        Job::Import(repos) => {
+            let (mut made, mut not_made) = (Vec::new(), Vec::new());
+            for repo in repos {
+                match block_on(import_and_read(store, &host, clock, &repo)) {
+                    Ok((id, _)) => made.push((id, repo.name().to_owned())),
+                    Err(e) => not_made.push((repo, e)),
+                }
+            }
+            if !made.is_empty() {
+                tell();
+            }
+            report(Event::Imported {
+                seq,
+                made,
+                not_made,
+            });
+        }
+        Job::Link { project, repos } => {
+            let mut not_linked = Vec::new();
+            let total = repos.len();
+            for repo in repos {
+                if let Err(e) = block_on(link_and_read(store, &host, clock, project, &repo)) {
+                    not_linked.push((repo, e));
+                }
+            }
+            if not_linked.len() < total {
+                tell();
+            }
+            report(Event::Linked { seq, not_linked });
+        }
+        _ => {}
     }
 }
 

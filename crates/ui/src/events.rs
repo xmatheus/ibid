@@ -449,7 +449,10 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         | Event::Saved(..)
         | Event::FirstRun(_)
         | Event::Found(..)
-        | Event::Moved { .. } => {}
+        | Event::Moved { .. }
+        | Event::Repos(..)
+        | Event::Imported { .. }
+        | Event::Linked { .. } => {}
     }
 }
 

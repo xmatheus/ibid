@@ -198,6 +198,9 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Installed(_) => "Installed",
         Event::Saved(..) => "Saved",
         Event::FirstRun(_) => "FirstRun",
+        Event::Repos(..) => "Repos",
+        Event::Imported { .. } => "Imported",
+        Event::Linked { .. } => "Linked",
         Event::Found(..) => "Found",
         Event::Moved { .. } => "Moved",
     }

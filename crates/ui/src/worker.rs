@@ -15,13 +15,15 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ibid_core::card::Card;
-use ibid_core::host::HostItem;
+use ibid_core::host::{HostItem, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::palette::{Found, PaletteQuery};
-use ibid_core::ports::{Cancel, Clock, CodeHost, Repos, Store, StoreError, Structurer};
+use ibid_core::ports::{Cancel, Clock, CodeHost, HostError, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::ProjectPage;
-use ibid_core::usecases::{ItemError, MoveError, NameError, PurgePreview, SidebarRow, UndoError};
+use ibid_core::usecases::{
+    ImportError, ItemError, MoveError, NameError, PurgePreview, RepoRow, SidebarRow, UndoError,
+};
 use ibid_providers::Installed;
 
 use crate::attach::Pending;
@@ -110,6 +112,17 @@ pub enum Job {
     },
     /// «Desfazer» depois de mover: retrata a cópia movida, e o item volta a valer onde estava.
     UndoItem(ClaimId),
+    /// Os repositórios que a conta lê, para «Novo projeto» ou para ligar a este projeto
+    /// (`Event::Repos`), na thread de ler. Só quando a pessoa pede.
+    Repos(Option<EntityId>),
+    /// Um projeto por repositório, na ordem marcada, cada um lido (`Event::Imported`), na thread
+    /// de ler.
+    Import(Vec<RepoRef>),
+    /// Liga os repositórios ao projeto e o lê (`Event::Linked`), na thread de ler.
+    Link {
+        project: EntityId,
+        repos: Vec<RepoRef>,
+    },
 }
 
 /// Para onde «Mover» leva o item.
@@ -141,6 +154,7 @@ impl Job {
                 | Job::Detect
                 | Job::FirstRun
                 | Job::Find(_)
+                | Job::Repos(_)
         )
     }
 
@@ -238,6 +252,29 @@ pub enum Event {
         was: ClaimId,
         now: ClaimId,
     },
+    /// A lista de repositórios do pedido; sem `gh`, também a resposta de `Import` e `Link`.
+    Repos(Seq, Result<Vec<RepoRow>, ReposError>),
+    /// Os projetos criados (id e nome, na ordem marcada) e os repositórios que não viraram
+    /// projeto, e por quê.
+    Imported {
+        seq: Seq,
+        made: Vec<(EntityId, String)>,
+        not_made: Vec<(RepoRef, ImportError)>,
+    },
+    /// Os repositórios que não foram ligados, e por quê (vazio: todos).
+    Linked {
+        seq: Seq,
+        not_linked: Vec<(RepoRef, ImportError)>,
+    },
+}
+
+/// Por que a lista de repositórios não veio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReposError {
+    /// Sem o programa `gh`.
+    NoGh,
+    Host(HostError),
+    Store,
 }
 
 /// Por que um trabalho não deu. O texto para a pessoa fica em `i18n`.
@@ -423,7 +460,7 @@ impl Worker {
     pub fn send(&self, job: Job) -> Result<Seq, Gone> {
         let seq = self.next.fetch_add(1, Ordering::Relaxed);
         let to = match job {
-            Job::ReadHost => &self.reads,
+            Job::ReadHost | Job::Repos(_) | Job::Import(_) | Job::Link { .. } => &self.reads,
             Job::Cancel(id) => {
                 self.cancel(id);
                 return Ok(seq);
@@ -518,5 +555,7 @@ mod tests;
 mod tests_cancel;
 #[cfg(test)]
 mod tests_move;
+#[cfg(test)]
+mod tests_repos;
 #[cfg(test)]
 mod tests_settings;

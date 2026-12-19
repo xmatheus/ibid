@@ -180,7 +180,7 @@ impl<D: Backend> Quick<'_, D> {
                 Ok(())
             }
             // Vai direto para a thread de ler (`Worker::send`); aqui não chega.
-            Job::ReadHost => Ok(()),
+            Job::ReadHost | Job::Repos(_) | Job::Import(_) | Job::Link { .. } => Ok(()),
             // Feito pela própria alça (`Worker::send`); aqui não chega.
             Job::Cancel(_) => Ok(()),
             // Vai direto para a thread de buscar (`Worker::send`); aqui não chega.
