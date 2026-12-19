@@ -1,0 +1,67 @@
+//! A porta `Structurer` do CLI: o claude de verdade ou, nos testes, um arquivo no lugar do modelo.
+
+use crate::messages;
+use ibid_core::ports::{Store, Structurer, StructurerError};
+use ibid_providers::{CliStructurer, ProviderKind, detect};
+use std::path::PathBuf;
+
+pub enum Model {
+    Cli(CliStructurer),
+    /// `IBID_FAKE_RESPONSE`: o conteúdo do arquivo é a resposta, lido a cada chamada.
+    /// Sem o arquivo, o modelo está "indisponível".
+    File(PathBuf),
+}
+
+impl Structurer for Model {
+    async fn complete(&self, prompt: &str, images: &[Vec<u8>]) -> Result<String, StructurerError> {
+        match self {
+            Model::Cli(c) => c.complete(prompt, images).await,
+            Model::File(p) => std::fs::read_to_string(p).map_err(|_| StructurerError::Unavailable),
+        }
+    }
+
+    fn identity(&self) -> (String, String) {
+        match self {
+            Model::Cli(c) => c.identity(),
+            Model::File(_) => ("fake".into(), "fake".into()),
+        }
+    }
+
+    fn accepts_images(&self) -> bool {
+        matches!(self, Model::Cli(c) if c.accepts_images())
+    }
+}
+
+pub fn kind_named(name: &str) -> Option<ProviderKind> {
+    [
+        ProviderKind::Claude,
+        ProviderKind::OpenCode,
+        ProviderKind::Cursor,
+    ]
+    .into_iter()
+    .find(|k| k.name() == name)
+}
+
+/// O modelo a usar, ou o motivo (em pt-BR) de não haver um.
+pub async fn load<S: Store>(store: &S) -> Result<Model, String> {
+    if let Some(p) = std::env::var_os("IBID_FAKE_RESPONSE") {
+        return Ok(Model::File(p.into()));
+    }
+    let name = store
+        .setting("provider")
+        .await
+        .map_err(|e| messages::store(&e))?;
+    let Some(kind) = name.as_deref().and_then(kind_named) else {
+        return Err(messages::NO_PROVIDER.into());
+    };
+    let found = detect().into_iter().find(|d| d.kind == kind);
+    let Some(found) = found else {
+        return Err(messages::program_missing(kind.program()));
+    };
+    let model = store
+        .setting("model")
+        .await
+        .map_err(|e| messages::store(&e))?
+        .unwrap_or_else(|| "sonnet".into());
+    Ok(Model::Cli(CliStructurer::from_detected(&found, &model)))
+}

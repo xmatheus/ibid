@@ -1,0 +1,24 @@
+[package]
+name = "ibid-cli"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "ibid"
+path = "src/main.rs"
+
+[dependencies]
+chrono = "0.4.46"
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+ibid-core = { version = "0.1.0", path = "../core" }
+ibid-providers = { version = "0.1.0", path = "../providers" }
+ibid-store-sqlite = { version = "0.1.0", path = "../store-sqlite" }
+pollster = "1.0.3"
+uuid = "1.29.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
