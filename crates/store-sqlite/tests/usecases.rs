@@ -1,0 +1,145 @@
+//! Um cenário inteiro pelos casos de uso, sobre um SqliteStore em disco e sobre o MemStore:
+//! fusão, mover item, desfazer e refazer, pergunta respondida com complemento, busca e purge.
+
+use ibid_core::ids::DeviceId;
+use ibid_core::model::{EntityKind, MessageState};
+use ibid_core::ports::{Clock, Store, StoreError};
+use ibid_core::project_view::load_project;
+use ibid_core::testing::{FakeStructurer, FixedClock, MemStore};
+use ibid_core::usecases::{
+    StructureOutcome, answer, capture, create_project, merge, move_claim, purge, redo_message,
+    search, structure_next, undo_message,
+};
+use ibid_store_sqlite::SqliteStore;
+use pollster::block_on;
+
+const POSTGRES: &str = r#"{"claims":[{"label":"c1","kind":"decision","text":"Banco: Postgres","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+const ASKS: &str = r#"{"claims":[{"label":"c1","kind":"fact","text":"A reunião mudou de dia","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false},{"label":"c2","kind":"task","text":"Remarcar a apresentação","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":true}],"relations":[],"question":{"text":"Qual apresentação você quer remarcar?","options":["Migração do banco","Revisão de ação"]}}"#;
+const COMPLETED: &str = r#"{"claims":[{"label":"c1","kind":"task","text":"Remarcar a apresentação da migração do banco","entities":[{"kind":"project","name":"notas"}],"due":"2026-12-25","needs_answer":false}],"relations":[],"question":null}"#;
+
+fn texts(v: &[ibid_core::model::Claim]) -> Vec<&str> {
+    v.iter().map(|c| c.text.as_str()).collect()
+}
+
+fn scenario<S: Store>(s: &S) {
+    block_on(async {
+        let clock = FixedClock::at("2026-12-18T14:00:00Z");
+        let model = FakeStructurer::replying(vec![Ok(POSTGRES), Ok(ASKS), Ok(COMPLETED)]);
+        let notas = create_project(s, &clock, "notas").await.unwrap();
+        let ibid = create_project(s, &clock, "ibid").await.unwrap();
+        let api = create_project(s, &clock, "api").await.unwrap();
+
+        // Fusão: "ibid" passa a ser "notas".
+        merge(s, &clock, ibid, notas).await.unwrap();
+        let found = s.entity_by_name(EntityKind::Project, "IBID").await.unwrap();
+        assert_eq!(found.map(|e| e.id), Some(notas));
+
+        // Uma decisão em #ibid cai em notas.
+        clock.advance(60);
+        let m1 = capture(s, &clock, "banco do #ibid: postgres", vec![])
+            .await
+            .unwrap();
+        let StructureOutcome::Stored { claims, .. } =
+            structure_next(s, &model, &clock).await.unwrap()
+        else {
+            panic!("esperava itens");
+        };
+        assert_eq!(s.message_state(m1).await, Ok(MessageState::Structured));
+        assert_eq!(
+            texts(&load_project(s, notas).await.unwrap().decisions),
+            ["Banco: Postgres"]
+        );
+
+        // Mover para api.
+        clock.advance(60);
+        move_claim(s, &clock, claims[0], ibid, api).await.unwrap();
+        assert!(load_project(s, notas).await.unwrap().decisions.is_empty());
+        assert_eq!(
+            texts(&load_project(s, api).await.unwrap().decisions),
+            ["Banco: Postgres"]
+        );
+
+        // Pergunta, resposta e complemento.
+        clock.advance(60);
+        let m2 = capture(
+            s,
+            &clock,
+            "a reunião mudou, remarcar a apresentação #notas",
+            vec![],
+        )
+        .await
+        .unwrap();
+        let StructureOutcome::Stored {
+            question: Some(q), ..
+        } = structure_next(s, &model, &clock).await.unwrap()
+        else {
+            panic!("esperava pergunta");
+        };
+        assert_eq!(s.message_state(m2).await, Ok(MessageState::AwaitingAnswer));
+        clock.advance(60);
+        answer(s, &clock, q, "Migração do banco").await.unwrap();
+        let outcome = structure_next(s, &model, &clock).await.unwrap();
+        assert!(
+            matches!(outcome, StructureOutcome::Stored { question: None, .. }),
+            "{outcome:?}"
+        );
+        assert!(
+            model.calls()[2].contains(
+                "Itens pendentes desta pergunta (reescreva com a resposta):\n- [task] Remarcar a apresentação\n"
+            ),
+            "{}",
+            model.calls()[2]
+        );
+        let done = "Remarcar a apresentação da migração do banco";
+        assert_eq!(
+            texts(&load_project(s, notas).await.unwrap().open_tasks),
+            [done]
+        );
+        assert_eq!(s.message_state(m2).await, Ok(MessageState::Structured));
+
+        // Desfazer e refazer a nota inteira.
+        clock.advance(60);
+        undo_message(s, &clock, m2).await.unwrap();
+        let view = load_project(s, notas).await.unwrap();
+        assert!(view.open_tasks.is_empty() && view.facts.is_empty());
+        clock.advance(60);
+        redo_message(s, &clock, m2).await.unwrap();
+        let view = load_project(s, notas).await.unwrap();
+        assert_eq!(texts(&view.open_tasks), [done]);
+        assert_eq!(texts(&view.facts), ["A reunião mudou de dia"]);
+
+        // Busca: todas as palavras; o pendente substituído só aparece com `all`.
+        let hit = |q, all| {
+            let found = block_on(search(s, q, all, 10)).unwrap();
+            found.into_iter().map(|h| h.claim.text).collect::<Vec<_>>()
+        };
+        assert_eq!(hit("apresentacao MIGRAÇÃO", false), [done]);
+        assert_eq!(hit("postgres", false), ["Banco: Postgres"]);
+        assert_eq!(hit("apresentação", true).len(), 2);
+
+        // Purge: some de vez, inclusive da busca.
+        purge(s, &clock, m2).await.unwrap();
+        assert_eq!(s.message(m2).await, Err(StoreError::NotFound));
+        assert!(hit("apresentação", true).is_empty());
+        assert!(load_project(s, notas).await.unwrap().open_tasks.is_empty());
+        assert_eq!(hit("postgres", false), ["Banco: Postgres"]);
+        assert_eq!(model.calls().len(), 3);
+    })
+}
+
+#[test]
+fn the_scenario_runs_on_sqlite_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    scenario(&SqliteStore::open(&path).unwrap());
+    // Reaberto: o que ficou continua lá.
+    let s = SqliteStore::open(&path).unwrap();
+    let found = block_on(search(&s, "postgres", false, 10)).unwrap();
+    assert_eq!(found.len(), 1);
+}
+
+#[test]
+fn the_scenario_runs_on_the_mem_store() {
+    let clock = FixedClock::at("2026-12-18T14:00:00Z");
+    scenario(&MemStore::new(DeviceId::new(clock.now())));
+}
