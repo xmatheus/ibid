@@ -265,6 +265,32 @@ mod tests {
         }
 
         #[test]
+        fn a_restored_note_starts_a_line_and_ends_with_a_break_before_what_follows() {
+            let chat = Chat {
+                sending: vec![
+                    (1, note("primeira nota ", "#notas")),
+                    (2, note("segunda nota ", "@João")),
+                ],
+                ..Chat::default()
+            };
+            let mut rt = chat_rt(chat);
+            tell(&mut rt, Event::Failed(Some(1), JobError::Note));
+            // Escrito colado ao fim da que voltou, sem quebra de linha.
+            rt.update(|s, _| {
+                if let Screen::Chat(c) = &mut s.screen {
+                    c.field.set_caret(c.field.text.len());
+                    c.field.insert("depois");
+                }
+            });
+            tell(&mut rt, Event::Failed(Some(2), JobError::Note));
+            assert_eq!(
+                chat_of(&rt).field.text,
+                "primeira nota #notas\nsegunda nota @João\ndepois",
+                "a segunda começa numa linha e não cola no que vem depois"
+            );
+        }
+
+        #[test]
         fn a_panicked_send_restores_its_own_text_and_the_next_captured_matches_its_stash() {
             let notes = Notes::new();
             notes.note("terceira nota: migração", None);

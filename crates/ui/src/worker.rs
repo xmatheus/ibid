@@ -56,6 +56,16 @@ pub enum Job {
     Reload,
 }
 
+impl Job {
+    /// Pedido pela janela sozinha, não pela pessoa: terminar bem não tira a linha de erro.
+    fn background(&self) -> bool {
+        matches!(
+            self,
+            Job::LoadSource(_) | Job::RetryStalled | Job::Reload | Job::LoadOlder(_)
+        )
+    }
+}
+
 /// O número que a janela recebe ao pedir um trabalho; as respostas dizem a qual pedido respondem.
 pub type Seq = u64;
 
@@ -83,7 +93,7 @@ pub enum Event {
     Source(MentionSource),
     /// O projeto ou a pessoa de "Criar" existe agora.
     Created(Offer),
-    /// O pedido terminou bem.
+    /// Um pedido da pessoa terminou bem (os de fundo, `Job::background`, não contam).
     Done(Seq),
     /// O pedido não deu; `None` quando não veio de um pedido (quem organiza parou).
     Failed(Option<Seq>, JobError),
@@ -259,8 +269,10 @@ impl<D: Backend> Quick<'_, D> {
             _ => JobError::Panicked,
         };
         let report = self.report;
+        let background = job.background();
         let _turn = take(self.turn);
         match catch_unwind(AssertUnwindSafe(|| self.serve(seq, job))) {
+            Ok(Ok(())) if background => {}
             Ok(Ok(())) => report(Event::Done(seq)),
             Ok(Err(e)) => report(Event::Failed(Some(seq), e)),
             Err(_) => report(Event::Failed(Some(seq), broke)),
@@ -914,6 +926,25 @@ mod tests {
         let got: Vec<&str> = events.try_iter().map(|e| name(&e)).collect();
         assert_eq!(got, ["Captured", "Done"], "nem chat, nem projeto");
         assert_eq!(block_on(store.messages_before(None, 10)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn only_jobs_the_person_asked_for_report_done() {
+        let r = rig();
+        r.worker.send(Job::LoadSource(vec![])).unwrap();
+        r.worker.send(Job::RetryStalled).unwrap();
+        let asked = r.worker.send(Job::CreatePerson("João".into())).unwrap();
+        let mut done = Vec::new();
+        while let Ok(ev) = r.events.recv_timeout(Duration::from_millis(300)) {
+            if let Event::Done(seq) = ev {
+                done.push(seq);
+            }
+        }
+        assert_eq!(
+            done,
+            [asked],
+            "a lista de # e @ e o pedido de 60 s não contam"
+        );
     }
 
     #[test]

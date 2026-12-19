@@ -91,7 +91,8 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
 }
 
 /// Uma nota que não foi guardada volta ao campo, com as marcações: depois das que já voltaram e
-/// antes do que se escreveu desde então, separada por uma quebra de linha.
+/// antes do que se escreveu desde então, numa linha só dela (começa uma linha e, se vem texto
+/// depois, termina com uma quebra).
 // shortcut: `restored` é um tamanho em bytes; se a pessoa edita as notas que voltaram antes de a
 // próxima voltar, ela entra no ponto antigo (ajustado ao texto). Marcar o trecho no campo resolveria.
 pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
@@ -103,7 +104,7 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
     }
     let after = f.text.len() - at;
     f.set_caret(at);
-    if at > 0 {
+    if at > 0 && !f.text[..at].ends_with('\n') {
         f.insert("\n");
     }
     let mut from = 0;
@@ -113,11 +114,11 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
         from = r.end;
     }
     f.insert(&note.text[from..]);
-    let end = f.focus;
-    if at == 0 && after > 0 {
+    if after > 0 {
         f.insert("\n");
     }
-    c.restored = end;
+    // A próxima que voltar começa aqui: no começo da linha do que se escreveu.
+    c.restored = f.focus;
     let grew = f.text.len() - at - after;
     f.set_caret(if caret >= at { caret + grew } else { caret });
 }
