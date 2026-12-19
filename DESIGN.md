@@ -14,7 +14,7 @@ A tela mais usada é o chat. O trabalho dela: registrar uma nota com o mesmo atr
 
 Desenvolvedores que já usam GitHub, `gh` e agentes de código. Público técnico; termos como issue, PR e commit não são traduzidos.
 
-Interface em pt-BR e inglês desde o início (i18n). Datas e horas seguem o idioma: 18/12 e 14h02 em pt-BR; Dec 18 e 2:02 PM em inglês.
+Interface em pt-BR e inglês desde o início (i18n). Datas e horas seguem o idioma: 18/12 e 14h02 em pt-BR; Dec 18 e 14:02 em inglês (hora em 24 h nos dois idiomas).
 
 Tom: direto e curto (assumed). O app nunca fala como assistente: sem saudações, sem primeira pessoa, sem exclamações.
 
@@ -91,25 +91,36 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - 2026-12-19 — Cor do texto de exemplo ("Escreva uma nota") fica como na guia, mesmo abaixo de 4,5:1 (3,11:1 no claro, 3,99:1 no escuro) — decisão do dono do projeto: «mantém do guia».
 - 2026-12-19 — O verbo é "guardar": a nota que não foi gravada diz «Não guardada», não «Não salvo» (o board de ajustes usa "salvo") — um verbo só para a mesma coisa (decisão do controlador, a rever).
 - 2026-12-19 — Ctrl Z: com algo escrito no campo (texto, histórico, imagem ou rascunho de resposta) desfaz a escrita; com o campo vazio e intocado, desfaz a mensagem mais nova, e Ctrl Shift Z a refaz; com menu, diálogo ou a barra lateral aberta, não faz nada nos cartões. O "Ctrl Z" do botão Desfazer só aparece quando a tecla vale para ele — a mesma tecla nunca apaga escrita e cartão ao mesmo tempo (decisão do controlador, a rever).
-- 2026-12-19 — O botão "mais" (⋯) de cada mensagem fica sob a hora, na coluna de 48 — não ocupa a linha do texto; contraste fraco e primeira parada do Tab ficam para o dono ver (decisão do controlador, a rever).
+- 2026-12-19 — O botão "mais" (⋯) de cada mensagem fica sob a hora, na coluna de 48 — não ocupa a linha do texto; pouco visível e primeira parada do Tab ficam para o dono ver (decisão do controlador, a rever).
 - 2026-12-19 — Pergunta descartada: a linha diz «Guardada sem itens · pergunta descartada», sem "Refazer" — diz o que ficou e não oferece o que não existe (decisão do controlador, a rever).
 - 2026-12-19 — A faixa do topo diz a causa, cada uma com a sua frase: sem rede, Claude Code deslogado (com o comando para entrar), nenhum modelo configurado (com o comando), programa não encontrado, e "o modelo não respondeu" quando não se sabe por quê — uma frase falsa ("Sem rede" sem ser a rede) quebra a regra de dizer o que aconteceu (decisão do controlador, a rever).
 - 2026-12-19 — O erro do GitHub sai inteiro, nunca cortado: o rótulo curto no rodapé da barra lateral ("O GitHub não respondeu", "1 de 2 repositórios lidos") e, embaixo, a primeira frase inteira (o repositório e o que fazer, com os comandos em mono e selecionáveis), quebrando a linha numa caixa de até um terço da barra que rola e recebe o Tab; abaixo dela, sempre à mostra, «e mais N repositórios». Todas as frases ficam na nota da lista de `#`, com teto de três linhas que rola (Page Up e Page Down no campo), e a lista guarda três linhas. "Tentar" só quando tentar de novo pode dar certo. Na janela estreita com a barra fechada, o botão dela leva o ícone de aviso e diz «Abrir a barra lateral: issues e PRs não lidos» (decisão do controlador, a rever).
-- 2026-12-19 — Rede caída sem o programa do modelo perceber: duas notas seguidas que demoram demais (90 s cada), sem resposta entre elas, começam a mesma queda de "o modelo não respondeu" — notas «Na fila · sem resposta desde …», uma sondagem a 1, 2, 5 e 15 minutos, «Tentar agora», e tudo organizado sozinho quando ele voltar a responder. Uma demora só continua sendo da nota («Não organizada», «Tentar de novo»); o limite de 90 s não muda (decisão do controlador).
+- 2026-12-19 — Rede caída sem o programa do modelo perceber: duas notas seguidas que demoram demais (90 s cada), sem resposta entre elas, começam a mesma queda de "o modelo não respondeu" — notas «Na fila · sem resposta desde …», uma sondagem a 1, 2, 5 e 15 minutos, «Tentar agora», e tudo organizado sozinho quando ele voltar a responder. Uma demora só continua sendo da nota («Não organizada», «Tentar de novo»); o limite de 90 s não muda (decisão do controlador, a rever).
 - 2026-12-19 — «Ainda organizando» depois de 10 s, e não 5 s como estava no board 07 — o plano e a proposta 08 dizem 10 s (decisão do controlador, a rever).
 - 2026-12-19 — "Cancelar" é botão com borda, não link: é uma ação (mudança do designer no board 07, mantida; decisão do controlador, a rever).
 - 2026-12-19 — "Responder com texto" é link, não botão: abre o campo no lugar das opções (mudança do designer nos boards 01 e 06, mantida; decisão do controlador, a rever).
 - 2026-12-19 — Janela estreita (abaixo de 960 px): a barra lateral vira a faixa de 48 com o botão que a abre por cima do chat, com véu; o foco entra nela (em Chat), o Tab fica dentro, e Esc, um clique fora, o botão ao lado do nome ou escolher Chat a fecham, com o foco de volta no botão; alargar a janela também fecha. A busca da faixa não aparece até existir. Janela mínima de 720×480 (decisão do controlador, a rever; board 10 é proposta).
+- 2026-12-19 — Os controles da barra lateral que ainda não têm tela (busca, «Novo projeto», «Ajustes») não aparecem: um controle que não faz nada não é desenhado. Voltam com os planos que fazem as telas deles; os boards do plano 3 os mostram, a janela não (decisão do controlador, a rever).
+- 2026-12-19 — Só a nota organizada mais nova abre o cartão inteiro; as anteriores mostram a linha compacta com «abrir» (decisão do controlador, a rever).
+- 2026-12-19 — A etiqueta «Issue 14 foi fechada: 2 notas possivelmente vencidas» fica numa linha própria da nota, não junto de outra linha (decisão do controlador, a rever).
+- 2026-12-19 — Um projeto com espaço se marca com aspas, `#"água viva"`; na nota enviada a marca aparece sem as aspas. Por isso nomes de projeto e de pessoa não podem ter `"` nem quebra de linha (decisão do controlador, a rever).
+- 2026-12-19 — A linha «A imagem ficou guardada; o modelo não a leu.» só aparece na sessão em que a nota foi organizada; reabrindo a janela, ela não volta (decisão do controlador, a rever).
+- 2026-12-19 — Hora em 24 h também em inglês (14:02), como nos boards 01 e 06 (decisão do controlador, a rever).
+- 2026-12-19 — O rodapé do GitHub mostra até três linhas inteiras da frase (menos, se um terço da barra não couber três), nunca uma linha cortada ao meio; passando disso, a caixa rola, a borda esmaece onde há mais, e só então entra no Tab, com anel de foco, o papel de região e o nome «Por que issues e PRs não foram lidos». A nota da lista de `#` esmaece do mesmo jeito, e Page Up e Page Down só vão para ela quando ela rola (decisão do controlador, a rever).
 
 ## Open questions
-
-- Fundações em `design/guia/` aguardando aprovação final (fonte, espaçamento e cor já escolhidos).
 
 - O logo é um rascunho de direção; falta o desenho final (peso do traço, posição do pingo, versão para ícone de app).
 
 - Tom direto e curto, sem voz de assistente. (assumed)
-- Cor de destaque e famílias de fonte. (a definir nas fundações)
-- Largura mínima de 720 px. (assumed)
 - Só uma referência foi dada; o mínimo recomendado são duas.
 - A conferir pelo dono na janela de verdade (`docs/conferir-na-janela.md`): acentos com tecla morta e IME no Wayland, imagem colada, arrastar e soltar, o seletor de «Anexar» e a janela acordar sozinha quando chega a resposta do modelo — o Rune passou nos testes sem janela, mas isso só a janela real mostra.
 - Para o dono decidir: as frases novas da faixa e do GitHub (causa desconhecida, programa não encontrado, sem `gh`, sem repositório ligado); «Ainda organizando» em 10 s; "Cancelar" como botão; aspas "x" ou «x»; o botão de fechar ao lado do nome na barra lateral aberta e o véu claro fraco (board 10); "Desfazer" por 8 s depois de mover um item; o contraste fraco do ⋯; se o `agy` entra como provedor com ferramentas só bloqueadas (sandbox, sem aprovação automática) em vez de desligadas.
+- «nota» ou «mensagem»: a janela usa os dois para a mesma coisa (o diálogo de apagar diz «mensagem»; o resto, «nota»).
+- «Tentar» do rodapé do GitHub e «Descartar» da pergunta são links, como nos boards; as outras ações de tentar de novo viraram botão. Ficam links ou viram botão?
+- Textos de 11 e 12 px (etiquetas, dicas, rodapé): pequenos para a regra de evitar texto pequeno cinza.
+- Os valores de 2 px do guia (espaço entre as linhas da barra lateral, respiro do diff) fogem da escala de 8.
+- O cartão desfeito a 50 % de opacidade: contraste 3,27:1 no claro, e 2,19:1 no diff desfeito.
+- O ⋯ de cada mensagem sempre à mostra, ou só com o mouse em cima ou com foco.
+- Maiúscula nos links: «abrir» e «ver a nova» começam com minúscula; «Ver a nota» e «Mostrar tudo», com maiúscula.
+- Diferenças do board 07 que ninguém decidiu: a etiqueta de vencida numa linha própria; «Mostrar tudo» numa linha própria; texto cortado em três linhas sem esmaecer; a dica de teclas fica com o campo em várias linhas; mensagens antigas mostram a hora e não a data; a lista de `@` sem os identificadores das pessoas.
