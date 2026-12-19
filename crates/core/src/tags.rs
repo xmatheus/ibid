@@ -32,34 +32,54 @@ fn name_end(after: &str) -> usize {
 /// fora. `dono/repo#12`: o mesmo limite antes do dono, número sem zero à esquerda que lê como
 /// `ItemRef` (endereços como `…/issues/12` não valem). `#12` sozinho com as mesmas regras do
 /// número. Um `#a/b#12` dá duas marcações que se sobrepõem; quem desenha escolhe.
+///
+/// Nome com espaço vai entre aspas: `#"água viva"`, `@"Maria Fernanda"`. A marcação vai do sinal
+/// à aspa que fecha, na mesma linha; sem ela não há marcação. O que está entre as aspas não é
+/// lido de novo. O nome sem sinal e sem aspas é `tag_name`.
 pub fn tag_spans(text: &str) -> Vec<(Range<usize>, TagKind)> {
     let mut out = Vec::new();
+    let mut quoted: Vec<Range<usize>> = Vec::new();
     let mut from = 0;
     while let Some(off) = text[from..].find(['#', '@']) {
         let at = from + off;
         let after = &text[at + 1..];
-        let end = name_end(after);
-        from = at + 1 + end;
-        if text[..at]
+        let kind = if text[at..].starts_with('#') {
+            TagKind::Project
+        } else {
+            TagKind::Person
+        };
+        let boundary = !text[..at]
             .chars()
             .next_back()
-            .is_some_and(char::is_alphanumeric)
+            .is_some_and(char::is_alphanumeric);
+        if let Some(inner) = after.strip_prefix('"')
+            && let Some(close) = inner.find(['"', '\n'])
+            && inner[close..].starts_with('"')
+            && boundary
+            && !inner[..close].trim().is_empty()
         {
+            let span = at..at + close + 3;
+            from = span.end;
+            quoted.push(span.clone());
+            out.push((span, kind));
+            continue;
+        }
+        let end = name_end(after);
+        from = at + 1 + end;
+        if !boundary {
             continue;
         }
         let name = after[..end].trim_end_matches(['.', '-']);
         if name.is_empty() || name.chars().all(char::is_numeric) {
             continue;
         }
-        let kind = if text[at..].starts_with('#') {
-            TagKind::Project
-        } else {
-            TagKind::Person
-        };
         out.push((at..at + 1 + name.len(), kind));
     }
     let repo_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/');
     for (at, _) in text.match_indices('#') {
+        if quoted.iter().any(|q| q.contains(&at)) {
+            continue;
+        }
         let after = &text[at + 1..];
         let number = after[..name_end(after)].trim_end_matches(['.', '-']);
         if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
@@ -97,6 +117,14 @@ pub fn tag_spans(text: &str) -> Vec<(Range<usize>, TagKind)> {
     }
     out.sort_by_key(|(r, _)| r.start);
     out
+}
+
+/// O nome que uma marcação `#projeto` ou `@pessoa` cita, sem o sinal e sem as aspas.
+pub fn tag_name(tag: &str) -> &str {
+    let name = &tag[1..];
+    name.strip_prefix('"')
+        .and_then(|n| n.strip_suffix('"'))
+        .unwrap_or(name)
 }
 
 #[cfg(test)]
@@ -151,5 +179,44 @@ mod tests {
         ] {
             assert!(spans(text).is_empty(), "{text}: {:?}", spans(text));
         }
+    }
+
+    #[test]
+    fn a_quoted_name_is_one_tag_with_its_spaces() {
+        use TagKind::*;
+        assert_eq!(
+            spans(r#"ver #"água viva" com @"Maria Fernanda de Albuquerque Santos", e #notas"#),
+            [
+                (r#"#"água viva""#, Project),
+                (r#"@"Maria Fernanda de Albuquerque Santos""#, Person),
+                ("#notas", Project)
+            ]
+        );
+        assert_eq!(spans(r##"(#"ação 2")."##), [(r#"#"ação 2""#, Project)]);
+        // O que está entre aspas não é lido de novo: nem `#12` nem `@joão` lá dentro.
+        assert_eq!(
+            spans(r#"#"migração #12 do @joão""#),
+            [(r#"#"migração #12 do @joão""#, Project)]
+        );
+        assert_eq!(tag_name(r#"#"água viva""#), "água viva");
+        assert_eq!(tag_name(r#"@"Maria Fernanda""#), "Maria Fernanda");
+        assert_eq!(tag_name("#notas"), "notas");
+    }
+
+    #[test]
+    fn a_quote_without_its_pair_or_across_lines_is_no_tag() {
+        for text in [
+            r#"#"água viva"#,
+            "#\"água\nviva\"",
+            r#"#"" e @"   ""#,
+            r#"x#"água viva""#,
+        ] {
+            assert!(spans(text).is_empty(), "{text}: {:?}", spans(text));
+        }
+        // Sem par, o resto do texto segue sendo lido como antes.
+        assert_eq!(
+            spans(r#"#"água viva #notas"#),
+            [("#notas", TagKind::Project)]
+        );
     }
 }

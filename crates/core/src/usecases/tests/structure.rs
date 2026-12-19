@@ -675,3 +675,21 @@ fn a_relation_to_a_claim_outside_the_candidates_stores_nothing() {
     assert!(block_on(store.claims_of_message(id)).unwrap().is_empty());
     assert!(block_on(store.questions_of_message(id)).unwrap().is_empty());
 }
+
+#[test]
+fn quoted_tags_give_the_name_without_quotes() {
+    use crate::usecases::structure::tags;
+    let got =
+        tags(r#"reunião do #"água viva" com @"Maria Fernanda de Albuquerque Santos" e #notas"#);
+    assert_eq!(
+        got,
+        vec![
+            (EntityKind::Project, "água viva".to_owned()),
+            (
+                EntityKind::Person,
+                "Maria Fernanda de Albuquerque Santos".to_owned()
+            ),
+            (EntityKind::Project, "notas".to_owned()),
+        ]
+    );
+}

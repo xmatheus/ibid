@@ -11,7 +11,7 @@ use crate::ports::{Clock, Repos, Resolution, Store, StoreError, Structurer, Stru
 use crate::prompt::{DEFAULT_GUIDANCE, PromptInput, build_prompt};
 use crate::response::{Draft, Known, ResponseError, parse_response};
 use crate::state::Standing;
-use crate::tags::{TagKind, tag_spans};
+use crate::tags::{TagKind, tag_name, tag_spans};
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
@@ -454,7 +454,8 @@ async fn listed_host_items<S: Store + Repos>(
     Ok(pick_host_items(cached, mentioned, HOST_ITEM_CAP))
 }
 
-/// Marcações `#projeto` e `@pessoa`, como `tag_spans` as acha, com o nome sem o sinal.
+/// Marcações `#projeto` e `@pessoa`, como `tag_spans` as acha, com o nome sem o sinal e sem
+/// as aspas.
 pub(super) fn tags(text: &str) -> Vec<(EntityKind, String)> {
     tag_spans(text)
         .into_iter()
@@ -464,7 +465,7 @@ pub(super) fn tags(text: &str) -> Vec<(EntityKind, String)> {
                 TagKind::Person => EntityKind::Person,
                 TagKind::Item | TagKind::BareItem => return None,
             };
-            Some((kind, text[r.start + 1..r.end].to_owned()))
+            Some((kind, tag_name(&text[r]).to_owned()))
         })
         .collect()
 }
