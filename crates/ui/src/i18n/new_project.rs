@@ -20,7 +20,6 @@ strings! {
     repos_intro:
         "Lidos pelo `gh`. Cada repositório escolhido vira um projeto, e o ibid passa a ler as issues e os PRs dele. Nada é escrito no GitHub.",
         "Read through `gh`. Each chosen repository becomes a project, and ibid starts reading its issues and PRs. Nothing is written to GitHub.";
-    already_project: "já ligado a um projeto", "already linked to a project";
     already_linked: "já ligado", "already linked";
     reading_repos: "Lendo seus repositórios no GitHub", "Reading your repositories on GitHub";
     no_gh_dialog:
@@ -38,8 +37,9 @@ strings! {
     filter_repos_plain: "Filtrar repositórios", "Filter repositories";
     link_title: "Ligar repositórios", "Link repositories";
     link_intro:
-        "Lidos pelo `gh`. O ibid passa a ler neste projeto as issues e os PRs dos repositórios escolhidos. Nada é escrito no GitHub.",
-        "Read through `gh`. ibid starts reading in this project the issues and PRs of the chosen repositories. Nothing is written to GitHub.";
+        "Lidos pelo `gh`. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub.",
+        "Read through `gh`. ibid reads in this project the issues and PRs of the marked repositories; unmarking one unlinks it from this project. Nothing is written to GitHub.";
+    will_unlink: "desligar deste projeto", "unlink from this project";
     link_a_repo: "Ligar a um repositório do GitHub", "Link to a GitHub repository";
     link_another: "Ligar outro", "Link another";
     space_key: "Espaço", "Space";
@@ -161,6 +161,30 @@ impl T {
         match self.0 {
             Lang::Pt => format!("já existe o projeto «{name}»"),
             Lang::En => format!("the project “{name}” already exists"),
+        }
+    }
+
+    /// Na linha de um repositório ligado a outro projeto.
+    pub fn already_linked_to(&self, name: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("já ligado a {name}"),
+            Lang::En => format!("already linked to {name}"),
+        }
+    }
+
+    pub fn unlink_n(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Desligar 1 repositório".into(),
+            (Lang::Pt, n) => format!("Desligar {n} repositórios"),
+            (Lang::En, 1) => "Unlink 1 repository".into(),
+            (Lang::En, n) => format!("Unlink {n} repositories"),
+        }
+    }
+
+    pub fn link_and_unlink(&self, l: usize, u: usize) -> String {
+        match self.0 {
+            Lang::Pt => format!("Ligar {l} e desligar {u}"),
+            Lang::En => format!("Link {l} and unlink {u}"),
         }
     }
 

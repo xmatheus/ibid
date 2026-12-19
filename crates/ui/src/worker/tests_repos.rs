@@ -184,6 +184,7 @@ fn linking_links_and_reads_the_project() {
         .send(Job::Link {
             project: api,
             repos: vec![r.clone()],
+            unlink: vec![],
         })
         .unwrap();
     let (got, not_linked) = wait(&events, "Linked", |e| match e {
@@ -217,6 +218,7 @@ fn without_gh_importing_or_linking_says_no_gh_and_makes_nothing() {
         .send(Job::Link {
             project: api,
             repos: vec![a],
+            unlink: vec![],
         })
         .unwrap();
     let (got, r) = wait(&events, "Repos", |e| match e {
@@ -307,6 +309,7 @@ fn linking_keeps_the_link_and_says_what_was_not_read() {
         .send(Job::Link {
             project: api,
             repos: vec![r.clone()],
+            unlink: vec![],
         })
         .unwrap();
     let mut host_told = false;
@@ -342,6 +345,7 @@ fn linking_to_a_project_that_is_gone_says_so() {
         .send(Job::Link {
             project: gone,
             repos: vec![r.clone()],
+            unlink: vec![],
         })
         .unwrap();
     let got = wait(&events, "Linked", |e| match e {
@@ -382,4 +386,76 @@ fn an_import_that_breaks_after_making_one_shows_it_in_the_sidebar() {
     });
     assert_eq!(got, seq);
     assert!(sidebar, "o criado antes do erro chega à barra lateral");
+}
+
+#[test]
+fn unlinking_writes_one_row_and_calls_no_gh() {
+    let store = store();
+    let api = project(&store, "api");
+    let r = repo("cooperativa-sul/api");
+    block_on(ibid_core::usecases::link_repo(
+        &*store,
+        &FixedClock::at(AT),
+        api,
+        &r,
+    ))
+    .unwrap();
+    let host = TestHost::new(FakeHost::new().with_repos(vec![r.clone()]));
+    let (worker, events) = with(store.clone(), Some(host.clone()));
+    let seq = worker
+        .send(Job::Link {
+            project: api,
+            repos: vec![],
+            unlink: vec![r.clone()],
+        })
+        .unwrap();
+    let got = wait(&events, "Linked", |e| match e {
+        Event::Linked {
+            seq,
+            not_linked,
+            unread,
+        } => Some((seq, not_linked, unread)),
+        _ => None,
+    });
+    assert_eq!(got, (seq, vec![], vec![]));
+    assert_eq!(block_on(store.repos_of_project(api)).unwrap(), vec![]);
+    assert!(host.fake.calls().is_empty(), "desligar não chama o gh");
+}
+
+#[test]
+fn a_renamed_repository_is_cured_by_linking_the_new_name_and_unlinking_the_old() {
+    let store = store();
+    let site = project(&store, "site");
+    let old = repo("cooperativa-sul/site");
+    let new = repo("cooperativa-sul/site-novo");
+    let clock = FixedClock::at(AT);
+    block_on(ibid_core::usecases::link_repo(&*store, &clock, site, &old)).unwrap();
+    let fake = FakeHost::new().with_repos(vec![new.clone()]).failing(
+        old.clone(),
+        HostError::Renamed {
+            now: new.to_string(),
+        },
+    );
+    let host = TestHost::new(fake);
+    let (worker, events) = with(store.clone(), Some(host.clone()));
+    worker
+        .send(Job::Link {
+            project: site,
+            repos: vec![new.clone()],
+            unlink: vec![old.clone()],
+        })
+        .unwrap();
+    let unread = wait(&events, "Linked", |e| match e {
+        Event::Linked { unread, .. } => Some(unread),
+        _ => None,
+    });
+    assert_eq!(unread, vec![], "o nome novo foi lido");
+    let next = block_on(ibid_core::usecases::read_host(
+        &*store,
+        &*host.fake,
+        &clock,
+        Some(site),
+    ))
+    .unwrap();
+    assert!(next.failed.is_empty(), "a próxima leitura não falha");
 }

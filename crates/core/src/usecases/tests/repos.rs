@@ -521,16 +521,35 @@ fn importable_says_why_each_row_is_taken() {
     assert_eq!(
         rows,
         [
-            row("acme/site", Some(Taken::Linked)),
+            row(
+                "acme/site",
+                Some(Taken::Linked {
+                    project: notas,
+                    name: "notas".into()
+                })
+            ),
             row("cooperativa/Notas", Some(named.clone())),
             row("acme/agua-viva", None),
             row("acme/inbox", Some(Taken::Reserved)),
         ]
     );
     // Para ligar a «notas»: o já ligado a ele é `Here`; o de mesmo nome continua dizendo qual.
+    // Ligado a outro projeto: diz qual.
     let rows = block_on(importable(&store, &host, Some(notas))).unwrap();
     assert_eq!(rows[0], row("acme/site", Some(Taken::Here)));
     assert_eq!(rows[1], row("cooperativa/Notas", Some(named)));
+    let api = block_on(crate::usecases::create_project(&store, &clock, "api")).unwrap();
+    let rows = block_on(importable(&store, &host, Some(api))).unwrap();
+    assert_eq!(
+        rows[0],
+        row(
+            "acme/site",
+            Some(Taken::Linked {
+                project: notas,
+                name: "notas".into()
+            })
+        )
+    );
     let down = FakeHost::new().unavailable();
     assert_eq!(
         block_on(importable(&store, &down, None)),

@@ -10,7 +10,8 @@ use ibid_core::model::StructureFailure;
 use ibid_core::ports::{Cancel, Clock, Repos, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
-    ListError, import_and_read, importable, link_and_read, oldest_read, read_host, sidebar,
+    ImportError, ListError, import_and_read, importable, link_and_read, oldest_read, read_host,
+    sidebar, unlink_repo,
 };
 use pollster::block_on;
 
@@ -189,9 +190,19 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
                 not_made,
             });
         }
-        Job::Link { project, repos } => {
+        Job::Link {
+            project,
+            repos,
+            unlink,
+        } => {
             let (mut not_linked, mut unread, mut read) = (Vec::new(), Vec::new(), 0);
-            let total = repos.len();
+            let total = repos.len() + unlink.len();
+            // Desligar primeiro: uma linha no banco do ibid; o `gh` não é chamado para isso.
+            for repo in unlink {
+                if let Err(e) = block_on(unlink_repo(store, clock, project, &repo)) {
+                    not_linked.push((repo, ImportError::Repo(e)));
+                }
+            }
             for repo in repos {
                 match block_on(link_and_read(store, &host, clock, project, &repo)) {
                     // A ligação fica; o que a leitura não leu é dito (aqui e na linha do GitHub).

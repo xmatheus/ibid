@@ -7,9 +7,10 @@ use chrono::{DateTime, Utc};
 use ibid_core::fold::fold;
 use ibid_core::host::RepoRef;
 use ibid_core::ids::EntityId;
-use ibid_core::model::INBOX_NAME;
 use ibid_core::ports::HostError;
-use ibid_core::usecases::{ImportError, NameError, RepoRow, Taken, valid_name};
+use ibid_core::usecases::{
+    ImportError, NameError, RepoRow, Taken, project_name_problem, valid_name,
+};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use crate::compose_text::note_text;
@@ -115,12 +116,42 @@ impl NewProject {
         }
     }
 
-    /// A linha pode ser marcada: livre para virar projeto, ou não ligada ainda a este projeto.
+    /// A linha pode ser marcada (ou desmarcada): livre para virar projeto; em «Ligar
+    /// repositórios», todas (desmarcar um já ligado o desliga deste projeto).
     pub fn markable(&self, row: &RepoRow) -> bool {
         match self.purpose {
             Purpose::Create => row.taken.is_none(),
-            Purpose::Link { .. } => row.taken != Some(Taken::Here),
+            Purpose::Link { .. } => true,
         }
+    }
+
+    /// Os ligados a este projeto quando a lista veio.
+    fn here(&self) -> Vec<RepoRef> {
+        match &self.repos {
+            Some(Repos::Listed(rows)) => rows
+                .iter()
+                .filter(|r| r.taken == Some(Taken::Here))
+                .map(|r| r.repo.clone())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Em «Ligar repositórios»: os marcados que ainda não estão ligados, e os ligados que foram
+    /// desmarcados.
+    pub fn changes(&self) -> (Vec<RepoRef>, Vec<RepoRef>) {
+        let here = self.here();
+        let link = self
+            .marked
+            .iter()
+            .filter(|r| !here.contains(r))
+            .cloned()
+            .collect();
+        let unlink = here
+            .into_iter()
+            .filter(|r| !self.marked.contains(r))
+            .collect();
+        (link, unlink)
     }
 
     /// O nome digitado, sem espaços nas pontas.
@@ -253,29 +284,20 @@ pub fn switch(s: &mut State, tx: &mut Tx, way: Way) {
 
 /// O nome mudou: o erro é conferido de novo, como o core vai conferir ao criar.
 pub fn name_edited(s: &mut State) {
-    let projects: Vec<String> = s
-        .chat
-        .shell
-        .projects
-        .iter()
-        .map(|p| fold(&p.name))
-        .collect();
     let Some(n) = &mut s.new_project else {
         return;
     };
     n.broke = false;
-    let name = n.typed();
-    n.name_error = if name.is_empty() {
-        None
-    } else if !valid_name(name) {
-        Some(NameError::Invalid)
-    } else if fold(name) == INBOX_NAME {
-        Some(NameError::Reserved)
-    } else if projects.contains(&fold(name)) {
-        Some(NameError::Taken)
-    } else {
-        None
-    };
+    let taken: Vec<&str> = s
+        .chat
+        .shell
+        .projects
+        .iter()
+        .map(|p| p.name.as_str())
+        .collect();
+    // A regra do core, a mesma de `create_project`; vazio ainda não é erro para mostrar.
+    n.name_error =
+        project_name_problem(n.name.text.trim(), &taken).filter(|e| *e != NameError::Empty);
 }
 
 /// O filtro mudou: a escolha volta à primeira linha que pode ser marcada.
@@ -357,12 +379,19 @@ pub fn create(s: &mut State) {
             }
             Job::CreateProject(n.typed().to_owned())
         }
+        (Purpose::Link { project, .. }, _) => {
+            let (repos, unlink) = n.changes();
+            if repos.is_empty() && unlink.is_empty() {
+                return;
+            }
+            Job::Link {
+                project: *project,
+                repos,
+                unlink,
+            }
+        }
         _ if n.marked.is_empty() => return,
         (Purpose::Create, Way::FromRepos) => Job::Import(n.marked.clone()),
-        (Purpose::Link { project, .. }, _) => Job::Link {
-            project: *project,
-            repos: n.marked.clone(),
-        },
     };
     if let Ok(seq) = w.send(job) {
         n.creating = Some(seq);
@@ -406,6 +435,17 @@ pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, Repo
             .map(|r| r.repo.clone())
             .collect();
         n.marked.retain(|r| ok.contains(r));
+        if n.linking().is_some() {
+            let here: Vec<RepoRef> = n.here();
+            for r in here.into_iter().rev() {
+                if !n.marked.contains(&r) {
+                    n.marked.insert(0, r);
+                }
+            }
+        }
+        let Some(Repos::Listed(rows)) = &n.repos else {
+            return;
+        };
         tx.announce(tr.repos_n(rows.len()), rune::LiveRegion::Polite);
         if n.way == Way::FromRepos {
             tx.focus_when_shown(FILTER, false);
@@ -438,15 +478,14 @@ pub fn imported(
         go(s, tx, Dest::Project(made[0].0));
         return;
     }
-    let made_repos: Vec<&RepoRef> = n
-        .marked
-        .iter()
-        .filter(|r| !not_made.iter().any(|(m, _)| m == *r))
-        .collect();
     if let Some(Repos::Listed(rows)) = &mut n.repos {
         for row in rows.iter_mut() {
-            if made_repos.contains(&&row.repo) {
-                row.taken = Some(Taken::Linked);
+            let mine = n.marked.contains(&row.repo);
+            if let Some((id, name)) = made.iter().find(|(_, m)| mine && m == row.repo.name()) {
+                row.taken = Some(Taken::Linked {
+                    project: *id,
+                    name: name.clone(),
+                });
             }
         }
     }
@@ -487,16 +526,21 @@ pub fn linked(
     let Some(n) = &mut s.new_project else {
         return;
     };
+    let (link, unlink) = n.changes();
+    let failed = |r: &RepoRef| not_linked.iter().any(|(m, _)| m == r);
     if let Some(Repos::Listed(rows)) = &mut n.repos {
         for row in rows.iter_mut() {
-            let done =
-                n.marked.contains(&row.repo) && !not_linked.iter().any(|(r, _)| *r == row.repo);
-            if done {
+            if link.contains(&row.repo) && !failed(&row.repo) {
                 row.taken = Some(Taken::Here);
+            }
+            if unlink.contains(&row.repo) && !failed(&row.repo) {
+                row.taken = None;
             }
         }
     }
-    n.marked.retain(|r| not_linked.iter().any(|(m, _)| m == r));
+    // Marcados: os ligados agora (os que deram e os que estavam), e os que falharam de ligar.
+    let here = n.here();
+    n.marked.retain(|r| here.contains(r) || failed(r));
     n.not_made = not_linked;
     n.unread = unread;
     n.selected = first_markable(n);
@@ -508,13 +552,14 @@ pub fn created(s: &mut State, tx: &mut Tx, seq: Seq) {
     let Some(n) = s.new_project.as_ref().filter(|n| n.creating == Some(seq)) else {
         return;
     };
-    let name = fold(n.typed());
+    // Como o banco compara: sem caixa, com acento («acao» não é «ação»).
+    let name = n.typed().to_lowercase();
     let id = s
         .chat
         .shell
         .projects
         .iter()
-        .find(|p| fold(&p.name) == name)
+        .find(|p| p.name.to_lowercase() == name)
         .map(|p| p.id);
     s.new_project = None;
     match id {

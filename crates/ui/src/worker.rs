@@ -119,10 +119,12 @@ pub enum Job {
     /// Um projeto por repositório, na ordem marcada, cada um lido (`Event::Imported`), na thread
     /// de ler.
     Import(Vec<RepoRef>),
-    /// Liga os repositórios ao projeto e o lê (`Event::Linked`), na thread de ler.
+    /// Liga os repositórios `repos` ao projeto e o lê, e desliga dele os `unlink` (uma linha no
+    /// banco do ibid, nada no GitHub) (`Event::Linked`), na thread de ler.
     Link {
         project: EntityId,
         repos: Vec<RepoRef>,
+        unlink: Vec<RepoRef>,
     },
     /// O painel do item (`Event::Item`).
     Item(ClaimId),

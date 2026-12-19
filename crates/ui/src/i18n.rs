@@ -681,7 +681,7 @@ impl T {
             (Lang::Pt, HostError::CannotRun) => {
                 "o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`.".to_owned()
             }
-            (Lang::Pt, HostError::NotFound) => "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, ligue o novo no projeto dele, em «Ligar outro».".to_owned(),
+            (Lang::Pt, HostError::NotFound) => "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, no projeto dele, em «Ligar outro», marque o novo e desmarque este.".to_owned(),
             (Lang::Pt, HostError::Timeout) => {
                 "o gh demorou demais para responder. Tente de novo daqui a pouco.".to_owned()
             }
@@ -692,9 +692,9 @@ impl T {
                 "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde."
                     .to_owned()
             }
-            // Ligar fica no cabeçalho do projeto («Ligar outro»); desligar ainda não existe.
+            // «Ligar outro», no cabeçalho do projeto: marcar liga, desmarcar desliga deste projeto.
             (Lang::Pt, HostError::Renamed { now }) => format!(
-                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Ligue o nome novo no projeto dele, em «Ligar outro»."
+                "ele mudou de nome para {now}. No projeto dele, em «Ligar outro», marque {now} e desmarque {repos}."
             ),
             // Só ao fechar a janela; a frase não chega a ser mostrada.
             (Lang::Pt, HostError::Cancelled) => {
@@ -713,7 +713,7 @@ impl T {
             (Lang::En, HostError::CannotRun) => {
                 "gh was found but could not be run. Check the installation with `gh --version`.".to_owned()
             }
-            (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access. If it moved, link the new one in its project, under “Link another”.".to_owned(),
+            (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access. If it moved, in its project, under “Link another”, mark the new one and unmark this one.".to_owned(),
             (Lang::En, HostError::Timeout) => {
                 "gh took too long to respond. Try again in a moment.".to_owned()
             }
@@ -724,7 +724,7 @@ impl T {
                 "GitHub is limiting reads for now. Try again later.".to_owned()
             }
             (Lang::En, HostError::Renamed { now }) => format!(
-                "GitHub responded with another repository ({now}): it was probably renamed. Link the new name in its project, under “Link another”."
+                "it was renamed to {now}. In its project, under “Link another”, mark {now} and unmark {repos}."
             ),
             (Lang::En, HostError::Cancelled) => "the read was interrupted. Try again.".to_owned(),
             (Lang::En, HostError::BadResponse) => "the response from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
@@ -2001,20 +2001,20 @@ mod tests {
         )];
         assert_eq!(
             tr.host_sentences(&renamed),
-            "Não foi possível ler cooperativa-sul/site: o GitHub respondeu com outro repositório (cooperativa-sul/site-novo): ele deve ter mudado de nome. Ligue o nome novo no projeto dele, em «Ligar outro»."
+            "Não foi possível ler cooperativa-sul/site: ele mudou de nome para cooperativa-sul/site-novo. No projeto dele, em «Ligar outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site."
         );
         assert_eq!(
             T(Lang::En).host_sentences(&renamed),
-            "Could not read cooperativa-sul/site: GitHub responded with another repository (cooperativa-sul/site-novo): it was probably renamed. Link the new name in its project, under “Link another”."
+            "Could not read cooperativa-sul/site: it was renamed to cooperativa-sul/site-novo. In its project, under “Link another”, mark cooperativa-sul/site-novo and unmark cooperativa-sul/site."
         );
         let missing = [(repo.clone(), HostError::NotFound)];
         assert_eq!(
             tr.host_sentences(&missing),
-            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, ligue o novo no projeto dele, em «Ligar outro»."
+            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, no projeto dele, em «Ligar outro», marque o novo e desmarque este."
         );
         assert_eq!(
             T(Lang::En).host_sentences(&missing),
-            "Could not read cooperativa-sul/site: the repository does not exist or your account has no access. If it moved, link the new one in its project, under “Link another”."
+            "Could not read cooperativa-sul/site: the repository does not exist or your account has no access. If it moved, in its project, under “Link another”, mark the new one and unmark this one."
         );
         assert_eq!(
             tr.no_repos_linked(),

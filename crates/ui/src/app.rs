@@ -152,6 +152,7 @@ mod tests {
                 "item-mover",
                 "item-nao-concluida",
                 "item-concluida-agora",
+                "ligar-desmarcado",
             ]
         );
     }

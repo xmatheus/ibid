@@ -153,8 +153,8 @@ pub struct RepoRow {
 pub enum Taken {
     /// Já ligado ao projeto do pedido (`importable` com `project`).
     Here,
-    /// Já ligado a um projeto.
-    Linked,
+    /// Já ligado a um projeto (o primeiro, se a mais de um): qual.
+    Linked { project: EntityId, name: String },
     /// Um projeto já tem o nome do repositório: ele pode ser ligado a esse projeto.
     Name { project: EntityId, name: String },
     /// O nome do repositório é o reservado.
@@ -180,12 +180,34 @@ pub async fn importable<S: Store + Repos, H: CodeHost>(
         Some(p) => store.repos_of_project(p).await.map_err(ListError::Store)?,
         None => Vec::new(),
     };
+    // A qual projeto cada repositório ligado está ligado (seguindo fusões).
+    let mut owner: Vec<(RepoRef, EntityId, String)> = Vec::new();
+    if !linked.is_empty() {
+        for p in store
+            .entities(EntityKind::Project)
+            .await
+            .map_err(ListError::Store)?
+        {
+            for r in store
+                .repos_of_project(p.id)
+                .await
+                .map_err(ListError::Store)?
+            {
+                if !owner.iter().any(|(o, ..)| *o == r) {
+                    owner.push((r, p.id, p.name.clone()));
+                }
+            }
+        }
+    }
     let mut out = Vec::new();
     for repo in repos {
         let taken = if here.contains(&repo) {
             Some(Taken::Here)
-        } else if linked.contains(&repo) {
-            Some(Taken::Linked)
+        } else if let Some((_, project, name)) = owner.iter().find(|(r, ..)| *r == repo) {
+            Some(Taken::Linked {
+                project: *project,
+                name: name.clone(),
+            })
         } else if fold(repo.name()) == INBOX_NAME {
             Some(Taken::Reserved)
         } else {

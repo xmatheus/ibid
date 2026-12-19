@@ -1284,10 +1284,19 @@ pub fn project_300() -> (Notes, ibid_core::ids::EntityId) {
 /// ligados a projetos e, com `api`, um com o nome desse projeto (o `api` das notas do board 01).
 pub fn repo_rows(api: Option<ibid_core::ids::EntityId>) -> Vec<ibid_core::usecases::RepoRow> {
     use ibid_core::usecases::{RepoRow, Taken};
+    // O projeto do site (o das notas do board 01): os dois já ligados estão nele.
+    let site = || Taken::Linked {
+        project: ibid_core::ids::EntityId::new(
+            chrono::DateTime::parse_from_rfc3339("2026-12-01T09:00:00Z")
+                .expect("data")
+                .to_utc(),
+        ),
+        name: SITE.into(),
+    };
     let named = [
-        (REPO, Some(Taken::Linked)),
+        (REPO, Some(site())),
         ("cooperativa-sul/portal-transparencia-coopsul", None),
-        (TOKENS, Some(Taken::Linked)),
+        (TOKENS, Some(site())),
         (
             "cooperativa-sul/api",
             api.map(|project| Taken::Name {

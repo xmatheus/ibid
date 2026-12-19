@@ -697,7 +697,7 @@ mod tests {
         let detail = text_of(&rt, "host-detail");
         assert!(
             detail.ends_with(
-                "ele deve ter mudado de nome. Ligue o nome novo no projeto dele, em «Ligar outro»."
+                "No projeto dele, em «Ligar outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site-institucional-da-cooperativa-2027."
             ),
             "{detail}"
         );

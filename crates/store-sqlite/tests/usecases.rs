@@ -201,3 +201,34 @@ fn into_the_inbox_before_it_exists_on_the_mem_store() {
     let clock = FixedClock::at("2026-12-18T14:00:00Z");
     into_the_inbox_before_it_exists(&MemStore::new(DeviceId::new(clock.now())));
 }
+
+/// A lista de repositórios diz a qual projeto cada já ligado está ligado, nos dois bancos.
+fn importable_names_the_project<S: Store + Repos>(s: &S) {
+    use ibid_core::testing::FakeHost;
+    use ibid_core::usecases::{RepoRow, Taken, importable, link_repo};
+    block_on(async {
+        let clock = FixedClock::at("2026-12-18T14:00:00Z");
+        let migracao = create_project(s, &clock, "migração").await.unwrap();
+        let site: ibid_core::host::RepoRef = "acme/site".parse().unwrap();
+        link_repo(s, &clock, migracao, &site).await.unwrap();
+        let host = FakeHost::new().with_repos(vec![site.clone()]);
+        assert_eq!(
+            importable(s, &host, None).await.unwrap(),
+            [RepoRow {
+                repo: site,
+                taken: Some(Taken::Linked {
+                    project: migracao,
+                    name: "migração".into()
+                }),
+            }]
+        );
+    })
+}
+
+#[test]
+fn importable_names_the_project_on_both_stores() {
+    let dir = tempfile::tempdir().unwrap();
+    importable_names_the_project(&SqliteStore::open(&dir.path().join("ibid.db")).unwrap());
+    let clock = FixedClock::at("2026-12-18T14:00:00Z");
+    importable_names_the_project(&MemStore::new(DeviceId::new(clock.now())));
+}

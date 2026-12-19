@@ -301,7 +301,10 @@ fn board_novo_projeto_the_repo_list() {
     click(&mut rt, "np-filter");
     // O já ligado: marcado, travado, e o ↓ passa por cima.
     assert!(row_is_on(&rt, 0) && el(&rt, "np-row-0").disabled);
-    assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a um projeto");
+    assert_eq!(
+        text_of(&rt, "np-row-0-meta"),
+        "já ligado a site-institucional-da-cooperativa-2027"
+    );
     assert_eq!(dialog(&rt).selected, 1, "começa na primeira livre");
     press(&mut rt, Key::Down, Mods::default());
     assert_eq!(
@@ -459,8 +462,14 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
         },
     );
     assert!(rt.state.new_project.is_some(), "o diálogo fica");
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "já ligado a um projeto");
-    assert_eq!(text_of(&rt, "np-row-5-meta"), "já ligado a um projeto");
+    assert_eq!(
+        text_of(&rt, "np-row-1-meta"),
+        "já ligado a portal-transparencia-coopsul"
+    );
+    assert_eq!(
+        text_of(&rt, "np-row-5-meta"),
+        "já ligado a emissor-nfe-pelotas"
+    );
     assert_eq!(text_of(&rt, "np-fail-0"), "Não criado");
     assert_eq!(
         text_of(&rt, "np-fail-0-names"),
@@ -649,7 +658,7 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     assert_eq!(text_of(&rt, "np-title"), "Ligar repositórios");
     assert_eq!(
         text_of(&rt, "np-intro"),
-        "Lidos pelo gh. O ibid passa a ler neste projeto as issues e os PRs dos repositórios escolhidos. Nada é escrito no GitHub."
+        "Lidos pelo gh. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub."
     );
     let jobs: Vec<_> = asked(&inbox)
         .into_iter()
@@ -660,7 +669,8 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     let mut rows = repo_rows(None);
     rows[1].taken = Some(ibid_core::usecases::Taken::Here);
     tell(&mut rt, Event::Repos(jobs[0].0, Ok(rows.clone())));
-    assert!(row_is_on(&rt, 1) && el(&rt, "np-row-1").disabled);
+    // O já ligado vem marcado e pode ser desmarcado (para desligar deste projeto).
+    assert!(row_is_on(&rt, 1) && !el(&rt, "np-row-1").disabled);
     assert_eq!(text_of(&rt, "np-row-1-meta"), "já ligado");
     // Ligado a outro projeto também pode ser ligado aqui.
     assert!(!el(&rt, "np-row-0").disabled);
@@ -672,7 +682,8 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
         job,
         Job::Link {
             project: id,
-            repos: vec![rows[4].repo.clone()]
+            repos: vec![rows[4].repo.clone()],
+            unlink: vec![],
         }
     );
     tell(
@@ -1156,4 +1167,80 @@ fn clicking_a_row_chooses_it() {
     listed(&mut rt, &inbox);
     click(&mut rt, "np-row-6");
     assert_eq!(dialog(&rt).selected, 6);
+}
+
+/// «Ligar repositórios» de um projeto à mão, com a lista lida (`rows[1]` já ligado a ele).
+fn link_mode() -> (Runtime<State>, Inbox, EntityId, Vec<RepoRow>) {
+    let (notes, id) = crate::sample::by_hand();
+    let mut p = crate::screens::project::ProjectScreen::new(Some(id), String::new());
+    p.page = Some(crate::sample::page(&notes, id));
+    p.answered = true;
+    let s = State {
+        screen: Screen::Project(Box::new(p)),
+        ..crate::testing::chat_state(notes.chat())
+    };
+    let mut rt = rt_sized(s, crate::app::SIZE, false);
+    let (worker, inbox) = Worker::idle();
+    rt.update(|s, _| s.worker = Some(worker));
+    click(&mut rt, "page-link-repo");
+    let seq = repos_seq(&inbox);
+    let mut rows = repo_rows(None);
+    rows[1].taken = Some(ibid_core::usecases::Taken::Here);
+    tell(&mut rt, Event::Repos(seq, Ok(rows.clone())));
+    (rt, inbox, id, rows)
+}
+
+#[test]
+fn in_link_mode_a_linked_repository_can_be_unmarked_to_unlink_it() {
+    let (mut rt, inbox, id, rows) = link_mode();
+    assert!(row_is_on(&rt, 1) && !el(&rt, "np-row-1").disabled);
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "já ligado");
+    click(&mut rt, "np-row-1");
+    assert!(!row_is_on(&rt, 1));
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "desligar deste projeto");
+    assert_eq!(text_of(&rt, "np-create"), "Desligar 1 repositório");
+    click(&mut rt, "np-row-4");
+    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 e desligar 1");
+    press(&mut rt, Key::Enter, CTRL);
+    let (_, job) = asked(&inbox).pop().unwrap();
+    assert_eq!(
+        job,
+        Job::Link {
+            project: id,
+            repos: vec![rows[4].repo.clone()],
+            unlink: vec![rows[1].repo.clone()],
+        }
+    );
+    // Nada sugere que o GitHub muda.
+    for e in rt.elements() {
+        let t = e.text.unwrap_or_default().to_lowercase();
+        assert!(!t.contains("remov") && !t.contains("apag"), "«{t}»");
+    }
+}
+
+#[test]
+fn a_repository_linked_to_another_project_names_it() {
+    let (mut rt, inbox) = idle();
+    open(&mut rt);
+    click(&mut rt, "np-way-repos");
+    let seq = repos_seq(&inbox);
+    let notas = project_named(&rt, "notas");
+    let mut rows = repo_rows(None);
+    rows[0].taken = Some(ibid_core::usecases::Taken::Linked {
+        project: notas,
+        name: "notas".into(),
+    });
+    tell(&mut rt, Event::Repos(seq, Ok(rows)));
+    assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a notas");
+}
+
+#[test]
+fn the_live_name_check_is_the_rule_of_the_core() {
+    let (mut rt, _inbox) = idle();
+    open(&mut rt);
+    typ(&mut rt, "NOTAS");
+    assert_eq!(dialog(&rt).name_error, Some(NameError::Taken));
+    rt.update(|s, _| s.new_project.as_mut().unwrap().name = rune::TextEdit::new("nótas"));
+    rt.update(|s, _| super::name_edited(s));
+    assert_eq!(dialog(&rt).name_error, None, "acento conta, como no core");
 }

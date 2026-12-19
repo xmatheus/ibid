@@ -212,6 +212,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("item-nao-concluida", item::item_nao_concluida),
     #[cfg(any(test, feature = "scenes"))]
     ("item-concluida-agora", item::item_concluida_agora),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ligar-desmarcado", ligar_desmarcado),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1528,7 +1530,10 @@ fn novo_projeto_parcial(s: &mut State) {
     if let Some(crate::screens::new_project::Repos::Listed(rows)) = &mut n.repos {
         for r in rows.iter_mut() {
             if n.marked.contains(&r.repo) && r.repo != failed {
-                r.taken = Some(Taken::Linked);
+                r.taken = Some(Taken::Linked {
+                    project: ibid_core::ids::EntityId::new(s.chat.shell.wall),
+                    name: r.repo.name().into(),
+                });
             }
         }
     }
@@ -1553,10 +1558,20 @@ fn ligar_repositorios(s: &mut State) {
         None,
     );
     n.filter.focused = true;
-    n.marked = vec![rows[4].repo.clone()];
+    // O já ligado vem marcado (desmarcar o desliga deste projeto); um escolhido para ligar.
+    n.marked = vec![rows[1].repo.clone(), rows[4].repo.clone()];
     n.selected = 4;
     n.repos = Some(Repos::Listed(rows));
     s.new_project = Some(n);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Ligar repositórios» com o já ligado desmarcado: ao confirmar, ele sai deste projeto.
+fn ligar_desmarcado(s: &mut State) {
+    ligar_repositorios(s);
+    let n = s.new_project.as_mut().expect("o diálogo");
+    n.marked.remove(0);
+    n.selected = 1;
 }
 
 #[cfg(any(test, feature = "scenes"))]

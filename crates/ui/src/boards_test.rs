@@ -1271,9 +1271,13 @@ fn novo_projeto_01_the_dialog_and_its_states() {
             board(&rt, SIZE, keys, absent);
         }
     }
+    let rt = scene("ligar-desmarcado", Lang::Pt, SIZE, false);
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "desligar deste projeto");
+    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 e desligar 1");
     let rt = scene("ligar-repositorios", Lang::Pt, SIZE, false);
     assert_eq!(text_of(&rt, "np-title"), "Ligar repositórios");
     assert_eq!(text_of(&rt, "np-create"), "Ligar 1 repositório");
+    assert!(rt.find("np-row-1-on").is_some(), "o já ligado vem marcado");
     let rt = scene("novo-projeto-github", Lang::En, SIZE, false);
     assert_eq!(text_of(&rt, "np-create"), "Create 3 projects");
     assert_eq!(text_of(&rt, "np-chosen"), "3 chosen");

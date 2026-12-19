@@ -25,16 +25,21 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         Purpose::Create => tr.repos_intro(),
         Purpose::Link { .. } => tr.link_intro(),
     };
-    let mut body = col().key("np-repos").w_full().min_h(0.0).shrink().child(
-        with_commands(intro)
-            .key("np-intro")
-            .font(type_::SMALL)
-            .color(t.text_muted)
-            .wrap()
-            .mb(space::S8),
-    );
-    if let Some(box_) = failures(s, n, t, tr) {
-        body = body.child(box_);
+    let mut body = col().key("np-repos").w_full().min_h(0.0).shrink();
+    // Com o que não deu, a caixa dele toma o lugar da introdução: na janela baixa, o espaço vai
+    // para as falhas e para a lista.
+    match failures(s, n, t, tr) {
+        Some(box_) => body = body.child(box_),
+        None => {
+            body = body.child(
+                with_commands(intro)
+                    .key("np-intro")
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .wrap()
+                    .mb(space::S8),
+            )
+        }
     }
     let listed = match &n.repos {
         Some(Repos::Listed(rows)) => Some(rows),
@@ -365,7 +370,7 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
     let markable = n.markable(r);
     // Marcado: escolhido agora, ou já ligado. O de mesmo nome de um projeto (ou o reservado) não
     // está ligado a nada: fica sem visto.
-    let linked = matches!(r.taken, Some(Taken::Here | Taken::Linked));
+    let linked = matches!(r.taken, Some(Taken::Here | Taken::Linked { .. }));
     let on = if markable {
         n.marked.contains(&r.repo)
     } else {
@@ -397,8 +402,10 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
         );
     }
     let meta = match (&n.purpose, &r.taken) {
-        (_, Some(Taken::Here)) => Some(tr.already_linked().to_owned()),
-        (Purpose::Create, Some(Taken::Linked)) => Some(tr.already_project().to_owned()),
+        (_, Some(Taken::Here)) if on => Some(tr.already_linked().to_owned()),
+        // Desmarcado: ao confirmar, sai deste projeto (uma linha no ibid; o GitHub não muda).
+        (_, Some(Taken::Here)) => Some(tr.will_unlink().to_owned()),
+        (_, Some(Taken::Linked { name, .. })) => Some(tr.already_linked_to(name)),
         (Purpose::Create, Some(Taken::Name { name, .. })) => Some(tr.already_named(name)),
         (Purpose::Create, Some(Taken::Reserved)) => Some(tr.name_reserved().to_owned()),
         _ => None,

@@ -53,6 +53,27 @@ pub fn valid_name(name: &str) -> bool {
     !name.contains(['"', '\n', '\r']) && !name.starts_with(['#', '@'])
 }
 
+/// O que impede criar o projeto `name`, sem I/O: vazio, marcação, o reservado, ou igual (sem
+/// contar caixa, como o banco compara) a um dos `taken`. A janela confere com isto enquanto a
+/// pessoa escreve; `create_project` confere de novo no banco.
+pub fn project_name_problem(name: &str, taken: &[&str]) -> Option<NameError> {
+    let name = name.trim();
+    if name.is_empty() {
+        Some(NameError::Empty)
+    } else if !valid_name(name) {
+        Some(NameError::Invalid)
+    } else if fold(name) == INBOX_NAME {
+        Some(NameError::Reserved)
+    } else if taken
+        .iter()
+        .any(|t| t.trim().to_lowercase() == name.to_lowercase())
+    {
+        Some(NameError::Taken)
+    } else {
+        None
+    }
+}
+
 /// Só o usuário cria projetos. Nome sem espaços nas pontas; igual a outro sem contar caixa
 /// (e seguindo fusões) é `Taken`; com aspas ou quebra de linha, `Invalid`.
 pub async fn create_project<S: Store, C: Clock>(
@@ -61,14 +82,8 @@ pub async fn create_project<S: Store, C: Clock>(
     name: &str,
 ) -> Result<EntityId, NameError> {
     let name = name.trim();
-    if name.is_empty() {
-        return Err(NameError::Empty);
-    }
-    if !valid_name(name) {
-        return Err(NameError::Invalid);
-    }
-    if fold(name) == INBOX_NAME {
-        return Err(NameError::Reserved);
+    if let Some(e) = project_name_problem(name, &[]) {
+        return Err(e);
     }
     create_entity(store, clock, EntityKind::Project, name).await
 }

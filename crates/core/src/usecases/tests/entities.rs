@@ -150,3 +150,34 @@ fn a_name_cannot_have_quotes_or_line_breaks() {
         .is_ok()
     );
 }
+
+/// A regra que a janela confere enquanto a pessoa escreve é a mesma que `create_project` usa:
+/// igual sem contar caixa (acento conta), reservado, marcação.
+#[test]
+fn the_project_name_rule_is_one_pure_function() {
+    use crate::usecases::project_name_problem;
+    let taken = ["Ação Social", "api"];
+    assert_eq!(project_name_problem("", &taken), Some(NameError::Empty));
+    assert_eq!(
+        project_name_problem("  #sede", &taken),
+        Some(NameError::Invalid)
+    );
+    assert_eq!(
+        project_name_problem("Inbox", &taken),
+        Some(NameError::Reserved)
+    );
+    assert_eq!(project_name_problem("API ", &taken), Some(NameError::Taken));
+    assert_eq!(
+        project_name_problem("ação social", &taken),
+        Some(NameError::Taken)
+    );
+    // «acao social» não é o mesmo nome para o core: pode ser criado.
+    assert_eq!(project_name_problem("acao social", &taken), None);
+    let (store, clock) = setup();
+    block_on(create_project(&store, &clock, "Ação Social")).unwrap();
+    assert!(block_on(create_project(&store, &clock, "acao social")).is_ok());
+    assert_eq!(
+        block_on(create_project(&store, &clock, "AÇÃO SOCIAL")),
+        Err(NameError::Taken)
+    );
+}

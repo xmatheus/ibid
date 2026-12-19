@@ -137,13 +137,23 @@ fn foot(n: &NewProject, t: &Theme, tr: &T) -> El {
             tr.enter(),
             n.can_create_by_hand(),
         ),
-        (purpose, _) => {
-            let label = match (again && marked > 0, marked, purpose) {
-                (true, _, _) => tr.try_again().into(),
-                (_, 0, Purpose::Create) => tr.create_projects().into(),
-                (_, 0, Purpose::Link { .. }) => tr.link_title().into(),
-                (_, m, Purpose::Create) => tr.create_n(m),
-                (_, m, Purpose::Link { .. }) => tr.link_n(m),
+        (Purpose::Link { .. }, _) => {
+            let (link, unlink) = n.changes();
+            let (l, u) = (link.len(), unlink.len());
+            let label = match (l, u) {
+                _ if again && l + u > 0 => tr.try_again().into(),
+                (0, 0) => tr.link_title().into(),
+                (l, 0) => tr.link_n(l),
+                (0, u) => tr.unlink_n(u),
+                (l, u) => tr.link_and_unlink(l, u),
+            };
+            (label, tr.ctrl_enter(), l + u > 0)
+        }
+        (Purpose::Create, Way::FromRepos) => {
+            let label = match marked {
+                _ if again && marked > 0 => tr.try_again().into(),
+                0 => tr.create_projects().into(),
+                m => tr.create_n(m),
             };
             (label, tr.ctrl_enter(), marked > 0)
         }
