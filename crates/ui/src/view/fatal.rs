@@ -227,7 +227,7 @@ mod tests {
         );
         std::fs::remove_file(&path).unwrap();
         click(&mut rt, "fatal-retry");
-        assert!(matches!(&rt.state.screen, Screen::Chat(_)));
+        assert!(matches!(&rt.state.screen, Screen::Chat));
         assert!(rt.state.worker.is_some(), "o trabalhador começou");
         assert!(path.exists(), "o banco novo foi criado no mesmo lugar");
         crate::testing::settle(&mut rt, "o chat lido", |rt| {
@@ -255,7 +255,7 @@ mod tests {
         });
         rt.frame(0.016);
         assert!(
-            matches!(&rt.state.screen, Screen::Chat(_)),
+            matches!(&rt.state.screen, Screen::Chat),
             "Enter tentou de novo"
         );
     }
@@ -278,7 +278,7 @@ mod tests {
             "{:?}",
             asked.borrow()
         );
-        assert!(matches!(&rt.state.screen, Screen::Chat(_)));
+        assert!(matches!(&rt.state.screen, Screen::Chat));
         assert!(db.exists(), "abriu o banco do ambiente de teste");
         assert_eq!(rt.state.db.as_deref(), Some(db.as_path()));
     }

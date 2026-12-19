@@ -9,7 +9,7 @@ use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{sidebar, timeline};
 use pollster::block_on;
 
-use crate::state::Chat;
+use crate::state::{Chat, Shell, Stream};
 
 /// Quantas mensagens o chat lê de cada vez.
 pub const PAGE: usize = 50;
@@ -35,15 +35,21 @@ pub fn load_chat<S: Store + Repos>(
         let stale = stale_notes(store).await?;
         let now = clock.now();
         Ok(Chat {
-            cards,
-            stale,
-            more_above,
-            inbox_open,
-            projects,
-            now,
-            tz: *now.with_timezone(&Local).offset(),
-            loaded: true,
-            ..Chat::default()
+            shell: Shell {
+                stale,
+                inbox_open,
+                projects,
+                now,
+                tz: *now.with_timezone(&Local).offset(),
+                loaded: true,
+                ..Default::default()
+            },
+            stream: Stream {
+                cards,
+                more_above,
+                ..Default::default()
+            },
+            ..Default::default()
         })
     })
 }
@@ -59,10 +65,10 @@ pub fn load_older<S: Store>(
 
 /// Põe as mensagens anteriores no topo do fluxo. Menos que `limit` quer dizer que acabaram.
 pub fn add_older(chat: &mut Chat, older: Vec<Card>, limit: usize) {
-    chat.stream_rev = chat.stream_rev.wrapping_add(1);
-    chat.more_above = older.len() == limit && limit > 0;
-    chat.loading_older = false;
-    chat.cards.splice(0..0, older);
+    chat.stream.stream_rev = chat.stream.stream_rev.wrapping_add(1);
+    chat.stream.more_above = older.len() == limit && limit > 0;
+    chat.stream.loading_older = false;
+    chat.stream.cards.splice(0..0, older);
 }
 
 #[cfg(test)]
@@ -77,17 +83,17 @@ mod tests {
             .map(|i| notes.note(&format!("nota {i}: migração não é só ação"), None))
             .collect();
         let chat = load_chat(notes.store(), notes.clock(), PAGE).unwrap();
-        assert_eq!(chat.cards.len(), 50);
-        assert!(chat.more_above);
-        assert_eq!(chat.cards[0].message.id, ids[1950]);
-        assert_eq!(chat.cards[49].message.id, ids[1999]);
+        assert_eq!(chat.stream.cards.len(), 50);
+        assert!(chat.stream.more_above);
+        assert_eq!(chat.stream.cards[0].message.id, ids[1950]);
+        assert_eq!(chat.stream.cards[49].message.id, ids[1999]);
 
         let mut chat = chat;
-        let older = load_older(notes.store(), chat.cards[0].message.id, PAGE).unwrap();
+        let older = load_older(notes.store(), chat.stream.cards[0].message.id, PAGE).unwrap();
         add_older(&mut chat, older, PAGE);
-        assert_eq!(chat.cards.len(), 100);
-        assert_eq!(chat.cards[0].message.id, ids[1900]);
-        assert!(chat.more_above);
+        assert_eq!(chat.stream.cards.len(), 100);
+        assert_eq!(chat.stream.cards[0].message.id, ids[1900]);
+        assert!(chat.stream.more_above);
     }
 
     #[test]
@@ -97,18 +103,19 @@ mod tests {
             .map(|i| notes.note(&format!("água viva {i}"), None))
             .collect();
         let mut chat = load_chat(notes.store(), notes.clock(), PAGE).unwrap();
-        assert!(chat.more_above);
-        let older = load_older(notes.store(), chat.cards[0].message.id, PAGE).unwrap();
+        assert!(chat.stream.more_above);
+        let older = load_older(notes.store(), chat.stream.cards[0].message.id, PAGE).unwrap();
         add_older(&mut chat, older, PAGE);
-        assert_eq!(chat.cards.len(), 60);
-        assert_eq!(chat.cards[0].message.id, ids[0]);
-        assert!(!chat.more_above);
+        assert_eq!(chat.stream.cards.len(), 60);
+        assert_eq!(chat.stream.cards[0].message.id, ids[0]);
+        assert!(!chat.stream.more_above);
 
         let few = Notes::new();
         few.note("só uma", None);
         assert!(
             !load_chat(few.store(), few.clock(), PAGE)
                 .unwrap()
+                .stream
                 .more_above
         );
     }

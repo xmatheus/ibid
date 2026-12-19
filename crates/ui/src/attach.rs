@@ -90,16 +90,16 @@ pub(crate) fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bo
 
 /// Arquivos soltos na janela.
 pub(crate) fn dropped(s: &mut State, paths: &[PathBuf], _: &mut Tx) {
-    if let Screen::Chat(c) = &mut s.screen {
-        c.dropping = false;
+    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+        c.composer.dropping = false;
     }
     load(s, paths.iter().cloned().map(Source::File).collect());
 }
 
 /// Um arquivo arrastado sobre a janela: o campo vira o lugar de soltar.
 pub(crate) fn hover(s: &mut State, over: bool, _: &mut Tx) {
-    if let Screen::Chat(c) = &mut s.screen {
-        c.dropping = over;
+    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+        c.composer.dropping = over;
     }
 }
 
@@ -107,29 +107,29 @@ pub(crate) fn hover(s: &mut State, over: bool, _: &mut Tx) {
 /// clique não faz nada.
 pub(crate) fn choose(s: &mut State, tx: &mut Tx) {
     let tr = T(s.lang);
-    let Screen::Chat(c) = &mut s.screen else {
+    let (Screen::Chat, c) = (&s.screen, &mut s.chat) else {
         return;
     };
-    if c.choosing {
+    if c.composer.choosing {
         return;
     }
-    c.choosing = true;
+    c.composer.choosing = true;
     let options = FileDialogOptions {
         title: tr.attach_title().into(),
         ..Default::default()
     }
     .filter(tr.images(), &["png", "jpg", "jpeg", "gif", "webp"]);
     tx.open_files(options, |s: &mut State, answer, _| {
-        if let Screen::Chat(c) = &mut s.screen {
-            c.choosing = false;
+        if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+            c.composer.choosing = false;
         }
         match answer {
             Ok(Some(paths)) => load(s, paths.into_iter().map(Source::File).collect()),
             Ok(None) => {}
             Err(_) => {
-                if let Screen::Chat(c) = &mut s.screen {
-                    c.batch += 1;
-                    refuse(c, c.batch, None, Why::NoDialog);
+                if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                    c.composer.batch += 1;
+                    refuse(c, c.composer.batch, None, Why::NoDialog);
                 }
             }
         }
@@ -138,15 +138,15 @@ pub(crate) fn choose(s: &mut State, tx: &mut Tx) {
 
 /// Tira uma imagem do campo.
 pub(crate) fn remove(c: &mut Chat, id: u64) {
-    c.attached.retain(|a| a.id != id);
-    c.refused = None;
+    c.composer.attached.retain(|a| a.id != id);
+    c.composer.refused = None;
 }
 
 /// Põe a imagem no lugar da ordem dela (`id`): as que voltam de uma nota não guardada ficam antes
 /// das anexadas depois.
 pub(crate) fn insert(c: &mut Chat, a: Attached) {
-    let at = c.attached.partition_point(|b| b.id < a.id);
-    c.attached.insert(at, a);
+    let at = c.composer.attached.partition_point(|b| b.id < a.id);
+    c.composer.attached.insert(at, a);
 }
 
 /// Cada arquivo é lido e conferido na sua tarefa: um que trava não segura os outros. Enquanto
@@ -155,22 +155,22 @@ fn load(s: &mut State, sources: Vec<Source>) {
     let Some(handle) = s.handle.clone() else {
         return;
     };
-    let Screen::Chat(c) = &mut s.screen else {
+    let (Screen::Chat, c) = (&s.screen, &mut s.chat) else {
         return;
     };
-    c.batch += 1;
-    c.refused = None;
+    c.composer.batch += 1;
+    c.composer.refused = None;
     for source in sources {
-        c.next_attached += 1;
+        c.composer.next_attached += 1;
         let landing = Landing {
             handle: handle.clone(),
-            id: c.next_attached,
-            batch: c.batch,
+            id: c.composer.next_attached,
+            batch: c.composer.batch,
             got: None,
         };
         // Conta antes: a `Landing` desconta ao sair de cena, também se a tarefa nem começar.
-        c.reading += 1;
-        c.reading_since.get_or_insert(c.clock);
+        c.composer.reading += 1;
+        c.composer.reading_since.get_or_insert(c.shell.clock);
         // shortcut: sem thread livre no sistema, esse arquivo não entra e nada é dito; um aviso
         // "Não anexado" pediria mais um motivo.
         let _ = rune::task::spawn("ibid-anexar", move || {
@@ -194,7 +194,7 @@ impl Drop for Landing {
         let (id, batch, got) = (self.id, self.batch, self.got.take());
         self.handle.update(move |s, tx| {
             let tr = crate::i18n::T(s.lang);
-            if let Screen::Chat(c) = &mut s.screen {
+            if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
                 let before = crate::events::Heard::of(c);
                 match got {
                     Some(got) => land(c, id, batch, got),
@@ -213,12 +213,12 @@ impl Drop for Landing {
 
 /// Uma leitura acabou (sem resultado: quebrou ou nem começou). A cancelada já saiu da conta.
 fn done_reading(c: &mut Chat, id: u64) -> bool {
-    if id <= c.dropped_reads {
+    if id <= c.composer.dropped_reads {
         return false;
     }
-    c.reading = c.reading.saturating_sub(1);
-    if c.reading == 0 {
-        c.reading_since = None;
+    c.composer.reading = c.composer.reading.saturating_sub(1);
+    if c.composer.reading == 0 {
+        c.composer.reading_since = None;
     }
     true
 }
@@ -232,9 +232,9 @@ pub(crate) fn land(c: &mut Chat, id: u64, batch: u64, got: Got) {
 
 /// "Cancelar leitura": as leituras em curso saem da conta e, se chegarem, não entram.
 pub(crate) fn cancel_reading(c: &mut Chat) {
-    c.reading = 0;
-    c.reading_since = None;
-    c.dropped_reads = c.next_attached;
+    c.composer.reading = 0;
+    c.composer.reading_since = None;
+    c.composer.dropped_reads = c.composer.next_attached;
 }
 
 /// Depois de tanto tempo lendo, a dica oferece cancelar.
@@ -301,8 +301,8 @@ fn landed(c: &mut Chat, id: u64, batch: u64, got: Got) {
     match got {
         Ok((image, thumb)) => {
             insert(c, Attached { id, image, thumb });
-            if c.attached.len() > MAX_IMAGES {
-                let last = c.attached.pop().expect("mais de dez");
+            if c.composer.attached.len() > MAX_IMAGES {
+                let last = c.composer.attached.pop().expect("mais de dez");
                 refuse(c, batch, last.image.name, Why::TooMany);
             }
         }
@@ -312,13 +312,13 @@ fn landed(c: &mut Chat, id: u64, batch: u64, got: Got) {
 
 /// Da mesma vez, a primeira recusa dá o nome e o motivo, e as outras só contam.
 fn refuse(c: &mut Chat, batch: u64, name: Option<String>, why: Why) {
-    match &mut c.refused {
+    match &mut c.composer.refused {
         Some(r) if r.batch == batch => {
             r.count += 1;
             r.mixed |= r.why != why;
         }
         _ => {
-            c.refused = Some(Refused {
+            c.composer.refused = Some(Refused {
                 name,
                 why,
                 count: 1,
@@ -371,14 +371,17 @@ mod tests {
             Some("vídeo.pdf".into()),
             Why::Image(ImageError::NotAnImage),
         );
-        assert!(!c.refused.as_ref().unwrap().mixed, "o mesmo motivo");
+        assert!(
+            !c.composer.refused.as_ref().unwrap().mixed,
+            "o mesmo motivo"
+        );
         refuse(
             &mut c,
             1,
             Some("migração.png".into()),
             Why::Image(ImageError::TooBig),
         );
-        let r = c.refused.as_ref().unwrap();
+        let r = c.composer.refused.as_ref().unwrap();
         assert!(r.mixed && r.count == 3);
     }
 
@@ -387,11 +390,14 @@ mod tests {
     #[test]
     fn a_read_that_hangs_can_be_cancelled_after_twenty_seconds() {
         let chat = Chat {
-            reading: 1,
-            reading_since: Some(0.0),
-            next_attached: 1,
-            batch: 1,
-            ..Chat::default()
+            composer: crate::state::Composer {
+                reading: 1,
+                reading_since: Some(0.0),
+                next_attached: 1,
+                batch: 1,
+                ..Default::default()
+            },
+            ..Default::default()
         };
         let mut rt = chat_rt(chat);
         frames(&mut rt);
@@ -400,9 +406,9 @@ mod tests {
         frames(&mut rt);
         assert_eq!(text_of(&rt, "cancel-read"), "Cancelar leitura");
         crate::testing::click(&mut rt, "cancel-read");
-        assert_eq!(chat_of(&rt).reading, 0, "Enviar volta a valer");
+        assert_eq!(chat_of(&rt).composer.reading, 0, "Enviar volta a valer");
         rt.update(|s, _| {
-            if let crate::state::Screen::Chat(c) = &mut s.screen {
+            if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
                 let png = print_png(8, 8);
                 let image = super::Pending {
                     mime: "image/png",
@@ -412,8 +418,11 @@ mod tests {
                 super::land(c, 1, 1, Ok((image, None)));
             }
         });
-        assert_eq!(chat_of(&rt).reading, 0);
-        assert!(chat_of(&rt).attached.is_empty(), "a cancelada não entra");
+        assert_eq!(chat_of(&rt).composer.reading, 0);
+        assert!(
+            chat_of(&rt).composer.attached.is_empty(),
+            "a cancelada não entra"
+        );
     }
 
     fn frames(rt: &mut Runtime<State>) {
@@ -450,7 +459,7 @@ mod tests {
     const MIDDLE: Option<(f32, f32)> = Some((640.0, 300.0));
 
     fn attached(rt: &Runtime<State>) -> usize {
-        chat_of(rt).attached.len()
+        chat_of(rt).composer.attached.len()
     }
 
     #[test]
@@ -458,13 +467,17 @@ mod tests {
         let mut rt = chat_rt(Chat::default());
         let _board = paste_image(&mut rt);
         settle(&mut rt, "a imagem no campo", |rt| attached(rt) == 1);
-        assert_eq!(chat_of(&rt).field.text, "", "colar a imagem não escreve");
+        assert_eq!(
+            chat_of(&rt).composer.field.text,
+            "",
+            "colar a imagem não escreve"
+        );
         assert!(rt.find("thumb-1").is_some());
         assert!(
-            chat_of(&rt).attached[0].thumb.is_some(),
+            chat_of(&rt).composer.attached[0].thumb.is_some(),
             "a miniatura feita"
         );
-        assert_eq!(chat_of(&rt).attached[0].image.mime, "image/png");
+        assert_eq!(chat_of(&rt).composer.attached[0].image.mime, "image/png");
         assert_eq!(text_of(&rt, "attach-hint"), "1 imagem · 1 KB");
         assert!(
             rt.find("composer-hint").is_none(),
@@ -487,9 +500,9 @@ mod tests {
         let mut rt = chat_rt(Chat::default());
         rt.drop_files(paths, MIDDLE);
         settle(&mut rt, "o que foi solto", |rt| {
-            attached(rt) == 1 && chat_of(rt).refused.is_some()
+            attached(rt) == 1 && chat_of(rt).composer.refused.is_some()
         });
-        let a = &chat_of(&rt).attached[0];
+        let a = &chat_of(&rt).composer.attached[0];
         assert_eq!(a.image.name.as_deref(), Some("print do erro às 14h.png"));
         assert_eq!(a.image.bytes.as_slice(), png.as_slice());
         let (w, h) = a.thumb.as_ref().expect("miniatura").size();
@@ -526,7 +539,7 @@ mod tests {
             rt.find("drop-here").is_none(),
             "fora da janela, volta o campo"
         );
-        assert!(!chat_of(&rt).dropping);
+        assert!(!chat_of(&rt).composer.dropping);
     }
 
     #[test]
@@ -552,7 +565,9 @@ mod tests {
             .unwrap();
         let mut rt = chat_rt(Chat::default());
         rt.drop_files(vec![big], MIDDLE);
-        settle(&mut rt, "a recusa", |rt| chat_of(rt).refused.is_some());
+        settle(&mut rt, "a recusa", |rt| {
+            chat_of(rt).composer.refused.is_some()
+        });
         assert_eq!(
             text_of(&rt, "attach-error-why"),
             "foto grande da obra.png: passa de 20 MB, o limite de cada imagem"
@@ -566,7 +581,7 @@ mod tests {
         let list: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &png[..])).collect();
         rt.drop_files(files(&dir, &list), MIDDLE);
         settle(&mut rt, "as onze lidas", |rt| {
-            chat_of(rt).reading == 0 && attached(rt) == MAX_IMAGES
+            chat_of(rt).composer.reading == 0 && attached(rt) == MAX_IMAGES
         });
         assert_eq!(
             text_of(&rt, "attach-error-why"),
@@ -623,11 +638,11 @@ mod tests {
         enter(&mut rt);
         rt.frame(0.016);
         assert_eq!(
-            chat_of(&rt).field.text,
+            chat_of(&rt).composer.field.text,
             "migração do banco",
             "nada saiu do campo"
         );
-        assert!(chat_of(&rt).sending.is_empty(), "nada enviado");
+        assert!(chat_of(&rt).composer.sending.is_empty(), "nada enviado");
         assert_eq!(text_of(&rt, "attach-hint"), "Lendo 1 imagem");
         assert!(el(&rt, "send").disabled, "Enviar espera a leitura");
         settle(&mut rt, "a imagem lida", |rt| attached(rt) == 1);
@@ -639,9 +654,9 @@ mod tests {
         );
         enter(&mut rt);
         settle(&mut rt, "a nota guardada", |rt| {
-            chat_of(rt).cards.len() == 1
+            chat_of(rt).stream.cards.len() == 1
         });
-        let card = &chat_of(&rt).cards[0];
+        let card = &chat_of(&rt).stream.cards[0];
         assert_eq!(card.message.text, "migração do banco");
         assert_eq!(card.message.attachments.len(), 1, "com a imagem");
     }
@@ -659,13 +674,13 @@ mod tests {
         let mut rt = chat_rt(Chat::default());
         rt.drop_files(vec![fifo, png[0].clone()], MIDDLE);
         settle(&mut rt, "o PNG, sem esperar o cano", |rt| {
-            attached(rt) == 1 && chat_of(rt).refused.is_some()
+            attached(rt) == 1 && chat_of(rt).composer.refused.is_some()
         });
         assert_eq!(
             text_of(&rt, "attach-error-why"),
             "cano de migração: só imagens por enquanto"
         );
-        assert_eq!(chat_of(&rt).reading, 0);
+        assert_eq!(chat_of(&rt).composer.reading, 0);
     }
 
     #[test]
@@ -696,7 +711,7 @@ mod tests {
         let mut rt = chat_rt(Chat::default());
         rt.drop_files(paths, MIDDLE);
         settle(&mut rt, "as quatro lidas", |rt| {
-            chat_of(rt).reading == 0 && attached(rt) == 1
+            chat_of(rt).composer.reading == 0 && attached(rt) == 1
         });
         assert_eq!(
             text_of(&rt, "attach-error-why"),
@@ -713,8 +728,8 @@ mod tests {
         frames(&mut rt);
         rt.resolve_file_dialog_files(None).unwrap();
         frames(&mut rt);
-        assert_eq!(chat_of(&rt).refused, None, "nenhum erro falso");
-        assert!(!chat_of(&rt).choosing);
+        assert_eq!(chat_of(&rt).composer.refused, None, "nenhum erro falso");
+        assert!(!chat_of(&rt).composer.choosing);
         rt.click("attach");
         frames(&mut rt);
         assert!(
@@ -758,9 +773,9 @@ mod tests {
         frames(&mut rt);
         assert_eq!(attached(&rt), 0, "o campo limpa na hora");
         settle(&mut rt, "a nota guardada", |rt| {
-            chat_of(rt).cards.len() == 1
+            chat_of(rt).stream.cards.len() == 1
         });
-        let card = chat_of(&rt).cards[0].clone();
+        let card = chat_of(&rt).stream.cards[0].clone();
         let id = card.message.id;
         assert_eq!(card.message.text, "");
         assert_eq!(card.message.attachments.len(), 1);
@@ -770,7 +785,11 @@ mod tests {
         assert_eq!(stored, pasted, "os bytes colados, guardados");
         assert!(rt.find(&format!("{}-0", key("msg-thumb", id))).is_some());
         settle(&mut rt, "a miniatura da mensagem", |rt| {
-            chat_of(rt).thumbs.get(&sha).is_some_and(Option::is_some)
+            chat_of(rt)
+                .stream
+                .thumbs
+                .get(&sha)
+                .is_some_and(Option::is_some)
         });
         settle(&mut rt, "organizada", |rt| {
             rt.find(&key("not-read", id)).is_some()
@@ -798,7 +817,7 @@ mod tests {
         // Por último: a sample organiza a mais antiga que espera.
         let waiting = notes.note_with("print da fila", vec![png()], None);
         let mut chat = notes.chat();
-        chat.images_not_read.extend([waiting, failed, two]);
+        chat.stream.images_not_read.extend([waiting, failed, two]);
         let rt = chat_rt(chat);
         assert!(
             rt.find(&key("not-read", waiting)).is_none(),
@@ -826,7 +845,7 @@ mod tests {
         let thumb = format!("{}-0", key("msg-thumb", id));
         assert!(rt.find(&thumb).is_some(), "o lugar da miniatura");
         settle(&mut rt, "a miniatura lida do banco", |rt| {
-            chat_of(rt).thumbs.values().any(Option::is_some)
+            chat_of(rt).stream.thumbs.values().any(Option::is_some)
         });
     }
 }

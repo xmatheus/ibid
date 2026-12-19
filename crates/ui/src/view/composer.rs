@@ -23,9 +23,9 @@ pub(crate) fn with_field<R>(
     s: &mut State,
     f: impl FnOnce(&mut Chat, Option<&Worker>) -> R,
 ) -> Option<R> {
-    match &mut s.screen {
-        Screen::Chat(c) => Some(f(c, s.worker.as_ref())),
-        Screen::Fatal(_) => None,
+    match (&s.screen, &mut s.chat) {
+        (Screen::Chat, c) => Some(f(c, s.worker.as_ref())),
+        (Screen::Fatal(_), _) => None,
     }
 }
 
@@ -36,7 +36,7 @@ pub(crate) fn pills(field: &TextEdit) -> Vec<(Range<usize>, String)> {
 
 /// O texto que vai para o `capture`.
 pub(crate) fn note_of(chat: &Chat) -> String {
-    note_text(&chat.field.text, &pills(&chat.field))
+    note_text(&chat.composer.field.text, &pills(&chat.composer.field))
 }
 
 /// Os projetos que a nota já marca, pelo nome.
@@ -52,16 +52,17 @@ pub(crate) fn tagged_projects(note: &str) -> Vec<String> {
 /// pede ao trabalhador o que oferecer, só dos repositórios dos projetos já marcados; até chegar,
 /// a lista oferece o que já tinha.
 pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
-    let f = &chat.field;
+    let f = &chat.composer.field;
     let ranges: Vec<Range<usize>> = f.pills().map(|(r, _)| r).collect();
     let Some(at) = (f.focused && f.anchor == f.focus)
         .then(|| trigger(&f.text, f.focus, &ranges))
         .flatten()
     else {
-        chat.popup = None;
+        chat.composer.popup = None;
         return;
     };
     let same = chat
+        .composer
         .popup
         .take()
         .filter(|p| p.at.start == at.start && p.at.sigil == at.sigil);
@@ -77,13 +78,14 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
         None => (0, None),
     };
     // Só nomes que uma marcação lê inteiros; "Criar" nunca para um nome que o core recusa.
-    let mut offers = ibid_core::mentions::offers(at.sigil, &at.query, &offerable(&chat.source));
+    let mut offers =
+        ibid_core::mentions::offers(at.sigil, &at.query, &offerable(&chat.composer.source));
     if let Some(Offer::CreateProject(n) | Offer::CreatePerson(n)) = &offers.create
         && !valid_name(n)
     {
         offers.create = None;
     }
-    chat.popup = Some(PopupState {
+    chat.composer.popup = Some(PopupState {
         offers,
         at,
         selected,
@@ -97,9 +99,9 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
 // shortcut: `restored` é um tamanho em bytes; se a pessoa edita as notas que voltaram antes de a
 // próxima voltar, ela entra no ponto antigo (ajustado ao texto). Marcar o trecho no campo resolveria.
 pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
-    let f = &mut c.field;
+    let f = &mut c.composer.field;
     let caret = f.focus;
-    let mut at = c.restored.min(f.text.len());
+    let mut at = c.composer.restored.min(f.text.len());
     while !f.text.is_char_boundary(at) {
         at -= 1;
     }
@@ -124,7 +126,7 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
         f.insert("\n");
     }
     // A próxima que voltar começa aqui: no começo da linha do que se escreveu.
-    c.restored = f.focus;
+    c.composer.restored = f.focus;
     let grew = f.text.len() - at - after;
     f.set_caret(if caret >= at { caret + grew } else { caret });
 }
@@ -136,22 +138,30 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
     let sent = with_field(s, |c, w| {
         let note = note_of(c);
         // Com uma imagem ainda sendo lida, Enter espera: ela iria faltar na nota.
-        if c.reading > 0 || (note.trim().is_empty() && c.attached.is_empty()) {
+        if c.composer.reading > 0 || (note.trim().is_empty() && c.composer.attached.is_empty()) {
             return false;
         }
-        let images = c.attached.iter().map(|a| a.image.clone()).collect();
+        let images = c
+            .composer
+            .attached
+            .iter()
+            .map(|a| a.image.clone())
+            .collect();
         let sent = w.and_then(|w| w.send(Job::Send { text: note, images }).ok());
         let Some(seq) = sent else {
-            c.send_error = Some(SendError::Note);
+            c.composer.send_error = Some(SendError::Note);
             return false;
         };
-        c.sending
-            .push((seq, c.field.clone(), std::mem::take(&mut c.attached)));
-        c.field.clear();
-        c.restored = 0;
-        c.popup = None;
-        c.send_error = None;
-        c.refused = None;
+        c.composer.sending.push((
+            seq,
+            c.composer.field.clone(),
+            std::mem::take(&mut c.composer.attached),
+        ));
+        c.composer.field.clear();
+        c.composer.restored = 0;
+        c.composer.popup = None;
+        c.composer.send_error = None;
+        c.composer.refused = None;
         true
     });
     if sent == Some(true) {
@@ -161,21 +171,21 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
 
 pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
     let style = chip(t);
-    let field = text_input(&chat.field, type_::BODY)
+    let field = text_input(&chat.composer.field, type_::BODY)
         .key("field")
         .label(tr.placeholder())
         .placeholder(tr.placeholder(), t.text_placeholder)
         .color(t.text)
         .w_full()
         .pill_style(move |_| style)
-        .on_edit_opt(|s: &mut State| match &mut s.screen {
-            Screen::Chat(c) => Some(&mut c.field),
-            Screen::Fatal(_) => None,
+        .on_edit_opt(|s: &mut State| match (&s.screen, &mut s.chat) {
+            (Screen::Chat, c) => Some(&mut c.composer.field),
+            (Screen::Fatal(_), _) => None,
         })
         .on_input_change(|s: &mut State, _: &mut Tx| {
             with_field(s, |c, w| {
-                c.send_error = None;
-                c.refused = None;
+                c.composer.send_error = None;
+                c.composer.refused = None;
                 sync_popup(c, w);
             });
         })
@@ -189,16 +199,16 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
         .pb(space::S4)
         .min_h(size::INPUT_MIN);
     // `.composer.is-drop`: no lugar do texto, onde soltar; o texto fica, escondido, para voltar.
-    input = if chat.dropping {
+    input = if chat.composer.dropping {
         input
             .child(auto_grow(field, 1, size::FIELD_LINES).opacity(0.0).inert())
             .child(attach::drop_here(t, tr))
     } else {
         input.child(auto_grow(field, 1, size::FIELD_LINES))
     };
-    let left = match &chat.send_error {
+    let left = match &chat.composer.send_error {
         Some(e) => error(t, tr, e),
-        None if chat.closing => text(tr.closing())
+        None if chat.shell.closing => text(tr.closing())
             .key("closing")
             .font(type_::HINT)
             .color(t.text_muted)
@@ -207,8 +217,8 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
             .wrap(),
         None => attach::status(chat, t, tr).unwrap_or_else(|| hint(t, tr)),
     };
-    let ready =
-        chat.reading == 0 && (!note_of(chat).trim().is_empty() || !chat.attached.is_empty());
+    let ready = chat.composer.reading == 0
+        && (!note_of(chat).trim().is_empty() || !chat.composer.attached.is_empty());
     let mut bar = row()
         .items_center()
         .gap(space::S8)
@@ -217,11 +227,11 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
         .child(left)
         .child(el().grow(1.0))
         .child(send(t, tr, ready));
-    if chat.dropping {
+    if chat.composer.dropping {
         bar = bar.opacity(0.4);
     }
-    let focused = chat.field.focused;
-    let edge = match (chat.dropping, focused) {
+    let focused = chat.composer.field.focused;
+    let edge = match (chat.composer.dropping, focused) {
         (true, _) => t.primary,
         (false, true) => t.focus,
         (false, false) => t.border,
@@ -234,14 +244,14 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
         .radius(radius::LG)
         .fill(t.surface)
         .child(input);
-    if chat.dropping {
+    if chat.composer.dropping {
         composer = composer.border_dash(space::S4, space::S4);
     }
-    if !chat.attached.is_empty() {
+    if !chat.composer.attached.is_empty() {
         composer = composer.child(attach::thumbs(chat, t, tr));
     }
     composer = composer.child(bar);
-    if !focused && !chat.dropping {
+    if !focused && !chat.composer.dropping {
         composer = composer.hover_border(t.border_hover);
     }
     // A lista fica no x do cursor, acima da borda de cima do campo: não cobre o que se escreve.
@@ -378,15 +388,18 @@ mod tests {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(0.016);
-        assert!(chat_of(&rt).field.focused, "o clique foca o campo");
+        assert!(chat_of(&rt).composer.field.focused, "o clique foca o campo");
         rt
     }
 
     /// Sem banco, com a lista de exemplo.
     fn offline() -> Runtime<State> {
         focused(Chat {
-            source: mentions(),
-            ..Chat::default()
+            composer: crate::state::Composer {
+                source: mentions(),
+                ..Default::default()
+            },
+            ..Default::default()
         })
     }
 
@@ -430,7 +443,7 @@ mod tests {
     /// Espera as notas guardadas aparecerem no fluxo.
     fn stored_soon(rt: &mut Runtime<State>, n: usize) -> Vec<String> {
         settle(rt, "a nota guardada no fluxo", |rt| {
-            chat_of(rt).cards.len() >= n
+            chat_of(rt).stream.cards.len() >= n
         });
         stored(rt)
     }
@@ -452,19 +465,21 @@ mod tests {
     }
 
     fn text(rt: &Runtime<State>) -> String {
-        chat_of(rt).field.text.clone()
+        chat_of(rt).composer.field.text.clone()
     }
 
     fn pills(rt: &Runtime<State>) -> Vec<String> {
         chat_of(rt)
+            .composer
             .field
             .pills()
-            .map(|(r, _)| chat_of(rt).field.text[r].to_owned())
+            .map(|(r, _)| chat_of(rt).composer.field.text[r].to_owned())
             .collect()
     }
 
     fn stored(rt: &Runtime<State>) -> Vec<String> {
         chat_of(rt)
+            .stream
             .cards
             .iter()
             .map(|c| c.message.text.clone())
@@ -514,7 +529,7 @@ mod tests {
             stored_soon(&mut rt, 1),
             ["migração do banco\nnão é só trocar"]
         );
-        assert!(chat_of(&rt).field.focused, "e fica em foco");
+        assert!(chat_of(&rt).composer.field.focused, "e fica em foco");
         assert!(el(&rt, "send").disabled);
     }
 
@@ -527,7 +542,7 @@ mod tests {
         assert!(el(&rt, "send").disabled, "só espaços: desabilitado");
         hit(&mut rt, Key::Enter);
         assert!(stored(&rt).is_empty());
-        assert!(chat_of(&rt).send_error.is_none());
+        assert!(chat_of(&rt).composer.send_error.is_none());
     }
 
     #[test]
@@ -559,7 +574,7 @@ mod tests {
         typ(&mut rt, "ação importante");
         hit(&mut rt, Key::Enter);
         assert_eq!(text(&rt), "ação importante", "o texto não se perde");
-        assert_eq!(chat_of(&rt).send_error, Some(SendError::Note));
+        assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Note));
         assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
         assert_eq!(
             text_of(&rt, "send-error-why"),
@@ -570,7 +585,10 @@ mod tests {
             "o erro fica no lugar da dica"
         );
         typ(&mut rt, "!");
-        assert!(chat_of(&rt).send_error.is_none(), "escrever tira o aviso");
+        assert!(
+            chat_of(&rt).composer.send_error.is_none(),
+            "escrever tira o aviso"
+        );
     }
 
     #[test]
@@ -593,8 +611,11 @@ mod tests {
         two.linked
             .push(("acme/site".parse().unwrap(), "site da cooperativa".into()));
         let mut rt = focused(Chat {
-            source: two,
-            ..Chat::default()
+            composer: crate::state::Composer {
+                source: two,
+                ..Default::default()
+            },
+            ..Default::default()
         });
         typ(&mut rt, "reunião do #");
         assert_eq!(text_of(&rt, "popup-issues-place"), "acme/site");
@@ -622,7 +643,7 @@ mod tests {
         hit(&mut rt, Key::Down);
         hit(&mut rt, Key::Down);
         hit(&mut rt, Key::Up);
-        assert_eq!(chat_of(&rt).popup.as_ref().unwrap().selected, 1);
+        assert_eq!(chat_of(&rt).composer.popup.as_ref().unwrap().selected, 1);
         hit(&mut rt, Key::Enter);
         assert_eq!(text(&rt), "ver #notas-fiscais-importador-legado ");
         assert_eq!(pills(&rt), ["#notas-fiscais-importador-legado"]);
@@ -645,7 +666,7 @@ mod tests {
         typ(&mut rt, "reunião com a ");
         typ(&mut rt, "@mari");
         settle(&mut rt, "a lista lida do banco", |rt| {
-            !chat_of(rt).source.people.is_empty()
+            !chat_of(rt).composer.source.people.is_empty()
         });
         hit(&mut rt, Key::Tab);
         assert_eq!(pills(&rt), [format!("@{MARIA}")]);
@@ -674,7 +695,10 @@ mod tests {
         typ(&mut rt, "ver #");
         mouse(&mut rt, "opt-1");
         assert_eq!(pills(&rt), ["#notas-fiscais-importador-legado"]);
-        assert!(chat_of(&rt).field.focused, "o campo continua em foco");
+        assert!(
+            chat_of(&rt).composer.field.focused,
+            "o campo continua em foco"
+        );
         assert!(rt.find("popup").is_none());
         typ(&mut rt, "ação");
         assert_eq!(text(&rt), "ver #notas-fiscais-importador-legado ação");
@@ -686,7 +710,7 @@ mod tests {
         typ(&mut rt, "ver #");
         mouse(&mut rt, "popup-projects");
         assert!(
-            chat_of(&rt).field.focused,
+            chat_of(&rt).composer.field.focused,
             "o título não tira o foco do campo"
         );
         assert!(rt.find("popup").is_some(), "nem fecha a lista");
@@ -697,7 +721,7 @@ mod tests {
         rt.frame(0.016);
         rt.frame(0.016);
         assert!(
-            chat_of(&rt).field.focused,
+            chat_of(&rt).composer.field.focused,
             "a borda da lista não tira o foco"
         );
         assert!(rt.find("popup").is_some(), "nem fecha a lista");
@@ -719,7 +743,7 @@ mod tests {
         let file = db.dir.path().join("ibid de teste.db");
         typ(&mut rt, "migração #nota");
         settle(&mut rt, "a lista lida do banco", |rt| {
-            !chat_of(rt).source.projects.is_empty()
+            !chat_of(rt).composer.source.projects.is_empty()
         });
         hit(&mut rt, Key::Enter);
         typ(&mut rt, "não é só trocar");
@@ -730,11 +754,11 @@ mod tests {
         lock.execute_batch("BEGIN IMMEDIATE").unwrap();
         hit(&mut rt, Key::Enter);
         settle(&mut rt, "o aviso de não guardada", |rt| {
-            chat_of(rt).send_error.is_some()
+            chat_of(rt).composer.send_error.is_some()
         });
         assert_eq!(text(&rt), before, "o texto volta ao campo");
         assert_eq!(pills(&rt), ["#notas"], "as marcações ficam");
-        assert_eq!(chat_of(&rt).send_error, Some(SendError::Note));
+        assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Note));
         assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
         assert!(stored(&rt).is_empty());
 
@@ -808,7 +832,7 @@ mod tests {
             rune::QuitResponse::Defer
         );
         settle(&mut rt, "o aviso de não guardada", |rt| {
-            chat_of(rt).send_error.is_some()
+            chat_of(rt).composer.send_error.is_some()
         });
         for _ in 0..5 {
             rt.frame(0.016);
@@ -846,17 +870,18 @@ mod tests {
         typ(&mut rt, "prints da migração");
         rt.drop_files(paths, Some((640.0, 300.0)));
         settle(&mut rt, "as duas no campo", |rt| {
-            chat_of(rt).attached.len() == 2
+            chat_of(rt).composer.attached.len() == 2
         });
 
         let lock = rusqlite::Connection::open(&file).unwrap();
         lock.execute_batch("BEGIN IMMEDIATE").unwrap();
         hit(&mut rt, Key::Enter);
         settle(&mut rt, "o aviso de não guardada", |rt| {
-            chat_of(rt).send_error.is_some()
+            chat_of(rt).composer.send_error.is_some()
         });
         assert_eq!(text(&rt), "prints da migração");
         let back: Vec<Vec<u8>> = chat_of(&rt)
+            .composer
             .attached
             .iter()
             .map(|a| a.image.bytes.to_vec())
@@ -870,10 +895,10 @@ mod tests {
         lock.execute_batch("ROLLBACK").unwrap();
         hit(&mut rt, Key::Enter);
         stored_soon(&mut rt, 1);
-        let cards = &chat_of(&rt).cards;
+        let cards = &chat_of(&rt).stream.cards;
         assert_eq!(cards.len(), 1, "uma mensagem só");
         assert_eq!(cards[0].message.attachments.len(), 2);
-        assert!(chat_of(&rt).attached.is_empty());
+        assert!(chat_of(&rt).composer.attached.is_empty());
     }
 
     #[test]
@@ -891,7 +916,14 @@ mod tests {
     fn create_is_offered_for_the_unquoted_text_and_never_for_a_name_the_core_refuses() {
         let mut rt = offline();
         typ(&mut rt, "#\"nova frente");
-        let create = chat_of(&rt).popup.as_ref().unwrap().offers.create.clone();
+        let create = chat_of(&rt)
+            .composer
+            .popup
+            .as_ref()
+            .unwrap()
+            .offers
+            .create
+            .clone();
         assert_eq!(
             create,
             Some(ibid_core::mentions::Offer::CreateProject(
@@ -901,7 +933,7 @@ mod tests {
         hit(&mut rt, Key::Escape);
         let mut rt = offline();
         typ(&mut rt, "#ab\"c");
-        let p = chat_of(&rt).popup.as_ref().unwrap();
+        let p = chat_of(&rt).composer.popup.as_ref().unwrap();
         assert_eq!(p.offers.create, None, "aspas no nome: sem Criar");
     }
 
@@ -924,8 +956,11 @@ mod tests {
     #[test]
     fn the_list_sits_above_the_field_border_and_inside_small_windows() {
         let mut rt = chat_rt(Chat {
-            source: mentions(),
-            ..Chat::default()
+            composer: crate::state::Composer {
+                source: mentions(),
+                ..Default::default()
+            },
+            ..Default::default()
         });
         typ(&mut rt, "ver #");
         above_the_field(&rt, crate::app::SIZE);
@@ -937,10 +972,13 @@ mod tests {
 
         let size = (720.0, 480.0);
         let mut rt = crate::testing::rt_sized(
-            crate::testing::state(crate::state::Screen::Chat(Box::new(Chat {
-                source: mentions(),
-                ..Chat::default()
-            }))),
+            crate::testing::chat_state(Chat {
+                composer: crate::state::Composer {
+                    source: mentions(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
             size,
             false,
         );
@@ -953,10 +991,13 @@ mod tests {
 
         let size = (1280.0, 220.0);
         let mut rt = crate::testing::rt_sized(
-            crate::testing::state(crate::state::Screen::Chat(Box::new(Chat {
-                source: mentions(),
-                ..Chat::default()
-            }))),
+            crate::testing::chat_state(Chat {
+                composer: crate::state::Composer {
+                    source: mentions(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
             size,
             false,
         );
@@ -968,10 +1009,10 @@ mod tests {
     fn a_pill_in_the_field_takes_no_extra_space_after_it() {
         let mut rt = chat_rt(Chat::default());
         rt.update(|s, _| {
-            if let crate::state::Screen::Chat(c) = &mut s.screen {
-                c.field.insert("ver ");
-                c.field.insert_pill("@João", "@João");
-                c.field.insert("x");
+            if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                c.composer.field.insert("ver ");
+                c.composer.field.insert_pill("@João", "@João");
+                c.composer.field.insert("x");
             }
         });
         rt.frame(0.016);
@@ -1041,9 +1082,9 @@ mod tests {
     fn arrows_wrap_both_ways() {
         let mut rt = offline();
         typ(&mut rt, "@jo");
-        let n = super::popup::rows(&chat_of(&rt).popup.as_ref().unwrap().offers).len();
+        let n = super::popup::rows(&chat_of(&rt).composer.popup.as_ref().unwrap().offers).len();
         assert!(n >= 2);
-        let sel = |rt: &Runtime<State>| chat_of(rt).popup.as_ref().unwrap().selected;
+        let sel = |rt: &Runtime<State>| chat_of(rt).composer.popup.as_ref().unwrap().selected;
         hit(&mut rt, Key::Up);
         assert_eq!(sel(&rt), n - 1, "de cima para a última");
         hit(&mut rt, Key::Down);
@@ -1057,12 +1098,12 @@ mod tests {
         assert!(rt.find("popup").is_some());
         // Seleção que termina no cursor: a consulta é a mesma, só a seleção fecha a lista.
         rt.update(|s, _| {
-            if let crate::state::Screen::Chat(c) = &mut s.screen {
-                c.field.anchor = 0;
+            if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                c.composer.field.anchor = 0;
             }
         });
         rt.frame(0.016);
-        let f = &chat_of(&rt).field;
+        let f = &chat_of(&rt).composer.field;
         assert_ne!(f.anchor, f.focus, "seleção");
         assert!(rt.find("popup").is_none(), "com seleção, fechada");
         hit(&mut rt, Key::End);
@@ -1073,7 +1114,7 @@ mod tests {
         rt.pointer_up(x + 10.0, y + 10.0);
         rt.frame(0.016);
         rt.frame(0.016);
-        assert!(!chat_of(&rt).field.focused, "sem foco");
+        assert!(!chat_of(&rt).composer.field.focused, "sem foco");
         assert!(rt.find("popup").is_none(), "sem foco, fechada");
     }
 
@@ -1101,7 +1142,7 @@ mod tests {
         for _ in 0..60 {
             rt.frame(0.05);
         }
-        let last = chat_of(&rt).cards.last().unwrap().message.id;
+        let last = chat_of(&rt).stream.cards.last().unwrap().message.id;
         let stream = rt.presented("stream").unwrap().0;
         let msg = rt
             .presented(&crate::testing::key("msg", last))
@@ -1124,11 +1165,12 @@ mod tests {
         assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto \"relat\"");
         hit(&mut rt, Key::Enter);
         settle(&mut rt, "o projeto criado", |rt| {
-            !chat_of(rt).projects.is_empty() && !pills(rt).is_empty()
+            !chat_of(rt).shell.projects.is_empty() && !pills(rt).is_empty()
         });
         assert_eq!(pills(&rt), ["#relat"]);
         assert_eq!(text(&rt), "#relat ");
         let names: Vec<_> = chat_of(&rt)
+            .shell
             .projects
             .iter()
             .map(|p| p.name.clone())
@@ -1145,13 +1187,15 @@ mod tests {
         db.execute_batch("DROP TABLE question_followups").unwrap();
         typ(&mut rt, "migração não é só trocar");
         hit(&mut rt, Key::Enter);
-        settle(&mut rt, "o aviso", |rt| chat_of(rt).send_error.is_some());
+        settle(&mut rt, "o aviso", |rt| {
+            chat_of(rt).composer.send_error.is_some()
+        });
         let n: i64 = db
             .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1, "guardada");
         assert_eq!(text(&rt), "", "guardada: o campo limpa");
-        assert_eq!(chat_of(&rt).send_error, Some(SendError::NotShown));
+        assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::NotShown));
         assert_eq!(text_of(&rt, "send-error-tag"), "Guardada, não mostrada");
     }
 
@@ -1166,7 +1210,7 @@ mod tests {
         typ(&mut rt, "#relat");
         // A lista lida do banco (com "notas") já chegou: a criação abaixo vem depois dela.
         settle(&mut rt, "a lista lida do banco", |rt| {
-            !chat_of(rt).source.projects.is_empty()
+            !chat_of(rt).composer.source.projects.is_empty()
         });
         assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto \"relat\"");
         // Outra janela criou o mesmo nome enquanto a lista estava aberta.
@@ -1175,11 +1219,13 @@ mod tests {
         ))
         .unwrap();
         hit(&mut rt, Key::Enter);
-        settle(&mut rt, "o aviso", |rt| chat_of(rt).send_error.is_some());
+        settle(&mut rt, "o aviso", |rt| {
+            chat_of(rt).composer.send_error.is_some()
+        });
         assert!(pills(&rt).is_empty(), "nada marcado");
         assert_eq!(text(&rt), "#relat");
         assert_eq!(
-            chat_of(&rt).send_error,
+            chat_of(&rt).composer.send_error,
             Some(SendError::Project(ibid_core::usecases::NameError::Taken))
         );
         assert_eq!(text_of(&rt, "send-error-tag"), "Projeto não criado");
@@ -1273,6 +1319,7 @@ mod tests {
             "o PR é de outro repositório"
         );
         let issues: Vec<String> = chat_of(&rt)
+            .composer
             .popup
             .as_ref()
             .unwrap()

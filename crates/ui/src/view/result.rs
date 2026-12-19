@@ -34,8 +34,8 @@ struct Days {
 impl Days {
     fn of(chat: &Chat) -> Self {
         Self {
-            tz: chat.tz,
-            today: chat.now.with_timezone(&chat.tz).date_naive(),
+            tz: chat.shell.tz,
+            today: chat.shell.now.with_timezone(&chat.shell.tz).date_naive(),
         }
     }
     fn day(&self, c: &Claim) -> NaiveDate {
@@ -55,7 +55,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
     } else {
         &card.lines
     };
-    let all = chat.all_items.contains(&id) || lines.len() <= FIRST_ITEMS;
+    let all = chat.stream.all_items.contains(&id) || lines.len() <= FIRST_ITEMS;
     let shown = if all { lines.len() } else { FIRST_ITEMS };
     let mut result = col()
         .key(k("result"))
@@ -68,7 +68,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
     }
     // Organizada nesta sessão: quanto o modelo levou ("Sonnet via Claude Code · 4 s").
     let via = card.lines.iter().find_map(|l| match &l.claim.author {
-        Author::Model { provider, model } => Some(match chat.took.get(&id) {
+        Author::Model { provider, model } => Some(match chat.stream.took.get(&id) {
             Some(d) => format!(
                 "{}{}{}",
                 tr.via(provider, model),
@@ -95,7 +95,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
         // Board 07: "Desfeita às 14h06", o que voltou a valer e "Refazer".
         if let Some(at) = card.undone_at {
             foot = foot.child(
-                text(tr.undone_at(at.with_timezone(&chat.tz).time()))
+                text(tr.undone_at(at.with_timezone(&chat.shell.tz).time()))
                     .key(k("undone-at"))
                     .font(strong(type_::SMALL))
                     .color(t.text),
@@ -114,7 +114,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
             );
         }
         foot = foot.child(el().grow(1.0));
-        let told = match chat.card_errors.get(&id) {
+        let told = match chat.stream.card_errors.get(&id) {
             Some(e) => {
                 foot = foot.children(error_parts(chat, card, e, t, tr));
                 true
@@ -129,7 +129,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
         return (result.child(foot), told);
     }
     // Board 07: desfazer que não deu fica no pé, no lugar de quem organizou e de "Desfazer".
-    if let Some(e @ (_, JobError::Undo(_))) = chat.card_errors.get(&id) {
+    if let Some(e @ (_, JobError::Undo(_))) = chat.stream.card_errors.get(&id) {
         return (
             result.child(foot.children(error_parts(chat, card, e, t, tr))),
             true,
@@ -148,7 +148,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
         foot = foot.child(
             link(t, &k("show-more"), tr.show_more(lines.len() - FIRST_ITEMS)).on_press(
                 move |s: &mut State| {
-                    with_chat(s, |c| c.all_items.insert(id));
+                    with_chat(s, |c| c.stream.all_items.insert(id));
                 },
             ),
         );
@@ -372,7 +372,7 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
             .child(tag(t, Tag::Neutral, &k("superseded"), when))
             .child(link(t, &k("open"), tr.open_new().into()).on_press(
                 move |s: &mut State, tx: &mut Tx| {
-                    with_chat(s, |c| c.expanded.insert(msg));
+                    with_chat(s, |c| c.stream.expanded.insert(msg));
                     tx.scroll_into_view(format!("msg-{}", msg.0));
                 },
             ));
@@ -380,7 +380,7 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
     if !card.lines.is_empty() || card.undone {
         line = line.child(link(t, &k("open"), tr.open_result().into()).on_press(
             move |s: &mut State| {
-                with_chat(s, |c| c.expanded.insert(id));
+                with_chat(s, |c| c.stream.expanded.insert(id));
             },
         ));
     }
@@ -399,6 +399,7 @@ mod tests {
 
     fn card(rt: &Runtime<State>, id: MessageId) -> &ibid_core::card::Card {
         chat_of(rt)
+            .stream
             .cards
             .iter()
             .find(|c| c.message.id == id)
@@ -457,7 +458,7 @@ mod tests {
     fn a_blocked_undo_shows_the_tag_and_the_note_and_changes_nothing() {
         let (notes, task, done) = concluded();
         let mut chat = notes.chat();
-        chat.expanded.insert(task);
+        chat.stream.expanded.insert(task);
         let (mut rt, _model) = {
             let (model, replies, _) = crate::testing::Scripted::new();
             let clock = ibid_core::testing::FixedClock::at("2026-12-18T17:06:00Z");
@@ -466,7 +467,7 @@ mod tests {
         };
         click(&mut rt, &key("undo", task));
         settle(&mut rt, "o erro", |rt| {
-            chat_of(rt).card_errors.contains_key(&task)
+            chat_of(rt).stream.card_errors.contains_key(&task)
         });
         assert_eq!(text_of(&rt, &key("blocked", task)), "Não desfeita");
         assert_eq!(
@@ -477,7 +478,7 @@ mod tests {
         assert!(matches!(standing_of(&rt, task), Standing::ConcludedBy(_)));
         click(&mut rt, &key("see-note", task));
         assert!(
-            chat_of(&rt).expanded.contains(&done),
+            chat_of(&rt).stream.expanded.contains(&done),
             "a nota que concluiu, aberta"
         );
     }
@@ -495,7 +496,7 @@ mod tests {
             ))),
         );
         let mut chat = notes.chat();
-        chat.expanded.insert(new);
+        chat.stream.expanded.insert(new);
         let (mut rt, _model) = {
             let (model, replies, _) = crate::testing::Scripted::new();
             let clock = ibid_core::testing::FixedClock::at("2026-12-18T17:10:00Z");
@@ -504,7 +505,7 @@ mod tests {
         };
         click(&mut rt, &key("redo", new));
         settle(&mut rt, "o erro", |rt| {
-            chat_of(rt).card_errors.contains_key(&new)
+            chat_of(rt).stream.card_errors.contains_key(&new)
         });
         assert_eq!(text_of(&rt, &key("blocked", new)), "Não refeita");
         assert_eq!(
@@ -514,7 +515,7 @@ mod tests {
         assert!(card(&rt, new).undone, "nada mudou");
         click(&mut rt, &key("see-note", new));
         assert!(
-            chat_of(&rt).expanded.contains(&duck),
+            chat_of(&rt).stream.expanded.contains(&duck),
             "a nota mais nova, aberta"
         );
     }
@@ -525,8 +526,8 @@ mod tests {
         let (mut rt, _model) = with_model(&notes);
         focus_field(&mut rt);
         rt.update(|s, _| {
-            if let crate::state::Screen::Chat(c) = &mut s.screen {
-                c.attached.push(crate::attach::Attached {
+            if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                c.composer.attached.push(crate::attach::Attached {
                     id: 1,
                     image: crate::attach::Pending {
                         mime: "image/png",
@@ -539,19 +540,25 @@ mod tests {
         });
         rt.frame(0.016);
         press(&mut rt, Key::Command('z'), CTRL);
-        assert!(chat_of(&rt).acting.is_empty(), "com imagem anexada, nada");
+        assert!(
+            chat_of(&rt).stream.acting.is_empty(),
+            "com imagem anexada, nada"
+        );
         rt.update(|s, _| {
-            if let crate::state::Screen::Chat(c) = &mut s.screen {
-                c.attached.clear();
-                c.reading = 1;
+            if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                c.composer.attached.clear();
+                c.composer.reading = 1;
             }
         });
         press(&mut rt, Key::Command('z'), CTRL);
-        assert!(chat_of(&rt).acting.is_empty(), "lendo uma imagem, nada");
+        assert!(
+            chat_of(&rt).stream.acting.is_empty(),
+            "lendo uma imagem, nada"
+        );
         rt.update(move |s, _| {
-            if let crate::state::Screen::Chat(c) = &mut s.screen {
-                c.reading = 0;
-                c.drafts.insert(
+            if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                c.composer.reading = 0;
+                c.stream.drafts.insert(
                     new,
                     crate::state::Answering {
                         field: rune::TextEdit::new("resposta pela metade"),
@@ -562,7 +569,7 @@ mod tests {
         });
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
-            chat_of(&rt).acting.is_empty(),
+            chat_of(&rt).stream.acting.is_empty(),
             "com um rascunho de resposta, nada"
         );
         assert!(!card(&rt, new).undone);
@@ -575,7 +582,9 @@ mod tests {
         focus_field(&mut rt);
         typ(&mut rt, "nota nova");
         press(&mut rt, Key::Enter, Mods::default());
-        settle(&mut rt, "organizando", |rt| !chat_of(rt).started.is_empty());
+        settle(&mut rt, "organizando", |rt| {
+            !chat_of(rt).stream.started.is_empty()
+        });
         assert!(
             rt.find(&key("undo-kbd", new)).is_none(),
             "sem o atalho num cartão antigo"
@@ -588,11 +597,11 @@ mod tests {
             .send(crate::testing::Reply::Ok(reply(&[], &[], None)))
             .unwrap();
         settle(&mut rt, "organizada", |rt| {
-            chat_of(rt).cards[2].state == ibid_core::model::MessageState::Structured
+            chat_of(rt).stream.cards[2].state == ibid_core::model::MessageState::Structured
         });
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
-            !chat_of(&rt).acting.is_empty(),
+            !chat_of(&rt).stream.acting.is_empty(),
             "organizada, Ctrl Z volta a desfazer"
         );
     }
@@ -607,7 +616,7 @@ mod tests {
             press(&mut rt, Key::Command('z'), CTRL);
         }
         assert_eq!(
-            chat_of(&rt).field.text,
+            chat_of(&rt).composer.field.text,
             "",
             "Ctrl Z tirou o que se escreveu"
         );
@@ -617,7 +626,10 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(150));
         rt.frame(0.016);
         assert!(!card(&rt, new).undone, "o cartão ficou");
-        assert!(chat_of(&rt).acting.is_empty(), "nenhum pedido de desfazer");
+        assert!(
+            chat_of(&rt).stream.acting.is_empty(),
+            "nenhum pedido de desfazer"
+        );
     }
 
     #[test]
@@ -639,12 +651,14 @@ mod tests {
         // Enviar limpa o campo e o histórico dele: o Ctrl Z seguinte volta a ser do cartão.
         typ(&mut rt, "nota nova");
         press(&mut rt, Key::Enter, Mods::default());
-        settle(&mut rt, "guardada", |rt| chat_of(rt).cards.len() == 3);
+        settle(&mut rt, "guardada", |rt| {
+            chat_of(rt).stream.cards.len() == 3
+        });
         model
             .send(crate::testing::Reply::Ok(reply(&[], &[], None)))
             .unwrap();
         settle(&mut rt, "organizada sem itens", |rt| {
-            chat_of(rt).cards[2].state == ibid_core::model::MessageState::Structured
+            chat_of(rt).stream.cards[2].state == ibid_core::model::MessageState::Structured
         });
         press(&mut rt, Key::Command('z'), CTRL);
         settle(&mut rt, "desfeita de novo", |rt| card(rt, new).undone);
@@ -665,7 +679,9 @@ mod tests {
             "escrevendo, o Ctrl Z é do campo"
         );
         press(&mut rt, Key::Enter, Mods::default());
-        settle(&mut rt, "guardada", |rt| chat_of(rt).cards.len() == 3);
+        settle(&mut rt, "guardada", |rt| {
+            chat_of(rt).stream.cards.len() == 3
+        });
         model
             .send(crate::testing::Reply::Ok(reply(
                 &[item("task", "Revisar a migração", &["notas"])],
@@ -674,9 +690,9 @@ mod tests {
             )))
             .unwrap();
         settle(&mut rt, "organizada", |rt| {
-            chat_of(rt).cards[2].state == ibid_core::model::MessageState::Structured
+            chat_of(rt).stream.cards[2].state == ibid_core::model::MessageState::Structured
         });
-        let newest = chat_of(&rt).cards[2].message.id;
+        let newest = chat_of(&rt).stream.cards[2].message.id;
         assert!(
             rt.find(&key("undo-kbd", newest)).is_some(),
             "campo vazio de novo: o atalho volta, no cartão mais novo"

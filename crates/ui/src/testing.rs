@@ -15,11 +15,12 @@ use crate::worker::{Backend, Worker};
 
 use crate::app::{SIZE, app};
 use crate::i18n::Lang;
-use crate::state::{Screen, State};
+use crate::state::{Chat, Screen, State};
 
 pub fn state(screen: Screen) -> State {
     State {
         screen,
+        chat: Chat::default(),
         lang: Lang::Pt,
         db: None,
         open_folder: |_| true,
@@ -31,6 +32,14 @@ pub fn state(screen: Screen) -> State {
         retry_at: None,
         host_at: None,
         now: None,
+    }
+}
+
+/// O estado com este chat na tela.
+pub fn chat_state(chat: Chat) -> State {
+    State {
+        chat,
+        ..state(Screen::Chat)
     }
 }
 
@@ -87,13 +96,13 @@ pub fn key(prefix: &str, id: ibid_core::ids::MessageId) -> String {
 
 /// O chat de `chat` numa janela de 1280×800, tema claro.
 pub fn chat_rt(chat: crate::state::Chat) -> Runtime<State> {
-    rt(state(Screen::Chat(Box::new(chat))))
+    rt(chat_state(chat))
 }
 
 /// O chat dentro do estado.
 pub fn chat_of(rt: &Runtime<State>) -> &crate::state::Chat {
     match &rt.state.screen {
-        Screen::Chat(c) => c,
+        Screen::Chat => &rt.state.chat,
         Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
     }
 }
@@ -250,7 +259,7 @@ pub fn worker_rt<B: Backend>(chat: crate::state::Chat, backend: B) -> Runtime<St
         State {
             handle: Some(handle),
             worker: Some(worker),
-            ..state(Screen::Chat(Box::new(chat)))
+            ..chat_state(chat)
         }
     })
     .headless_runtime(SIZE, Env::new(false, 1.0));

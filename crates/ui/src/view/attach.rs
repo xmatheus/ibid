@@ -13,7 +13,7 @@ use crate::theme::{Theme, radius, size, space, type_};
 
 /// `.composer .attach`: as miniaturas do que vai com a nota, cada uma com o × de tirar.
 pub(crate) fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
-    let shown = chat.attached.iter().map(|a| {
+    let shown = chat.composer.attached.iter().map(|a| {
         let id = a.id;
         let x = row()
             .key(format!("thumb-x-{id}"))
@@ -94,12 +94,13 @@ pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
             .font(type_::HINT)
             .color(t.text_muted)
     };
-    if chat.reading > 0 {
+    if chat.composer.reading > 0 {
         let slow = chat
+            .composer
             .reading_since
-            .is_some_and(|at| chat.clock - at >= attach::CANCEL_AFTER);
+            .is_some_and(|at| chat.shell.clock - at >= attach::CANCEL_AFTER);
         if !slow {
-            return Some(hint(tr.reading_images(chat.reading)));
+            return Some(hint(tr.reading_images(chat.composer.reading)));
         }
         // Uma leitura que trava: dá para desistir dela e enviar.
         return Some(
@@ -108,21 +109,25 @@ pub(crate) fn status(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
                 .gap(space::S8)
                 .min_w(0.0)
                 .shrink()
-                .child(hint(tr.reading_images(chat.reading)))
+                .child(hint(tr.reading_images(chat.composer.reading)))
                 .child(link(t, "cancel-read", tr.cancel_read().into()).on_press(
                     |s: &mut State| {
-                        if let crate::state::Screen::Chat(c) = &mut s.screen {
+                        if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
                             attach::cancel_reading(c);
                         }
                     },
                 )),
         );
     }
-    if let Some(r) = &chat.refused {
+    if let Some(r) = &chat.composer.refused {
         return Some(refused(t, tr, r));
     }
-    (!chat.attached.is_empty())
-        .then(|| hint(tr.images_hint(chat.attached.len(), attach::total_bytes(&chat.attached))))
+    (!chat.composer.attached.is_empty()).then(|| {
+        hint(tr.images_hint(
+            chat.composer.attached.len(),
+            attach::total_bytes(&chat.composer.attached),
+        ))
+    })
 }
 
 /// "Não anexado" e por quê (board 07).

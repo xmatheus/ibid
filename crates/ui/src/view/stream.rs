@@ -20,22 +20,27 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
     // Só a mais nova organizada abre o cartão (a respondida fica na linha que diz a resposta,
     // board 07); as outras abrem com um clique.
     let newest = chat
+        .stream
         .cards
         .iter()
         .rev()
         .find(|c| c.state == MessageState::Structured)
         .map(|c| c.message.id);
-    let today = chat.now.with_timezone(&chat.tz).date_naive();
+    let today = chat.shell.now.with_timezone(&chat.shell.tz).date_naive();
     let mut rows = Vec::new();
     let mut last_day = None;
-    for card in &chat.cards {
-        let day = card.message.sent_at.with_timezone(&chat.tz).date_naive();
+    for card in &chat.stream.cards {
+        let day = card
+            .message
+            .sent_at
+            .with_timezone(&chat.shell.tz)
+            .date_naive();
         if last_day != Some(day) {
             rows.push(divider(t, tr, day, today));
             last_day = Some(day);
         }
         let open = (Some(card.message.id) == newest && card.answered.is_empty())
-            || chat.expanded.contains(&card.message.id);
+            || chat.stream.expanded.contains(&card.message.id);
         rows.push(message::view(chat, card, open, t, tr));
     }
     let list = col()
@@ -50,18 +55,18 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
                 return;
             }
             let first = with_chat(s, |c| {
-                let ask = c.more_above && !c.loading_older;
-                c.loading_older |= ask;
-                c.cards.first().map(|f| f.message.id).filter(|_| ask)
+                let ask = c.stream.more_above && !c.stream.loading_older;
+                c.stream.loading_older |= ask;
+                c.stream.cards.first().map(|f| f.message.id).filter(|_| ask)
             });
-            if let (Some(Some(first)), Some(w)) = (first, &s.worker)
+            if let (Some(first), Some(w)) = (first, &s.worker)
                 && w.send(Job::LoadOlder(first)).is_err()
             {
-                with_chat(s, |c| c.loading_older = false);
+                with_chat(s, |c| c.stream.loading_older = false);
             }
         })
         .on_far_from_bottom(0.0, |s: &mut State, far| {
-            with_chat(s, |c| c.far_from_bottom = far);
+            with_chat(s, |c| c.stream.far_from_bottom = far);
         })
         .child(
             // `.stream { justify-content: flex-end }`: poucas mensagens ficam junto do campo.
@@ -74,7 +79,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
                 .child(col().w_full().max_w(size::CONTENT).children(rows)),
         );
     let mut pane = col().grow(1.0).min_h(0.0).child(list);
-    if chat.far_from_bottom {
+    if chat.stream.far_from_bottom {
         pane = pane.child(
             row()
                 .pin(Some(0.0), None, Some(0.0), Some(space::S16))
@@ -137,11 +142,11 @@ pub fn apply_older(s: &mut State, tx: &mut Tx, older: Vec<Card>, limit: usize) {
 
 /// `apply_older` sobre o chat: a primeira mensagem de agora fica onde está na tela.
 pub(crate) fn older_into(c: &mut Chat, tx: &mut Tx, older: Vec<Card>, limit: usize) {
-    if let Some(first) = c.cards.first() {
+    if let Some(first) = c.stream.cards.first() {
         tx.keep_on_screen(format!("msg-{}", first.message.id.0));
     }
     add_older(c, older, limit);
-    c.stream_rev = c.stream_rev.wrapping_add(1);
+    c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
 }
 
 #[cfg(test)]
@@ -156,7 +161,7 @@ mod tests {
 
     fn last_five(notes: &Notes) -> Vec<MessageId> {
         let chat = notes.chat();
-        chat.cards[chat.cards.len() - 5..]
+        chat.stream.cards[chat.stream.cards.len() - 5..]
             .iter()
             .map(|c| c.message.id)
             .collect()
@@ -173,7 +178,8 @@ mod tests {
 
     /// A mensagem com esse texto.
     fn id_of(chat: &crate::state::Chat, text: &str) -> MessageId {
-        chat.cards
+        chat.stream
+            .cards
             .iter()
             .find(|c| c.message.text == text)
             .unwrap_or_else(|| panic!("sem a nota «{text}»"))
@@ -281,7 +287,10 @@ mod tests {
         assert_eq!(text_of(&rt, &key("waiting", ids[4])), "Organizando");
         assert!(rt.find(&key("spin", ids[4])).is_some());
         let chat = chat_of(&rt);
-        assert_eq!(chat.cards.last().unwrap().state, MessageState::Waiting);
+        assert_eq!(
+            chat.stream.cards.last().unwrap().state,
+            MessageState::Waiting
+        );
     }
 
     #[test]
@@ -289,7 +298,7 @@ mod tests {
         let notes = board_01();
         let ids = last_five(&notes);
         let inbox = id_of(&notes.chat(), "lembrar de renovar o domínio");
-        let mut s = crate::testing::state(crate::state::Screen::Chat(Box::new(notes.chat())));
+        let mut s = crate::testing::chat_state(notes.chat());
         s.lang = crate::i18n::Lang::En;
         let rt = crate::testing::rt(s);
         assert_eq!(text_of(&rt, &key("time", ids[3])), "14:02");
@@ -324,6 +333,7 @@ mod tests {
         let ids = last_five(&notes);
         let mut rt = chat_rt(notes.chat());
         let open: Vec<_> = chat_of(&rt)
+            .stream
             .cards
             .iter()
             .filter(|c| rt.find(&key("result", c.message.id)).is_some())
@@ -395,7 +405,7 @@ mod tests {
         let chat = notes.chat();
         // O relógio da releitura parado na hora da primeira leitura: nada na chave do fluxo muda
         // além da versão dele.
-        let same_time = ibid_core::testing::FixedClock::at(&chat.now.to_rfc3339());
+        let same_time = ibid_core::testing::FixedClock::at(&chat.shell.now.to_rfc3339());
         let mut rt = chat_rt(chat);
         assert!(rt.find(&key("result", id)).is_some());
         // Mesmo número de cartões: só a versão do fluxo diz que ele mudou.
@@ -403,8 +413,8 @@ mod tests {
         let mut fresh =
             crate::load::load_chat(notes.store(), &same_time, crate::load::PAGE).unwrap();
         // Como o trabalhador lê: o mesmo programa e o mesmo fuso de antes.
-        fresh.provider = Some("claude".into());
-        fresh.tz = chat_of(&rt).tz;
+        fresh.shell.provider = Some("claude".into());
+        fresh.shell.tz = chat_of(&rt).shell.tz;
         rt.update(move |s, tx| {
             crate::events::apply(s, tx, crate::worker::Event::Loaded(Box::new(fresh)));
         });
@@ -499,7 +509,7 @@ mod tests {
             rt.frame(0.05);
         }
         assert!(
-            chat_of(&rt).expanded.contains(&new),
+            chat_of(&rt).stream.expanded.contains(&new),
             "o clique abriu a nova"
         );
         assert!(
@@ -513,7 +523,7 @@ mod tests {
         let notes = crate::sample::sheet_07();
         let mut chat = notes.chat();
         let old = id_of(&chat, "banco vai ser postgres #notas");
-        chat.expanded.insert(old);
+        chat.stream.expanded.insert(old);
         let rt = chat_rt(chat);
         let part = |p: &str| format!("{}-0", key(p, old));
         assert_eq!(text_of(&rt, &part("state")), "Substituída em 18/12");
@@ -576,11 +586,14 @@ mod tests {
             notes.note(&format!("nota {i}: ação"), None);
         }
         let mut rt = chat_rt(notes.chat());
-        assert!(!chat_of(&rt).more_above);
+        assert!(!chat_of(&rt).stream.more_above);
         rt.update(|_, tx| tx.scroll_to_instant("stream", 0.0, 0.0));
         rt.frame(0.016);
         rt.frame(0.016);
-        assert!(!chat_of(&rt).loading_older, "sem anteriores, sem pedido");
+        assert!(
+            !chat_of(&rt).stream.loading_older,
+            "sem anteriores, sem pedido"
+        );
     }
 
     #[test]
@@ -667,11 +680,14 @@ mod tests {
             })
             .collect();
         let mut rt = chat_rt(notes.chat());
-        assert!(!chat_of(&rt).loading_older);
+        assert!(!chat_of(&rt).stream.loading_older);
         rt.update(|_, tx| tx.scroll_to_instant("stream", 0.0, 0.0));
         rt.frame(0.016);
         rt.frame(0.016);
-        assert!(chat_of(&rt).loading_older, "no topo, pede as anteriores");
+        assert!(
+            chat_of(&rt).stream.loading_older,
+            "no topo, pede as anteriores"
+        );
         let first = key("msg", ids[70]);
         let before = top(&rt, &first);
         let older = load_older(notes.store(), ids[70], PAGE).unwrap();
@@ -679,9 +695,9 @@ mod tests {
         rt.frame(0.016);
         rt.frame(0.016);
         let chat = chat_of(&rt);
-        assert_eq!(chat.cards.len(), 100);
-        assert_eq!(chat.cards[0].message.id, ids[20]);
-        assert!(!chat.loading_older);
+        assert_eq!(chat.stream.cards.len(), 100);
+        assert_eq!(chat.stream.cards[0].message.id, ids[20]);
+        assert!(!chat.stream.loading_older);
         let after = top(&rt, &first);
         assert!(
             (after - before).abs() < 1.0,

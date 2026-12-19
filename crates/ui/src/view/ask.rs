@@ -57,7 +57,7 @@ pub(crate) fn question(
     let k = |part: &str| format!("{part}-{}", id.0);
     let mut b = boxed(t, tr, id, q);
     let qid = q.id;
-    match chat.drafts.get(&id).filter(|a| a.open) {
+    match chat.stream.drafts.get(&id).filter(|a| a.open) {
         Some(a) => {
             b = b
                 .child(reply(chat, id, a, qid, t, tr))
@@ -130,7 +130,7 @@ pub(crate) fn answered(chat: &Chat, card: &Card, status: El, t: &Theme, tr: &T) 
         )
         .child(status);
     // O erro de um pedido deste cartão (tentar de novo, por exemplo) fica dentro da caixa.
-    if let Some(e) = chat.card_errors.get(&id) {
+    if let Some(e) = chat.stream.card_errors.get(&id) {
         b = b.child(
             row()
                 .key(k("ask-error"))
@@ -153,9 +153,9 @@ fn reply(chat: &Chat, id: MessageId, a: &Answering, qid: QuestionId, t: &Theme, 
         .placeholder(tr.answer_placeholder(), t.text_placeholder)
         .color(t.text)
         .w_full()
-        .on_edit_opt(move |s: &mut State| match &mut s.screen {
-            Screen::Chat(c) => c.drafts.get_mut(&id).map(|a| &mut a.field),
-            Screen::Fatal(_) => None,
+        .on_edit_opt(move |s: &mut State| match (&s.screen, &mut s.chat) {
+            (Screen::Chat, c) => c.stream.drafts.get_mut(&id).map(|a| &mut a.field),
+            (Screen::Fatal(_), _) => None,
         })
         .on_input_change(|s: &mut State, _: &mut Tx| {
             with_chat(s, |_| ());
@@ -165,7 +165,7 @@ fn reply(chat: &Chat, id: MessageId, a: &Answering, qid: QuestionId, t: &Theme, 
                 return false;
             }
             with_chat(s, |c| {
-                if let Some(a) = c.drafts.get_mut(&id) {
+                if let Some(a) = c.stream.drafts.get_mut(&id) {
                     a.open = false;
                 }
             });
@@ -223,7 +223,8 @@ fn hint(t: &Theme, tr: &T, id: MessageId) -> El {
 /// "Responder com texto": o campo abre no lugar das opções, com o que já se tinha escrito.
 fn open(s: &mut State, tx: &mut Tx, id: MessageId) {
     with_chat(s, |c| {
-        c.drafts
+        c.stream
+            .drafts
             .entry(id)
             .or_insert_with(|| Answering {
                 field: TextEdit::new(""),
@@ -236,9 +237,13 @@ fn open(s: &mut State, tx: &mut Tx, id: MessageId) {
 
 /// Enter ou "Responder": a resposta vai para o trabalhador; o campo fica até ela ser guardada.
 fn send(s: &mut State, id: MessageId, qid: QuestionId) {
-    let answer = match &s.screen {
-        Screen::Chat(c) => c.drafts.get(&id).map(|a| a.field.text.trim().to_owned()),
-        Screen::Fatal(_) => None,
+    let answer = match (&s.screen, &s.chat) {
+        (Screen::Chat, c) => c
+            .stream
+            .drafts
+            .get(&id)
+            .map(|a| a.field.text.trim().to_owned()),
+        (Screen::Fatal(_), _) => None,
     };
     if let Some(answer) = answer.filter(|a| !a.is_empty()) {
         act(s, id, Job::Answer(qid, answer));
@@ -251,7 +256,6 @@ mod tests {
     use rune::{Key, Mods};
 
     use crate::sample::{Item, asking, item, reply};
-    use crate::state::Screen;
     use crate::testing::{
         CTRL, Reply, chat_of, click, el, key, press, settle, tab_to, text_of, typ, with_model,
     };
@@ -262,6 +266,7 @@ mod tests {
         id: ibid_core::ids::MessageId,
     ) -> MessageState {
         chat_of(rt)
+            .stream
             .cards
             .iter()
             .find(|c| c.message.id == id)
@@ -284,7 +289,7 @@ mod tests {
     fn under_a_banner_the_open_question_stays_answerable_and_never_queued() {
         let (notes, id) = asking();
         let mut chat = notes.chat();
-        chat.health = crate::health::ProviderHealth::Offline {
+        chat.shell.health = crate::health::ProviderHealth::Offline {
             since: chrono::DateTime::parse_from_rfc3339("2026-12-18T17:20:00Z")
                 .unwrap()
                 .to_utc(),
@@ -372,7 +377,7 @@ mod tests {
         typ(&mut rt, "depois muda nos dois");
         let typed = "só até o Rafael terminar\ndepois muda nos dois";
         assert_eq!(
-            chat_of(&rt).drafts[&id].field.text,
+            chat_of(&rt).stream.drafts[&id].field.text,
             typed,
             "o rascunho ficou"
         );
@@ -380,7 +385,7 @@ mod tests {
         assert!(one_line > 32.0, "duas linhas: {one_line}");
         // Ctrl Z dentro da resposta é da resposta, não do cartão.
         press(&mut rt, Key::Command('z'), CTRL);
-        assert_ne!(chat_of(&rt).drafts[&id].field.text, typed);
+        assert_ne!(chat_of(&rt).stream.drafts[&id].field.text, typed);
         press(
             &mut rt,
             Key::Command('z'),
@@ -389,13 +394,16 @@ mod tests {
                 ..CTRL
             },
         );
-        assert_eq!(chat_of(&rt).drafts[&id].field.text, typed);
-        assert!(!chat_of(&rt).cards.iter().any(|c| c.undone));
+        assert_eq!(chat_of(&rt).stream.drafts[&id].field.text, typed);
+        assert!(!chat_of(&rt).stream.cards.iter().any(|c| c.undone));
         press(&mut rt, Key::Enter, Mods::default());
         settle(&mut rt, "a resposta guardada", |rt| {
             state_of(rt, id) == MessageState::Waiting
         });
-        assert!(chat_of(&rt).drafts.is_empty(), "guardada, o rascunho sai");
+        assert!(
+            chat_of(&rt).stream.drafts.is_empty(),
+            "guardada, o rascunho sai"
+        );
         assert!(text_of(&rt, &key("said", id)).contains(typed));
         model.send(decision_in_api()).unwrap();
         settle(&mut rt, "organizada", |rt| {
@@ -460,6 +468,7 @@ mod tests {
         assert!(rt.find(&key("redo", id)).is_none(), "nada a refazer");
         assert!(rt.find(&key("undone-at", id)).is_none());
         let c = chat_of(&rt)
+            .stream
             .cards
             .iter()
             .find(|c| c.message.id == id)
@@ -516,7 +525,7 @@ mod tests {
         click(&mut rt, &key("answer-text", b));
         typ(&mut rt, "também em notas");
         let drafts = |rt: &rune::Runtime<crate::state::State>| {
-            let d = &chat_of(rt).drafts;
+            let d = &chat_of(rt).stream.drafts;
             (d[&a].field.text.clone(), d[&b].field.text.clone())
         };
         assert_eq!(drafts(&rt), ("só em api".into(), "também em notas".into()));
@@ -524,6 +533,7 @@ mod tests {
         click(&mut rt, &key("menu-purge", a));
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
+                .stream
                 .purge
                 .as_ref()
                 .is_some_and(|d| d.preview.is_some())
@@ -531,7 +541,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
         rt.frame(0.016);
         press(&mut rt, Key::Escape, Mods::default());
-        assert!(chat_of(&rt).purge.is_none());
+        assert!(chat_of(&rt).stream.purge.is_none());
         assert_eq!(
             drafts(&rt),
             ("só em api".into(), "também em notas".into()),
@@ -546,7 +556,7 @@ mod tests {
         let (worker, inbox) = Worker::idle();
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
-            ..crate::testing::state(Screen::Chat(Box::new(notes.chat())))
+            ..crate::testing::chat_state(notes.chat())
         });
         let fail = |rt: &mut rune::Runtime<crate::state::State>, e: StoreError| {
             let (seq, job) = inbox
@@ -569,7 +579,7 @@ mod tests {
             text_of(&rt, &key("card-error-why", id)),
             "o banco de notas não respondeu"
         );
-        assert!(chat_of(&rt).drafts.is_empty(), "nenhum campo aberto");
+        assert!(chat_of(&rt).stream.drafts.is_empty(), "nenhum campo aberto");
         assert_eq!(el(&rt, &key("card-retry", id)).role, "button");
         click(&mut rt, &key("card-retry", id));
         fail(&mut rt, StoreError::NotFound);
@@ -595,7 +605,7 @@ mod tests {
         let (worker, inbox) = Worker::idle();
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
-            ..crate::testing::state(Screen::Chat(Box::new(notes.chat())))
+            ..crate::testing::chat_state(notes.chat())
         });
         click(&mut rt, &key("answer-text", id));
         typ(&mut rt, "muda só em api, por enquanto");
@@ -619,7 +629,7 @@ mod tests {
         });
         rt.frame(0.016);
         assert_eq!(
-            chat_of(&rt).drafts[&id].field.text,
+            chat_of(&rt).stream.drafts[&id].field.text,
             "muda só em api, por enquanto"
         );
         assert_eq!(
@@ -628,7 +638,7 @@ mod tests {
         );
         assert!(text_of(&rt, &key("card-error-why", id)).contains("A resposta continua no campo"));
         assert_eq!(
-            chat_of(&rt).send_error,
+            chat_of(&rt).composer.send_error,
             None,
             "o erro é do cartão, não do campo de baixo"
         );
@@ -646,7 +656,7 @@ mod tests {
         assert!(rt.find(&key("undo", id)).is_none(), "sem Desfazer");
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
-            !chat_of(&rt).acting.values().any(|(m, _)| *m == id),
+            !chat_of(&rt).stream.acting.values().any(|(m, _)| *m == id),
             "o Ctrl Z não desfaz a nota que espera a resposta"
         );
     }
@@ -660,16 +670,16 @@ mod tests {
         press(&mut rt, Key::Escape, Mods::default());
         click(&mut rt, &key("dismiss", id));
         settle(&mut rt, "descartada", |rt| {
-            state_of(rt, id) == MessageState::Structured && chat_of(rt).acting.is_empty()
+            state_of(rt, id) == MessageState::Structured && chat_of(rt).stream.acting.is_empty()
         });
         assert_eq!(
-            chat_of(&rt).drafts.len(),
+            chat_of(&rt).stream.drafts.len(),
             0,
             "o rascunho saiu com a pergunta"
         );
         press(&mut rt, Key::Command('z'), CTRL);
         assert!(
-            !chat_of(&rt).acting.is_empty(),
+            !chat_of(&rt).stream.acting.is_empty(),
             "o Ctrl Z volta a desfazer um cartão"
         );
     }
@@ -683,7 +693,7 @@ mod tests {
             .id;
         let with_draft = || {
             let mut chat = notes.chat();
-            chat.drafts.insert(
+            chat.stream.drafts.insert(
                 id,
                 crate::state::Answering {
                     field: rune::TextEdit::new("só em api"),
@@ -711,7 +721,7 @@ mod tests {
         ] {
             rt.update(move |s, tx| crate::events::apply(s, tx, ev));
             rt.frame(0.016);
-            assert!(chat_of(rt).drafts.is_empty());
+            assert!(chat_of(rt).stream.drafts.is_empty());
         }
     }
 

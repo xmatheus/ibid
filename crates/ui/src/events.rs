@@ -37,9 +37,9 @@ pub fn quit_request(s: &mut State, reason: QuitReason, _: &mut Tx) -> QuitRespon
     if reason.is_session_end() {
         return QuitResponse::Quit;
     }
-    match &mut s.screen {
-        Screen::Chat(c) if !c.sending.is_empty() => {
-            c.closing = true;
+    match (&s.screen, &mut s.chat) {
+        (Screen::Chat, c) if !c.composer.sending.is_empty() => {
+            c.shell.closing = true;
             QuitResponse::Defer
         }
         _ => QuitResponse::Quit,
@@ -48,7 +48,7 @@ pub fn quit_request(s: &mut State, reason: QuitReason, _: &mut Tx) -> QuitRespon
 
 /// Fechando e sem nota a guardar: fecha (o fechar das notas já enviadas, `close_worker`, roda).
 fn close_if_saved(c: &Chat, tx: &mut Tx) {
-    if c.closing && c.sending.is_empty() {
+    if c.shell.closing && c.composer.sending.is_empty() {
         tx.quit();
     }
 }
@@ -66,18 +66,17 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     // A frase de um repositório renomeado nomeia o projeto dele: as ligações de agora.
     let relink = matches!(ev, Event::Host(crate::health::HostHealth::Failed { .. }));
     let tr = crate::i18n::T(s.lang);
-    if let Screen::Chat(c) = &mut s.screen {
-        let before = Heard::of(c);
-        let finished = match &ev {
-            Event::Finished(card, _) => Some(card.clone()),
-            _ => None,
-        };
-        change(c, tx, ev);
-        if let Some((text, how)) = before.news(c, finished.as_ref(), &tr) {
-            tx.announce(text, how);
-        }
+    let c = &mut s.chat;
+    let before = Heard::of(c);
+    let finished = match &ev {
+        Event::Finished(card, _) => Some(card.clone()),
+        _ => None,
+    };
+    change(c, tx, ev);
+    if let Some((text, how)) = before.news(c, finished.as_ref(), &tr) {
+        tx.announce(text, how);
     }
-    if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
+    if let Some(w) = &s.worker {
         ask_thumbs(c, w);
         if relink {
             let tagged = crate::view::composer::tagged_projects(&crate::view::composer::note_of(c));
@@ -98,9 +97,9 @@ pub(crate) struct Heard {
 impl Heard {
     pub(crate) fn of(c: &Chat) -> Self {
         Heard {
-            banner: crate::health::banner(&c.health),
-            send_error: c.send_error.clone(),
-            refused: c.refused.as_ref().map(|r| (r.batch, r.count)),
+            banner: crate::health::banner(&c.shell.health),
+            send_error: c.composer.send_error.clone(),
+            refused: c.composer.refused.as_ref().map(|r| (r.batch, r.count)),
             purge_failed: purge_failed(c),
         }
     }
@@ -114,13 +113,13 @@ impl Heard {
         tr: &crate::i18n::T,
     ) -> Option<(String, LiveRegion)> {
         let joined = |what: &str, why: &str| format!("{what}: {why}");
-        if let Some(e) = &c.send_error
+        if let Some(e) = &c.composer.send_error
             && self.send_error.as_ref() != Some(e)
         {
             let (what, why) = crate::view::composer::error_parts(tr, e);
             return Some((joined(what, why), LiveRegion::Assertive));
         }
-        if let Some(r) = &c.refused
+        if let Some(r) = &c.composer.refused
             && self.refused != Some((r.batch, r.count))
         {
             let why = tr.not_attached_why(r.name.as_deref(), r.count, (!r.mixed).then_some(r.why));
@@ -132,7 +131,7 @@ impl Heard {
                 LiveRegion::Assertive,
             ));
         }
-        let banner = crate::health::banner(&c.health);
+        let banner = crate::health::banner(&c.shell.health);
         if let Some(b) = &banner
             && self.banner.as_ref() != Some(b)
         {
@@ -143,9 +142,10 @@ impl Heard {
             MessageState::Structured => {
                 joined(tr.organized(), &crate::view::result::what_saved(card, tr))
             }
-            MessageState::Unstructured(why) => {
-                joined(tr.not_organized(), &tr.failure(why, c.provider.as_deref()))
-            }
+            MessageState::Unstructured(why) => joined(
+                tr.not_organized(),
+                &tr.failure(why, c.shell.provider.as_deref()),
+            ),
             MessageState::Waiting | MessageState::AwaitingAnswer => return None,
         };
         Some((text, LiveRegion::Polite))
@@ -153,7 +153,8 @@ impl Heard {
 }
 
 fn purge_failed(c: &Chat) -> bool {
-    c.purge
+    c.stream
+        .purge
         .as_ref()
         .is_some_and(|d| matches!(d.error, Some((Job::Purge(_), _))))
 }
@@ -161,9 +162,9 @@ fn purge_failed(c: &Chat) -> bool {
 /// As imagens das mensagens à mostra que ainda não têm miniatura nem pedido: um pedido só.
 fn ask_thumbs(c: &mut Chat, w: &crate::worker::Worker) {
     let mut missing = Vec::new();
-    for a in c.cards.iter().flat_map(|k| &k.message.attachments) {
-        if !c.thumbs.contains_key(&a.sha256) {
-            c.thumbs.insert(a.sha256.clone(), None);
+    for a in c.stream.cards.iter().flat_map(|k| &k.message.attachments) {
+        if !c.stream.thumbs.contains_key(&a.sha256) {
+            c.stream.thumbs.insert(a.sha256.clone(), None);
             missing.push(a.sha256.clone());
         }
     }
@@ -176,151 +177,157 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
     match ev {
         Event::Loaded(fresh) => {
             let fresh = *fresh;
-            c.cards = fresh.cards;
-            c.more_above = fresh.more_above;
-            c.inbox_open = fresh.inbox_open;
-            c.projects = fresh.projects;
-            c.now = fresh.now;
-            c.wall = c.wall.max(fresh.now);
-            c.tz = fresh.tz;
-            c.source = fresh.source;
-            c.stale = fresh.stale;
-            c.loaded = true;
-            c.reloading = None;
-            c.load_failed = false;
-            c.stream_rev = c.stream_rev.wrapping_add(1);
+            c.stream.cards = fresh.stream.cards;
+            c.stream.more_above = fresh.stream.more_above;
+            c.shell.inbox_open = fresh.shell.inbox_open;
+            c.shell.projects = fresh.shell.projects;
+            c.shell.now = fresh.shell.now;
+            c.shell.wall = c.shell.wall.max(fresh.shell.now);
+            c.shell.tz = fresh.shell.tz;
+            c.composer.source = fresh.composer.source;
+            c.shell.stale = fresh.shell.stale;
+            c.shell.loaded = true;
+            c.shell.reloading = None;
+            c.shell.load_failed = false;
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
             drop_closed_drafts(c);
             sync_popup(c, None);
         }
         Event::Captured(seq, card) => {
-            c.sending.retain(|(s, ..)| *s != seq);
+            c.composer.sending.retain(|(s, ..)| *s != seq);
             upsert(c, card, true);
             tx.scroll_to_bottom("stream");
             close_if_saved(c, tx);
         }
         Event::Started(id) => {
-            c.started.insert(id, c.clock);
-            c.stream_rev = c.stream_rev.wrapping_add(1);
+            c.stream.started.insert(id, c.shell.clock);
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
         Event::ImagesNotRead(id) => {
-            c.images_not_read.insert(id);
-            c.stream_rev = c.stream_rev.wrapping_add(1);
+            c.stream.images_not_read.insert(id);
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
         Event::Thumb(sha, thumb) => {
-            c.thumbs.insert(sha, thumb);
-            c.stream_rev = c.stream_rev.wrapping_add(1);
+            c.stream.thumbs.insert(sha, thumb);
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
         Event::Finished(card, took) => {
             // Quem organiza voltou a terminar: uma falha nova dele aparece de novo.
-            c.organizer_error = None;
-            c.started.remove(&card.message.id);
-            c.took.insert(card.message.id, took);
+            c.shell.organizer_error = None;
+            c.stream.started.remove(&card.message.id);
+            c.stream.took.insert(card.message.id, took);
             upsert(c, card, false);
         }
         // Só redesenha um cartão carregado: uma mensagem antiga, fora da página, não entra no fim.
         Event::Changed(card) => {
-            if let Some(k) = c.cards.iter_mut().find(|k| k.message.id == card.message.id) {
+            if let Some(k) = c
+                .stream
+                .cards
+                .iter_mut()
+                .find(|k| k.message.id == card.message.id)
+            {
                 *k = card;
-                c.stream_rev = c.stream_rev.wrapping_add(1);
+                c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
                 drop_closed_drafts(c);
             }
         }
         Event::Removed(id) => {
-            c.cards.retain(|k| k.message.id != id);
+            c.stream.cards.retain(|k| k.message.id != id);
             // Nada dela fica na memória: contagens, erros, campo de resposta, menu e diálogo.
-            c.took.remove(&id);
-            c.expanded.remove(&id);
-            c.full_text.remove(&id);
-            c.all_items.remove(&id);
-            c.images_not_read.remove(&id);
-            c.card_errors.remove(&id);
-            c.drafts.remove(&id);
-            c.menu.take_if(|m| *m == id);
+            c.stream.took.remove(&id);
+            c.stream.expanded.remove(&id);
+            c.stream.full_text.remove(&id);
+            c.stream.all_items.remove(&id);
+            c.stream.images_not_read.remove(&id);
+            c.stream.card_errors.remove(&id);
+            c.stream.drafts.remove(&id);
+            c.stream.menu.take_if(|m| *m == id);
             // Apagada pelo diálogo: o foco vai para o campo de escrever (o "mais" saiu junto).
-            if c.purge.take_if(|p| p.id == id).is_some() {
+            if c.stream.purge.take_if(|p| p.id == id).is_some() {
                 tx.focus("field", false);
             }
             // As miniaturas que só ela usava saem junto.
             let used: std::collections::HashSet<&str> = c
+                .stream
                 .cards
                 .iter()
                 .flat_map(|k| &k.message.attachments)
                 .map(|a| a.sha256.as_str())
                 .collect();
-            c.thumbs.retain(|sha, _| used.contains(sha.as_str()));
-            c.started.remove(&id);
-            c.stream_rev = c.stream_rev.wrapping_add(1);
+            c.stream.thumbs.retain(|sha, _| used.contains(sha.as_str()));
+            c.stream.started.remove(&id);
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
         Event::Preview(id, p) => {
-            if let Some(d) = c.purge.as_mut().filter(|d| d.id == id) {
+            if let Some(d) = c.stream.purge.as_mut().filter(|d| d.id == id) {
                 d.preview = Some(p);
                 d.error = None;
             }
         }
         Event::Older(older) => crate::view::stream::older_into(c, tx, older, PAGE),
         Event::Sidebar(inbox, rows) => {
-            c.inbox_open = inbox;
-            c.projects = rows;
+            c.shell.inbox_open = inbox;
+            c.shell.projects = rows;
         }
         Event::Source(src) => {
-            c.source = src;
+            c.composer.source = src;
             sync_popup(c, None);
         }
         Event::Created(offer) => crate::view::popup::created(c, &offer),
         Event::Model(p) => {
-            c.queued = p.is_none();
-            c.provider = p;
-            c.stream_rev = c.stream_rev.wrapping_add(1);
+            c.shell.queued = p.is_none();
+            c.shell.provider = p;
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
-        Event::Done(seq) if c.retrying == Some(seq) => {
-            c.retrying = None;
+        Event::Done(seq) if c.shell.retrying == Some(seq) => {
+            c.shell.retrying = None;
             // Ainda fora do ar: a faixa diz que tentou e quando. Se voltou, não há o que dizer.
-            if c.health.down_since().is_some() {
-                c.retried_at = Some(c.wall);
+            if c.shell.health.down_since().is_some() {
+                c.shell.retried_at = Some(c.shell.wall);
             }
         }
-        Event::Done(seq) => match c.acting.remove(&seq) {
+        Event::Done(seq) => match c.stream.acting.remove(&seq) {
             // Um pedido de cartão: o erro dele sai; só a resposta guardada leva o rascunho dela.
             Some((id, job)) => {
-                c.card_errors.remove(&id);
+                c.stream.card_errors.remove(&id);
                 if matches!(job, Job::Answer(..)) {
-                    c.drafts.remove(&id);
+                    c.stream.drafts.remove(&id);
                 }
-                c.stream_rev = c.stream_rev.wrapping_add(1);
+                c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
             }
             // Outro pedido terminou bem: tira o erro de outro pedido, não «Não guardada».
             None => {
-                c.send_error.take_if(|e| *e != SendError::Note);
+                c.composer.send_error.take_if(|e| *e != SendError::Note);
             }
         },
         Event::Failed(seq, e) => failed(c, tx, seq, e),
         Event::Provider(h) => {
             // Uma tentativa vale para a queda em que foi feita: outra queda (ou a volta) a esquece.
-            if h.down_since().is_none() || h.down_since() != c.health.down_since() {
-                c.retried_at = None;
+            if h.down_since().is_none() || h.down_since() != c.shell.health.down_since() {
+                c.shell.retried_at = None;
             }
-            c.health = h;
-            c.stream_rev = c.stream_rev.wrapping_add(1);
+            c.shell.health = h;
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
         Event::Host(h) => {
             if h != crate::health::HostHealth::Reading {
-                c.host_asked = false;
+                c.shell.host_asked = false;
             }
-            c.host = h;
+            c.shell.host = h;
         }
         Event::Stale(all) => {
-            c.stale = all;
-            c.stream_rev = c.stream_rev.wrapping_add(1);
+            c.shell.stale = all;
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
     }
 }
 
 /// Pede a leitura do GitHub, se nenhuma está em andamento; diz se pediu.
 pub(crate) fn read_host(c: &mut Chat, w: &crate::worker::Worker) -> bool {
-    if c.host_asked || w.send(Job::ReadHost).is_err() {
+    if c.shell.host_asked || w.send(Job::ReadHost).is_err() {
         return false;
     }
-    c.host_asked = true;
+    c.shell.host_asked = true;
     true
 }
 
@@ -330,27 +337,31 @@ pub(crate) fn read_host(c: &mut Chat, w: &crate::worker::Worker) -> bool {
 /// entraria no fim e viraria o alvo do Ctrl Z.
 fn upsert(c: &mut Chat, card: Card, new: bool) {
     let id = card.message.id;
-    match c.cards.iter_mut().find(|k| k.message.id == id) {
+    match c.stream.cards.iter_mut().find(|k| k.message.id == id) {
         Some(k) => *k = card,
-        None if new => c.cards.push(card),
+        None if new => c.stream.cards.push(card),
         None => {
-            let above = c.more_above && c.cards.first().is_some_and(|f| id.0 < f.message.id.0);
+            let above = c.stream.more_above
+                && c.stream
+                    .cards
+                    .first()
+                    .is_some_and(|f| id.0 < f.message.id.0);
             if above {
                 return;
             }
-            let at = c.cards.partition_point(|k| k.message.id.0 < id.0);
-            c.cards.insert(at, card);
+            let at = c.stream.cards.partition_point(|k| k.message.id.0 < id.0);
+            c.stream.cards.insert(at, card);
         }
     }
-    c.stream_rev = c.stream_rev.wrapping_add(1);
+    c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
     drop_closed_drafts(c);
 }
 
 /// A resposta em texto de um cartão sem pergunta aberta (respondida, descartada) não tem mais
 /// onde ir: sai, e não segura o Ctrl Z como se a pessoa ainda escrevesse.
 fn drop_closed_drafts(c: &mut Chat) {
-    let cards = &c.cards;
-    c.drafts.retain(|id, _| {
+    let cards = &c.stream.cards;
+    c.stream.drafts.retain(|id, _| {
         cards
             .iter()
             .find(|k| k.message.id == *id)
@@ -362,31 +373,31 @@ fn drop_closed_drafts(c: &mut Chat) {
 /// cartão diz por quê sob ele (ou no diálogo de apagar) e deixa o cartão como estava.
 fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
     // A leitura do chat não veio: o fluxo diz isso (o pedido de 60 s lê de novo).
-    if seq.is_some() && seq == c.reloading {
-        c.reloading = None;
-        c.load_failed = !c.loaded;
-        c.stream_rev = c.stream_rev.wrapping_add(1);
+    if seq.is_some() && seq == c.shell.reloading {
+        c.shell.reloading = None;
+        c.shell.load_failed = !c.shell.loaded;
+        c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         return;
     }
-    if let Some((id, job)) = seq.and_then(|seq| c.acting.remove(&seq)) {
+    if let Some((id, job)) = seq.and_then(|seq| c.stream.acting.remove(&seq)) {
         let dialog = matches!(job, Job::Preview(_) | Job::Purge(_));
-        match c.purge.as_mut().filter(|d| d.id == id && dialog) {
+        match c.stream.purge.as_mut().filter(|d| d.id == id && dialog) {
             Some(d) => d.error = Some((job, e)),
             // A mensagem já saiu (apagada): o erro que chegou depois não tem onde ficar.
-            None if !c.cards.iter().any(|k| k.message.id == id) => {}
+            None if !c.stream.cards.iter().any(|k| k.message.id == id) => {}
             None => {
-                c.card_errors.insert(id, (job, e));
+                c.stream.card_errors.insert(id, (job, e));
             }
         }
-        c.stream_rev = c.stream_rev.wrapping_add(1);
+        c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         return;
     }
-    if let Some(at) = seq.and_then(|seq| c.sending.iter().position(|(s, ..)| *s == seq)) {
-        let (_, note, images) = c.sending.remove(at);
+    if let Some(at) = seq.and_then(|seq| c.composer.sending.iter().position(|(s, ..)| *s == seq)) {
+        let (_, note, images) = c.composer.sending.remove(at);
         // Guardada (só não mostrada): nada volta, nem as imagens, e fechar segue.
         if e != JobError::NotShown {
             // Não guardada: a janela fica aberta, com o texto de volta.
-            c.closing = false;
+            c.shell.closing = false;
             crate::view::composer::put_back(c, &note);
             for a in images {
                 crate::attach::insert(c, a);
@@ -396,21 +407,21 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
     }
     if seq.is_none() {
         // Quem organiza parou: a contagem pararia num número que não anda mais.
-        c.started.clear();
-        c.stream_rev = c.stream_rev.wrapping_add(1);
+        c.stream.started.clear();
+        c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         // De novo pela mesma causa: a linha não repete a cada minuto.
-        if c.organizer_error.as_ref() == Some(&e) {
+        if c.shell.organizer_error.as_ref() == Some(&e) {
             return;
         }
-        c.organizer_error = Some(e.clone());
+        c.shell.organizer_error = Some(e.clone());
     }
-    c.send_error = match e {
+    c.composer.send_error = match e {
         JobError::Note => Some(SendError::Note),
         JobError::NotShown => Some(SendError::NotShown),
         JobError::Project(n) => Some(SendError::Project(n)),
         JobError::Person(n) => Some(SendError::Person(n)),
         JobError::Older => {
-            c.loading_older = false;
+            c.stream.loading_older = false;
             return;
         }
         JobError::Undo(_) | JobError::Store(_) => Some(SendError::Store),
@@ -424,46 +435,48 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
 pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let State {
         screen,
+        chat,
         worker,
         retry_at,
         host_at,
         now,
         ..
     } = s;
-    let Screen::Chat(c) = screen else {
+    let (Screen::Chat, c) = (screen, chat) else {
         return false;
     };
     let mut changed = false;
     let ticked = c
+        .stream
         .started
         .values()
-        .any(|at| (c.clock - at).floor() != (t - at).floor());
-    c.clock = t;
+        .any(|at| (c.shell.clock - at).floor() != (t - at).floor());
+    c.shell.clock = t;
     if ticked {
-        c.stream_rev = c.stream_rev.wrapping_add(1);
+        c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         changed = true;
     }
     if let Some(now) = now {
         let wall = now();
         // "lidos há 2 min" anda de minuto em minuto.
-        if wall.timestamp() / 60 != c.wall.timestamp() / 60 {
+        if wall.timestamp() / 60 != c.shell.wall.timestamp() / 60 {
             changed = true;
         }
-        c.wall = wall;
-        if matches!(c.host, crate::health::HostHealth::Read { .. }) {
+        c.shell.wall = wall;
+        if matches!(c.shell.host, crate::health::HostHealth::Read { .. }) {
             let left = 60 - wall.timestamp().rem_euclid(60);
             tx.wake_after(Duration::from_secs(left as u64));
         }
-        let local = wall.with_timezone(&c.tz);
-        if local.date_naive() != c.now.with_timezone(&c.tz).date_naive() {
-            c.now = wall;
+        let local = wall.with_timezone(&c.shell.tz);
+        if local.date_naive() != c.shell.now.with_timezone(&c.shell.tz).date_naive() {
+            c.shell.now = wall;
             changed = true;
         }
         let midnight = local
             .date_naive()
             .succ_opt()
             .and_then(|d| d.and_hms_opt(0, 0, 0))
-            .and_then(|m| m.and_local_timezone(c.tz).single());
+            .and_then(|m| m.and_local_timezone(c.shell.tz).single());
         if let Some(m) = midnight {
             tx.wake_at_wall_time(m.with_timezone(&Utc).into());
         }
@@ -474,8 +487,8 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         if t >= at {
             let _ = w.send(Job::RetryStalled);
             // O chat ainda não foi lido (a primeira leitura falhou): lê de novo.
-            if !c.loaded && c.reloading.is_none() {
-                c.reloading = w.send(Job::Reload).ok();
+            if !c.shell.loaded && c.shell.reloading.is_none() {
+                c.shell.reloading = w.send(Job::Reload).ok();
             }
             *retry_at = Some(t + RETRY_EVERY);
         }
@@ -489,12 +502,12 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         let to_read = host_at.map_or(HOST_EVERY, |a| a - t);
         next = Some(next.map_or(to_read, |n| n.min(to_read)));
     }
-    for at in c.started.values() {
+    for at in c.stream.started.values() {
         let tick = 1.0 - (t - at).rem_euclid(1.0);
         next = Some(next.map_or(tick, |n| n.min(tick)));
     }
     // Uma leitura de imagem que passa de 20 s: a dica passa a oferecer cancelar.
-    if let Some(since) = c.reading_since {
+    if let Some(since) = c.composer.reading_since {
         let left = since + crate::attach::CANCEL_AFTER - t;
         if left > 0.0 {
             next = Some(next.map_or(left, |n| n.min(left)));
@@ -520,7 +533,7 @@ mod tests {
         use crate::events::apply;
         use crate::sample::Notes;
         use crate::state::{Chat, Screen, SendError, State};
-        use crate::testing::{chat_of, chat_rt, key, state, text_of};
+        use crate::testing::{chat_of, chat_rt, chat_state, key, text_of};
         use crate::worker::{Event, Job, JobError, Worker};
 
         fn note(text: &str, pill: &str) -> TextEdit {
@@ -550,6 +563,7 @@ mod tests {
             let notes = crate::sample::board_01();
             let chat = notes.chat();
             let last = chat
+                .stream
                 .cards
                 .iter()
                 .rev()
@@ -598,43 +612,46 @@ mod tests {
         #[test]
         fn the_error_line_keeps_not_saved_and_says_an_organizer_error_once() {
             let mut rt = chat_rt(Chat {
-                send_error: Some(SendError::Note),
-                ..Chat::default()
+                composer: crate::state::Composer {
+                    send_error: Some(SendError::Note),
+                    ..Default::default()
+                },
+                ..Default::default()
             });
             tell(&mut rt, Event::Failed(Some(90), JobError::Older));
             assert_eq!(
-                chat_of(&rt).send_error,
+                chat_of(&rt).composer.send_error,
                 Some(SendError::Note),
                 "as anteriores"
             );
             tell(&mut rt, Event::Done(91));
             assert_eq!(
-                chat_of(&rt).send_error,
+                chat_of(&rt).composer.send_error,
                 Some(SendError::Note),
                 "outro pedido"
             );
             let busy = || JobError::Store(ibid_core::ports::StoreError::Backend("travado".into()));
             rt.update(|s, _| {
-                if let Screen::Chat(c) = &mut s.screen {
-                    c.send_error = None;
+                if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                    c.composer.send_error = None;
                 }
             });
             tell(&mut rt, Event::Failed(None, busy()));
-            assert_eq!(chat_of(&rt).send_error, Some(SendError::Store));
+            assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Store));
             rt.update(|s, _| {
-                if let Screen::Chat(c) = &mut s.screen {
-                    c.send_error = None;
+                if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                    c.composer.send_error = None;
                 }
             });
             tell(&mut rt, Event::Failed(None, busy()));
             assert_eq!(
-                chat_of(&rt).send_error,
+                chat_of(&rt).composer.send_error,
                 None,
                 "a mesma causa, de novo: não repete"
             );
             tell(&mut rt, Event::Failed(None, JobError::Panicked));
             assert_eq!(
-                chat_of(&rt).send_error,
+                chat_of(&rt).composer.send_error,
                 Some(SendError::Internal),
                 "outra causa"
             );
@@ -647,8 +664,11 @@ mod tests {
             let (worker, inbox) = Worker::idle();
             let seq = worker.send(Job::Reload).unwrap();
             let chat = Chat {
-                reloading: Some(seq),
-                ..Chat::default()
+                shell: crate::state::Shell {
+                    reloading: Some(seq),
+                    ..Default::default()
+                },
+                ..Default::default()
             };
             let mut rt = chat_rt(chat);
             rt.update(|s, _| s.worker = Some(worker));
@@ -666,7 +686,11 @@ mod tests {
                 text_of(&rt, "load-failed"),
                 "O banco de notas não respondeu ao ler as notas. A leitura é tentada de novo a cada minuto."
             );
-            assert_eq!(chat_of(&rt).send_error, None, "não é o campo que falhou");
+            assert_eq!(
+                chat_of(&rt).composer.send_error,
+                None,
+                "não é o campo que falhou"
+            );
             let _ = inbox.try_iter().count();
             rt.update(|s, tx| {
                 crate::events::poll(s, 0.0, tx);
@@ -703,14 +727,14 @@ mod tests {
                 );
             }
             let chat = notes.chat();
-            assert!(chat.more_above);
-            assert!(!chat.cards.iter().any(|c| c.message.id == first));
+            assert!(chat.stream.more_above);
+            assert!(!chat.stream.cards.iter().any(|c| c.message.id == first));
             let target = undo_target(&chat).map(|c| c.message.id);
-            let fifth = chat.cards[4].clone();
+            let fifth = chat.stream.cards[4].clone();
             let mut rt = chat_rt(chat);
             rt.update(|s, _| {
-                if let Screen::Chat(c) = &mut s.screen {
-                    c.cards.remove(4);
+                if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                    c.stream.cards.remove(4);
                 }
             });
             let card = pollster::block_on(ibid_core::usecases::card_of(notes.store(), first))
@@ -722,7 +746,7 @@ mod tests {
             );
             let c = chat_of(&rt);
             assert!(
-                !c.cards.iter().any(|k| k.message.id == first),
+                !c.stream.cards.iter().any(|k| k.message.id == first),
                 "fora da página"
             );
             assert_eq!(undo_target(c).map(|k| k.message.id), target);
@@ -731,7 +755,7 @@ mod tests {
                 Event::Finished(fifth.clone(), std::time::Duration::from_secs(4)),
             );
             assert_eq!(
-                chat_of(&rt).cards[4].message.id,
+                chat_of(&rt).stream.cards[4].message.id,
                 fifth.message.id,
                 "no lugar dela"
             );
@@ -740,41 +764,50 @@ mod tests {
         #[test]
         fn failed_sends_come_back_whole_in_order_with_their_pills_before_what_was_typed() {
             let mut chat = Chat {
-                sending: vec![
-                    (1, note("primeira nota ", "#notas"), vec![]),
-                    (2, note("segunda nota ", "@João"), vec![]),
-                ],
-                ..Chat::default()
+                composer: crate::state::Composer {
+                    sending: vec![
+                        (1, note("primeira nota ", "#notas"), vec![]),
+                        (2, note("segunda nota ", "@João"), vec![]),
+                    ],
+                    ..Default::default()
+                },
+                ..Default::default()
             };
-            chat.field.insert("depois");
+            chat.composer.field.insert("depois");
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
             tell(&mut rt, Event::Failed(Some(2), JobError::Note));
             let c = chat_of(&rt);
             assert_eq!(
-                c.field.text,
+                c.composer.field.text,
                 "primeira nota #notas\nsegunda nota @João\ndepois"
             );
-            assert_eq!(pills(&c.field), ["#notas@14", "@João@34"]);
-            assert!(c.sending.is_empty());
-            assert_eq!(c.send_error, Some(SendError::Note));
+            assert_eq!(pills(&c.composer.field), ["#notas@14", "@João@34"]);
+            assert!(c.composer.sending.is_empty());
+            assert_eq!(c.composer.send_error, Some(SendError::Note));
         }
 
         #[test]
         fn two_failed_sends_into_an_empty_field_read_first_then_second() {
             let chat = Chat {
-                sending: vec![
-                    (1, note("primeira nota ", "#notas"), vec![]),
-                    (2, note("segunda nota ", "@João"), vec![]),
-                ],
-                ..Chat::default()
+                composer: crate::state::Composer {
+                    sending: vec![
+                        (1, note("primeira nota ", "#notas"), vec![]),
+                        (2, note("segunda nota ", "@João"), vec![]),
+                    ],
+                    ..Default::default()
+                },
+                ..Default::default()
             };
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
             tell(&mut rt, Event::Failed(Some(2), JobError::Note));
             let c = chat_of(&rt);
-            assert_eq!(c.field.text, "primeira nota #notas\nsegunda nota @João");
-            assert_eq!(pills(&c.field), ["#notas@14", "@João@34"]);
+            assert_eq!(
+                c.composer.field.text,
+                "primeira nota #notas\nsegunda nota @João"
+            );
+            assert_eq!(pills(&c.composer.field), ["#notas@14", "@João@34"]);
         }
 
         #[test]
@@ -790,20 +823,23 @@ mod tests {
                 thumb: None,
             };
             let chat = Chat {
-                sending: vec![
-                    (
-                        1,
-                        note("primeira nota ", "#notas"),
-                        vec![image(1), image(2)],
-                    ),
-                    (2, note("segunda nota ", "@João"), vec![image(3)]),
-                ],
-                attached: vec![image(4)],
-                ..Chat::default()
+                composer: crate::state::Composer {
+                    sending: vec![
+                        (
+                            1,
+                            note("primeira nota ", "#notas"),
+                            vec![image(1), image(2)],
+                        ),
+                        (2, note("segunda nota ", "@João"), vec![image(3)]),
+                    ],
+                    attached: vec![image(4)],
+                    ..Default::default()
+                },
+                ..Default::default()
             };
             let mut rt = chat_rt(chat);
             let ids = |rt: &Runtime<State>| -> Vec<u64> {
-                chat_of(rt).attached.iter().map(|a| a.id).collect()
+                chat_of(rt).composer.attached.iter().map(|a| a.id).collect()
             };
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
             assert_eq!(
@@ -815,30 +851,33 @@ mod tests {
             assert_eq!(ids(&rt), [1, 2, 4], "uma vez só");
             tell(&mut rt, Event::Failed(Some(2), JobError::NotShown));
             assert_eq!(ids(&rt), [1, 2, 4], "guardada: as imagens não voltam");
-            assert!(chat_of(&rt).sending.is_empty());
+            assert!(chat_of(&rt).composer.sending.is_empty());
         }
 
         #[test]
         fn a_restored_note_starts_a_line_and_never_splits_what_was_written_glued_to_it() {
             let chat = Chat {
-                sending: vec![
-                    (1, note("primeira nota ", "#notas"), vec![]),
-                    (2, note("segunda nota ", "@João"), vec![]),
-                ],
-                ..Chat::default()
+                composer: crate::state::Composer {
+                    sending: vec![
+                        (1, note("primeira nota ", "#notas"), vec![]),
+                        (2, note("segunda nota ", "@João"), vec![]),
+                    ],
+                    ..Default::default()
+                },
+                ..Default::default()
             };
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
             // Escrito colado ao fim da que voltou, sem quebra de linha.
             rt.update(|s, _| {
-                if let Screen::Chat(c) = &mut s.screen {
-                    c.field.set_caret(c.field.text.len());
-                    c.field.insert("depois");
+                if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                    c.composer.field.set_caret(c.composer.field.text.len());
+                    c.composer.field.insert("depois");
                 }
             });
             tell(&mut rt, Event::Failed(Some(2), JobError::Note));
             assert_eq!(
-                chat_of(&rt).field.text,
+                chat_of(&rt).composer.field.text,
                 "primeira nota #notasdepois\nsegunda nota @João",
                 "a segunda começa numa linha e não parte o que foi escrito colado"
             );
@@ -847,24 +886,29 @@ mod tests {
         #[test]
         fn a_restore_point_left_inside_a_line_moves_past_the_end_of_that_line() {
             let chat = Chat {
-                sending: vec![
-                    (1, note("primeira nota ", "#notas"), vec![]),
-                    (2, note("segunda nota ", "@João"), vec![]),
-                ],
-                ..Chat::default()
+                composer: crate::state::Composer {
+                    sending: vec![
+                        (1, note("primeira nota ", "#notas"), vec![]),
+                        (2, note("segunda nota ", "@João"), vec![]),
+                    ],
+                    ..Default::default()
+                },
+                ..Default::default()
             };
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
             // A pessoa trocou tudo: o ponto antigo (20) cai no meio da segunda linha.
             rt.update(|s, _| {
-                if let Screen::Chat(c) = &mut s.screen {
-                    c.field.clear();
-                    c.field.insert("ação\nmigração do banco de dados\nfim");
+                if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                    c.composer.field.clear();
+                    c.composer
+                        .field
+                        .insert("ação\nmigração do banco de dados\nfim");
                 }
             });
             tell(&mut rt, Event::Failed(Some(2), JobError::Note));
             assert_eq!(
-                chat_of(&rt).field.text,
+                chat_of(&rt).composer.field.text,
                 "ação\nmigração do banco de dados\nsegunda nota @João\nfim",
                 "não parte a linha que a pessoa escreveu"
             );
@@ -879,44 +923,63 @@ mod tests {
             let a = notes.note_with("print da migração", vec![shared.clone(), other], None);
             notes.note_with("o mesmo print, de novo", vec![shared], None);
             let mut chat = notes.chat();
-            for att in chat.cards.iter().flat_map(|k| &k.message.attachments) {
-                chat.thumbs.insert(att.sha256.clone(), None);
+            for att in chat
+                .stream
+                .cards
+                .iter()
+                .flat_map(|k| &k.message.attachments)
+            {
+                chat.stream.thumbs.insert(att.sha256.clone(), None);
             }
-            assert_eq!(chat.thumbs.len(), 2);
+            assert_eq!(chat.stream.thumbs.len(), 2);
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Removed(a));
-            assert_eq!(chat_of(&rt).thumbs.len(), 1, "a que a outra nota usa fica");
+            assert_eq!(
+                chat_of(&rt).stream.thumbs.len(),
+                1,
+                "a que a outra nota usa fica"
+            );
         }
 
         #[test]
         fn a_panicked_send_restores_its_own_text_and_the_next_captured_matches_its_stash() {
             let notes = Notes::new();
             notes.note("terceira nota: migração", None);
-            let card = notes.chat().cards.pop().unwrap();
+            let card = notes.chat().stream.cards.pop().unwrap();
             let mut chat = notes.chat();
-            chat.cards.clear();
-            chat.sending = vec![
+            chat.stream.cards.clear();
+            chat.composer.sending = vec![
                 (1, note("primeira nota ", "#notas"), vec![]),
                 (2, note("segunda nota ", "@João"), vec![]),
                 (3, note("terceira nota: migração ", "@Ana"), vec![]),
             ];
             let mut rt = chat_rt(chat);
             tell(&mut rt, Event::Failed(Some(1), JobError::Panicked));
-            assert_eq!(chat_of(&rt).field.text, "primeira nota #notas");
-            let left: Vec<_> = chat_of(&rt).sending.iter().map(|(s, ..)| *s).collect();
+            assert_eq!(chat_of(&rt).composer.field.text, "primeira nota #notas");
+            let left: Vec<_> = chat_of(&rt)
+                .composer
+                .sending
+                .iter()
+                .map(|(s, ..)| *s)
+                .collect();
             assert_eq!(left, [2, 3]);
             // A terceira foi guardada antes de a segunda responder: sai a dela, não a primeira da fila.
             tell(&mut rt, Event::Captured(3, card));
-            let left: Vec<_> = chat_of(&rt).sending.iter().map(|(s, ..)| *s).collect();
+            let left: Vec<_> = chat_of(&rt)
+                .composer
+                .sending
+                .iter()
+                .map(|(s, ..)| *s)
+                .collect();
             assert_eq!(left, [2]);
             assert_eq!(
-                chat_of(&rt).field.text,
+                chat_of(&rt).composer.field.text,
                 "primeira nota #notas",
                 "o campo não muda"
             );
             tell(&mut rt, Event::Failed(Some(2), JobError::Note));
             assert_eq!(
-                chat_of(&rt).field.text,
+                chat_of(&rt).composer.field.text,
                 "primeira nota #notas\nsegunda nota @João"
             );
         }
@@ -927,7 +990,7 @@ mod tests {
             drop(inbox);
             let mut rt = crate::testing::rt(State {
                 worker: Some(worker),
-                ..state(Screen::Chat(Box::default()))
+                ..chat_state(Default::default())
             });
             for c in "nota que fica".chars() {
                 rt.key(KeyEvent {
@@ -941,9 +1004,9 @@ mod tests {
             });
             rt.frame(0.016);
             let c = chat_of(&rt);
-            assert_eq!(c.field.text, "nota que fica");
-            assert!(c.sending.is_empty());
-            assert_eq!(c.send_error, Some(SendError::Note));
+            assert_eq!(c.composer.field.text, "nota que fica");
+            assert!(c.composer.sending.is_empty());
+            assert_eq!(c.composer.send_error, Some(SendError::Note));
         }
 
         #[test]
@@ -952,7 +1015,7 @@ mod tests {
             let a = notes.note("organizando: ação", None);
             let b = notes.note("outra: migração", None);
             let mut chat = notes.chat();
-            chat.started.insert(a, 0.0);
+            chat.stream.started.insert(a, 0.0);
             let mut rt = chat_rt(chat);
             tell(
                 &mut rt,
@@ -961,19 +1024,25 @@ mod tests {
                     JobError::Project(ibid_core::usecases::NameError::Taken),
                 ),
             );
-            assert!(chat_of(&rt).started.contains_key(&a), "a contagem segue");
-            assert!(chat_of(&rt).send_error.is_some());
+            assert!(
+                chat_of(&rt).stream.started.contains_key(&a),
+                "a contagem segue"
+            );
+            assert!(chat_of(&rt).composer.send_error.is_some());
             tell(&mut rt, Event::Done(8));
             assert_eq!(
-                chat_of(&rt).send_error,
+                chat_of(&rt).composer.send_error,
                 None,
                 "o próximo que deu limpa a linha"
             );
             tell(&mut rt, Event::Removed(a));
-            assert!(chat_of(&rt).started.is_empty(), "apagada, sem contagem");
+            assert!(
+                chat_of(&rt).stream.started.is_empty(),
+                "apagada, sem contagem"
+            );
             rt.update(move |s, _| {
-                if let Screen::Chat(c) = &mut s.screen {
-                    c.started.insert(b, 0.0);
+                if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                    c.stream.started.insert(b, 0.0);
                 }
             });
             tell(
@@ -983,17 +1052,20 @@ mod tests {
                     JobError::Store(ibid_core::ports::StoreError::NotFound),
                 ),
             );
-            assert!(chat_of(&rt).started.is_empty(), "quem organiza parou");
+            assert!(
+                chat_of(&rt).stream.started.is_empty(),
+                "quem organiza parou"
+            );
         }
 
         #[test]
         fn a_reload_brings_the_stale_notes_of_the_cache() {
             let (fresh, _) = crate::sample::closed_issue();
-            let want = fresh.stale.clone();
+            let want = fresh.shell.stale.clone();
             assert!(!want.is_empty());
             let mut rt = chat_rt(Notes::new().chat());
             tell(&mut rt, Event::Loaded(Box::new(fresh)));
-            assert_eq!(chat_of(&rt).stale, want);
+            assert_eq!(chat_of(&rt).shell.stale, want);
         }
 
         #[test]
@@ -1001,7 +1073,7 @@ mod tests {
             let (worker, inbox) = Worker::idle();
             let mut rt = crate::testing::rt(State {
                 worker: Some(worker),
-                ..state(Screen::Chat(Box::default()))
+                ..chat_state(Default::default())
             });
             let start = rt.state.retry_at.expect("marcado no primeiro quadro") - 60.0;
             let asked = |inbox: &std::sync::mpsc::Receiver<_>| {
@@ -1023,7 +1095,7 @@ mod tests {
             let (worker, inbox) = Worker::idle();
             let mut rt = crate::testing::rt(State {
                 worker: Some(worker),
-                ..state(Screen::Chat(Box::default()))
+                ..chat_state(Default::default())
             });
             let loads = |inbox: &std::sync::mpsc::Receiver<_>| {
                 inbox
@@ -1045,7 +1117,7 @@ mod tests {
             let (worker, inbox) = Worker::idle();
             let mut rt = crate::testing::rt(State {
                 worker: Some(worker),
-                ..state(Screen::Chat(Box::default()))
+                ..chat_state(Default::default())
             });
             let reads = |inbox: &std::sync::mpsc::Receiver<_>| {
                 inbox
@@ -1078,7 +1150,7 @@ mod tests {
             let w = wall.clone();
             let mut rt = crate::testing::rt(State {
                 now: Some(Box::new(move || w.get())),
-                ..state(Screen::Chat(Box::new(notes.chat())))
+                ..chat_state(notes.chat())
             });
             assert!(text_of(&rt, "day-2026-12-18").starts_with("Hoje"));
             // O computador dormiu: o relógio dos quadros mal andou, o de parede passou da meia-noite.
@@ -1149,6 +1221,7 @@ mod tests {
 
         fn id_of(rt: &Runtime<State>, text: &str) -> Option<MessageId> {
             chat_of(rt)
+                .stream
                 .cards
                 .iter()
                 .find(|c| c.message.text == text)
@@ -1193,7 +1266,7 @@ mod tests {
             let thirty = "migração não é só trocar banco";
             assert_eq!(thirty.chars().count(), 30);
             typ(&mut rt, thirty);
-            assert_eq!(chat_of(&rt).field.text, thirty);
+            assert_eq!(chat_of(&rt).composer.field.text, thirty);
             enter(&mut rt);
             settle(&mut rt, "a segunda nota no fluxo", |rt| {
                 id_of(rt, thirty).is_some()
@@ -1224,7 +1297,7 @@ mod tests {
             typ(&mut rt, "o cache do build quebrou de novo");
             enter(&mut rt);
             settle(&mut rt, "começou a organizar", |rt| {
-                !chat_of(rt).started.is_empty()
+                !chat_of(rt).stream.started.is_empty()
             });
             let a = id_of(&rt, "o cache do build quebrou de novo").unwrap();
             assert_eq!(text_of(&rt, &key("waiting", a)), "Organizando · 0 s");
@@ -1248,9 +1321,9 @@ mod tests {
                 "{via}"
             );
             rt.update(move |s, _| {
-                if let crate::state::Screen::Chat(c) = &mut s.screen {
-                    c.expanded.insert(old);
-                    c.stream_rev += 1;
+                if let (crate::state::Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                    c.stream.expanded.insert(old);
+                    c.stream.stream_rev += 1;
                 }
             });
             rt.frame(0.016);
@@ -1271,7 +1344,9 @@ mod tests {
             // Ainda sendo guardada, o fechar espera; guardada, a janela fecha (o runtime sem janela
             // não atende o pedido feito de dentro do evento: o teste fecha de novo).
             let first = rt.request_quit(rune::QuitReason::User);
-            settle(&mut rt, "guardada", |rt| chat_of(rt).sending.is_empty());
+            settle(&mut rt, "guardada", |rt| {
+                chat_of(rt).composer.sending.is_empty()
+            });
             if first == rune::QuitResponse::Defer {
                 assert_eq!(rt.take_shell_request(), Some(rune::Shell::Quit));
                 rt.request_quit(rune::QuitReason::User);
@@ -1326,7 +1401,7 @@ mod tests {
             );
             let mut rt = worker_rt(notes.chat(), backend);
             let _ = rt.state.worker.as_ref().unwrap().send(Job::Reload);
-            settle(&mut rt, "lido", |rt| chat_of(rt).queued);
+            settle(&mut rt, "lido", |rt| chat_of(rt).shell.queued);
             typ(&mut rt, "sem modelo: ação");
             enter(&mut rt);
             settle(&mut rt, "guardada", |rt| {
@@ -1350,10 +1425,10 @@ mod tests {
                 calls.load(Ordering::SeqCst) == 1
             });
             settle(&mut rt, "de volta a não organizada", |rt| {
-                chat_of(rt).cards.iter().any(|c| {
+                chat_of(rt).stream.cards.iter().any(|c| {
                     c.message.id == stalled
                         && c.state == MessageState::Unstructured(StructureFailure::Timeout)
-                }) && chat_of(rt).started.is_empty()
+                }) && chat_of(rt).stream.started.is_empty()
             });
             // Os 59 s sem pedido estão em `stalled_ones_are_asked_at_sixty_seconds_and_not_at_fifty_nine`.
             rt.frame(61.0);
@@ -1369,21 +1444,22 @@ mod tests {
                 notes.note(&format!("nota {i}: ação"), Some(Ok(reply(&[], &[], None))));
             }
             let (mut rt, _model, _) = window(&notes);
-            assert_eq!(chat_of(&rt).cards.len(), 50);
+            assert_eq!(chat_of(&rt).stream.cards.len(), 50);
             rt.update(|_, tx| tx.scroll_to_instant("stream", 0.0, 0.0));
             rt.frame(0.016);
-            settle(&mut rt, "as anteriores", |rt| chat_of(rt).cards.len() == 60);
-            assert!(!chat_of(&rt).loading_older);
-            assert!(!chat_of(&rt).more_above);
+            settle(&mut rt, "as anteriores", |rt| {
+                chat_of(rt).stream.cards.len() == 60
+            });
+            assert!(!chat_of(&rt).stream.loading_older);
+            assert!(!chat_of(&rt).stream.more_above);
         }
 
         #[test]
         fn older_ones_that_fail_to_load_let_the_top_ask_again() {
             let notes = Notes::new();
-            let mut rt = crate::testing::chat_rt(crate::state::Chat {
-                loading_older: true,
-                ..notes.chat()
-            });
+            let mut chat = notes.chat();
+            chat.stream.loading_older = true;
+            let mut rt = crate::testing::chat_rt(chat);
             rt.update(|s, tx| {
                 crate::events::apply(
                     s,
@@ -1392,7 +1468,7 @@ mod tests {
                 )
             });
             rt.frame(0.016);
-            assert!(!chat_of(&rt).loading_older);
+            assert!(!chat_of(&rt).stream.loading_older);
         }
     }
 }

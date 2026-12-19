@@ -21,13 +21,15 @@ use crate::worker::{Job, JobError};
 /// atalho não pula para um cartão mais antigo.
 pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {
     let newest_waiting = chat
+        .stream
         .cards
         .last()
         .is_some_and(|c| c.state == MessageState::Waiting);
-    if newest_waiting || !chat.sending.is_empty() {
+    if newest_waiting || !chat.composer.sending.is_empty() {
         return None;
     }
-    chat.cards
+    chat.stream
+        .cards
         .iter()
         .rev()
         .find(|c| c.state == MessageState::Structured && (!c.lines.is_empty() || c.undone))
@@ -36,11 +38,12 @@ pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {
 /// A pessoa está escrevendo: texto ou histórico de desfazer no campo, imagens anexadas ou sendo
 /// lidas, ou o rascunho de uma resposta em qualquer cartão.
 fn writing(c: &Chat) -> bool {
-    !c.field.text.is_empty()
-        || c.field.history_len() != (0, 0)
-        || !c.attached.is_empty()
-        || c.reading > 0
-        || c.drafts
+    !c.composer.field.text.is_empty()
+        || c.composer.field.history_len() != (0, 0)
+        || !c.composer.attached.is_empty()
+        || c.composer.reading > 0
+        || c.stream
+            .drafts
             .values()
             .any(|d| d.open || !d.field.text.is_empty())
 }
@@ -48,7 +51,7 @@ fn writing(c: &Chat) -> bool {
 /// O `Ctrl Z` é dos cartões agora: nada escrito, nem menu, diálogo ou barra lateral abertos. O "Ctrl Z" no
 /// botão Desfazer aparece só com isto (e no cartão de `undo_target`).
 pub(crate) fn undo_key_acts(c: &Chat) -> bool {
-    !writing(c) && c.purge.is_none() && c.menu.is_none() && !c.drawer
+    !writing(c) && c.stream.purge.is_none() && c.stream.menu.is_none() && !c.shell.drawer
 }
 
 /// `Ctrl Z` e `Ctrl Shift Z` da janela inteira (`App::on_key_capture`). Enquanto a pessoa
@@ -58,7 +61,7 @@ pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !ev.is_command('z') || ev.mods.alt {
         return false;
     }
-    let Screen::Chat(c) = &s.screen else {
+    let (Screen::Chat, c) = (&s.screen, &s.chat) else {
         return false;
     };
     let other_field = tx.text_focused() && tx.focused() != Some("field");
@@ -80,7 +83,7 @@ pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Um pedido deste cartão ainda não respondeu.
 pub(crate) fn busy(chat: &Chat, id: MessageId) -> bool {
-    chat.acting.values().any(|(m, _)| *m == id)
+    chat.stream.acting.values().any(|(m, _)| *m == id)
 }
 
 /// Por que o banco não fez o pedido, para a pessoa.
@@ -109,13 +112,14 @@ pub(crate) fn error_parts(
     } else {
         tr.undo_not_done()
     };
-    let field_open = chat.drafts.get(&id).is_some_and(|d| d.open);
+    let field_open = chat.stream.drafts.get(&id).is_some_and(|d| d.open);
     let mut see: Option<MessageId> = None;
     let mut retry = false;
     let (undo, what, why) = match (job, e) {
         (_, JobError::Undo(UndoError::Blocked { by })) if redo => {
             // O item que bloqueia é de outra nota; se o cartão dela estiver carregado, o link vai até ela.
             let newer = chat
+                .stream
                 .cards
                 .iter()
                 .find_map(|c| c.lines.iter().find(|l| l.claim.id == *by).map(|l| (c, l)));
@@ -184,7 +188,7 @@ pub(crate) fn error_parts(
         parts.push(el().grow(1.0));
         parts.push(link(t, &k("see-note"), tr.see_note().into()).on_press(
             move |s: &mut State, tx: &mut Tx| {
-                with_chat(s, |c| c.expanded.insert(msg));
+                with_chat(s, |c| c.stream.expanded.insert(msg));
                 tx.scroll_into_view(format!("msg-{}", msg.0));
             },
         ));

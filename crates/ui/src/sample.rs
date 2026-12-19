@@ -182,8 +182,8 @@ impl Notes {
     /// O chat como a janela o carrega, com o relógio e o fuso das notas.
     pub fn chat(&self) -> Chat {
         let mut chat = load_chat(&*self.store, &self.clock, PAGE).expect("carregar exemplo");
-        chat.tz = FixedOffset::east_opt(TZ_SECS).expect("fuso");
-        chat.provider = Some("claude".into());
+        chat.shell.tz = FixedOffset::east_opt(TZ_SECS).expect("fuso");
+        chat.shell.provider = Some("claude".into());
         chat
     }
 }
@@ -696,12 +696,12 @@ pub fn offline() -> Chat {
         Some(Err(StructurerError::Unavailable)),
     );
     let mut chat = n.chat();
-    chat.health = crate::health::ProviderHealth::Offline {
+    chat.shell.health = crate::health::ProviderHealth::Offline {
         since: DateTime::parse_from_rfc3339("2026-12-18T17:20:00Z")
             .expect("data de exemplo")
             .to_utc(),
     };
-    chat.wall = n.clock.now();
+    chat.shell.wall = n.clock.now();
     chat
 }
 
@@ -739,7 +739,7 @@ pub fn closed_issue() -> (Chat, [MessageId; 2]) {
     issue.state = HostState::Closed;
     issue.closed_at = Some(n.clock.now());
     let mut chat = n.chat();
-    chat.stale = vec![(issue, vec![a, b])];
-    chat.wall = n.clock.now();
+    chat.shell.stale = vec![(issue, vec![a, b])];
+    chat.shell.wall = n.clock.now();
     (chat, [a, b])
 }

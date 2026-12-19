@@ -35,7 +35,11 @@ pub(crate) fn more(t: &Theme, tr: &T, id: MessageId) -> El {
         .child(icon(&icons::MORE, size::ICON).color(t.text_muted))
         .on_press(move |s: &mut State| {
             with_chat(s, |c| {
-                c.menu = if c.menu == Some(id) { None } else { Some(id) }
+                c.stream.menu = if c.stream.menu == Some(id) {
+                    None
+                } else {
+                    Some(id)
+                }
             });
         })
 }
@@ -76,7 +80,7 @@ pub(crate) fn menu(chat: &Chat, t: &Theme, tr: &T, id: MessageId) -> El {
         .role("menu")
         .anchored(more_key(id), Side::Bottom, Align::Start, space::S4)
         .modal_tx(true, |s: &mut State, _: &mut Tx| {
-            with_chat(s, |c| c.menu = None);
+            with_chat(s, |c| c.stream.menu = None);
         })
         .focus_return(more_key(id))
         .padding(space::S4)
@@ -90,8 +94,8 @@ pub(crate) fn menu(chat: &Chat, t: &Theme, tr: &T, id: MessageId) -> El {
 /// "Apagar para sempre…": fecha o menu, abre o diálogo e pede a prévia ao trabalhador.
 fn open(s: &mut State, id: MessageId) {
     with_chat(s, |c| {
-        c.menu = None;
-        c.purge = Some(PurgeDialog {
+        c.stream.menu = None;
+        c.stream.purge = Some(PurgeDialog {
             id,
             preview: None,
             error: None,
@@ -103,7 +107,7 @@ fn open(s: &mut State, id: MessageId) {
 /// "Tentar de novo" depois de a prévia não vir.
 fn read_again(s: &mut State, id: MessageId) {
     with_chat(s, |c| {
-        if let Some(d) = c.purge.as_mut() {
+        if let Some(d) = c.stream.purge.as_mut() {
             d.error = None;
         }
     });
@@ -111,7 +115,7 @@ fn read_again(s: &mut State, id: MessageId) {
 }
 
 fn close(s: &mut State) {
-    with_chat(s, |c| c.purge = None);
+    with_chat(s, |c| c.stream.purge = None);
 }
 
 /// O diálogo sobre a janela inteira: o véu e o painel de 384 no meio. Abre com o foco em
@@ -287,7 +291,6 @@ mod tests {
 
     use crate::i18n::{Lang, T};
     use crate::sample::replaced;
-    use crate::state::Screen;
     use crate::testing::{chat_of, click, el, key, press, settle, tab_to, text_of, with_model};
     use crate::worker::{Event, Job, JobError, Worker};
 
@@ -351,6 +354,7 @@ mod tests {
         press(&mut rt, Key::Enter, Mods::default());
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
+                .stream
                 .purge
                 .as_ref()
                 .is_some_and(|d| d.preview.is_some())
@@ -365,7 +369,7 @@ mod tests {
             "abre com o foco em Cancelar"
         );
         press(&mut rt, Key::Enter, Mods::default());
-        assert!(chat_of(&rt).purge.is_none(), "Enter cancelou");
+        assert!(chat_of(&rt).stream.purge.is_none(), "Enter cancelou");
         std::thread::sleep(std::time::Duration::from_millis(100));
         rt.frame(0.016);
         assert!(rt.find(&key("msg", new)).is_some(), "nada foi apagado");
@@ -374,12 +378,13 @@ mod tests {
         click(&mut rt, &key("menu-purge", new));
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
+                .stream
                 .purge
                 .as_ref()
                 .is_some_and(|d| d.preview.is_some())
         });
         press(&mut rt, Key::Escape, Mods::default());
-        assert!(chat_of(&rt).purge.is_none(), "Esc cancela");
+        assert!(chat_of(&rt).stream.purge.is_none(), "Esc cancela");
         assert!(rt.find(&key("msg", new)).is_some());
     }
 
@@ -391,6 +396,7 @@ mod tests {
         click(&mut rt, &key("menu-purge", new));
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
+                .stream
                 .purge
                 .as_ref()
                 .is_some_and(|d| d.preview.is_some())
@@ -399,12 +405,15 @@ mod tests {
         click(&mut rt, "purge-confirm");
         settle(&mut rt, "apagada", |rt| rt.find(&key("msg", new)).is_none());
         settle(&mut rt, "a antiga vale de novo", |rt| {
-            chat_of(rt).cards[0].lines[0].standing == Standing::Current
+            chat_of(rt).stream.cards[0].lines[0].standing == Standing::Current
         });
-        assert_eq!(chat_of(&rt).cards[0].message.id, old);
+        assert_eq!(chat_of(&rt).stream.cards[0].message.id, old);
         let c = chat_of(&rt);
-        assert!(c.purge.is_none() && c.menu.is_none());
-        assert!(c.thumbs.is_empty(), "a miniatura dela saiu da memória");
+        assert!(c.stream.purge.is_none() && c.stream.menu.is_none());
+        assert!(
+            c.stream.thumbs.is_empty(),
+            "a miniatura dela saiu da memória"
+        );
         assert!(rt.find(&key("superseded", old)).is_none());
     }
 
@@ -414,6 +423,7 @@ mod tests {
         let (mut rt, _model) = with_model(&notes);
         let replaces = |rt: &rune::Runtime<crate::state::State>| {
             let c = chat_of(rt)
+                .stream
                 .cards
                 .iter()
                 .find(|c| c.message.id == new)
@@ -425,6 +435,7 @@ mod tests {
         click(&mut rt, &key("menu-purge", old));
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
+                .stream
                 .purge
                 .as_ref()
                 .is_some_and(|d| d.preview.is_some())
@@ -435,7 +446,11 @@ mod tests {
             replaces(rt) == 0
         });
         assert!(rt.find(&format!("{}-0", key("rem", new))).is_none());
-        assert_eq!(chat_of(&rt).cards.len(), 1, "nenhum cartão a mais no fim");
+        assert_eq!(
+            chat_of(&rt).stream.cards.len(),
+            1,
+            "nenhum cartão a mais no fim"
+        );
     }
 
     #[test]
@@ -447,6 +462,7 @@ mod tests {
         press(&mut rt, Key::Enter, Mods::default());
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
+                .stream
                 .purge
                 .as_ref()
                 .is_some_and(|d| d.preview.is_some())
@@ -484,27 +500,29 @@ mod tests {
     fn removed_drops_everything_kept_for_that_message_and_a_late_failure_leaves_nothing() {
         let (notes, _old, new) = replaced(true);
         let mut chat = notes.chat();
-        chat.took.insert(new, std::time::Duration::from_secs(4));
-        chat.expanded.insert(new);
-        chat.full_text.insert(new);
-        chat.all_items.insert(new);
-        chat.images_not_read.insert(new);
-        chat.card_errors.insert(
+        chat.stream
+            .took
+            .insert(new, std::time::Duration::from_secs(4));
+        chat.stream.expanded.insert(new);
+        chat.stream.full_text.insert(new);
+        chat.stream.all_items.insert(new);
+        chat.stream.images_not_read.insert(new);
+        chat.stream.card_errors.insert(
             new,
             (
                 Job::Undo(new),
                 JobError::Store(ibid_core::ports::StoreError::NotFound),
             ),
         );
-        chat.drafts.insert(
+        chat.stream.drafts.insert(
             new,
             crate::state::Answering {
                 field: rune::TextEdit::new("rascunho"),
                 open: true,
             },
         );
-        chat.menu = Some(new);
-        chat.acting.insert(9, (new, Job::Redo(new)));
+        chat.stream.menu = Some(new);
+        chat.stream.acting.insert(9, (new, Job::Redo(new)));
         let mut rt = crate::testing::chat_rt(chat);
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Removed(new)));
         rt.update(move |s, tx| {
@@ -519,19 +537,19 @@ mod tests {
         });
         rt.frame(0.016);
         let c = chat_of(&rt);
-        assert!(!c.took.contains_key(&new));
-        assert!(!c.expanded.contains(&new));
-        assert!(!c.full_text.contains(&new));
-        assert!(!c.all_items.contains(&new));
-        assert!(!c.images_not_read.contains(&new));
+        assert!(!c.stream.took.contains_key(&new));
+        assert!(!c.stream.expanded.contains(&new));
+        assert!(!c.stream.full_text.contains(&new));
+        assert!(!c.stream.all_items.contains(&new));
+        assert!(!c.stream.images_not_read.contains(&new));
         assert!(
-            !c.card_errors.contains_key(&new),
+            !c.stream.card_errors.contains_key(&new),
             "nem o erro que chegou depois"
         );
-        assert!(!c.drafts.contains_key(&new));
-        assert!(c.menu.is_none() && c.acting.is_empty());
+        assert!(!c.stream.drafts.contains_key(&new));
+        assert!(c.stream.menu.is_none() && c.stream.acting.is_empty());
         assert_eq!(
-            c.send_error, None,
+            c.composer.send_error, None,
             "o erro dela não vai para o campo de baixo"
         );
     }
@@ -542,7 +560,7 @@ mod tests {
         let (worker, inbox) = Worker::idle();
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
-            ..crate::testing::state(Screen::Chat(Box::new(notes.chat())))
+            ..crate::testing::chat_state(notes.chat())
         });
         click(&mut rt, &key("more", new));
         click(&mut rt, &key("menu-purge", new));
@@ -600,7 +618,7 @@ mod tests {
             "pedido a caminho"
         );
         click(&mut rt, &key("menu-purge", new));
-        assert!(chat_of(&rt).purge.is_none());
+        assert!(chat_of(&rt).stream.purge.is_none());
         assert_eq!(previews(&inbox), 0);
     }
 
@@ -609,7 +627,7 @@ mod tests {
         let (notes, _old, new) = replaced(false);
         notes.undo(new);
         let mut chat = notes.chat();
-        chat.card_errors.insert(
+        chat.stream.card_errors.insert(
             new,
             (
                 Job::Redo(new),
@@ -630,12 +648,17 @@ mod tests {
     fn a_redrawn_card_outside_the_loaded_page_does_not_join_the_end_of_the_stream() {
         let (notes, old, new) = replaced(false);
         let mut chat = notes.chat();
-        let outside = chat.cards.remove(0);
+        let outside = chat.stream.cards.remove(0);
         assert_eq!(outside.message.id, old);
         let mut rt = crate::testing::chat_rt(chat);
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Changed(outside)));
         rt.frame(0.016);
-        let ids: Vec<_> = chat_of(&rt).cards.iter().map(|c| c.message.id).collect();
+        let ids: Vec<_> = chat_of(&rt)
+            .stream
+            .cards
+            .iter()
+            .map(|c| c.message.id)
+            .collect();
         assert_eq!(ids, [new]);
     }
 
@@ -658,7 +681,7 @@ mod tests {
         let (worker, inbox) = Worker::idle();
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
-            ..crate::testing::state(Screen::Chat(Box::new(notes.chat())))
+            ..crate::testing::chat_state(notes.chat())
         });
         click(&mut rt, &key("more", new));
         click(&mut rt, &key("menu-purge", new));
@@ -702,7 +725,7 @@ mod tests {
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Removed(new)));
         rt.frame(0.016);
         assert!(
-            chat_of(&rt).purge.is_none(),
+            chat_of(&rt).stream.purge.is_none(),
             "apagada por outro pedido: o diálogo fecha"
         );
     }

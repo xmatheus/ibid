@@ -16,7 +16,7 @@ pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
     match which {
         Banner::NotConfigured => tr.banner_not_configured().to_owned(),
         Banner::Missing { provider } => tr.banner_missing(provider),
-        Banner::LoggedOut => tr.banner_logged_out(chat.provider.as_deref()),
+        Banner::LoggedOut => tr.banner_logged_out(chat.shell.provider.as_deref()),
         Banner::Offline => tr.banner_offline().to_owned(),
         Banner::NoAnswer => tr.banner_no_answer().to_owned(),
     }
@@ -24,7 +24,7 @@ pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
 
 /// A faixa que o estado de quem organiza pede, se pede.
 pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
-    let which = banner(&chat.health)?;
+    let which = banner(&chat.shell.health)?;
     let (ic, ink) = match which {
         Banner::Offline | Banner::NoAnswer => (&icons::OFFLINE, t.text_muted),
         Banner::NotConfigured | Banner::Missing { .. } | Banner::LoggedOut => {
@@ -68,7 +68,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
             body = body.child(line().child(small("banner-hint", &tr.missing_hint(provider))));
         }
         // Como a CLI diz: `claude` e, dentro dele, `/login`. Só o do Claude Code é conhecido.
-        Banner::LoggedOut if chat.provider.as_deref() == Some("claude") => {
+        Banner::LoggedOut if chat.shell.provider.as_deref() == Some("claude") => {
             body = body.child(
                 line()
                     .child(small("banner-hint", &format!("{}:", tr.login_hint())))
@@ -92,16 +92,16 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
         .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider)
         .child(icon(ic, size::ICON).color(ink))
         .child(body);
-    if chat.health.down_since().is_some() {
-        if let Some(at) = chat.retried_at {
+    if chat.shell.health.down_since().is_some() {
+        if let Some(at) = chat.shell.retried_at {
             bar = bar.child(
-                text(tr.retried(at.with_timezone(&chat.tz).time(), &chat.health))
+                text(tr.retried(at.with_timezone(&chat.shell.tz).time(), &chat.shell.health))
                     .key("banner-retried")
                     .font(type_::SMALL)
                     .color(t.text_muted),
             );
         }
-        bar = bar.child(if chat.retrying.is_some() {
+        bar = bar.child(if chat.shell.retrying.is_some() {
             button_sm_disabled(t, "banner-retry", tr.try_now())
         } else {
             button_sm(t, "banner-retry", tr.try_now()).on_press(try_now)
@@ -112,15 +112,20 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
 
 /// "Tentar agora": um pedido de cada vez; a resposta (`Done`) religa o botão.
 fn try_now(s: &mut State) {
-    let State { screen, worker, .. } = s;
-    let (Screen::Chat(c), Some(w)) = (screen, worker.as_ref()) else {
+    let State {
+        screen,
+        chat,
+        worker,
+        ..
+    } = s;
+    let (Screen::Chat, c, Some(w)) = (screen, chat, worker.as_ref()) else {
         return;
     };
-    if c.retrying.is_none()
+    if c.shell.retrying.is_none()
         && let Ok(seq) = w.send(Job::RetryNow)
     {
-        c.retrying = Some(seq);
-        c.retried_at = None;
+        c.shell.retrying = Some(seq);
+        c.shell.retried_at = None;
     }
 }
 
@@ -140,7 +145,7 @@ mod tests {
 
     fn with(health: ProviderHealth) -> Chat {
         let mut chat = board_01().chat();
-        chat.health = health;
+        chat.shell.health = health;
         chat
     }
 
@@ -156,7 +161,7 @@ mod tests {
             Some(Err(ibid_core::ports::StructurerError::Timeout)),
         );
         let mut chat = notes.chat();
-        chat.health = crate::health::after_failure(
+        chat.shell.health = crate::health::after_failure(
             None,
             ibid_core::model::StructureFailure::Timeout,
             at("2026-12-18T17:20:00Z"),
@@ -192,7 +197,7 @@ mod tests {
         let (first, second) = (at("2026-12-18T17:20:00Z"), at("2026-12-18T17:22:00Z"));
         let down = crate::health::after_failure(None, Timeout, first, None);
         let down = crate::health::after_failure(down, Timeout, second, Some(first));
-        chat.health = crate::health::provider_health(down, Some("claude"), true);
+        chat.shell.health = crate::health::provider_health(down, Some("claude"), true);
         let rt = chat_rt(chat);
         assert_eq!(
             text_of(&rt, "banner-text"),
@@ -230,7 +235,7 @@ mod tests {
         let mut chat = with(ProviderHealth::LoggedOut {
             since: at("2026-12-18T17:20:00Z"),
         });
-        chat.provider = Some("claude".into());
+        chat.shell.provider = Some("claude".into());
         let rt = chat_rt(chat);
         assert_eq!(
             text_of(&rt, "banner-text"),
@@ -278,10 +283,11 @@ mod tests {
     #[test]
     fn no_answer_without_a_known_cause_never_says_no_network() {
         let mut chat = crate::sample::offline();
-        chat.health = ProviderHealth::NoAnswer {
+        chat.shell.health = ProviderHealth::NoAnswer {
             since: at("2026-12-18T17:20:00Z"),
         };
         let waiting: Vec<_> = chat
+            .stream
             .cards
             .iter()
             .filter(|c| c.state != ibid_core::model::MessageState::Structured)
@@ -327,7 +333,7 @@ mod tests {
     #[test]
     fn no_banner_when_ready_and_only_github_fails() {
         let mut chat = with(ProviderHealth::Ready);
-        chat.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
+        chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
         assert!(chat_rt(chat).find("banner").is_none());
     }
 
@@ -337,11 +343,11 @@ mod tests {
         let mut chat = with(ProviderHealth::Offline {
             since: at("2026-12-18T17:20:00Z"),
         });
-        chat.wall = at("2026-12-18T17:35:00Z");
-        chat.tz = chrono::FixedOffset::west_opt(3 * 3600).unwrap();
+        chat.shell.wall = at("2026-12-18T17:35:00Z");
+        chat.shell.tz = chrono::FixedOffset::west_opt(3 * 3600).unwrap();
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
-            ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+            ..crate::testing::chat_state(chat)
         });
         click(&mut rt, "banner-retry");
         click(&mut rt, "banner-retry");
@@ -372,10 +378,10 @@ mod tests {
         let mut chat = with(ProviderHealth::Offline {
             since: at("2026-12-18T17:20:00Z"),
         });
-        chat.wall = at("2026-12-18T17:35:00Z");
+        chat.shell.wall = at("2026-12-18T17:35:00Z");
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
-            ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+            ..crate::testing::chat_state(chat)
         });
         click(&mut rt, "banner-retry");
         let seq = inbox
@@ -391,7 +397,7 @@ mod tests {
         tell(&mut rt, Event::Provider(ProviderHealth::Ready));
         tell(&mut rt, Event::Done(seq));
         assert_eq!(
-            crate::testing::chat_of(&rt).retried_at,
+            crate::testing::chat_of(&rt).shell.retried_at,
             None,
             "voltou: nada a dizer"
         );
@@ -412,10 +418,10 @@ mod tests {
         let mut chat = with(ProviderHealth::Offline {
             since: at("2026-12-18T17:20:00Z"),
         });
-        chat.wall = at("2026-12-18T17:35:00Z");
+        chat.shell.wall = at("2026-12-18T17:35:00Z");
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
-            ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+            ..crate::testing::chat_state(chat)
         });
         click(&mut rt, "banner-retry");
         let seq = inbox
@@ -449,7 +455,7 @@ mod tests {
             Some(Ok("isso não é json".into())),
         );
         let mut chat = n.chat();
-        chat.health = ProviderHealth::Offline {
+        chat.shell.health = ProviderHealth::Offline {
             since: at("2026-12-18T17:20:00Z"),
         };
         let rt = chat_rt(chat);
@@ -463,6 +469,7 @@ mod tests {
     fn notes_waiting_because_of_no_network_read_queued_with_since_and_no_try_again() {
         let chat = crate::sample::offline();
         let waiting: Vec<_> = chat
+            .stream
             .cards
             .iter()
             .filter(|c| c.state != ibid_core::model::MessageState::Structured)
@@ -505,9 +512,9 @@ mod tests {
     #[test]
     fn two_closed_issues_with_the_same_number_name_their_repositories() {
         let (mut chat, [a, b]) = crate::sample::closed_issue();
-        let mut twin = chat.stale[0].0.clone();
+        let mut twin = chat.shell.stale[0].0.clone();
         twin.at = "cooperativa-sul/api-de-notas#14".parse().unwrap();
-        chat.stale.push((twin, vec![b]));
+        chat.shell.stale.push((twin, vec![b]));
         let rt = chat_rt(chat);
         assert_eq!(
             text_of(&rt, &key("stale-0", a)),
@@ -545,19 +552,15 @@ mod tests {
         size: (f32, f32),
     ) -> rune::Runtime<crate::state::State> {
         let mut chat = board_01().chat();
-        chat.source = crate::sample::mentions();
-        chat.field = rune::TextEdit::new(typed).rich();
-        chat.field.set_caret(typed.len());
-        chat.field.focused = true;
-        chat.host = host;
-        chat.wall = at("2026-12-18T17:20:00Z");
-        chat.source.linked.extend(linked);
+        chat.composer.source = crate::sample::mentions();
+        chat.composer.field = rune::TextEdit::new(typed).rich();
+        chat.composer.field.set_caret(typed.len());
+        chat.composer.field.focused = true;
+        chat.shell.host = host;
+        chat.shell.wall = at("2026-12-18T17:20:00Z");
+        chat.composer.source.linked.extend(linked);
         crate::view::composer::sync_popup(&mut chat, None);
-        crate::testing::rt_sized(
-            crate::testing::state(crate::state::Screen::Chat(Box::new(chat))),
-            size,
-            false,
-        )
+        crate::testing::rt_sized(crate::testing::chat_state(chat), size, false)
     }
 
     /// Board 07 com um, dois e três repositórios renomeados: a nota tem todas as frases, mas
@@ -651,7 +654,7 @@ mod tests {
             "a nota rolou"
         );
         assert!(
-            crate::testing::chat_of(&rt).field.focused,
+            crate::testing::chat_of(&rt).composer.field.focused,
             "o foco fica no campo"
         );
         assert!(rt.find("popup").is_some(), "a lista continua aberta");

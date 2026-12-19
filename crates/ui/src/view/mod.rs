@@ -30,22 +30,24 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let narrow = cx.window_width() < size::NARROW;
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
-        Screen::Chat(chat) => {
+        Screen::Chat => {
+            let chat = &s.chat;
             // O fluxo só é montado de novo quando o que ele mostra muda, não a cada tecla: a
             // chave tem tudo o que ele lê fora dos cartões; os cartões mudam com `stream_rev`.
             let stream = memo(
                 "stream-pane",
                 (
-                    chat.stream_rev,
+                    chat.stream.stream_rev,
                     s.lang,
                     cx.system_dark(),
-                    chat.provider.clone(),
-                    chat.now,
-                    chat.tz,
+                    chat.shell.provider.clone(),
+                    chat.shell.now,
+                    chat.shell.tz,
                     // O "Ctrl Z" do botão Desfazer some enquanto a pessoa escreve.
                     actions::undo_key_acts(chat),
                     // As respostas em texto ficam no fluxo: cada tecla e o cursor delas o redesenham.
-                    chat.drafts
+                    chat.stream
+                        .drafts
                         .iter()
                         .map(|(id, a)| {
                             (
@@ -59,9 +61,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                         .collect::<Vec<_>>(),
                 ),
                 || {
-                    let inner = if !chat.cards.is_empty() {
+                    let inner = if !chat.stream.cards.is_empty() {
                         stream::view(chat, &t, &tr)
-                    } else if chat.loaded {
+                    } else if chat.shell.loaded {
                         empty::stream(&t, &tr)
                     } else {
                         empty::not_loaded(chat, &t, &tr)
@@ -97,11 +99,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
     };
     let mut root = col().w_full().h_full().fill(t.surface).child(screen);
-    if let Screen::Chat(chat) = &s.screen {
-        if chat.drawer && narrow {
+    if let (Screen::Chat, chat) = (&s.screen, &s.chat) {
+        if chat.shell.drawer && narrow {
             root = root.children(sidebar::drawer(&t, &tr, chat, cx.window_size().1));
         }
-        if let Some(d) = &chat.purge {
+        if let Some(d) = &chat.stream.purge {
             root = root.children(dialog::layers(chat, d, &t, &tr));
         }
     }
@@ -114,7 +116,7 @@ mod tests {
 
     use crate::compose::OpenError;
     use crate::state::Screen;
-    use crate::testing::{el, rt, state};
+    use crate::testing::{chat_state, el, rt, state};
 
     use crate::testing::drawn_ring;
 
@@ -151,7 +153,7 @@ mod tests {
 
     #[test]
     fn the_selected_sidebar_item_differs_only_by_its_fill() {
-        let rt = rt(state(Screen::Chat(Box::default())));
+        let rt = rt(chat_state(Default::default()));
         let all = rt.elements();
         let parts = |key: &str| {
             let item = el(&rt, key);
@@ -191,11 +193,11 @@ mod tests {
         use rune::{Key, KeyEvent, Mods};
 
         use crate::sample::board_01;
-        use crate::state::{Chat, Screen, State};
-        use crate::testing::{CTRL, chat_of, click, el, press, rt_sized, state};
+        use crate::state::{Chat, State};
+        use crate::testing::{CTRL, chat_of, chat_state, click, el, press, rt_sized};
 
         fn at(chat: Chat, size: (f32, f32)) -> rune::Runtime<State> {
-            rt_sized(state(Screen::Chat(Box::new(chat))), size, false)
+            rt_sized(chat_state(chat), size, false)
         }
 
         fn focused(rt: &rune::Runtime<State>) -> Option<String> {
@@ -272,7 +274,7 @@ mod tests {
             rt.pointer_up(600.0, 240.0);
             rt.frame(0.016);
             assert!(rt.find("sidebar").is_none(), "um clique fora fecha");
-            assert!(!chat_of(&rt).drawer);
+            assert!(!chat_of(&rt).shell.drawer);
 
             click(&mut rt, "drawer-open");
             assert_eq!(
@@ -296,7 +298,7 @@ mod tests {
         #[test]
         fn opening_the_sidebar_closes_the_hash_list_and_closing_it_gives_focus_to_the_opener() {
             let mut chat = board_01().chat();
-            chat.source = crate::sample::mentions();
+            chat.composer.source = crate::sample::mentions();
             let mut rt = at(chat, (720.0, 480.0));
             click(&mut rt, "field");
             crate::testing::typ(&mut rt, "rever a migração #");
@@ -318,7 +320,8 @@ mod tests {
                 "sem falha, sem aviso"
             );
             let mut chat = board_01().chat();
-            chat.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
+            chat.shell.host =
+                crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
             let rt = at(chat, (720.0, 480.0));
             assert!(
                 el(&rt, "drawer-open-warn").rect[2] > 0.0,
@@ -337,7 +340,7 @@ mod tests {
             rt.set_viewport((1280.0, 800.0), 1.0);
             rt.frame(0.016);
             assert!(rt.find("drawer-scrim").is_none());
-            assert!(!chat_of(&rt).drawer, "fechou");
+            assert!(!chat_of(&rt).shell.drawer, "fechou");
             assert!(!el(&rt, "composer").inert);
             rt.set_viewport((720.0, 480.0), 1.0);
             rt.frame(0.016);
@@ -350,7 +353,8 @@ mod tests {
         #[test]
         fn the_github_line_and_try_stay_reachable_in_the_open_sidebar() {
             let mut chat = board_01().chat();
-            chat.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
+            chat.shell.host =
+                crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
             let mut rt = at(chat, (720.0, 480.0));
             click(&mut rt, "drawer-open");
             crate::testing::tab_to(&mut rt, "host-retry");
@@ -378,8 +382,12 @@ mod tests {
             rt.frame(0.016);
             std::thread::sleep(std::time::Duration::from_millis(100));
             rt.frame(0.016);
-            assert!(chat_of(&rt).acting.is_empty(), "nenhum pedido de desfazer");
+            assert!(
+                chat_of(&rt).stream.acting.is_empty(),
+                "nenhum pedido de desfazer"
+            );
             let card = chat_of(&rt)
+                .stream
                 .cards
                 .iter()
                 .find(|c| c.message.id == new)

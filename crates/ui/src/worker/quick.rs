@@ -191,7 +191,7 @@ impl<D: Backend> Quick<'_, D> {
             }
             Job::Reload => {
                 let mut chat = load_chat(store, clock, PAGE).map_err(JobError::Store)?;
-                chat.source = block_on(mention_source(store, &[])).unwrap_or_default();
+                chat.composer.source = block_on(mention_source(store, &[])).unwrap_or_default();
                 report(Event::Loaded(Box::new(chat)));
                 self.organize(Poke::Organize);
                 Ok(())

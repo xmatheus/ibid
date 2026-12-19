@@ -2,7 +2,7 @@
 //! exemplo só existem com a feature `scenes` (e nos testes).
 
 use crate::compose::OpenError;
-use crate::state::{Screen, State};
+use crate::state::{Chat, Screen, Shell, State};
 
 /// Estados com nome para `--snap --scene`, aplicados sobre o estado inicial; os testes dos
 /// boards (`boards_test.rs`) também partem deles.
@@ -80,8 +80,8 @@ pub(crate) const SCENES: &[Scene] = &[
 /// A pessoa fechou a janela com uma nota ainda sendo guardada: no lugar da dica, o aviso.
 fn fechando(s: &mut State) {
     padrao(s);
-    if let Screen::Chat(chat) = &mut s.screen {
-        chat.closing = true;
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
+        chat.shell.closing = true;
     }
 }
 
@@ -90,8 +90,8 @@ fn fechando(s: &mut State) {
 /// GitHub. Na larga, o board 01.
 fn barra_aberta(s: &mut State) {
     com_github(s, crate::health::HostHealth::Reading);
-    if let Screen::Chat(chat) = &mut s.screen {
-        chat.drawer = true;
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
+        chat.shell.drawer = true;
     }
 }
 
@@ -100,12 +100,12 @@ fn barra_aberta(s: &mut State) {
 /// barra aberta da janela estreita.
 fn barra_aberta_renomeados(s: &mut State) {
     padrao(s);
-    if let Screen::Chat(chat) = &mut s.screen {
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         let (host, linked) = crate::sample::renamed(3);
-        chat.host = host;
-        chat.source.linked.extend(linked);
-        chat.wall = utc("2026-12-18T17:20:00Z");
-        chat.drawer = true;
+        chat.shell.host = host;
+        chat.composer.source.linked.extend(linked);
+        chat.shell.wall = utc("2026-12-18T17:20:00Z");
+        chat.shell.drawer = true;
     }
 }
 
@@ -113,12 +113,12 @@ fn barra_aberta_renomeados(s: &mut State) {
 /// A lista de `#` com três repositórios renomeados: a nota com todas as frases, com teto.
 fn campo_renomeados(s: &mut State) {
     com_campo(s, "rever o #");
-    if let Screen::Chat(chat) = &mut s.screen {
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         let (host, linked) = crate::sample::renamed(3);
-        chat.host = host;
-        chat.source.linked.extend(linked);
-        chat.wall = utc("2026-12-18T17:20:00Z");
-        chat.popup = None;
+        chat.shell.host = host;
+        chat.composer.source.linked.extend(linked);
+        chat.shell.wall = utc("2026-12-18T17:20:00Z");
+        chat.composer.popup = None;
         crate::view::composer::sync_popup(chat, None);
     }
 }
@@ -127,9 +127,9 @@ fn campo_renomeados(s: &mut State) {
 /// Board 10, terceira tela: aberta sobre a faixa do Claude Code deslogado.
 fn barra_aberta_faixa(s: &mut State) {
     deslogado(s);
-    if let Screen::Chat(chat) = &mut s.screen {
-        chat.host = crate::health::HostHealth::Reading;
-        chat.drawer = true;
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
+        chat.shell.host = crate::health::HostHealth::Reading;
+        chat.shell.drawer = true;
     }
 }
 
@@ -144,14 +144,15 @@ fn utc(s: &str) -> chrono::DateTime<chrono::Utc> {
 /// O board 01 com a leitura do GitHub em `host`, às 14h20 de Brasília.
 fn com_github(s: &mut State, host: crate::health::HostHealth) {
     let mut chat = crate::sample::board_01().chat();
-    chat.host = host;
-    chat.wall = utc("2026-12-18T17:20:00Z");
+    chat.shell.host = host;
+    chat.shell.wall = utc("2026-12-18T17:20:00Z");
     // O repositório da cooperativa ligado ao projeto dele: os comandos de renomear o nomeiam.
-    chat.source.linked = vec![(
+    chat.composer.source.linked = vec![(
         crate::sample::REPO.parse().expect("repositório de exemplo"),
         crate::sample::SITE.into(),
     )];
-    s.screen = Screen::Chat(Box::new(chat));
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -201,74 +202,82 @@ fn github_falhou(s: &mut State) {
 /// A faixa de nenhum modelo configurado, com o comando.
 fn sem_modelo(s: &mut State) {
     let mut chat = crate::sample::board_01().chat();
-    chat.health = crate::health::ProviderHealth::NotConfigured;
-    chat.queued = true;
-    s.screen = Screen::Chat(Box::new(chat));
+    chat.shell.health = crate::health::ProviderHealth::NotConfigured;
+    chat.shell.queued = true;
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, faixa: o Claude Code deslogado.
 fn deslogado(s: &mut State) {
     let mut chat = crate::sample::board_01().chat();
-    chat.health = crate::health::ProviderHealth::LoggedOut {
+    chat.shell.health = crate::health::ProviderHealth::LoggedOut {
         since: utc("2026-12-18T17:20:00Z"),
     };
-    chat.provider = Some("claude".into());
-    s.screen = Screen::Chat(Box::new(chat));
+    chat.shell.provider = Some("claude".into());
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// A faixa de quando o modelo não responde e não se sabe por quê: duas notas na fila.
 fn sem_resposta(s: &mut State) {
     let mut chat = crate::sample::offline();
-    chat.health = crate::health::ProviderHealth::NoAnswer {
+    chat.shell.health = crate::health::ProviderHealth::NoAnswer {
         since: utc("2026-12-18T17:20:00Z"),
     };
-    s.screen = Screen::Chat(Box::new(chat));
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// A faixa do Claude Code configurado e fora deste computador.
 fn sem_programa(s: &mut State) {
     let mut chat = crate::sample::board_01().chat();
-    chat.health = crate::health::ProviderHealth::Missing {
+    chat.shell.health = crate::health::ProviderHealth::Missing {
         provider: "claude".into(),
     };
-    chat.queued = true;
-    s.screen = Screen::Chat(Box::new(chat));
+    chat.shell.queued = true;
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 04: sem rede, duas notas na fila e o GitHub lido às 14h18.
 fn sem_rede(s: &mut State) {
     let mut chat = crate::sample::offline();
-    chat.host = crate::sample::failed_read(
+    chat.shell.host = crate::sample::failed_read(
         ibid_core::ports::HostError::Offline,
         Some(utc("2026-12-18T17:18:00Z")),
     );
-    s.screen = Screen::Chat(Box::new(chat));
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// A issue 14 fechou: as duas notas que a citam levam a etiqueta.
 fn vencida(s: &mut State) {
     let mut chat = crate::sample::closed_issue().0;
-    chat.host = crate::health::HostHealth::Read { at: chat.wall };
-    s.screen = Screen::Chat(Box::new(chat));
+    chat.shell.host = crate::health::HostHealth::Read {
+        at: chat.shell.wall,
+    };
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, "# com o GitHub fora do ar".
 fn campo_github_fora(s: &mut State) {
     com_campo(s, "rever o #");
-    if let Screen::Chat(chat) = &mut s.screen {
-        chat.source.projects.truncate(2);
-        chat.host = crate::sample::failed_read(
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
+        chat.composer.source.projects.truncate(2);
+        chat.shell.host = crate::sample::failed_read(
             ibid_core::ports::HostError::Offline,
             Some(utc("2026-12-18T17:18:00Z")),
         );
-        chat.wall = utc("2026-12-18T17:20:00Z");
-        chat.popup = None;
+        chat.shell.wall = utc("2026-12-18T17:20:00Z");
+        chat.composer.popup = None;
         crate::view::composer::sync_popup(chat, None);
     }
 }
@@ -276,7 +285,8 @@ fn campo_github_fora(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// Boards 01 e 08: o cartão de pergunta com as opções, "Responder com texto" e "Descartar".
 fn pergunta(s: &mut State) {
-    s.screen = Screen::Chat(Box::new(crate::sample::asking().0.chat()));
+    s.screen = Screen::Chat;
+    s.chat = crate::sample::asking().0.chat();
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -288,10 +298,12 @@ fn pergunta_texto(s: &mut State) {
     let mut field = rune::TextEdit::new(typed);
     field.set_caret(typed.len());
     field.focused = true;
-    chat.field.focused = false;
-    chat.drafts
+    chat.composer.field.focused = false;
+    chat.stream
+        .drafts
         .insert(id, crate::state::Answering { field, open: true });
-    s.screen = Screen::Chat(Box::new(chat));
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -299,7 +311,8 @@ fn pergunta_texto(s: &mut State) {
 fn desfeita(s: &mut State) {
     let (notes, _, new) = crate::sample::replaced(false);
     notes.undo(new);
-    s.screen = Screen::Chat(Box::new(notes.chat()));
+    s.screen = Screen::Chat;
+    s.chat = notes.chat();
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -308,8 +321,9 @@ fn nao_desfeita(s: &mut State) {
     use ibid_core::state::Standing;
     let (notes, task, _) = crate::sample::concluded();
     let mut chat = notes.chat();
-    chat.expanded.insert(task);
+    chat.stream.expanded.insert(task);
     let by = chat
+        .stream
         .cards
         .iter()
         .find(|c| c.message.id == task)
@@ -318,7 +332,7 @@ fn nao_desfeita(s: &mut State) {
             _ => None,
         });
     if let Some(by) = by {
-        chat.card_errors.insert(
+        chat.stream.card_errors.insert(
             task,
             (
                 crate::worker::Job::Undo(task),
@@ -326,7 +340,8 @@ fn nao_desfeita(s: &mut State) {
             ),
         );
     }
-    s.screen = Screen::Chat(Box::new(chat));
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -343,7 +358,8 @@ fn descartada(s: &mut State) {
             q.question.id,
         ));
     }
-    s.screen = Screen::Chat(Box::new(notes.chat()));
+    s.screen = Screen::Chat;
+    s.chat = notes.chat();
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -352,12 +368,13 @@ fn apagar(s: &mut State) {
     let (notes, _, new) = crate::sample::replaced(true);
     let preview = pollster::block_on(ibid_core::usecases::purge_preview(notes.store(), new)).ok();
     let mut chat = notes.chat();
-    chat.purge = Some(crate::state::PurgeDialog {
+    chat.stream.purge = Some(crate::state::PurgeDialog {
         id: new,
         preview,
         error: None,
     });
-    s.screen = Screen::Chat(Box::new(chat));
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -365,10 +382,10 @@ fn apagar(s: &mut State) {
 fn campo_imagens(s: &mut State) {
     use crate::attach::{Attached, Pending, Refused, Why};
     com_campo(s, "print do erro");
-    if let Screen::Chat(chat) = &mut s.screen {
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         for (id, (w, h)) in [(1, (1280, 800)), (2, (640, 960))] {
             let png = crate::sample::print_png(w, h);
-            chat.attached.push(Attached {
+            chat.composer.attached.push(Attached {
                 id,
                 thumb: crate::attach::thumb(&png),
                 image: Pending {
@@ -378,8 +395,8 @@ fn campo_imagens(s: &mut State) {
                 },
             });
         }
-        chat.next_attached = 2;
-        chat.refused = Some(Refused {
+        chat.composer.next_attached = 2;
+        chat.composer.refused = Some(Refused {
             name: Some("relatório-trimestral.pdf".into()),
             why: Why::Image(ibid_core::image::ImageError::NotAnImage),
             count: 1,
@@ -393,8 +410,8 @@ fn campo_imagens(s: &mut State) {
 /// Board 07, "Arquivo sendo arrastado para a janela".
 fn campo_soltar(s: &mut State) {
     com_campo(s, "");
-    if let Screen::Chat(chat) = &mut s.screen {
-        chat.dropping = true;
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
+        chat.composer.dropping = true;
     }
 }
 
@@ -421,11 +438,17 @@ fn imagem_enviada(s: &mut State) {
         ))),
     );
     let mut chat = notes.chat();
-    for a in chat.cards.iter().flat_map(|c| &c.message.attachments) {
-        chat.thumbs.insert(a.sha256.clone(), thumb.clone());
+    for a in chat
+        .stream
+        .cards
+        .iter()
+        .flat_map(|c| &c.message.attachments)
+    {
+        chat.stream.thumbs.insert(a.sha256.clone(), thumb.clone());
     }
-    chat.images_not_read.insert(id);
-    s.screen = Screen::Chat(Box::new(chat));
+    chat.stream.images_not_read.insert(id);
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -455,23 +478,27 @@ fn organizando(s: &mut State) {
     notes.at("2026-12-18T17:03:00Z");
     notes.note("lembrar de renovar o domínio", None);
     let mut chat = notes.chat();
-    chat.took.insert(done, std::time::Duration::from_secs(4));
-    chat.started.insert(slow, -12.0);
-    chat.started.insert(busy, -3.0);
-    chat.queued = true;
-    s.screen = Screen::Chat(Box::new(chat));
+    chat.stream
+        .took
+        .insert(done, std::time::Duration::from_secs(4));
+    chat.stream.started.insert(slow, -12.0);
+    chat.stream.started.insert(busy, -3.0);
+    chat.shell.queued = true;
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// O board 01 com `texto` no campo, o cursor no fim e a lista de exemplo.
 fn com_campo(s: &mut State, texto: &str) {
     let mut chat = crate::sample::board_01().chat();
-    chat.source = crate::sample::mentions();
-    chat.field = rune::TextEdit::new(texto).rich();
-    chat.field.set_caret(texto.len());
-    chat.field.focused = true;
+    chat.composer.source = crate::sample::mentions();
+    chat.composer.field = rune::TextEdit::new(texto).rich();
+    chat.composer.field.set_caret(texto.len());
+    chat.composer.field.focused = true;
     crate::view::composer::sync_popup(&mut chat, None);
-    s.screen = Screen::Chat(Box::new(chat));
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -484,9 +511,9 @@ fn campo_lista(s: &mut State) {
 /// Board 07, "# com resultados": dois projetos, as issues e o PR.
 fn campo_issues(s: &mut State) {
     com_campo(s, "rever o #");
-    if let Screen::Chat(chat) = &mut s.screen {
-        chat.source.projects.truncate(2);
-        chat.popup = None;
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
+        chat.composer.source.projects.truncate(2);
+        chat.composer.popup = None;
         crate::view::composer::sync_popup(chat, None);
     }
 }
@@ -502,13 +529,13 @@ fn campo_criar(s: &mut State) {
 fn campo_marcacoes(s: &mut State) {
     use crate::sample::{MARIA, SITE};
     com_campo(s, "reunião com a ");
-    if let Screen::Chat(chat) = &mut s.screen {
-        let f = &mut chat.field;
+    if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
+        let f = &mut chat.composer.field;
         f.insert_pill(format!("@{MARIA}"), &format!("@{MARIA}"));
         f.insert(":\n- lançamento em março no ");
         f.insert_pill(format!("#{SITE}"), &format!("#{SITE}"));
         f.insert("\n- formulário antigo fica no ar até lá");
-        chat.popup = None;
+        chat.composer.popup = None;
     }
 }
 
@@ -517,25 +544,32 @@ fn campo_marcacoes(s: &mut State) {
 fn estados(s: &mut State) {
     let mut chat = crate::sample::sheet_07().chat();
     let ata = chat
+        .stream
         .cards
         .iter()
         .find(|c| c.lines.len() == 12)
         .map(|c| c.message.id);
-    chat.expanded.extend(ata);
-    s.screen = Screen::Chat(Box::new(chat));
+    chat.stream.expanded.extend(ata);
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }
 
 fn vazio(s: &mut State) {
-    s.screen = Screen::Chat(Box::new(crate::state::Chat {
-        loaded: true,
+    s.screen = Screen::Chat;
+    s.chat = Chat {
+        shell: Shell {
+            loaded: true,
+            ..Default::default()
+        },
         ..Default::default()
-    }));
+    };
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 01, das notas de exemplo em memória.
 fn padrao(s: &mut State) {
-    s.screen = Screen::Chat(Box::new(crate::sample::board_01().chat()));
+    s.screen = Screen::Chat;
+    s.chat = crate::sample::board_01().chat();
 }
 
 fn banco_nao_abre(s: &mut State) {

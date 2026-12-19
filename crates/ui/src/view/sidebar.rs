@@ -95,8 +95,8 @@ pub(crate) fn panel_button(t: &Theme, key: &str, label: &'static str, open: bool
 }
 
 fn set_drawer(s: &mut State, open: bool) {
-    if let Screen::Chat(c) = &mut s.screen {
-        c.drawer = open;
+    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+        c.shell.drawer = open;
     }
 }
 
@@ -104,7 +104,10 @@ fn set_drawer(s: &mut State, open: bool) {
 pub(crate) fn topbar(t: &Theme, tr: &T, chat: &Chat) -> El {
     // A linha do GitHub fica na barra fechada: uma falha marca o botão, para a pessoa saber
     // sem abrir.
-    let failed = matches!(chat.host, HostHealth::Failed { .. } | HostHealth::NotRead);
+    let failed = matches!(
+        chat.shell.host,
+        HostHealth::Failed { .. } | HostHealth::NotRead
+    );
     let mut open = panel_button(
         t,
         "drawer-open",
@@ -197,7 +200,7 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool, h: f32) -> El {
         .grow(1.0)
         .min_h(0.0)
         .scroll(rune::ScrollSpec::default())
-        .children(chat.projects.iter().map(|p| {
+        .children(chat.shell.projects.iter().map(|p| {
             nav_item(
                 t,
                 &format!("project-{}", p.id.0),
@@ -245,7 +248,7 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool, h: f32) -> El {
             "nav-inbox",
             Some(&icons::INBOX),
             tr.inbox().into(),
-            Some(chat.inbox_open),
+            Some(chat.shell.inbox_open),
             false,
         ))
         .child(head)
@@ -276,12 +279,12 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
     let retry = |helps: bool| {
         if !helps {
             None
-        } else if chat.host_asked {
+        } else if chat.shell.host_asked {
             Some(link_disabled(t, "host-retry", tr.host_try().into()))
         } else {
             Some(
                 link(t, "host-retry", tr.host_try().into()).on_press(|s: &mut State| {
-                    if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
+                    if let (Screen::Chat, c, Some(w)) = (&s.screen, &mut s.chat, &s.worker) {
                         crate::events::read_host(c, w);
                     }
                 }),
@@ -308,7 +311,7 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
         // Page Down rolam a frase. "E mais" fica fora dela, sempre à mostra.
         let line_h = type_::HINT.line_height;
         let cap = line_h * (h / 3.0 / line_h).floor().clamp(1.0, 3.0);
-        let scrolls = chat.host_detail_h > cap + 0.5;
+        let scrolls = chat.shell.host_detail_h > cap + 0.5;
         let details = col()
             .key("host-details")
             .role("region")
@@ -322,8 +325,8 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
             .px(space::S8)
             .child(hint(with_commands(&detail).key("host-detail")).on_layout(
                 |s: &mut State, r: [f32; 4]| {
-                    if let Screen::Chat(c) = &mut s.screen {
-                        c.host_detail_h = r[3];
+                    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                        c.shell.host_detail_h = r[3];
                     }
                 },
             ));
@@ -332,7 +335,7 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
             .child(details)
             .children(more.map(|m| hint(text(m).key("host-more").wrap()).px(space::S8)))
     };
-    let shown = match &chat.host {
+    let shown = match &chat.shell.host {
         HostHealth::NotYet | HostHealth::NoGh | HostHealth::NoRepos => return foot,
         HostHealth::Reading => col().child(
             line()
@@ -340,16 +343,16 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
                 .child(words(tr.host_reading().into())),
         ),
         HostHealth::Read { at } => {
-            let today = chat.wall.with_timezone(&chat.tz).date_naive();
-            let on = tr.date(at.with_timezone(&chat.tz).date_naive(), today);
+            let today = chat.shell.wall.with_timezone(&chat.shell.tz).date_naive();
+            let on = tr.date(at.with_timezone(&chat.shell.tz).date_naive(), today);
             col().child(line().child(words(
-                tr.host_read((chat.wall - *at).num_minutes().max(0), &on),
+                tr.host_read((chat.shell.wall - *at).num_minutes().max(0), &on),
             )))
         }
         HostHealth::Failed { failed, of, .. } => problem(
             tr.host_label(failed, *of),
             failed.iter().any(|(_, e)| retry_helps(e)),
-            tr.host_sentences(&failed[..1.min(failed.len())], &chat.source.linked),
+            tr.host_sentences(&failed[..1.min(failed.len())], &chat.composer.source.linked),
             (failed.len() > 1).then(|| tr.host_more(failed.len() - 1)),
         ),
         HostHealth::NotRead => problem(
@@ -384,11 +387,12 @@ mod tests {
         let notes = board_01();
         let chat = notes.chat();
         let rows: Vec<_> = chat
+            .shell
             .projects
             .iter()
             .map(|p| (p.id, p.name.clone(), p.open))
             .collect();
-        let inbox = chat.inbox_open;
+        let inbox = chat.shell.inbox_open;
         let rt = chat_rt(chat);
         assert_eq!(text_of(&rt, "nav-chat"), "Chat");
         assert_eq!(text_of(&rt, "nav-inbox-label"), "Notas sem projeto");
@@ -430,7 +434,13 @@ mod tests {
         notes.project(SITE);
         notes.project("notas");
         let chat = notes.chat();
-        let id = chat.projects.iter().find(|p| p.name == SITE).unwrap().id;
+        let id = chat
+            .shell
+            .projects
+            .iter()
+            .find(|p| p.name == SITE)
+            .unwrap()
+            .id;
         let rt = chat_rt(chat);
         assert_eq!(rt.presented("sidebar").unwrap().0[2], 240.0);
         let k = format!("project-{}", id.0);
@@ -464,8 +474,8 @@ mod tests {
 
     fn with_host(host: HostHealth) -> rune::Runtime<crate::state::State> {
         let mut chat = board_01().chat();
-        chat.host = host;
-        chat.wall = at("2026-12-18T17:20:00Z");
+        chat.shell.host = host;
+        chat.shell.wall = at("2026-12-18T17:20:00Z");
         chat_rt(chat)
     }
 
@@ -514,16 +524,19 @@ mod tests {
         size: (f32, f32),
     ) -> rune::Runtime<crate::state::State> {
         let mut chat = crate::state::Chat {
-            host,
-            wall: at("2026-12-18T17:20:00Z"),
-            drawer: size.0 < crate::theme::size::NARROW,
+            shell: crate::state::Shell {
+                host,
+                wall: at("2026-12-18T17:20:00Z"),
+                drawer: size.0 < crate::theme::size::NARROW,
+                ..Default::default()
+            },
             ..Default::default()
         };
-        chat.source.linked = vec![(crate::sample::REPO.parse().unwrap(), "notas".into())];
+        chat.composer.source.linked = vec![(crate::sample::REPO.parse().unwrap(), "notas".into())];
         crate::testing::rt_sized(
             crate::state::State {
                 lang,
-                ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+                ..crate::testing::chat_state(chat)
             },
             size,
             false,
@@ -788,12 +801,12 @@ mod tests {
     fn try_asks_one_reading_and_is_off_until_it_ends() {
         let (worker, inbox) = crate::worker::Worker::idle();
         let mut chat = board_01().chat();
-        chat.host = crate::sample::failed_read(HostError::Timeout, None);
+        chat.shell.host = crate::sample::failed_read(HostError::Timeout, None);
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
             // O primeiro quadro já leu; o próximo pedido é daqui a 15 minutos.
             host_at: Some(1.0e9),
-            ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+            ..crate::testing::chat_state(chat)
         });
         click(&mut rt, "host-retry");
         click(&mut rt, "host-retry");
@@ -831,11 +844,11 @@ mod tests {
     fn after_a_failed_reading_try_works_again() {
         let (worker, inbox) = crate::worker::Worker::idle();
         let mut chat = board_01().chat();
-        chat.host = crate::sample::failed_read(HostError::Timeout, None);
+        chat.shell.host = crate::sample::failed_read(HostError::Timeout, None);
         let mut rt = crate::testing::rt(crate::state::State {
             worker: Some(worker),
             host_at: Some(1.0e9),
-            ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+            ..crate::testing::chat_state(chat)
         });
         let reads =
             |inbox: &std::sync::mpsc::Receiver<(crate::worker::Seq, crate::worker::Job)>| {

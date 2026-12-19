@@ -489,7 +489,7 @@ mod tests {
         // Depois de reiniciar, sem ler o GitHub: o aviso vem do cache.
         worker.close();
         let chat = crate::load::load_chat(notes.store(), notes.clock(), crate::load::PAGE).unwrap();
-        assert_eq!(chat.stale, [(closed, vec![id])]);
+        assert_eq!(chat.shell.stale, [(closed, vec![id])]);
     }
 
     /// O próximo estado de quem organiza.

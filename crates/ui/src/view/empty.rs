@@ -27,7 +27,7 @@ pub(crate) fn not_loaded(chat: &crate::state::Chat, t: &Theme, tr: &T) -> El {
         .justify_end()
         .items_center()
         .px(space::S24);
-    if chat.load_failed {
+    if chat.shell.load_failed {
         c = c.child(
             text(tr.load_failed())
                 .key("load-failed")
@@ -106,16 +106,18 @@ fn guide(t: &Theme, tr: &T) -> El {
 mod tests {
     use crate::app::SANS;
     use crate::i18n::Lang;
-    use crate::state::Screen;
-    use crate::testing::{el, rt, rt_sized, state, text_of};
+    use crate::testing::{chat_state, el, rt, rt_sized, text_of};
     use crate::theme::theme;
 
     #[test]
     fn the_empty_chat_shows_the_heading_the_example_and_the_hint_of_board_02() {
-        let rt = rt(state(Screen::Chat(Box::new(crate::state::Chat {
-            loaded: true,
+        let rt = rt(chat_state(crate::state::Chat {
+            shell: crate::state::Shell {
+                loaded: true,
+                ..Default::default()
+            },
             ..Default::default()
-        }))));
+        }));
         assert_eq!(
             text_of(&rt, "empty-title"),
             "Escreva como você escreveria no Slack"
@@ -173,10 +175,13 @@ mod tests {
     #[test]
     fn in_a_narrow_window_the_hint_shrinks_and_the_send_button_stays_inside_the_field() {
         let rt = rt_sized(
-            state(Screen::Chat(Box::new(crate::state::Chat {
-                loaded: true,
+            chat_state(crate::state::Chat {
+                shell: crate::state::Shell {
+                    loaded: true,
+                    ..Default::default()
+                },
                 ..Default::default()
-            }))),
+            }),
             (720.0, 480.0),
             false,
         );
@@ -195,10 +200,13 @@ mod tests {
 
     #[test]
     fn the_empty_chat_speaks_english_from_the_locale() {
-        let mut s = state(Screen::Chat(Box::new(crate::state::Chat {
-            loaded: true,
+        let mut s = chat_state(crate::state::Chat {
+            shell: crate::state::Shell {
+                loaded: true,
+                ..Default::default()
+            },
             ..Default::default()
-        })));
+        });
         s.lang = Lang::En;
         let rt = rt(s);
         assert_eq!(

@@ -54,7 +54,7 @@ pub(crate) fn chips(text: &str) -> (String, Vec<Range<usize>>) {
 pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
-    let local = card.message.sent_at.with_timezone(&chat.tz);
+    let local = card.message.sent_at.with_timezone(&chat.shell.tz);
     let time = text(tr.time(local.time()))
         .key(k("time"))
         .font(type_::TIME)
@@ -62,7 +62,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     let full = &card.message.text;
     let lines = full.lines().count();
     let long = lines > CLAMP_OVER || full.chars().count() > CLAMP_CHARS;
-    let clamped = long && !chat.full_text.contains(&id);
+    let clamped = long && !chat.stream.full_text.contains(&id);
     let shown = if clamped {
         full.lines()
             .take(CLAMP_LINES)
@@ -91,7 +91,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     if clamped {
         body = body.child(row().mt(space::S8).child(
             link(t, &k("show-all"), tr.show_all(lines)).on_press(move |s: &mut State| {
-                with_chat(s, |c| c.full_text.insert(id));
+                with_chat(s, |c| c.stream.full_text.insert(id));
             }),
         ));
     }
@@ -99,7 +99,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     if !images.is_empty() {
         // `.msg .attach`: as miniaturas, entre o texto e o que aconteceu.
         let shown = images.iter().enumerate().map(|(i, a)| {
-            let px = chat.thumbs.get(&a.sha256).and_then(Option::as_ref);
+            let px = chat.stream.thumbs.get(&a.sha256).and_then(Option::as_ref);
             thumb(t, &format!("{}-{i}", k("msg-thumb")), tr.image(), px)
         });
         let mut row_ = row().flex_wrap().gap(space::S8).children(shown);
@@ -110,7 +110,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     }
     // O erro do último pedido deste cartão: dentro da pergunta ou no pé do cartão aberto, se
     // eles o mostram; senão, numa linha logo abaixo.
-    let err = chat.card_errors.get(&id);
+    let err = chat.stream.card_errors.get(&id);
     let (shown_outcome, told) = outcome(chat, card, open, t, tr);
     body = body.child(shown_outcome);
     if let (Some(e), false) = (err, told) {
@@ -125,12 +125,14 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     }
     // Itens do GitHub que fecharam depois desta nota: talvez ela tenha vencido.
     let closed: Vec<El> = chat
+        .shell
         .stale
         .iter()
         .filter(|(_, messages)| messages.contains(&id))
         .enumerate()
         .map(|(i, (item, messages))| {
             let twin = chat
+                .shell
                 .stale
                 .iter()
                 .any(|(o, _)| o.at.number == item.at.number && o.at.repo != item.at.repo);
@@ -157,7 +159,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
         card.state,
         MessageState::Structured | MessageState::AwaitingAnswer
     );
-    if chat.images_not_read.contains(&id) && organized {
+    if chat.stream.images_not_read.contains(&id) && organized {
         body = body.child(
             text(tr.images_not_read(images.len()))
                 .key(k("not-read"))
@@ -180,7 +182,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
                 .child(dialog::more(t, tr, id)),
         )
         .child(body);
-    if chat.menu == Some(id) {
+    if chat.stream.menu == Some(id) {
         msg = msg.child(dialog::menu(chat, t, tr, id));
     }
     msg
@@ -189,8 +191,13 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
 /// Pede ao trabalhador um trabalho de um cartão: um por mensagem de cada vez (um segundo
 /// aperto não faz nada até o primeiro responder). Sem trabalhador (cenas), nada acontece.
 pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
-    let State { screen, worker, .. } = s;
-    let (Screen::Chat(c), Some(w)) = (screen, worker.as_ref()) else {
+    let State {
+        screen,
+        chat,
+        worker,
+        ..
+    } = s;
+    let (Screen::Chat, c, Some(w)) = (screen, chat, worker.as_ref()) else {
         return false;
     };
     if super::actions::busy(c, id) {
@@ -200,9 +207,9 @@ pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
     let Ok(seq) = w.send(job) else {
         return false;
     };
-    c.acting.insert(seq, (id, job_kept));
-    c.card_errors.remove(&id);
-    c.stream_rev = c.stream_rev.wrapping_add(1);
+    c.stream.acting.insert(seq, (id, job_kept));
+    c.stream.card_errors.remove(&id);
+    c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
     true
 }
 
@@ -220,10 +227,12 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
             .flex_wrap()
     };
     let small = |key: String, s: String| text(s).key(key).font(type_::SMALL).color(t.text_muted);
-    let err = chat.card_errors.get(&id);
+    let err = chat.stream.card_errors.get(&id);
     let shown = match (&card.state, &card.question) {
         // Sem quem organize, a nota espera guardada, sem o anel (board 04: a etiqueta).
-        (MessageState::Waiting, _) if chat.queued && !chat.started.contains_key(&id) => {
+        (MessageState::Waiting, _)
+            if chat.shell.queued && !chat.stream.started.contains_key(&id) =>
+        {
             status().child(tag(t, Tag::Neutral, &k("waiting"), tr.queued().into()))
         }
         // Sem resposta do modelo porque a rede (ou o login) caiu: espera a volta, "Na fila"; a
@@ -237,10 +246,11 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
             )
             | MessageState::Waiting,
             _,
-        ) if chat.health.down_since().is_some() && !chat.started.contains_key(&id) => {
+        ) if chat.shell.health.down_since().is_some() && !chat.stream.started.contains_key(&id) => {
             let mut line = status().child(tag(t, Tag::Neutral, &k("queued"), tr.queued().into()));
-            let local = |since: chrono::DateTime<chrono::Utc>| since.with_timezone(&chat.tz).time();
-            match chat.health {
+            let local =
+                |since: chrono::DateTime<chrono::Utc>| since.with_timezone(&chat.shell.tz).time();
+            match chat.shell.health {
                 ProviderHealth::Offline { since } => {
                     line = line.child(small(k("offline-since"), tr.offline_since(local(since))));
                 }
@@ -253,9 +263,9 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
         }
         (MessageState::Waiting, _) => {
             // O modelo começou: os segundos contam, e depois de um tempo "Ainda organizando".
-            let label = match chat.started.get(&id) {
+            let label = match chat.stream.started.get(&id) {
                 Some(at) => {
-                    let secs = (chat.clock - at).max(0.0);
+                    let secs = (chat.shell.clock - at).max(0.0);
                     tr.organizing_for(secs as u64, secs >= STILL_AFTER)
                 }
                 None => tr.organizing().into(),
@@ -268,7 +278,7 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
             .child(tag(t, Tag::Danger, &k("failed"), tr.not_organized().into()))
             .child(small(
                 k("reason"),
-                tr.failure(*why, chat.provider.as_deref()),
+                tr.failure(*why, chat.shell.provider.as_deref()),
             ))
             .child(
                 button_sm(t, &k("retry"), tr.try_again()).on_press(move |s: &mut State| {
@@ -292,15 +302,11 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
     (ask::answered(chat, card, shown, t, tr), told)
 }
 
-/// Muda o que o fluxo mostra, se a tela é o chat: o fluxo é montado de novo.
-pub(crate) fn with_chat<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) -> Option<R> {
-    match &mut s.screen {
-        crate::state::Screen::Chat(c) => {
-            c.stream_rev = c.stream_rev.wrapping_add(1);
-            Some(f(c))
-        }
-        _ => None,
-    }
+/// Muda o que o fluxo mostra: o fluxo é montado de novo.
+pub(crate) fn with_chat<R>(s: &mut State, f: impl FnOnce(&mut Chat) -> R) -> R {
+    let c = &mut s.chat;
+    c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
+    f(c)
 }
 
 #[cfg(test)]

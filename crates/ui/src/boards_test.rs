@@ -12,7 +12,7 @@ use crate::app::SIZE;
 use crate::i18n::Lang;
 use crate::scenes::SCENES;
 use crate::state::{Screen, State};
-use crate::testing::{el, press, rt_sized, state, text_of};
+use crate::testing::{chat_state, el, press, rt_sized, text_of};
 use crate::theme::size::MIN_WINDOW;
 
 /// A cena `name` em `lang`, numa janela de `size`.
@@ -23,7 +23,7 @@ fn scene(name: &str, lang: Lang, size: (f32, f32), dark: bool) -> Runtime<State>
         .unwrap_or_else(|| panic!("sem a cena «{name}»"));
     let mut s = State {
         lang,
-        ..state(Screen::Chat(Box::default()))
+        ..chat_state(Default::default())
     };
     apply(&mut s);
     rt_sized(s, size, dark)
@@ -333,9 +333,10 @@ fn walk(part: usize) {
         .step_by(4)
         .flat_map(|scene| [(scene, false), (scene, true)])
     {
-        let mut s = state(Screen::Chat(Box::default()));
+        let mut s = chat_state(Default::default());
         apply(&mut s);
-        let host = matches!(&s.screen, Screen::Chat(c) if !matches!(c.host, HostHealth::NotYet));
+        let host =
+            matches!(&s.screen, Screen::Chat if !matches!(s.chat.shell.host, HostHealth::NotYet));
         let mut rt = rt_sized(s, MIN_WINDOW, dark);
         for lang in [Lang::Pt, Lang::En] {
             for (size, drawer) in [(MIN_WINDOW, false), (SIZE, false), (MIN_WINDOW, true)] {
@@ -344,8 +345,8 @@ fn walk(part: usize) {
                 }
                 rt.update(move |s, _| {
                     s.lang = lang;
-                    if let Screen::Chat(c) = &mut s.screen {
-                        c.drawer = drawer;
+                    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                        c.shell.drawer = drawer;
                     }
                 });
                 rt.set_viewport(size, 1.0);
@@ -392,8 +393,8 @@ type Extra = (
 );
 
 fn chat_mut(s: &mut State) -> &mut crate::state::Chat {
-    match &mut s.screen {
-        Screen::Chat(c) => c,
+    match &s.screen {
+        Screen::Chat => &mut s.chat,
         Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
     }
 }
@@ -405,8 +406,8 @@ const EXTRAS: &[Extra] = &[
         "campo-imagens",
         |s| {
             let c = chat_mut(s);
-            c.refused = None;
-            assert!(!c.attached.is_empty(), "a cena tem imagens");
+            c.composer.refused = None;
+            assert!(!c.composer.attached.is_empty(), "a cena tem imagens");
         },
         &["attach-hint"],
     ),
@@ -416,9 +417,9 @@ const EXTRAS: &[Extra] = &[
         |s| {
             use crate::worker::{Job, JobError};
             let c = chat_mut(s);
-            let id = c.cards.last().expect("cartão").message.id;
+            let id = c.stream.cards.last().expect("cartão").message.id;
             let full = ibid_core::ports::StoreError::Backend("disco cheio na migração".into());
-            c.purge = Some(crate::state::PurgeDialog {
+            c.stream.purge = Some(crate::state::PurgeDialog {
                 id,
                 preview: None,
                 error: Some((Job::Purge(id), JobError::Store(full))),
@@ -432,9 +433,9 @@ const EXTRAS: &[Extra] = &[
         |s| {
             use crate::worker::{Job, JobError};
             let c = chat_mut(s);
-            let id = c.cards.last().expect("cartão").message.id;
+            let id = c.stream.cards.last().expect("cartão").message.id;
             let full = ibid_core::ports::StoreError::Backend("disco cheio".into());
-            c.purge = Some(crate::state::PurgeDialog {
+            c.stream.purge = Some(crate::state::PurgeDialog {
                 id,
                 preview: None,
                 error: Some((Job::Preview(id), JobError::Store(full))),
@@ -445,7 +446,7 @@ const EXTRAS: &[Extra] = &[
     (
         "envio-falhou",
         "padrao",
-        |s| chat_mut(s).send_error = Some(crate::state::SendError::Note),
+        |s| chat_mut(s).composer.send_error = Some(crate::state::SendError::Note),
         &["send-error"],
     ),
     (
@@ -454,14 +455,14 @@ const EXTRAS: &[Extra] = &[
         |s| {
             use crate::worker::{Job, JobError};
             let c = chat_mut(s);
-            for card in c.cards.clone() {
+            for card in c.stream.cards.clone() {
                 let q = card
                     .question
                     .as_ref()
                     .map(|q| q.id)
                     .unwrap_or(ibid_core::ids::QuestionId(card.message.id.0));
                 let full = ibid_core::ports::StoreError::Backend("disco cheio".into());
-                c.card_errors.insert(
+                c.stream.card_errors.insert(
                     card.message.id,
                     (Job::Answer(q, "ação".into()), JobError::Store(full)),
                 );
@@ -475,10 +476,11 @@ const EXTRAS: &[Extra] = &[
         |s| {
             use crate::worker::{Job, JobError};
             let c = chat_mut(s);
-            for card in c.cards.clone() {
+            for card in c.stream.cards.clone() {
                 let id = card.message.id;
                 let nothing = ibid_core::usecases::UndoError::NothingToUndo;
-                c.card_errors
+                c.stream
+                    .card_errors
                     .insert(id, (Job::Undo(id), JobError::Undo(nothing)));
             }
         },
@@ -489,7 +491,7 @@ const EXTRAS: &[Extra] = &[
         "sem-rede",
         |s| {
             let c = chat_mut(s);
-            c.retried_at = Some(c.wall);
+            c.shell.retried_at = Some(c.shell.wall);
         },
         &["banner-retried"],
     ),
@@ -499,8 +501,8 @@ const EXTRAS: &[Extra] = &[
         |s| {
             let c = chat_mut(s);
             let (host, linked) = crate::sample::renamed(3);
-            c.host = host;
-            c.source.linked.extend(linked);
+            c.shell.host = host;
+            c.composer.source.linked.extend(linked);
         },
         &["host-more", "host-detail"],
     ),
@@ -515,7 +517,7 @@ const EXTRAS: &[Extra] = &[
         "padrao",
         |s| {
             let c = chat_mut(s);
-            c.menu = Some(c.cards.last().expect("cartão").message.id);
+            c.stream.menu = Some(c.stream.cards.last().expect("cartão").message.id);
         },
         &["menu-purge"],
     ),
@@ -529,7 +531,7 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
     let mut bad = Vec::new();
     for (name, base, change, keys) in EXTRAS {
         let (_, apply) = SCENES.iter().find(|(n, _)| n == base).expect("cena");
-        let mut s = state(Screen::Chat(Box::default()));
+        let mut s = chat_state(Default::default());
         apply(&mut s);
         change(&mut s);
         let mut rt = rt_sized(s, MIN_WINDOW, false);
@@ -541,8 +543,8 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
                 }
                 rt.update(move |s, _| {
                     s.lang = lang;
-                    if let Screen::Chat(c) = &mut s.screen {
-                        c.drawer = drawer;
+                    if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                        c.shell.drawer = drawer;
                     }
                 });
                 rt.set_viewport(size, 1.0);
@@ -567,11 +569,7 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
     for i in 0..60 {
         notes.note(&format!("nota {i}: migração da ação"), None);
     }
-    let mut rt = rt_sized(
-        state(Screen::Chat(Box::new(notes.chat()))),
-        MIN_WINDOW,
-        false,
-    );
+    let mut rt = rt_sized(chat_state(notes.chat()), MIN_WINDOW, false);
     for lang in [Lang::Pt, Lang::En] {
         for size in [MIN_WINDOW, SIZE] {
             rt.update(move |s, tx| {
@@ -601,8 +599,8 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
 fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() {
     let mut rt = scene("pergunta", Lang::Pt, SIZE, false);
     rt.update(|s, _| {
-        if let Screen::Chat(c) = &mut s.screen {
-            c.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
+        if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+            c.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
         }
     });
     rt.frame(0.016);
@@ -612,7 +610,7 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         "sem anel antes de uma tecla"
     );
     crate::testing::typ(&mut rt, "ação");
-    let cards = &crate::testing::chat_of(&rt).cards;
+    let cards = &crate::testing::chat_of(&rt).stream.cards;
     let (prev, newest) = (
         cards[cards.len() - 2].message.id.0,
         cards[cards.len() - 1].message.id.0,

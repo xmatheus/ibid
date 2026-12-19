@@ -31,8 +31,8 @@ pub(crate) fn rows(o: &Offers) -> Vec<&Offer> {
 /// A lista à mostra: aberta para o `#` ou `@` onde o cursor está agora, sem Escape nesta
 /// consulta e com algo a oferecer.
 pub(crate) fn shown(chat: &Chat) -> Option<&PopupState> {
-    let p = chat.popup.as_ref()?;
-    let f = &chat.field;
+    let p = chat.composer.popup.as_ref()?;
+    let f = &chat.composer.field;
     let ranges: Vec<_> = f.pills().map(|(r, _)| r).collect();
     let now = (f.focused && f.anchor == f.focus)
         .then(|| trigger(&f.text, f.focus, &ranges))
@@ -50,7 +50,7 @@ const NOTE_MAX: f32 = 3.0 * size::ROW;
 
 /// A nota do GitHub está na lista e passa do teto: Page Up e Page Down a rolam.
 pub(crate) fn note_scrolls(c: &Chat) -> bool {
-    host_note(&c.host) && c.popup_note_h > NOTE_MAX + 0.5
+    host_note(&c.shell.host) && c.composer.popup_note_h > NOTE_MAX + 0.5
 }
 
 fn host_note(h: &HostHealth) -> bool {
@@ -72,7 +72,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             Key::Down => (selected + 1) % n,
             Key::Up => (selected + n - 1) % n,
             Key::Escape => {
-                if let Some(p) = &mut c.popup {
+                if let Some(p) = &mut c.composer.popup {
                     p.closed_at = Some(p.at.query.clone());
                 }
                 return true;
@@ -87,7 +87,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             _ => return false,
         };
-        if let Some(p) = &mut c.popup {
+        if let Some(p) = &mut c.composer.popup {
             p.selected = next;
         }
         tx.scroll_into_view(format!("opt-{next}"));
@@ -100,7 +100,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// trabalhador e marca quando ele contar que criou (`created`); se não deu, nada muda no campo e
 /// o erro aparece no lugar da dica.
 pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
-    let Some(p) = c.popup.clone() else {
+    let Some(p) = c.composer.popup.clone() else {
         return;
     };
     let Some(offer) = rows(&p.offers).get(i).map(|o| (*o).clone()) else {
@@ -125,7 +125,7 @@ pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
                 Some(Ok(_)) => {}
                 _ => {
                     let gone = NameError::Store(StoreError::Backend("sem arquivo".into()));
-                    c.send_error = Some(if project {
+                    c.composer.send_error = Some(if project {
                         SendError::Project(gone)
                     } else {
                         SendError::Person(gone)
@@ -140,18 +140,18 @@ pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
 
 /// Troca o `#consulta` de `p` pela marcação `label` e um espaço; a lista fecha.
 fn mark(c: &mut Chat, p: &PopupState, label: &str) {
-    let caret = c.field.focus;
-    c.field.undo_group(|e| {
+    let caret = c.composer.field.focus;
+    c.composer.field.undo_group(|e| {
         e.replace_with_pill(p.at.start..caret, label.to_owned(), label);
         e.insert(" ");
     });
-    c.popup = None;
+    c.composer.popup = None;
 }
 
 /// O trabalhador criou o projeto ou a pessoa de "Criar": marca no campo, se a lista ainda está
 /// nessa consulta. Se a pessoa já escreveu outra coisa, o nome fica para a próxima lista.
 pub(crate) fn created(c: &mut Chat, offer: &Offer) {
-    c.send_error = None;
+    c.composer.send_error = None;
     let Some(p) = shown(c).cloned() else {
         return;
     };
@@ -237,7 +237,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
             t,
             key,
             title,
-            Some(place(&tagged, &chat.source.linked, items, tr)),
+            Some(place(&tagged, &chat.composer.source.linked, items, tr)),
         ));
         let one_repo = items.windows(2).all(|w| repo_of(&w[0]) == repo_of(&w[1]));
         for offer in items {
@@ -286,12 +286,18 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
     let mut list_and_note = body.min_h(0.0).shrink().child(list);
     // Board 07, "# com o GitHub fora do ar": as issues e PRs do cache são de antes.
     // Sem `gh` ou sem repositório ligado, a seção de issues diz por que está vazia.
-    let note = match &chat.host {
+    let note = match &chat.shell.host {
         _ if p.at.sigil != '#' => None,
         HostHealth::Failed { failed, last, .. } => {
-            let today = chat.wall.max(chat.now).with_timezone(&chat.tz).date_naive();
-            let when = last.map(|l| tr.read_at(l.with_timezone(&chat.tz).naive_local(), today));
-            Some(tr.host_note(failed, &chat.source.linked, when))
+            let today = chat
+                .shell
+                .wall
+                .max(chat.shell.now)
+                .with_timezone(&chat.shell.tz)
+                .date_naive();
+            let when =
+                last.map(|l| tr.read_at(l.with_timezone(&chat.shell.tz).naive_local(), today));
+            Some(tr.host_note(failed, &chat.composer.source.linked, when))
         }
         HostHealth::NoGh => Some(tr.no_gh_items().to_owned()),
         HostHealth::NoRepos => Some(tr.no_repos_items().to_owned()),
@@ -317,8 +323,8 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
                         .wrap()
                         .padding(space::S8)
                         .on_layout(|s: &mut State, r: [f32; 4]| {
-                            if let Screen::Chat(c) = &mut s.screen {
-                                c.popup_note_h = r[3];
+                            if let (Screen::Chat, c) = (&s.screen, &mut s.chat) {
+                                c.composer.popup_note_h = r[3];
                             }
                         }),
                 ),
@@ -354,7 +360,8 @@ fn tagged_here(chat: &Chat) -> Vec<String> {
     tagged_projects(&note_of(chat))
         .into_iter()
         .filter_map(|n| {
-            chat.source
+            chat.composer
+                .source
                 .projects
                 .iter()
                 .find(|(p, ..)| fold(p) == fold(&n))

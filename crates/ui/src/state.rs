@@ -21,25 +21,23 @@ use crate::worker::{Job, JobError, Seq, Worker};
 pub enum Screen {
     /// O banco não abriu: tela inteira, sem barra lateral.
     Fatal(OpenError),
-    /// Numa caixa: o chat (com o campo de escrever) é grande perto do erro.
-    Chat(Box<Chat>),
+    /// O chat (`State::chat`).
+    Chat,
 }
 
-/// O chat: as mensagens carregadas, a barra lateral e o que a pessoa abriu.
+/// O chat: vale a sessão inteira, qualquer que seja a tela.
+#[derive(Default)]
 pub struct Chat {
-    /// Do mais antigo para o mais novo.
-    pub cards: Vec<Card>,
-    /// Há mensagens mais antigas que `cards[0]` no banco.
-    pub more_above: bool,
+    pub shell: Shell,
+    pub stream: Stream,
+    pub composer: Composer,
+}
+
+/// O que toda tela mostra: barra lateral, faixa, relógios, fechar.
+pub struct Shell {
     /// Tarefas e perguntas abertas em "Notas sem projeto".
     pub inbox_open: usize,
     pub projects: Vec<SidebarRow>,
-    /// Cartões antigos abertos com um clique na linha compacta.
-    pub expanded: HashSet<MessageId>,
-    /// Mensagens longas mostradas inteiras ("Mostrar tudo").
-    pub full_text: HashSet<MessageId>,
-    /// Cartões com todos os itens à mostra ("Mostrar mais").
-    pub all_items: HashSet<MessageId>,
     /// A hora de agora para "Hoje" e "Ontem": a da leitura, trocada pela do relógio de parede
     /// quando muda o dia.
     pub now: DateTime<Utc>,
@@ -47,18 +45,87 @@ pub struct Chat {
     pub clock: f64,
     /// O fuso da pessoa: horas e dias do fluxo.
     pub tz: FixedOffset,
-    /// O fluxo está longe do fim: aparece "Ir para a última".
-    pub far_from_bottom: bool,
-    /// Chegou ao topo e pediu as mensagens anteriores; quem as busca é o trabalhador.
-    pub loading_older: bool,
     /// O programa que organiza (`claude`…), quando se sabe: nomeia a falta de resposta.
     pub provider: Option<String>,
     /// Sem programa que organize: as notas ficam guardadas, "Na fila".
     pub queued: bool,
+    /// Na janela estreita, a barra lateral aberta por cima do chat.
+    pub drawer: bool,
+    /// Quem organiza: decide a faixa do topo e o "Na fila" das notas sem resposta.
+    pub health: ProviderHealth,
+    /// A leitura do GitHub: a linha de estado da barra lateral e a nota da lista de `#`.
+    pub host: HostHealth,
+    /// Uma leitura foi pedida e ainda não terminou: o pedido de 15 minutos espera e "Tentar" fica
+    /// desligado.
+    pub host_asked: bool,
+    /// A altura da frase do rodapé do GitHub, medida na última vez que foi desenhada: passando
+    /// de três linhas, a caixa rola e entra no Tab.
+    pub host_detail_h: f32,
+    /// Itens que fecharam nas leituras desta sessão e as mensagens que talvez tenham vencido.
+    pub stale: Vec<(HostItem, Vec<MessageId>)>,
+    /// "Tentar agora" pedido e ainda sem resposta: o botão fica desligado.
+    pub retrying: Option<Seq>,
+    /// Quando "Tentar agora" terminou, se a rede continuou fora.
+    pub retried_at: Option<DateTime<Utc>>,
+    /// A hora do relógio de parede, trocada a cada minuto: "lidos há 2 min".
+    pub wall: DateTime<Utc>,
+    /// A pessoa fechou a janela com notas ainda sendo guardadas: ela fecha quando acabarem.
+    pub closing: bool,
+    /// O chat já foi lido do banco: antes disso não há tela de primeiro uso.
+    pub loaded: bool,
+    /// O pedido da leitura do chat ainda sem resposta (o pedido de 60 s pede de novo até ler).
+    pub reloading: Option<Seq>,
+    /// A primeira leitura do chat falhou.
+    pub load_failed: bool,
+    /// A última falha de quem organiza já dita na linha de erro.
+    pub organizer_error: Option<JobError>,
+}
+
+/// As mensagens e o que a pessoa abriu nelas.
+#[derive(Default)]
+pub struct Stream {
+    /// Do mais antigo para o mais novo.
+    pub cards: Vec<Card>,
+    /// Há mensagens mais antigas que `cards[0]` no banco.
+    pub more_above: bool,
+    /// Cartões antigos abertos com um clique na linha compacta.
+    pub expanded: HashSet<MessageId>,
+    /// Mensagens longas mostradas inteiras ("Mostrar tudo").
+    pub full_text: HashSet<MessageId>,
+    /// Cartões com todos os itens à mostra ("Mostrar mais").
+    pub all_items: HashSet<MessageId>,
+    /// O fluxo está longe do fim: aparece "Ir para a última".
+    pub far_from_bottom: bool,
+    /// Chegou ao topo e pediu as mensagens anteriores; quem as busca é o trabalhador.
+    pub loading_older: bool,
     /// As que o modelo está organizando, e quando (relógio dos quadros) começou.
     pub started: HashMap<MessageId, f64>,
     /// Quanto o modelo levou com as organizadas nesta sessão: o rodapé diz "· 4 s".
     pub took: HashMap<MessageId, Duration>,
+    /// As miniaturas das imagens das mensagens, pelo sha256; `None` enquanto o trabalhador lê,
+    /// ou se não deu para desenhar.
+    pub thumbs: HashMap<String, Option<rune::Pixels>>,
+    /// Mensagens com imagem organizadas nesta sessão por um modelo que não lê imagens.
+    pub images_not_read: HashSet<MessageId>,
+    /// Os pedidos feitos de um cartão (responder, descartar, desfazer, refazer, apagar), pelo
+    /// número: um por mensagem de cada vez, e o erro de cada um aparece sob o cartão dele.
+    pub acting: HashMap<Seq, (MessageId, Job)>,
+    /// O último pedido de cada cartão que não deu, qual era e por quê.
+    pub card_errors: HashMap<MessageId, (Job, JobError)>,
+    /// As respostas em texto dos cartões de pergunta, uma por mensagem: cada uma fica até a
+    /// resposta dela ser guardada (ou a mensagem apagada), mesmo com o campo fechado (Esc).
+    pub drafts: BTreeMap<MessageId, Answering>,
+    /// O menu "mais" aberto, de qual mensagem.
+    pub menu: Option<MessageId>,
+    /// O diálogo de apagar para sempre, aberto.
+    pub purge: Option<PurgeDialog>,
+    /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
+    /// não a cada tecla do campo.
+    pub stream_rev: u64,
+}
+
+/// O campo de escrever e tudo o que espera para ser enviado.
+pub struct Composer {
     /// O campo de cada nota enviada e ainda não guardada, com o número do pedido e as imagens,
     /// na ordem: volta ao campo se não deu.
     pub sending: Vec<(Seq, TextEdit, Vec<Attached>)>,
@@ -91,58 +158,8 @@ pub struct Chat {
     pub dropped_reads: u64,
     /// O seletor de arquivos de "Anexar" está aberto.
     pub choosing: bool,
-    /// As miniaturas das imagens das mensagens, pelo sha256; `None` enquanto o trabalhador lê,
-    /// ou se não deu para desenhar.
-    pub thumbs: HashMap<String, Option<rune::Pixels>>,
-    /// Mensagens com imagem organizadas nesta sessão por um modelo que não lê imagens.
-    pub images_not_read: HashSet<MessageId>,
-    /// Os pedidos feitos de um cartão (responder, descartar, desfazer, refazer, apagar), pelo
-    /// número: um por mensagem de cada vez, e o erro de cada um aparece sob o cartão dele.
-    pub acting: HashMap<Seq, (MessageId, Job)>,
-    /// O último pedido de cada cartão que não deu, qual era e por quê.
-    pub card_errors: HashMap<MessageId, (Job, JobError)>,
-    /// As respostas em texto dos cartões de pergunta, uma por mensagem: cada uma fica até a
-    /// resposta dela ser guardada (ou a mensagem apagada), mesmo com o campo fechado (Esc).
-    pub drafts: BTreeMap<MessageId, Answering>,
-    /// O menu "mais" aberto, de qual mensagem.
-    pub menu: Option<MessageId>,
-    /// O diálogo de apagar para sempre, aberto.
-    pub purge: Option<PurgeDialog>,
-    /// Na janela estreita, a barra lateral aberta por cima do chat.
-    pub drawer: bool,
-    /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
-    /// não a cada tecla do campo.
-    pub stream_rev: u64,
-    /// Quem organiza: decide a faixa do topo e o "Na fila" das notas sem resposta.
-    pub health: ProviderHealth,
-    /// A leitura do GitHub: a linha de estado da barra lateral e a nota da lista de `#`.
-    pub host: HostHealth,
-    /// Uma leitura foi pedida e ainda não terminou: o pedido de 15 minutos espera e "Tentar" fica
-    /// desligado.
-    pub host_asked: bool,
-    /// A altura da frase do rodapé do GitHub, medida na última vez que foi desenhada: passando
-    /// de três linhas, a caixa rola e entra no Tab.
-    pub host_detail_h: f32,
     /// A altura da nota do GitHub na lista de `#`: passando do teto, Page Up e Page Down a rolam.
     pub popup_note_h: f32,
-    /// Itens que fecharam nas leituras desta sessão e as mensagens que talvez tenham vencido.
-    pub stale: Vec<(HostItem, Vec<MessageId>)>,
-    /// "Tentar agora" pedido e ainda sem resposta: o botão fica desligado.
-    pub retrying: Option<Seq>,
-    /// Quando "Tentar agora" terminou, se a rede continuou fora.
-    pub retried_at: Option<DateTime<Utc>>,
-    /// A hora do relógio de parede, trocada a cada minuto: "lidos há 2 min".
-    pub wall: DateTime<Utc>,
-    /// A pessoa fechou a janela com notas ainda sendo guardadas: ela fecha quando acabarem.
-    pub closing: bool,
-    /// O chat já foi lido do banco: antes disso não há tela de primeiro uso.
-    pub loaded: bool,
-    /// O pedido da leitura do chat ainda sem resposta (o pedido de 60 s pede de novo até ler).
-    pub reloading: Option<Seq>,
-    /// A primeira leitura do chat falhou.
-    pub load_failed: bool,
-    /// A última falha de quem organiza já dita na linha de erro.
-    pub organizer_error: Option<JobError>,
 }
 
 /// A resposta em texto de uma pergunta.
@@ -190,25 +207,37 @@ pub enum SendError {
     Internal,
 }
 
-impl Default for Chat {
+impl Default for Shell {
     fn default() -> Self {
         Self {
-            cards: Vec::new(),
-            more_above: false,
             inbox_open: 0,
             projects: Vec::new(),
-            expanded: HashSet::new(),
-            full_text: HashSet::new(),
-            all_items: HashSet::new(),
             now: DateTime::UNIX_EPOCH,
             clock: 0.0,
             tz: FixedOffset::east_opt(0).expect("UTC"),
-            far_from_bottom: false,
-            loading_older: false,
             provider: None,
             queued: false,
-            started: HashMap::new(),
-            took: HashMap::new(),
+            drawer: false,
+            health: ProviderHealth::Ready,
+            host: HostHealth::NotYet,
+            host_asked: false,
+            host_detail_h: 0.0,
+            stale: Vec::new(),
+            retrying: None,
+            retried_at: None,
+            wall: DateTime::UNIX_EPOCH,
+            closing: false,
+            loaded: false,
+            reloading: None,
+            load_failed: false,
+            organizer_error: None,
+        }
+    }
+}
+
+impl Default for Composer {
+    fn default() -> Self {
+        Self {
             sending: Vec::new(),
             restored: 0,
             // Board 02: o campo já está em foco quando o chat abre.
@@ -229,35 +258,14 @@ impl Default for Chat {
             reading_since: None,
             dropped_reads: 0,
             choosing: false,
-            thumbs: HashMap::new(),
-            images_not_read: HashSet::new(),
-            acting: HashMap::new(),
-            card_errors: HashMap::new(),
-            drafts: BTreeMap::new(),
-            menu: None,
-            purge: None,
-            drawer: false,
-            stream_rev: 0,
-            health: ProviderHealth::Ready,
-            host: HostHealth::NotYet,
-            host_asked: false,
-            host_detail_h: 0.0,
             popup_note_h: 0.0,
-            stale: Vec::new(),
-            retrying: None,
-            retried_at: None,
-            wall: DateTime::UNIX_EPOCH,
-            closing: false,
-            loaded: false,
-            reloading: None,
-            load_failed: false,
-            organizer_error: None,
         }
     }
 }
 
 pub struct State {
     pub screen: Screen,
+    pub chat: Chat,
     pub lang: Lang,
     /// O arquivo do banco, quando se sabe qual é: "Tentar de novo" reabre este, "Abrir a pasta"
     /// abre a pasta dele.
@@ -297,7 +305,8 @@ pub fn start(
 ) -> State {
     let lang = lang_from_env(|k| env(k).and_then(|v| v.into_string().ok()));
     let mut s = State {
-        screen: Screen::Chat(Box::default()),
+        screen: Screen::Chat,
+        chat: Chat::default(),
         lang,
         db: None,
         open_folder,
@@ -342,17 +351,15 @@ pub fn open_chat(s: &mut State) {
     });
     match opened {
         Ok(deps) => {
-            s.screen = Screen::Chat(Box::default());
+            s.screen = Screen::Chat;
+            s.chat = Chat::default();
             if let Some(h) = &s.handle {
                 match Worker::spawn(
                     AppBackend::new(deps, &*s.env),
                     crate::events::report_to(h.clone()),
                 ) {
                     Ok(worker) => {
-                        let reloading = worker.send(Job::Reload).ok();
-                        if let Screen::Chat(c) = &mut s.screen {
-                            c.reloading = reloading;
-                        }
+                        s.chat.shell.reloading = worker.send(Job::Reload).ok();
                         s.worker = Some(worker);
                     }
                     Err(e) => {
@@ -389,7 +396,7 @@ mod tests {
             |_| true,
             None,
         );
-        assert!(matches!(&s.screen, Screen::Chat(_)));
+        assert!(matches!(&s.screen, Screen::Chat));
         assert!(s.worker.is_none(), "nem trabalhador");
         assert!(s.db.is_none());
         assert_eq!(s.lang, Lang::Pt);
@@ -414,7 +421,7 @@ mod tests {
             |_| true,
             None,
         );
-        assert!(matches!(&s.screen, Screen::Chat(_)));
+        assert!(matches!(&s.screen, Screen::Chat));
         assert_eq!(s.db.as_deref(), Some(db.as_path()));
         assert!(db.exists(), "o banco foi aberto e criado");
     }
