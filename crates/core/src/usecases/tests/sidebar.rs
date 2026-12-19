@@ -257,3 +257,35 @@ fn mention_source_orders_people_by_folded_name_and_items_newest_first() {
     let refs: Vec<_> = src.items.iter().map(|i| i.at.to_string()).collect();
     assert_eq!(refs, ["acme/site#2", "acme/site#1"]);
 }
+
+#[test]
+fn mention_source_orders_items_by_recency_across_repositories() {
+    let (store, clock) = setup();
+    clock.advance(60);
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id;
+    let blog = block_on(create_project(&store, &clock, "blog")).unwrap();
+    // O repositório ligado primeiro guarda o item mais antigo.
+    block_on(link_repo(
+        &store,
+        &clock,
+        notas,
+        &"acme/site".parse().unwrap(),
+    ))
+    .unwrap();
+    block_on(link_repo(
+        &store,
+        &clock,
+        blog,
+        &"acme/blog".parse().unwrap(),
+    ))
+    .unwrap();
+    let mut old = cached("acme/site#1", HostState::Open);
+    old.updated_at -= chrono::Duration::days(2);
+    block_on(store.put_host_items(&[old, cached("acme/blog#7", HostState::Open)])).unwrap();
+    let src = block_on(mention_source(&store, &[])).unwrap();
+    let refs: Vec<_> = src.items.iter().map(|i| i.at.to_string()).collect();
+    assert_eq!(refs, ["acme/blog#7", "acme/site#1"]);
+}

@@ -233,3 +233,17 @@ fn a_retracted_superseding_claim_does_not_bring_anything_back() {
     let p = block_on(purge_preview(&store, b)).unwrap();
     assert!(p.comes_back.is_empty());
 }
+
+#[test]
+fn preview_lists_a_claim_whose_other_superseder_was_undone() {
+    let (store, clock) = setup();
+    let [(_, x), _] = two_old_claims(&store, &clock);
+    let b = send(&store, &clock, "Banco do #notas: SQLite");
+    let d = send(&store, &clock, "Banco do #notas: DuckDB");
+    supersede(&store, &clock, b, "Banco: SQLite", x);
+    supersede(&store, &clock, d, "Banco: DuckDB", x);
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, d)).unwrap();
+    let p = block_on(purge_preview(&store, b)).unwrap();
+    assert_eq!(texts(&p.comes_back), ["Banco: Postgres"]);
+}
