@@ -13,6 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const ERROR_TEXT_CAP: usize = 2000;
+/// Teto de leitura de cada saída do filho; stdout acima disso é falha.
+const OUTPUT_CAP: usize = 8 * 1024 * 1024;
 
 pub(crate) struct Output {
     pub ok: bool,
@@ -127,6 +129,11 @@ pub(crate) fn run_raw(
     ) else {
         return Err(timed_out(&mut child));
     };
+    if out.len() > OUTPUT_CAP {
+        return Err(StructurerError::Failed(
+            "a saída do modelo passou de 8 MB e foi descartada".into(),
+        ));
+    }
     Ok(Output {
         ok: status.success(),
         stdout: String::from_utf8_lossy(&out).into_owned(),
@@ -146,11 +153,12 @@ fn kill_group(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn drain(mut r: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+/// Lê até `OUTPUT_CAP` + 1 bytes e fecha o cano: quem escreve mais recebe EPIPE e não trava.
+fn drain(r: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = r.read_to_end(&mut buf);
+        let _ = r.take(OUTPUT_CAP as u64 + 1).read_to_end(&mut buf);
         let _ = tx.send(buf);
     });
     rx

@@ -363,6 +363,29 @@ fn stdout_larger_than_64k_is_read_fully() {
 }
 
 #[test]
+fn stdout_over_8_mb_is_failed_and_8_mb_is_fine() {
+    let _g = lock();
+    let sh = |n: usize| {
+        let args = [
+            "-c".to_string(),
+            format!("head -c {n} /dev/zero | tr '\\0' 'a'"),
+        ];
+        run(Path::new("sh"), &args, "", Duration::from_secs(20))
+    };
+    assert_eq!(sh(8 * 1024 * 1024).unwrap().len(), 8 * 1024 * 1024);
+    let Err(StructurerError::Failed(m)) = sh(8 * 1024 * 1024 + 1) else {
+        panic!("esperava Failed")
+    };
+    assert!(m.contains("8 MB"), "{m}");
+    // O filho que não para de escrever não segura a leitura.
+    let args = ["-c".to_string(), "yes".to_string()];
+    let t = Instant::now();
+    let r = run(Path::new("sh"), &args, "", Duration::from_secs(20));
+    assert!(matches!(r, Err(StructurerError::Failed(_))), "{r:?}");
+    assert!(t.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
 fn non_executable_file_is_unavailable() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
