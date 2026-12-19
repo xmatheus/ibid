@@ -81,6 +81,10 @@ pub(crate) const SCENES: &[Scene] = &[
     ("barra-aberta", barra_aberta),
     #[cfg(any(test, feature = "scenes"))]
     ("barra-aberta-faixa", barra_aberta_faixa),
+    #[cfg(any(test, feature = "scenes"))]
+    ("barra-aberta-renomeados", barra_aberta_renomeados),
+    #[cfg(any(test, feature = "scenes"))]
+    ("campo-renomeados", campo_renomeados),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -90,6 +94,34 @@ fn barra_aberta(s: &mut State) {
     com_github(s, crate::health::HostHealth::Reading);
     if let Screen::Chat(chat) = &mut s.screen {
         chat.drawer = true;
+    }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Três repositórios renomeados: o rodapé com a primeira frase e «e mais 2 repositórios», na
+/// barra aberta da janela estreita.
+fn barra_aberta_renomeados(s: &mut State) {
+    padrao(s);
+    if let Screen::Chat(chat) = &mut s.screen {
+        let (host, linked) = crate::sample::renamed(3);
+        chat.host = host;
+        chat.source.linked.extend(linked);
+        chat.wall = utc("2026-12-18T17:20:00Z");
+        chat.drawer = true;
+    }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A lista de `#` com três repositórios renomeados: a nota com todas as frases, com teto.
+fn campo_renomeados(s: &mut State) {
+    com_campo(s, "rever o #");
+    if let Screen::Chat(chat) = &mut s.screen {
+        let (host, linked) = crate::sample::renamed(3);
+        chat.host = host;
+        chat.source.linked.extend(linked);
+        chat.wall = utc("2026-12-18T17:20:00Z");
+        chat.popup = None;
+        crate::view::composer::sync_popup(chat, None);
     }
 }
 
@@ -575,7 +607,9 @@ mod tests {
                 "vencida",
                 "campo-github-fora",
                 "barra-aberta",
-                "barra-aberta-faixa"
+                "barra-aberta-faixa",
+                "barra-aberta-renomeados",
+                "campo-renomeados",
             ]
         );
     }
