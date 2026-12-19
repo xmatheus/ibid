@@ -431,6 +431,8 @@ fn a_purged_message_leaves_no_trace_on_disk() {
         "Yggdrásilmensagem",
         "ANEXO-MARCA-9137",
         "marcasha9137",
+        "Quetzalbina",
+        "quetzalbina",
     ];
     let s = SqliteStore::open(&path).unwrap();
     let gone = block_on(async {
@@ -449,8 +451,15 @@ fn a_purged_message_leaves_no_trace_on_disk() {
         s.add_message(&m, &[(a, b"ANEXO-MARCA-9137".to_vec())])
             .await
             .unwrap();
-        let c = claim(&s, &m, "Xilofônicoqz da Wumbração", vec![]);
-        s.commit_batch(&batch(&m, vec![c])).await.unwrap();
+        let person = Entity {
+            id: EntityId::new(t("2026-12-18T14:00:00Z")),
+            kind: EntityKind::Person,
+            name: "Quetzalbina".into(),
+        };
+        let c = claim(&s, &m, "Xilofônicoqz da Wumbração", vec![person.id]);
+        let mut b = batch(&m, vec![c]);
+        b.new_entities = vec![person];
+        s.commit_batch(&b).await.unwrap();
         s.set_message_state(m.id, MessageState::Structured, t("2026-12-18T14:03:00Z"))
             .await
             .unwrap();
@@ -630,4 +639,70 @@ fn eight_threads_open_a_fresh_file_at_once() {
     for d in devices {
         assert_eq!(d, Ok(first));
     }
+}
+
+#[test]
+fn a_reader_does_not_stall_purge_and_the_owed_checkpoint_runs_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let markers = ["Zorbatrônico", "zorbatronico"];
+    let s = SqliteStore::open(&path).unwrap();
+    let m = block_on(async {
+        let m = msg(&s, "Zorbatrônico", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        s.commit_batch(&batch(&m, vec![claim(&s, &m, "Zorbatrônico", vec![])]))
+            .await
+            .unwrap();
+        m
+    });
+    // Outra conexão no meio de uma leitura: o checkpoint não consegue truncar o -wal.
+    let reader = rusqlite::Connection::open(&path).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader
+        .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+        .unwrap();
+    let start = Instant::now();
+    block_on(s.purge_message(m.id, t("2026-12-18T15:00:00Z"))).unwrap();
+    let took = start.elapsed();
+    assert!(took.as_millis() < 1000, "purge levou {took:?}");
+    reader.execute_batch("COMMIT").unwrap();
+    drop(reader);
+    // A próxima escrita paga o checkpoint devido.
+    block_on(s.set_setting("tema", "escuro", t("2026-12-18T15:01:00Z"))).unwrap();
+    assert_no_trace(&path, &markers, "depois da escrita seguinte");
+}
+
+#[test]
+fn claims_of_entity_follows_more_than_five_hundred_merges() {
+    let s = SqliteStore::in_memory().unwrap();
+    block_on(async {
+        let target = Entity {
+            id: EntityId::new(t("2026-12-18T14:00:00Z")),
+            kind: EntityKind::Topic,
+            name: "migração".into(),
+        };
+        s.add_entity(&target).await.unwrap();
+        let m = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let mut claims = vec![];
+        for i in 0..600 {
+            let e = Entity {
+                id: EntityId::new(t("2026-12-18T14:00:00Z")),
+                kind: EntityKind::Topic,
+                name: format!("migração {i}"),
+            };
+            s.add_entity(&e).await.unwrap();
+            s.merge_entities(e.id, target.id, t("2026-12-18T14:01:00Z"))
+                .await
+                .unwrap();
+            if i % 100 == 99 {
+                claims.push(Claim {
+                    id: ClaimId::new(m.sent_at),
+                    ..claim(&s, &m, &format!("ação {i}"), vec![e.id])
+                });
+            }
+        }
+        s.commit_batch(&batch(&m, claims.clone())).await.unwrap();
+        assert_eq!(s.claims_of_entity(target.id).await, Ok(claims));
+    });
 }

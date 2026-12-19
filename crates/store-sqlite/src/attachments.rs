@@ -1,5 +1,6 @@
 //! Bytes dos anexos como arquivos em `<pasta>/<sha256>`.
 
+use crate::codec::backend;
 use ibid_core::ports::StoreError;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -8,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 fn io(e: std::io::Error) -> StoreError {
-    StoreError::Backend(e.to_string())
+    backend(e.to_string())
 }
 
 /// Nome que não sai da pasta: letras ASCII, dígitos, `-` e `_`.
@@ -23,9 +24,7 @@ fn path(dir: &Path, sha256: &str) -> Result<PathBuf, StoreError> {
     if valid_name(sha256) {
         Ok(dir.join(sha256))
     } else {
-        Err(StoreError::Backend(format!(
-            "nome de anexo inválido: {sha256:?}"
-        )))
+        Err(backend(format!("nome de anexo inválido: {sha256:?}")))
     }
 }
 
@@ -49,9 +48,13 @@ pub fn write(dir: &Path, sha256: &str, bytes: &[u8]) -> Result<(), StoreError> {
         let _ = std::fs::remove_file(&tmp);
         return Err(io(e));
     }
+    // shortcut: fsync de pasta só existe no Unix; em outras plataformas o nome pode não
+    // sobreviver a uma queda logo após a gravação. Tratar ao portar para Windows.
+    #[cfg(unix)]
     std::fs::File::open(dir)
         .and_then(|d| d.sync_all())
-        .map_err(io)
+        .map_err(io)?;
+    Ok(())
 }
 
 pub fn exists(dir: &Path, sha256: &str) -> Result<bool, StoreError> {

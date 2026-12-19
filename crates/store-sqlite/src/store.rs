@@ -33,10 +33,7 @@ impl Store for SqliteStore {
             .iter()
             .chain(attachments.iter().map(|(a, _)| a));
         if let Some(a) = names.find(|a| !attachments::valid_name(&a.sha256)) {
-            return Err(StoreError::Backend(format!(
-                "nome de anexo inválido: {:?}",
-                a.sha256
-            )));
+            return Err(backend(format!("nome de anexo inválido: {:?}", a.sha256)));
         }
         self.write(|c| {
             if message_exists(c, m.id)? {
@@ -327,19 +324,12 @@ impl Store for SqliteStore {
             let mut rowids = BTreeSet::new();
             for chunk in ids.chunks(CHUNK) {
                 let mut st = c.prepare(&format!(
-                    "SELECT DISTINCT ce.claim_id FROM claim_entities ce \
-                     WHERE ce.entity_id IN ({})",
+                    "SELECT DISTINCT c.rowid FROM claim_entities ce \
+                     JOIN claims c ON c.id = ce.claim_id WHERE ce.entity_id IN ({})",
                     placeholders(chunk.len())
                 ))?;
-                let found: Vec<Uuid> = st
-                    .query_map(params_from_iter(chunk), |r| r.get(0))?
-                    .collect::<Result<_, _>>()?;
-                for claim in found {
-                    rowids.insert(c.query_row(
-                        "SELECT rowid FROM claims WHERE id = ?1",
-                        [claim],
-                        |r| r.get::<_, i64>(0),
-                    )?);
+                for rowid in st.query_map(params_from_iter(chunk), |r| r.get::<_, i64>(0))? {
+                    rowids.insert(rowid?);
                 }
             }
             let rowids: Vec<i64> = rowids.into_iter().collect();
@@ -643,10 +633,30 @@ impl Store for SqliteStore {
                  (SELECT search_rowid FROM claims WHERE message_id = ?1)",
                     [id.0],
                 )?;
+                // Pessoas e tópicos citados só pelos itens apagados vão junto (projetos nunca).
+                let cited: HashSet<Uuid> =
+                    ids("SELECT DISTINCT ce.entity_id FROM claim_entities ce \
+                     JOIN claims c ON c.id = ce.claim_id WHERE c.message_id = ?1")?;
                 for claim in &claims {
                     c.execute("DELETE FROM claim_entities WHERE claim_id = ?1", [claim])?;
                 }
                 c.execute("DELETE FROM claims WHERE message_id = ?1", [id.0])?;
+                let (person, topic) = (word(&EntityKind::Person)?, word(&EntityKind::Topic)?);
+                for e in &cited {
+                    let alone = exists(
+                        c,
+                        "SELECT 1 FROM entities WHERE id = ?1 AND kind IN (?2, ?3) \
+                         AND NOT EXISTS (SELECT 1 FROM claim_entities WHERE entity_id = ?1)",
+                        params![e, person, topic],
+                    )?;
+                    if alone {
+                        c.execute(
+                            "DELETE FROM entity_merges WHERE from_id = ?1 OR into_id = ?1",
+                            [e],
+                        )?;
+                        c.execute("DELETE FROM entities WHERE id = ?1", [e])?;
+                    }
+                }
                 let questions = "SELECT id FROM questions WHERE message_id = ?1";
                 c.execute(
                     &format!("DELETE FROM question_followups WHERE question_id IN ({questions})"),
@@ -696,8 +706,8 @@ impl Store for SqliteStore {
                 tx.commit()?;
                 Ok(())
             })();
-            // Tira do -wal as páginas com o texto apagado (zera o arquivo).
-            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+            // Tira do -wal as páginas com o texto apagado; com um leitor ativo, fica devendo.
+            self.settle_wal(conn);
             Ok(orphans)
         })
     }

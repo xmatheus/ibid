@@ -13,11 +13,16 @@ use ibid_core::ids::DeviceId;
 use ibid_core::ports::StoreError;
 use rusqlite::{Connection, TransactionBehavior};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SCHEMA: &str = include_str!("schema.sql");
 const SCHEMA_VERSION: i64 = 1;
+/// Espera por uma trava de outra conexão.
+const BUSY: Duration = Duration::from_secs(5);
+/// Checkpoint feito no caminho de uma escrita: não segura a store esperando um leitor.
+const QUICK: Duration = Duration::from_millis(100);
 
 pub struct SqliteStore {
     conn: Mutex<Connection>,
@@ -25,6 +30,8 @@ pub struct SqliteStore {
     files: PathBuf,
     /// Pasta temporária de `in_memory`: apagada no drop.
     owns_files: bool,
+    /// Um purge não conseguiu zerar o -wal (havia leitor); a próxima escrita tenta de novo.
+    checkpoint_owed: AtomicBool,
 }
 
 impl SqliteStore {
@@ -44,16 +51,16 @@ impl SqliteStore {
     }
 
     fn setup(mut conn: Connection, files: PathBuf, in_memory: bool) -> R<Self> {
+        conn.busy_timeout(BUSY)?;
         // Primeira leitura: arquivo que não é banco falha aqui, antes de qualquer escrita.
         let version = user_version(&conn)?;
         if version > SCHEMA_VERSION {
             return Err(newer(version).into());
         }
-        conn.busy_timeout(Duration::from_secs(5))?;
         conn.pragma_update(None, "foreign_keys", true)?;
         // Apagado vira zeros no arquivo, não espaço livre com o conteúdo antigo.
         conn.pragma_update(None, "secure_delete", true)?;
-        let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+        let mode = wal(&conn)?;
         if !in_memory && !mode.eq_ignore_ascii_case("wal") {
             return Err(
                 StoreError::Backend(format!("journal_mode ficou {mode:?}, não wal")).into(),
@@ -82,11 +89,14 @@ impl SqliteStore {
             exists(&tx, "SELECT 1 FROM attachments WHERE sha256 = ?1", [name]).map_err(|E(e)| e)
         })?;
         tx.commit()?;
+        // Restos de um purge anterior (checkpoint que ficou devendo) saem do -wal aqui.
+        let owed = !checkpoint(&conn, BUSY);
         Ok(Self {
             conn: Mutex::new(conn),
             device,
             files,
             owns_files: in_memory,
+            checkpoint_owed: AtomicBool::new(owed),
         })
     }
 
@@ -108,15 +118,63 @@ impl SqliteStore {
         })
     }
 
-    /// Uma transação: grava só se `f` termina sem erro.
+    /// Uma transação: grava só se `f` termina sem erro. Depois, paga um checkpoint devido.
     fn write<T>(&self, f: impl FnOnce(&Connection) -> R<T>) -> Result<T, StoreError> {
         self.with(|c| {
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let out = f(&tx)?;
             tx.commit()?;
+            if self.checkpoint_owed.load(Ordering::Relaxed) {
+                self.settle_wal(c);
+            }
             Ok(out)
         })
     }
+
+    /// Tenta zerar o -wal sem esperar muito; se não deu, fica devendo para a próxima escrita.
+    fn settle_wal(&self, c: &Connection) {
+        self.checkpoint_owed
+            .store(!checkpoint(c, QUICK), Ordering::Relaxed);
+    }
+}
+
+/// Liga o WAL. A troca de modo devolve "busy" na hora, sem o busy_timeout: tenta de novo
+/// com espera crescente até o mesmo prazo. Já em WAL, nem tenta.
+fn wal(c: &Connection) -> R<String> {
+    let mode: String = c.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
+    if mode.eq_ignore_ascii_case("wal") {
+        return Ok(mode);
+    }
+    let deadline = Instant::now() + BUSY;
+    let mut pause = Duration::from_millis(1);
+    loop {
+        match c.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0)) {
+            Err(e) if busy(&e) && Instant::now() < deadline => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(50));
+            }
+            other => return Ok(other?),
+        }
+    }
+}
+
+fn busy(e: &rusqlite::Error) -> bool {
+    matches!(
+        e.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
+}
+
+/// `wal_checkpoint(TRUNCATE)` com espera de no máximo `timeout`. true se o -wal ficou vazio.
+/// Com um leitor ativo o SQLite não trunca: devolve busy = 1 na linha, não erro.
+fn checkpoint(c: &Connection, timeout: Duration) -> bool {
+    let done = c.busy_timeout(timeout).is_ok()
+        && c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .is_ok_and(|busy| busy == 0);
+    let _ = c.busy_timeout(BUSY);
+    done
 }
 
 fn user_version(c: &Connection) -> R<i64> {
