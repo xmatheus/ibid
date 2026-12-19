@@ -284,8 +284,8 @@ pub fn name(e: &NameError, given: &str) -> String {
 pub fn reserved_name(given: &str) -> String {
     format!("O nome «{given}» é reservado para as notas sem projeto. Escolha outro nome.")
 }
-/// Um nome de projeto como argumento de um comando sugerido: entre aspas quando o shell o
-/// partiria ou estranharia (espaço, acento, outro símbolo que não `-`, `_` ou `.`).
+/// Um nome de projeto como argumento de um comando sugerido: entre aspas simples (o shell não
+/// expande nada dentro delas) quando tem espaço, acento ou outro símbolo que não `-`, `_` ou `.`.
 pub fn quoted(name: &str) -> String {
     if name
         .chars()
@@ -293,7 +293,7 @@ pub fn quoted(name: &str) -> String {
     {
         name.to_owned()
     } else {
-        format!("\"{name}\"")
+        format!("'{}'", name.replace('\'', r"'\''"))
     }
 }
 pub fn unknown_project(name: &str) -> String {
@@ -508,17 +508,17 @@ pub fn read_failed(repo: &RepoRef, e: &HostError, asked: Asked) -> String {
         (HostError::Renamed { now }, Asked::Import) => format!(
             "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Importe pelo nome novo com `ibid github import {now}`."
         ),
-        (HostError::Renamed { now }, _) => {
-            let p = match asked {
-                Asked::Link { project: p, .. } | Asked::Read(Some(p)) => quoted(p),
-                Asked::Import | Asked::Read(None) => "<projeto>".into(),
-            };
-            format!(
-                "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink {p} {repo}` e ligue o novo com `ibid github link {p} {now}`."
-            )
+        (HostError::Renamed { now }, Asked::Link { project: p, .. } | Asked::Read(Some(p))) => {
+            renamed(repo, now, &quoted(p))
         }
+        (HostError::Renamed { now }, Asked::Read(None)) => renamed(repo, now, "<projeto>"),
         _ => format!("Não consegui ler {repo}: {}", host_problem(e)),
     }
+}
+fn renamed(repo: &RepoRef, now: &str, p: &str) -> String {
+    format!(
+        "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink {p} {repo}` e ligue o novo com `ibid github link {p} {now}`."
+    )
 }
 pub fn repos_failed(e: &HostError) -> String {
     match e {
@@ -567,36 +567,41 @@ mod tests {
     fn project_names_in_suggested_commands_can_be_pasted() {
         assert_eq!(quoted("notas"), "notas");
         assert_eq!(quoted("api-de_notas.v2"), "api-de_notas.v2");
-        assert_eq!(quoted("água viva"), "\"água viva\"");
-        assert_eq!(quoted("migração"), "\"migração\"");
+        assert_eq!(quoted("água viva"), "'água viva'");
+        assert_eq!(quoted("migração"), "'migração'");
+        // Entre aspas simples o shell não expande nada; a aspa simples fecha, escapa e reabre.
+        assert_eq!(quoted("x `id` y"), "'x `id` y'");
+        assert_eq!(quoted("custo $HOME"), "'custo $HOME'");
+        assert_eq!(quoted("o \"site\""), "'o \"site\"'");
+        assert_eq!(quoted("d'água"), r"'d'\''água'");
         let repo: RepoRef = "acme/site".parse().unwrap();
         let p = "água viva";
         assert_eq!(
             unknown_project(p),
-            "Não existe o projeto «água viva». Crie com `ibid project add \"água viva\"`."
+            "Não existe o projeto «água viva». Crie com `ibid project add 'água viva'`."
         );
         assert_eq!(
             linked_line(&repo, p, None),
-            "  acme/site · projeto «água viva» · ainda não lido (rode `ibid github read \"água viva\"`)"
+            "  acme/site · projeto «água viva» · ainda não lido (rode `ibid github read 'água viva'`)"
         );
         assert_eq!(
             import_taken(p, &repo),
-            "Já existe um projeto «água viva», então não criei outro. Para ligar acme/site a ele, rode `ibid github link \"água viva\" acme/site`."
+            "Já existe um projeto «água viva», então não criei outro. Para ligar acme/site a ele, rode `ibid github link 'água viva' acme/site`."
         );
         assert_eq!(
             project_without_repos(p),
-            "O projeto «água viva» não tem repositórios ligados. Para ligar um, rode `ibid github link \"água viva\" dono/repo`."
+            "O projeto «água viva» não tem repositórios ligados. Para ligar um, rode `ibid github link 'água viva' dono/repo`."
         );
         assert_eq!(
             never_read(&repo, p),
-            "acme/site ainda não foi lido. Rode `ibid github read \"água viva\"`."
+            "acme/site ainda não foi lido. Rode `ibid github read 'água viva'`."
         );
         let renamed = HostError::Renamed {
             now: "acme/site-novo".into(),
         };
         assert_eq!(
             read_failed(&repo, &renamed, Asked::Read(Some(p))),
-            "Não consegui ler acme/site: o GitHub respondeu com outro repositório (acme/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink \"água viva\" acme/site` e ligue o novo com `ibid github link \"água viva\" acme/site-novo`."
+            "Não consegui ler acme/site: o GitHub respondeu com outro repositório (acme/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink 'água viva' acme/site` e ligue o novo com `ibid github link 'água viva' acme/site-novo`."
         );
         assert!(
             read_failed(&repo, &renamed, Asked::Read(None))
