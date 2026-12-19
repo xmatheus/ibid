@@ -427,7 +427,7 @@ fn section(t: &Theme, key: &str, label: &'static str, place: Option<String>) -> 
 }
 
 /// `.popup .opt`: o ícone, o nome cortado com "…" e, à direita, o número ou a contagem.
-fn option(
+pub(crate) fn option(
     t: &Theme,
     ic: &'static rune::Icon,
     ink: rune::Color,

@@ -57,6 +57,8 @@ pub fn state(screen: Screen) -> State {
         palette: None,
         recent: Vec::new(),
         finds: Default::default(),
+        picker: None,
+        moved: None,
     }
 }
 

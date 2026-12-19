@@ -14,6 +14,7 @@ pub(crate) mod message;
 pub(crate) mod model_menu;
 pub(crate) mod palette;
 pub(crate) mod parts;
+pub(crate) mod picker;
 pub(crate) mod popup;
 pub(crate) mod project;
 pub(crate) mod result;
@@ -65,6 +66,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         if let Some(p) = &s.palette {
             root = root.child(palette::view(s, p, &t, &tr, narrow));
         }
+        if let Some(p) = &s.picker {
+            root = root.child(picker::view(s, p, &t, &tr));
+        }
     }
     root
 }
@@ -86,6 +90,9 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
             chat.shell.tz,
             // O "Ctrl Z" do botão Desfazer some enquanto a pessoa escreve.
             actions::undo_key_acts(chat),
+            // O «Desfazer» de 8 s depois de mover um item.
+            s.moved.as_ref().map(|m| m.now),
+            s.picker.is_some(),
             // As respostas em texto ficam no fluxo: cada tecla e o cursor delas o redesenham.
             chat.stream
                 .drafts
@@ -113,7 +120,16 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
                     .child(first_run::card(f, s.settings.first_run_looking, t, tr))
             });
             if !chat.stream.cards.is_empty() {
-                stream::view(chat, t, tr, card)
+                stream::view(
+                    chat,
+                    crate::screens::picker::OnCards {
+                        moved: s.moved.as_ref(),
+                        open: s.picker.is_some(),
+                    },
+                    t,
+                    tr,
+                    card,
+                )
             } else if chat.shell.loaded {
                 empty::stream(t, tr, card)
             } else {

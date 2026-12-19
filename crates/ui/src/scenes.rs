@@ -142,6 +142,22 @@ pub(crate) const SCENES: &[Scene] = &[
     ("busca-pessoa", busca::busca_pessoa),
     #[cfg(any(test, feature = "scenes"))]
     ("busca-nao-valem", busca::busca_nao_valem),
+    #[cfg(any(test, feature = "scenes"))]
+    ("mover", mover),
+    #[cfg(any(test, feature = "scenes"))]
+    ("mover-filtro", mover_filtro),
+    #[cfg(any(test, feature = "scenes"))]
+    ("mover-criar", mover_criar),
+    #[cfg(any(test, feature = "scenes"))]
+    ("mover-muitos", mover_muitos),
+    #[cfg(any(test, feature = "scenes"))]
+    ("mover-dois-1", mover_dois_1),
+    #[cfg(any(test, feature = "scenes"))]
+    ("mover-dois-2", mover_dois_2),
+    #[cfg(any(test, feature = "scenes"))]
+    ("movido", movido),
+    #[cfg(any(test, feature = "scenes"))]
+    ("nao-movido", nao_movido),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1161,4 +1177,159 @@ pub(crate) mod busca {
         pr.state = HostState::Closed;
         s.chat.shell.stale = vec![(pr, vec![launch])];
     }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A linha de texto `text` das notas carregadas, com a mensagem dela.
+fn linha(chat: &Chat, text: &str) -> ibid_core::card::CardLine {
+    chat.stream
+        .cards
+        .iter()
+        .flat_map(|c| &c.lines)
+        .rfind(|l| l.claim.text == text)
+        .cloned()
+        .expect("o item de exemplo")
+}
+
+#[cfg(any(test, feature = "scenes"))]
+const DOMINIO: &str = "Renovar o domínio da cooperativa no registro.br";
+
+#[cfg(any(test, feature = "scenes"))]
+const DOIS: &str = "Autenticação via gh CLI";
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 09: a lista aberta sobre o item `text` das notas, com `filter` escrito. No item em dois
+/// projetos, `from`: o projeto escolhido e se a lista já está no segundo passo.
+fn com_lista(
+    s: &mut State,
+    notes: &crate::sample::Notes,
+    text: &str,
+    filter: &str,
+    from: Option<(&str, bool)>,
+) {
+    use crate::screens::picker::{self, Step};
+    let mut chat = notes.chat();
+    // O item em dois projetos é de uma nota antiga: o cartão dela aberto.
+    if let (Some(first), Some(_)) = (chat.stream.cards.first().map(|c| c.message.id), from) {
+        chat.stream.expanded.insert(first);
+    }
+    let line = linha(&chat, text);
+    let mut p = picker::new(&line, &picker::link_key(line.claim.id, line.claim.message))
+        .expect("o item tem projeto");
+    if let Some((name, second)) = from {
+        let i = line.projects.iter().position(|n| n == name).unwrap_or(0);
+        p.selected = i;
+        if second {
+            p.step = Step::To {
+                from: (line.project_ids[i], line.projects[i].clone()),
+            };
+        }
+    }
+    if !matches!(p.step, Step::From { .. }) {
+        p.filter = rune::TextEdit::new(filter);
+        p.filter.focused = true;
+        p.selected = picker::first_open(&picker::rows(&p, &chat.shell, &crate::i18n::T(s.lang)));
+    }
+    s.screen = Screen::Chat;
+    s.chat = chat;
+    s.picker = Some(p);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn mover(s: &mut State) {
+    com_lista(s, &crate::sample::board_09(), DOMINIO, "", None);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Digitar filtra: «site» deixa duas linhas, a primeira escolhida.
+fn mover_filtro(s: &mut State) {
+    com_lista(s, &crate::sample::board_09(), DOMINIO, "site", None);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Nada casa com «relat»: a nota e «Criar o projeto».
+fn mover_criar(s: &mut State) {
+    com_lista(s, &crate::sample::board_09(), DOMINIO, "relat", None);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Muitos projetos: a lista rola embaixo do filtro.
+fn mover_muitos(s: &mut State) {
+    let notes = crate::sample::board_09();
+    for p in [
+        "app-associados-android",
+        "dotfiles",
+        "onboarding-cooperados",
+        "relatorios-trimestrais-diretoria",
+        "água viva",
+    ] {
+        notes.project(p);
+    }
+    com_lista(s, &notes, DOMINIO, "", None);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// O item em notas e api, passo 1: de qual sai (api escolhida, como no board).
+fn mover_dois_1(s: &mut State) {
+    com_lista(
+        s,
+        &crate::sample::board_09(),
+        DOIS,
+        "",
+        Some(("api", false)),
+    );
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Passo 2: sai de api e vai para; notas «já está aqui».
+fn mover_dois_2(s: &mut State) {
+    com_lista(s, &crate::sample::board_09(), DOIS, "", Some(("api", true)));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Movido para api: a linha diz o projeto novo e «Desfazer» fica no lugar do link.
+fn movido(s: &mut State) {
+    let notes = crate::sample::board_09();
+    let line = linha(&notes.chat(), DOMINIO);
+    let api = crate::sample::project_id(&notes, "api");
+    let now = pollster::block_on(ibid_core::usecases::move_claim(
+        notes.store(),
+        notes.clock(),
+        line.claim.id,
+        line.project_ids[0],
+        api,
+    ))
+    .expect("mover exemplo");
+    s.screen = Screen::Chat;
+    s.chat = notes.chat();
+    s.moved = Some(crate::screens::picker::Moved {
+        was: line.claim.id,
+        now,
+        until: crate::screens::picker::UNDO_FOR,
+        what: crate::screens::picker::Took::Move,
+    });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Não deu para mover: o item continua onde estava, com «Tentar de novo».
+fn nao_movido(s: &mut State) {
+    use crate::worker::{Job, JobError, MoveTo};
+    let notes = crate::sample::board_09();
+    let mut chat = notes.chat();
+    let line = linha(&chat, DOMINIO);
+    chat.stream.card_errors.insert(
+        line.claim.message,
+        (
+            Job::Move {
+                claim: line.claim.id,
+                from: line.project_ids[0],
+                to: MoveTo::Project(crate::sample::project_id(&notes, "api")),
+            },
+            JobError::Move(ibid_core::usecases::MoveError::Store(
+                ibid_core::ports::StoreError::Backend("ocupado".into()),
+            )),
+        ),
+    );
+    s.screen = Screen::Chat;
+    s.chat = chat;
 }

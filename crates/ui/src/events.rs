@@ -76,9 +76,13 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::palette::landed(s, tx, seq, *found);
             return;
         }
-        // Apagada de vez: os itens dela saem dos recentes da busca.
+        // Apagada de vez: os itens dela saem dos recentes da busca, e a lista de projetos sobre
+        // um item dela fecha.
         Event::Removed(id) => {
             crate::screens::palette::forget_message(s, id);
+            if s.picker.as_ref().is_some_and(|p| p.message == id) {
+                s.picker = None;
+            }
             ev
         }
         // Uma busca que não deu: some, nunca no campo.
@@ -133,6 +137,17 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         }
         Event::Captured(seq, ref card) => {
             crate::screens::project::captured(s, seq, card.message.id);
+            ev
+        }
+        Event::Moved { seq, was, now } => {
+            crate::screens::picker::moved(s, tx, seq, was, now);
+            return;
+        }
+        // O pedido de mover respondeu: a lista que esperava por ele fecha.
+        Event::Done(seq) | Event::Failed(Some(seq), _)
+            if s.picker.as_ref().is_some_and(|p| p.asked == Some(seq)) =>
+        {
+            crate::screens::picker::answered(s, tx, seq);
             ev
         }
         ev => ev,
@@ -561,6 +576,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         host_at,
         now,
         copied,
+        moved,
         ..
     } = s;
     // O chat vale em toda tela com campo de escrever: os relógios, o pedido de 60 s e a leitura
@@ -612,6 +628,15 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // «Copiado» volta a «Copiar» depois de dois segundos.
     let (back, mut next) = crate::clip::tick(copied, t);
     changed |= back;
+    // Passados os 8 s de «Desfazer», o link «Mover» volta.
+    let (gone, undo_left) = crate::screens::picker::tick(moved, t);
+    if gone {
+        c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
+        changed = true;
+    }
+    if let Some(left) = undo_left {
+        next = Some(next.map_or(left, |n| n.min(left)));
+    }
     if let Some(w) = worker {
         let at = *retry_at.get_or_insert(t + RETRY_EVERY);
         if t >= at {

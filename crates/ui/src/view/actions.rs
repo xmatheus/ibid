@@ -187,6 +187,19 @@ pub(crate) fn card_error(
             (true, undo_tag, tr.undo_awaits_answer().to_owned())
         }
         (_, JobError::Undo(UndoError::Store(e))) => (true, undo_tag, store_why(tr, e).to_owned()),
+        // A linha do item diz isso; aqui só se ela não está à mostra («Mostrar mais»).
+        (Job::Move { .. }, _) => {
+            let (what, why) = super::picker::not_moved(chat, job, e, tr);
+            (false, what, why)
+        }
+        (Job::UndoItem(now), _) => {
+            let line = card.lines.iter().find(|l| l.claim.id == *now);
+            let why = match line {
+                Some(l) => super::picker::not_undone(l, e, tr),
+                None => tr.nothing_to_undo().to_owned(),
+            };
+            (true, undo_tag, why)
+        }
         (_, JobError::Panicked) => (false, tr.not_done(), tr.internal_error().to_owned()),
         // Com o campo aberto, Enter tenta de novo; pela opção, o link.
         (Job::Answer(..), JobError::Store(StoreError::Backend(_))) if field_open => (

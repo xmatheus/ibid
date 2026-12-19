@@ -27,6 +27,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     if !s.screen.live() {
         return;
     }
+    s.picker = None;
     let c = &mut s.chat;
     c.shell.drawer = false;
     c.stream.menu = None;
@@ -87,7 +88,11 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     if !s.screen.live() {
         return false;
     }
-    // A busca está acima de tudo: fecha e devolve o foco a quem o tinha.
+    // A lista de projetos fecha antes de tudo (ou volta ao primeiro passo).
+    if s.picker.is_some() {
+        return crate::screens::picker::escape(s, tx);
+    }
+    // Depois, a busca: fecha e devolve o foco a quem o tinha.
     if s.palette.is_some() {
         crate::screens::palette::close(s, tx);
         return true;
@@ -119,6 +124,10 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
 /// busca fechada, `Ctrl Z` e `Ctrl Shift Z`, `Ctrl S` nos ajustes, ↑ ↓ e Enter na página de um
 /// projeto; depois `Esc`.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // Com a lista de projetos aberta, nenhuma tecla chega à página atrás dela.
+    if s.picker.is_some() {
+        return crate::screens::picker::on_key(s, ev, tx);
+    }
     // Ctrl K abre ou fecha a busca, de qualquer tela menos a de erro; o texto de um campo fica.
     if ev.is_command('k') && !ev.mods.shift && !ev.mods.alt && s.screen.live() {
         if s.palette.is_some() {

@@ -367,6 +367,10 @@ pub struct State {
     pub recent: Vec<Recent>,
     /// As buscas pedidas ainda sem resposta: a falha de uma delas nunca vira erro no campo.
     pub finds: std::collections::BTreeSet<Seq>,
+    /// A lista de projetos aberta sobre um item («escolher projeto» / «Mover»).
+    pub picker: Option<crate::screens::picker::Picker>,
+    /// Os 8 s depois de mover um item: o «Desfazer» no lugar do link.
+    pub moved: Option<crate::screens::picker::Moved>,
 }
 
 /// Algo aberto pela busca: volta na seção «Recentes».
@@ -419,6 +423,8 @@ pub fn start(
         palette: None,
         recent: Vec::new(),
         finds: Default::default(),
+        picker: None,
+        moved: None,
     };
     if !tooling {
         open_chat(&mut s);

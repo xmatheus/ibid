@@ -1040,3 +1040,104 @@ fn board_08_cancel_organizing() {
         );
     }
 }
+
+/// Board 09, primeira metade: a lista de projetos sobre um resultado, pendendo do link da linha,
+/// dentro da janela a 1280 e a 720, nos dois temas e nos dois idiomas; e os outros estados da
+/// folha (filtro, criar, muitos, os dois passos, movido, não movido).
+#[test]
+fn board_09_the_list_over_a_result() {
+    let narrow = (MIN_WINDOW.0, MIN_WINDOW.1);
+    for (size, lang, dark) in [
+        (SIZE, Lang::Pt, false),
+        (SIZE, Lang::Pt, true),
+        (narrow, Lang::Pt, false),
+        (narrow, Lang::En, true),
+    ] {
+        let rt = scene("mover", lang, size, dark);
+        board(
+            &rt,
+            size,
+            &[
+                "picker",
+                "picker-filter",
+                "picker-list",
+                "picker-opt",
+                "picker-here",
+                "picker-hint",
+                "move",
+            ],
+            &["picker-question", "picker-section", "picker-note"],
+        );
+        let p = rt.state.picker.as_ref().expect("a lista aberta");
+        let link = el(&rt, &p.anchor).rect;
+        let list = el(&rt, "picker").rect;
+        assert!((list[2] - 320.0).abs() < 0.5, "320 de largura");
+        assert!(
+            (list[0] + list[2] - (link[0] + link[2])).abs() < 1.0,
+            "alinhada ao fim do link: {list:?} {link:?}"
+        );
+        assert!(
+            list[1] >= link[1] + link[3] || list[1] + list[3] <= link[1],
+            "sob o link, ou acima dele sem lugar embaixo"
+        );
+        assert!(inside(list, size), "dentro da janela {size:?}: {list:?}");
+        // A escolhida é só o fundo: sem barra do lado, o peso igual ao das outras.
+        let sel = el(&rt, &format!("picker-opt-{}", p.selected));
+        assert!(sel.effective_fill.is_some());
+        assert_eq!(sel.border_color, None);
+    }
+    for dark in [false, true] {
+        let rt = scene("mover-filtro", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["picker", "picker-opt-0", "picker-opt-1"],
+            &["picker-opt-2", "picker-note"],
+        );
+        assert_eq!(text_of(&rt, "picker-opt-0"), "site-antigo-wordpress");
+
+        let rt = scene("mover-criar", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["picker", "picker-note", "picker-opt-0"],
+            &["picker-opt-1"],
+        );
+        assert_eq!(text_of(&rt, "picker-note"), "Nenhum projeto com \"relat\".");
+
+        let rt = scene("mover-muitos", Lang::Pt, SIZE, dark);
+        board(&rt, SIZE, &["picker", "picker-filter", "picker-list"], &[]);
+        assert!(
+            el(&rt, "picker-list").rect[3] <= crate::theme::size::POPUP_LIST + 0.5,
+            "a lista rola depois de 272"
+        );
+        assert!(inside(el(&rt, "picker").rect, SIZE));
+
+        let rt = scene("mover-dois-1", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["picker", "picker-question", "picker-opt-0", "picker-opt-1"],
+            &["picker-filter", "picker-here"],
+        );
+
+        let rt = scene("mover-dois-2", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["picker", "picker-filter", "picker-section", "picker-here"],
+            &["picker-question"],
+        );
+
+        let rt = scene("movido", Lang::Pt, SIZE, dark);
+        board(&rt, SIZE, &["move-undo", "move"], &["picker", "move-error"]);
+
+        let rt = scene("nao-movido", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["move-error", "move-error-why", "move-retry", "move"],
+            &["picker", "move-undo"],
+        );
+    }
+}

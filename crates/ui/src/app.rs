@@ -117,6 +117,14 @@ mod tests {
                 "busca-muitos",
                 "busca-pessoa",
                 "busca-nao-valem",
+                "mover",
+                "mover-filtro",
+                "mover-criar",
+                "mover-muitos",
+                "mover-dois-1",
+                "mover-dois-2",
+                "movido",
+                "nao-movido",
             ]
         );
     }

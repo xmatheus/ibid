@@ -420,6 +420,57 @@ pub fn board_01() -> Notes {
     n
 }
 
+/// O board 09: a lista de projetos sobre um resultado. A nota mais nova virou duas tarefas em
+/// "Notas sem projeto"; antes, uma decisão em api e outra em notas e api.
+pub fn board_09() -> Notes {
+    let n = Notes::new();
+    for p in [
+        "notas",
+        "api",
+        SITE,
+        "infra",
+        "notas-fiscais-importador-legado",
+        "site-antigo-wordpress",
+    ] {
+        n.project(p);
+    }
+    let ok = |items: &[Item]| Some(Ok(reply(items, &[], None)));
+    n.at("2026-12-01T13:15:00Z");
+    n.note(
+        "#notas e #api: autenticação via gh CLI nos dois",
+        ok(&[item(
+            "decision",
+            "Autenticação via gh CLI",
+            &["notas", "api"],
+        )]),
+    );
+    n.at("2026-12-18T16:58:00Z");
+    n.note(
+        "no #api vamos trocar a auth pra oauth device flow",
+        ok(&[item(
+            "decision",
+            "Autenticação por OAuth device flow, no lugar do gh CLI",
+            &["api"],
+        )]),
+    );
+    n.at("2026-12-19T17:10:00Z");
+    n.note(
+        "lembrar de renovar o domínio da cooperativa antes de 10/01 (registro.br manda boleto pro email antigo) e pedir orçamento de hospedagem pro @Rafael",
+        ok(&[
+            Item {
+                due: Some("2027-01-10"),
+                ..item("task", "Renovar o domínio da cooperativa no registro.br", &[])
+            },
+            Item {
+                people: &["Rafael"],
+                ..item("task", "Pedir orçamento de hospedagem", &[])
+            },
+        ]),
+    );
+    n.at("2026-12-19T17:10:06Z");
+    n
+}
+
 /// Parte da folha de estados (board 07): um log de 412 linhas cortado, a ata de 12 itens e, no
 /// fim, uma decisão substituída pela mais nova.
 pub fn sheet_07() -> Notes {

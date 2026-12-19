@@ -2,5 +2,6 @@
 //! pessoa abriu nela. Uma tela lê o estado de outra só pelas funções que ela exporta.
 
 pub mod palette;
+pub mod picker;
 pub mod project;
 pub mod settings;

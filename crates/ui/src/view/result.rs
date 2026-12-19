@@ -5,6 +5,8 @@ use std::ops::Range;
 
 use chrono::NaiveDate;
 use ibid_core::card::{Card, CardLine};
+use ibid_core::ids::ClaimId;
+use ibid_core::item_page::moved_away;
 use ibid_core::model::{Author, Claim, INBOX_NAME};
 use ibid_core::state::Standing;
 use rune::{El, PillStyle, Tx, col, el, row, text};
@@ -12,7 +14,9 @@ use rune::{El, PillStyle, Tx, col, el, row, text};
 use super::actions::{card_error, undo_key_acts, undo_target};
 use super::message::{act, with_chat};
 use super::parts::{Button, Tag, chip, link, strong, tag};
+use super::picker;
 use crate::i18n::{T, kind_name};
+use crate::screens::picker::OnCards;
 use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::worker::{Job, JobError};
@@ -48,15 +52,11 @@ impl Days {
 /// O cartão aberto: cada item com seu tipo, onde ficou e o que trocou; no pé, quem organizou e
 /// "Desfazer". Desfeito, os itens apagados, quando, o que voltou a valer e "Refazer". Devolve
 /// também se o pé já disse o erro do último pedido (desfazer que não deu).
-pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
+pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> (El, bool) {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
     let days = Days::of(chat);
-    let lines = if card.undone {
-        &card.undone_lines
-    } else {
-        &card.lines
-    };
+    let lines = &shown_lines(card);
     let all = chat.stream.all_items.contains(&id) || lines.len() <= FIRST_ITEMS;
     let shown = if all { lines.len() } else { FIRST_ITEMS };
     let mut result = col()
@@ -65,8 +65,21 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
         .border(size::STROKE, t.border)
         .radius(radius::LG)
         .clip_rounded(radius::LG);
+    let mut told_on_line = false;
     for (i, line) in lines.iter().take(shown).enumerate() {
-        result = result.child(claim(t, tr, &days, &k, i, line, card.undone));
+        let control = picker::line_control(chat, card, line, on.moved, t, tr);
+        let error = picker::line_error(chat, card, line, t, tr);
+        told_on_line |= error.is_some();
+        result = result.child(claim(
+            t,
+            tr,
+            &days,
+            &k,
+            i,
+            line,
+            card.undone,
+            (control, error),
+        ));
     }
     // Organizada nesta sessão: quanto o modelo levou ("Sonnet via Claude Code · 4 s").
     let via = card.lines.iter().find_map(|l| match &l.claim.author {
@@ -130,7 +143,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
                 })
                 .el(t),
         );
-        return (result.child(foot), told);
+        return (result.child(foot), told || told_on_line);
     }
     // Board 07: desfazer que não deu fica no pé, no lugar de quem organizou e de "Desfazer".
     if let Some(e @ (_, JobError::Undo(_))) = chat.stream.card_errors.get(&id) {
@@ -166,13 +179,51 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
         act(s, id, Job::Undo(id));
     });
     // O atalho só aparece no cartão que ele desfaz, e só quando a tecla age.
-    if undo_key_acts(chat) && undo_target(chat).is_some_and(|c| c.message.id == id) {
+    if undo_key_acts(chat) && !on.open && undo_target(chat).is_some_and(|c| c.message.id == id) {
         undo = undo.cap(tr.ctrl_z());
     }
-    (result.child(foot.child(undo.el(t))), false)
+    (result.child(foot.child(undo.el(t))), told_on_line)
+}
+
+/// Os itens como o cartão os mostra: a cópia movida no lugar do item de onde veio (com o que ele
+/// substituía ou concluía), e o item movido não aparece de novo. Um cartão desfeito, os itens
+/// como eram.
+pub(crate) fn shown_lines(card: &Card) -> Vec<CardLine> {
+    let lines = if card.undone {
+        &card.undone_lines
+    } else {
+        &card.lines
+    };
+    let by_id = |id: ClaimId| lines.iter().find(|l| l.claim.id == id);
+    let copy_of = |l: &CardLine| {
+        moved_away(l)
+            .then(|| l.replaced_by.as_ref().and_then(|c| by_id(c.id)))
+            .flatten()
+    };
+    let copies: Vec<ClaimId> = lines
+        .iter()
+        .filter_map(copy_of)
+        .map(|c| c.claim.id)
+        .collect();
+    lines
+        .iter()
+        .filter(|l| !copies.contains(&l.claim.id))
+        .map(|origin| {
+            let mut now = origin;
+            while let Some(copy) = copy_of(now) {
+                now = copy;
+            }
+            CardLine {
+                replaces: origin.replaces.clone(),
+                concludes: origin.concludes.clone(),
+                ..now.clone()
+            }
+        })
+        .collect()
 }
 
 /// `.result .claim`: a cabeça (tipo e onde) e o texto, ou a troca `−antigo` / `+novo`.
+#[allow(clippy::too_many_arguments)]
 fn claim(
     t: &Theme,
     tr: &T,
@@ -181,6 +232,7 @@ fn claim(
     i: usize,
     line: &CardLine,
     undone: bool,
+    (control, error): (Option<El>, Option<El>),
 ) -> El {
     let part = |p: &str| format!("{}-{i}", k(p));
     let mut meta: Vec<String> = Vec::new();
@@ -230,6 +282,7 @@ fn claim(
     if let Some(label) = state {
         head = head.child(tag(t, Tag::Neutral, &part("state"), label));
     }
+    head = head.children(control);
     let mut item = col()
         .key(part("claim"))
         .py(space::S8)
@@ -238,7 +291,7 @@ fn claim(
     if i > 0 {
         item = item.border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider);
     }
-    if line.replaces.is_empty() {
+    let item = if line.replaces.is_empty() {
         item.child(
             text(line.claim.text.clone())
                 .key(part("what"))
@@ -301,12 +354,13 @@ fn claim(
             false,
         ));
         item.child(diff)
-    }
+    };
+    item.children(error)
 }
 
 /// O que a nota virou, em poucas palavras: "Guardada como tarefa", "Guardada como 12 itens".
 pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
-    match card.lines.as_slice() {
+    match shown_lines(card).as_slice() {
         _ if card.undone => tr.undone().to_owned(),
         // Board 07: descartar a pergunta não é desfazer; sem "Refazer".
         [] if card.dismissed => format!(
@@ -329,7 +383,8 @@ pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
 pub(crate) fn summary(card: &Card, t: &Theme, tr: &T) -> (String, Vec<(Range<usize>, PillStyle)>) {
     let what = what_saved(card, tr);
     let mut names: Vec<&str> = Vec::new();
-    for p in card.lines.iter().flat_map(|l| &l.projects) {
+    let lines = shown_lines(card);
+    for p in lines.iter().flat_map(|l| &l.projects) {
         let p = project_name(tr, p);
         if !names.contains(&p) {
             names.push(p);
@@ -374,7 +429,8 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
                 .wrap()
                 .pills(pills),
         );
-    let replaced = card.lines.iter().find_map(|l| match l.standing {
+    let lines = shown_lines(card);
+    let replaced = lines.iter().find_map(|l| match l.standing {
         Standing::SupersededBy(_) => l.replaced_by.as_ref(),
         _ => None,
     });

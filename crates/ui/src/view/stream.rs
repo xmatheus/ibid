@@ -61,7 +61,13 @@ pub(crate) fn toggle(c: &mut Chat, id: MessageId) -> bool {
 }
 
 /// `top`: o cartão da primeira abertura, no alto do que rola.
-pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, top: Option<El>) -> El {
+pub(crate) fn view(
+    chat: &Chat,
+    on: crate::screens::picker::OnCards,
+    t: &Theme,
+    tr: &T,
+    top: Option<El>,
+) -> El {
     let newest = newest_structured(chat);
     let today = chat.shell.now.with_timezone(&chat.shell.tz).date_naive();
     let mut rows = Vec::new();
@@ -80,7 +86,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, top: Option<El>) -> El {
         // Só os controles da mensagem com o foco entram no Tab.
         let off = chat.stream.focused != Some(card.message.id);
         rows.push(super::parts::outside_tab(off, || {
-            message::view(chat, card, open, t, tr)
+            message::view(chat, card, open, on, t, tr)
         }));
     }
     // Com o cartão, as mensagens continuam junto do campo.

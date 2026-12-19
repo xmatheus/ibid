@@ -51,7 +51,14 @@ pub(crate) fn chips(text: &str) -> (String, Vec<Range<usize>>) {
     (shown, out)
 }
 
-pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
+pub(crate) fn view(
+    chat: &Chat,
+    card: &Card,
+    open: bool,
+    on: crate::screens::picker::OnCards,
+    t: &Theme,
+    tr: &T,
+) -> El {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
     let local = card.message.sent_at.with_timezone(&chat.shell.tz);
@@ -117,7 +124,7 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     // O erro do último pedido deste cartão: dentro da pergunta ou no pé do cartão aberto, se
     // eles o mostram; senão, numa linha logo abaixo.
     let err = chat.stream.card_errors.get(&id);
-    let (shown_outcome, told) = outcome(chat, card, open, t, tr);
+    let (shown_outcome, told) = outcome(chat, card, open, on, t, tr);
     body = body.child(shown_outcome);
     if let (Some(e), false) = (err, told) {
         body = body.child(
@@ -249,7 +256,14 @@ pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
 }
 
 /// O que aconteceu com a mensagem, abaixo do texto, e se já disse o erro do último pedido.
-fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool) {
+fn outcome(
+    chat: &Chat,
+    card: &Card,
+    open: bool,
+    on: crate::screens::picker::OnCards,
+    t: &Theme,
+    tr: &T,
+) -> (El, bool) {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
     // `.msg .status`: 13/20, cinza, 24 de altura mínima, com espaço de 8 entre as peças.
@@ -330,7 +344,7 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
         // Sem itens (nada a guardar) não há cartão a abrir: só a linha compacta. O desfeito
         // abre apagado, com "Refazer".
         _ if open && (!card.lines.is_empty() || card.undone) => {
-            return result::card(chat, card, t, tr);
+            return result::card(chat, card, on, t, tr);
         }
         _ => return (result::compact(chat, card, t, tr), false),
     };
