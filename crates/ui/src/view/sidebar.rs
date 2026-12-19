@@ -427,6 +427,27 @@ fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&crate::clip::Copied>, 
 
 #[cfg(test)]
 mod tests {
+    /// «Ajustes» é uma engrenagem, a mesma dos boards (`shell.js` e `parts.js`), não o sol de
+    /// raios de antes.
+    #[test]
+    fn the_settings_icon_is_the_gear_of_the_boards() {
+        let body = crate::icons::GEAR.body;
+        assert!(!body.contains("M8 1.5v2"), "os raios do sol");
+        let d = body
+            .split("d=\"")
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .expect("o contorno da engrenagem");
+        assert!(d.ends_with('z'), "um contorno fechado, com os dentes");
+        for board in [
+            include_str!("../../../../design/telas/shell.js"),
+            include_str!("../../../../design/telas/parts.js"),
+        ] {
+            assert!(board.contains(d), "o board tem a mesma engrenagem");
+            assert!(!board.contains("M8 1.5v2"), "o board ainda tem o sol");
+        }
+    }
+
     #[test]
     fn the_top_bar_line_is_at_the_bottom() {
         let [top, right, bottom, left] = super::TOPBAR_LINE;
