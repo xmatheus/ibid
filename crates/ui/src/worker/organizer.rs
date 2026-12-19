@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
@@ -29,6 +30,7 @@ pub(super) fn organizer<D: Backend>(
     report: &Report,
     turn: &Mutex<()>,
     woken: Receiver<Poke>,
+    forget: &AtomicBool,
 ) {
     let mut model: Option<D::Model> = None;
     let mut told: Option<Option<String>> = None;
@@ -51,6 +53,10 @@ pub(super) fn organizer<D: Backend>(
         }
         if !asked.is_empty() {
             tries.clear();
+        }
+        // O programa ou o modelo foi trocado nos ajustes: procura de novo antes desta nota.
+        if forget.swap(false, Ordering::SeqCst) {
+            model = None;
         }
         if model.is_none() {
             model = catch_unwind(AssertUnwindSafe(|| deps.find_model()))
@@ -101,7 +107,9 @@ pub(super) fn organizer<D: Backend>(
                 }
                 loop {
                     let was_down = health.down();
+                    // Trocado no meio: esta volta para; o aviso que veio junto começa outra.
                     while keep_draining(health.down(), probe)
+                        && !forget.load(Ordering::SeqCst)
                         && organize_one(deps, m, report, turn, &mut health, &mut errors)?
                     {
                         probe = false;

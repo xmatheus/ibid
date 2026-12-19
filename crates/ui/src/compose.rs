@@ -9,7 +9,9 @@ use chrono::{DateTime, Local, NaiveDate, Utc};
 use ibid_core::ports::{Clock, Store, StoreError};
 use ibid_core::usecases as settings;
 use ibid_github::GhHost;
-use ibid_providers::{CliStructurer, DEFAULT_MODEL, Model, detect_kind_in, kind_named};
+use ibid_providers::{
+    CliStructurer, DEFAULT_MODEL, Installed, Model, detect_kind_in, installed_in, kind_named,
+};
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
 
@@ -29,6 +31,8 @@ impl Clock for SystemClock {
 pub struct Deps {
     pub store: Arc<SqliteStore>,
     pub clock: SystemClock,
+    /// O arquivo de notas: os ajustes mostram o tamanho dele.
+    pub path: PathBuf,
 }
 
 /// Por que o banco não abriu. O texto para a pessoa fica em `i18n`.
@@ -84,6 +88,7 @@ pub fn open(path: &Path) -> Result<Deps, OpenError> {
     Ok(Deps {
         store: Arc::new(store),
         clock: SystemClock,
+        path: path.into(),
     })
 }
 
@@ -150,6 +155,32 @@ impl Backend for AppBackend {
         let dirs: Vec<PathBuf> = std::env::split_paths(self.vars.path.as_ref()?).collect();
         GhHost::find_in(&dirs)
     }
+    fn installed(&self) -> Vec<Installed> {
+        let dirs: Vec<PathBuf> = self
+            .vars
+            .path
+            .as_ref()
+            .map(|p| std::env::split_paths(p).collect())
+            .unwrap_or_default();
+        installed_in(&dirs)
+            .into_iter()
+            .map(|mut i| {
+                i.version = i.version.as_deref().and_then(one_line);
+                i
+            })
+            .collect()
+    }
+    fn db_bytes(&self) -> Option<u64> {
+        std::fs::metadata(&self.deps.path).ok().map(|m| m.len())
+    }
+}
+
+/// A primeira linha não vazia do `--version`, sem espaços nas pontas.
+fn one_line(text: &str) -> Option<String> {
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_owned)
 }
 
 /// Como a CLI escolhe: o erro ou a resposta de mentira (depuração), senão o provedor configurado,

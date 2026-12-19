@@ -34,6 +34,7 @@ mod tests {
             "testing.rs",
             "boards_test.rs",
             "worker/tests.rs",
+            "worker/tests_settings.rs",
         ];
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut stack = vec![src.clone()];

@@ -30,9 +30,15 @@ pub(super) struct Rig {
 
 /// Um trabalhador sobre `store` com o modelo de mentira, contando o que acontece num canal.
 pub(super) fn rig_on(store: Arc<MemStore>) -> Rig {
+    rig_with(store, |_| {})
+}
+
+/// Como `rig_on`, com o que `f` muda no trabalhador de teste antes de começar.
+pub(super) fn rig_with(store: Arc<MemStore>, f: impl FnOnce(&mut TestBackend<MemStore>)) -> Rig {
     let (model, replies, calls) = Scripted::new();
     let (tx, events) = channel();
-    let backend = TestBackend::new(store.clone(), FixedClock::at(AT), Some(model));
+    let mut backend = TestBackend::new(store.clone(), FixedClock::at(AT), Some(model));
+    f(&mut backend);
     let clock = backend.clock.clone();
     let (worker, events) = spawned(backend, tx, events);
     Rig {
@@ -147,7 +153,7 @@ pub(super) fn next(events: &Receiver<Event>) -> Event {
 }
 
 /// Nada além disso nesse tempo.
-fn quiet(events: &Receiver<Event>, ms: u64) {
+pub(super) fn quiet(events: &Receiver<Event>, ms: u64) {
     let until = std::time::Instant::now() + Duration::from_millis(ms);
     while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
         match events.recv_timeout(left) {
@@ -188,6 +194,10 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Host(_) => "Host",
         Event::Stale(_) => "Stale",
         Event::Project(..) => "Project",
+        Event::Settings(..) => "Settings",
+        Event::Installed(_) => "Installed",
+        Event::Saved(..) => "Saved",
+        Event::FirstRun(_) => "FirstRun",
     }
 }
 
@@ -504,6 +514,7 @@ fn while_closing_reads_are_skipped_and_writes_are_carried_out() {
         turn: &std::sync::Mutex::new(()),
         wake,
         closing: &closing,
+        forget: &Arc::default(),
     };
     quick.run(1, Job::Reload);
     quick.run(2, Job::LoadSource(vec![]));

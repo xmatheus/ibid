@@ -9,16 +9,19 @@ use std::sync::{Arc, Mutex};
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
 use ibid_core::mentions::Offer;
-use ibid_core::ports::{Store, StoreError};
+use ibid_core::ports::{Repos, Store, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
-    answer, capture, card_of, create_person, create_project, dismiss, mention_source, purge,
-    purge_preview, purge_touches, redo_message, retry, sidebar, undo_message,
+    answer, capture, card_of, create_person, create_project, dismiss, guidance, mention_source,
+    model, oldest_read, provider, purge, purge_preview, purge_touches, redo_message,
+    reset_guidance, retry, save_guidance, save_model, save_provider, sidebar, undo_message,
 };
+use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
 use pollster::block_on;
 
-use super::{Backend, Event, Job, JobError, Poke, Report, Seq, take};
+use super::{Backend, Event, Job, JobError, Poke, Report, Seq, Setting, take};
 use crate::load::{PAGE, load_chat, load_older};
+use crate::screens::settings::SettingsData;
 
 /// A thread dos trabalhos curtos.
 pub(super) struct Quick<'a, D: Backend> {
@@ -29,6 +32,8 @@ pub(super) struct Quick<'a, D: Backend> {
     /// Acorda a thread de organizar.
     pub(super) wake: Sender<Poke>,
     pub(super) closing: &'a AtomicBool,
+    /// Ligado ao guardar o programa ou o modelo: quem organiza esquece o que achou.
+    pub(super) forget: &'a Arc<AtomicBool>,
 }
 
 impl<D: Backend> Quick<'_, D> {
@@ -191,6 +196,55 @@ impl<D: Backend> Quick<'_, D> {
                 });
                 Ok(())
             }
+            Job::Settings => {
+                let data = self.settings().map_err(JobError::Store)?;
+                report(Event::Settings(seq, Box::new(data)));
+                Ok(())
+            }
+            Job::Detect => {
+                super::detect::detect(self.deps.clone(), report.clone());
+                Ok(())
+            }
+            Job::FirstRun => {
+                super::detect::first_run(
+                    self.deps.clone(),
+                    report.clone(),
+                    self.forget.clone(),
+                    self.wake.clone(),
+                );
+                Ok(())
+            }
+            Job::SaveProvider(name) => {
+                let refused = JobError::Setting(Setting::Provider);
+                provider_choice(&name).map_err(|_| refused.clone())?;
+                block_on(save_provider(store, clock, &name)).map_err(|_| refused)?;
+                self.model_changed();
+                report(Event::Saved(seq, Setting::Provider));
+                Ok(())
+            }
+            Job::SaveModel(name) => {
+                let refused = JobError::Setting(Setting::Model);
+                // Um modelo do programa guardado (sem nenhum, o Claude Code, o padrão).
+                let kind = block_on(provider(store))
+                    .map_err(|_| refused.clone())?
+                    .and_then(|p| kind_named(&p))
+                    .unwrap_or(ProviderKind::Claude);
+                model_choice(kind, &name).map_err(|_| refused.clone())?;
+                block_on(save_model(store, clock, &name)).map_err(|_| refused)?;
+                self.model_changed();
+                report(Event::Saved(seq, Setting::Model));
+                Ok(())
+            }
+            Job::SaveGuidance(text) => {
+                // Quem organiza lê as orientações a cada nota: nada a avisar.
+                let saved = match text {
+                    Some(t) => block_on(save_guidance(store, clock, &t)).map_err(|_| ()),
+                    None => block_on(reset_guidance(store, clock)).map_err(|_| ()),
+                };
+                saved.map_err(|()| JobError::Setting(Setting::Guidance))?;
+                report(Event::Saved(seq, Setting::Guidance));
+                Ok(())
+            }
             Job::Reload => {
                 let mut chat = load_chat(store, clock, PAGE).map_err(JobError::Store)?;
                 chat.composer.source = block_on(mention_source(store, &[])).unwrap_or_default();
@@ -218,6 +272,31 @@ impl<D: Backend> Quick<'_, D> {
         let all = block_on(stale_notes(self.deps.store())).map_err(JobError::Store)?;
         (self.report)(Event::Stale(all));
         Ok(())
+    }
+
+    /// O programa ou o modelo mudou: quem organiza troca antes da próxima nota; a que está sendo
+    /// organizada continua com o de antes.
+    fn model_changed(&self) {
+        self.forget.store(true, Ordering::SeqCst);
+        self.organize(Poke::Organize);
+    }
+
+    /// O que os ajustes mostram: o que está guardado, cada repositório ligado com a última
+    /// leitura dele e o tamanho do arquivo de notas.
+    fn settings(&self) -> Result<SettingsData, StoreError> {
+        let store = self.deps.store();
+        let mut repos = Vec::new();
+        for repo in block_on(store.linked_repos())? {
+            let at = block_on(oldest_read(store, std::slice::from_ref(&repo)))?;
+            repos.push((repo, at));
+        }
+        Ok(SettingsData {
+            provider: block_on(provider(store))?,
+            model: block_on(model(store))?,
+            guidance: block_on(guidance(store))?,
+            repos,
+            db_bytes: self.deps.db_bytes(),
+        })
     }
 
     fn organize(&self, why: Poke) {

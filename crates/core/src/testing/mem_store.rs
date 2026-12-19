@@ -23,6 +23,8 @@ pub struct MemStore {
     commit_failures: AtomicUsize,
     /// Quantas vezes `repos_of_project` foi chamada.
     repo_reads: AtomicUsize,
+    /// Quantos dos próximos `set_setting` falham: o banco não guardou um ajuste.
+    setting_failures: AtomicUsize,
 }
 
 #[derive(Debug, Default)]
@@ -54,6 +56,7 @@ impl MemStore {
             queue_failures: AtomicUsize::new(0),
             commit_failures: AtomicUsize::new(0),
             repo_reads: AtomicUsize::new(0),
+            setting_failures: AtomicUsize::new(0),
         }
     }
 
@@ -65,6 +68,11 @@ impl MemStore {
     /// Os próximos `times` `commit_batch` devolvem `StoreError::Backend`.
     pub fn fail_commits(&self, times: usize) {
         self.commit_failures.store(times, Ordering::SeqCst);
+    }
+
+    /// Os próximos `times` `set_setting` devolvem `StoreError::Backend`, sem gravar.
+    pub fn fail_settings(&self, times: usize) {
+        self.setting_failures.store(times, Ordering::SeqCst);
     }
 
     /// Quantas vezes `repos_of_project` foi chamada até agora.
@@ -643,6 +651,11 @@ impl Store for MemStore {
         value: &str,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError> {
+        let left = self.setting_failures.load(Ordering::SeqCst);
+        if left > 0 {
+            self.setting_failures.store(left - 1, Ordering::SeqCst);
+            return Err(StoreError::Backend("o banco não guardou o ajuste".into()));
+        }
         self.db()
             .settings
             .push((key.to_owned(), value.to_owned(), at));

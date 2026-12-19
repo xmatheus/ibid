@@ -343,8 +343,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.shell.stale = all;
             c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         }
-        // Tratado em `apply`, antes do chat.
-        Event::Project(..) => {}
+        // Tratados em `apply`, antes do chat.
+        Event::Project(..)
+        | Event::Settings(..)
+        | Event::Installed(_)
+        | Event::Saved(..)
+        | Event::FirstRun(_) => {}
     }
 }
 
@@ -452,6 +456,8 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         }
         JobError::Undo(_) | JobError::Store(_) => Some(SendError::Store),
         JobError::Panicked => Some(SendError::Internal),
+        // Dito nos ajustes ou no menu de modelo (`apply`), nunca no campo.
+        JobError::Setting(_) => return,
     };
 }
 

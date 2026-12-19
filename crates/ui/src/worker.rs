@@ -20,11 +20,14 @@ use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::ports::{Clock, CodeHost, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::ProjectPage;
 use ibid_core::usecases::{NameError, PurgePreview, SidebarRow, UndoError};
+use ibid_providers::Installed;
 
 use crate::attach::Pending;
 use crate::health::{HostHealth, ProviderHealth};
-use crate::state::Chat;
+use crate::screens::settings::SettingsData;
+use crate::state::{Chat, FirstRun};
 
+mod detect;
 mod host;
 mod organizer;
 mod pages;
@@ -75,6 +78,20 @@ pub enum Job {
     Project(EntityId),
     /// A página de "Notas sem projeto"; sem página se o projeto reservado ainda não existe.
     Inbox,
+    /// O que os ajustes mostram (`Event::Settings`).
+    Settings,
+    /// Procura os programas de modelo instalados (`Event::Installed`), numa tarefa à parte: um
+    /// `--version` demorado não atrasa guardar uma nota.
+    Detect,
+    /// Guarda o programa de modelo; quem organiza troca antes da próxima nota.
+    SaveProvider(String),
+    /// Guarda o modelo; quem organiza troca antes da próxima nota.
+    SaveModel(String),
+    /// Guarda as orientações; `None` volta às do ibid.
+    SaveGuidance(Option<String>),
+    /// A primeira abertura: sem programa guardado, escolhe o Claude Code se estiver instalado
+    /// (`Event::FirstRun`); com um guardado, nada.
+    FirstRun,
 }
 
 impl Job {
@@ -92,6 +109,9 @@ impl Job {
                 | Job::ReadHost
                 | Job::Project(_)
                 | Job::Inbox
+                | Job::Settings
+                | Job::Detect
+                | Job::FirstRun
         )
     }
 
@@ -107,8 +127,23 @@ impl Job {
                 | Job::Thumbs(_)
                 | Job::Project(_)
                 | Job::Inbox
+                | Job::Settings
+                | Job::Detect
+                | Job::FirstRun
+                // Os ajustes guardados respondem com `Saved`.
+                | Job::SaveProvider(_)
+                | Job::SaveModel(_)
+                | Job::SaveGuidance(_)
         )
     }
+}
+
+/// Qual ajuste foi guardado, ou não.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    Provider,
+    Model,
+    Guidance,
 }
 
 /// O número que a janela recebe ao pedir um trabalho; as respostas dizem a qual pedido respondem.
@@ -158,6 +193,14 @@ pub enum Event {
     Stale(Vec<(HostItem, Vec<MessageId>)>),
     /// A página do pedido; `None` se o projeto não existe (ou ainda não há "Notas sem projeto").
     Project(Seq, Option<Box<ProjectPage>>),
+    /// O que os ajustes mostram, do pedido `Job::Settings`.
+    Settings(Seq, Box<SettingsData>),
+    /// Os programas de modelo: sempre os três, na ordem de `installed_in`.
+    Installed(Vec<Installed>),
+    /// O ajuste do pedido foi guardado.
+    Saved(Seq, Setting),
+    /// O que a primeira abertura decidiu.
+    FirstRun(FirstRun),
 }
 
 /// Por que um trabalho não deu. O texto para a pessoa fica em `i18n`.
@@ -175,6 +218,8 @@ pub enum JobError {
     Store(StoreError),
     /// Um erro do próprio ibid no meio do trabalho; o trabalhador segue.
     Panicked,
+    /// O ajuste não foi guardado: o banco não respondeu, ou o programa (ou o modelo) não serve.
+    Setting(Setting),
 }
 
 /// Quantas mensagens recentes `RetryStalled` olha.
@@ -199,6 +244,11 @@ pub trait Backend: Send + Sync + 'static {
     fn configured_provider(&self) -> Option<String>;
     /// O `gh` (só a thread de ler chama); `None` sem ele.
     fn find_host(&self) -> Option<Self::Host>;
+    /// Os programas de modelo: os três, achados ou não (pode rodar `--version`, até 10 s cada);
+    /// nunca na thread de guardar nem na da janela.
+    fn installed(&self) -> Vec<Installed>;
+    /// O tamanho do arquivo de notas; `None` se não deu para ler.
+    fn db_bytes(&self) -> Option<u64>;
 }
 
 type Report = Arc<dyn Fn(Event) + Send + Sync>;
@@ -246,6 +296,8 @@ impl Worker {
         let (reads, to_read) = channel::<(Seq, Job)>();
         let turn: Turn = Arc::default();
         let closing = Arc::new(AtomicBool::new(false));
+        // Um ajuste de modelo mudou: quem organiza esquece o modelo antes da próxima nota.
+        let forget = Arc::new(AtomicBool::new(false));
         let _ = wake.send(Poke::Stalled);
         {
             let (deps, report) = (deps.clone(), report.clone());
@@ -255,9 +307,10 @@ impl Worker {
         }
         {
             let (deps, report, turn) = (deps.clone(), report.clone(), turn.clone());
+            let forget = forget.clone();
             std::thread::Builder::new()
                 .name("ibid-organizar".into())
-                .spawn(move || organizer(&*deps, &report, &turn, woken))?;
+                .spawn(move || organizer(&*deps, &report, &turn, woken, &forget))?;
         }
         let shut = closing.clone();
         // Se esta não começar, `wake` cai junto e a de organizar termina.
@@ -270,6 +323,7 @@ impl Worker {
                     turn: &turn,
                     wake,
                     closing: &shut,
+                    forget: &forget,
                 };
                 for (seq, job) in inbox {
                     quick.run(seq, job);
@@ -332,3 +386,5 @@ impl Worker {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_settings;

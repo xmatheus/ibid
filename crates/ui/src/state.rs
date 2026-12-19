@@ -18,6 +18,16 @@ use crate::health::{HostHealth, ProviderHealth};
 use crate::i18n::{Lang, lang_from_env};
 use crate::worker::{Job, JobError, Seq, Worker};
 
+/// A primeira abertura, sem programa escolhido: o que ficou decidido (o cartão acima do chat
+/// vazio diz).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirstRun {
+    /// O Claude Code estava instalado: ficou escolhido, com este modelo.
+    Chosen { provider: String, model: String },
+    /// Nenhum programa que o ibid usa foi achado.
+    NoneInstalled,
+}
+
 pub enum Screen {
     /// O banco não abriu: tela inteira, sem barra lateral.
     Fatal(OpenError),

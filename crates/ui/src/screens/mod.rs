@@ -2,3 +2,4 @@
 //! pessoa abriu nela. Uma tela lê o estado de outra só pelas funções que ela exporta.
 
 pub mod project;
+pub mod settings;

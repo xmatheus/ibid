@@ -12,6 +12,7 @@ use ibid_core::testing::{FakeHost, FixedClock};
 use rune::{ElementInfo, Env, Runtime};
 
 use crate::worker::{Backend, Worker};
+use ibid_providers::Installed;
 
 use crate::app::{SIZE, app};
 use crate::i18n::Lang;
@@ -139,6 +140,10 @@ pub enum Reply {
 pub struct Scripted {
     replies: Arc<Mutex<Receiver<Reply>>>,
     calls: Arc<AtomicUsize>,
+    /// Os prompts recebidos, em ordem.
+    pub prompts: Arc<Mutex<Vec<String>>>,
+    /// O modelo que diz ser: o guardado nos ajustes quando foi achado (`sonnet` sem nenhum).
+    pub model: String,
 }
 
 impl Scripted {
@@ -148,14 +153,20 @@ impl Scripted {
         let me = Self {
             replies: Arc::new(Mutex::new(rx)),
             calls: calls.clone(),
+            prompts: Arc::default(),
+            model: "sonnet".into(),
         };
         (me, tx, calls)
     }
 }
 
 impl Structurer for Scripted {
-    async fn complete(&self, _: &str, _: &[Vec<u8>]) -> Result<String, StructurerError> {
+    async fn complete(&self, prompt: &str, _: &[Vec<u8>]) -> Result<String, StructurerError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.prompts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(prompt.to_owned());
         let next = self
             .replies
             .lock()
@@ -169,7 +180,7 @@ impl Structurer for Scripted {
         }
     }
     fn identity(&self) -> (String, String) {
-        ("claude".into(), "sonnet".into())
+        ("claude".into(), self.model.clone())
     }
     fn accepts_images(&self) -> bool {
         false
@@ -191,6 +202,12 @@ pub struct TestBackend<S> {
     pub configured: bool,
     /// O GitHub de mentira; `None`: sem `gh`.
     pub host: Option<TestHost>,
+    /// Os programas de modelo que a procura acha (nenhum `--version` de verdade).
+    pub installed: Vec<Installed>,
+    /// A procura dos programas espera um sinal aqui antes de responder.
+    pub detect_gate: Option<Mutex<Receiver<()>>>,
+    /// O tamanho do arquivo de notas.
+    pub db_bytes: Option<u64>,
 }
 
 /// O `FakeHost` do core, compartilhado com o teste (que lê as chamadas); com `gate`, cada
@@ -239,6 +256,9 @@ impl<S> TestBackend<S> {
             gate: None,
             configured: true,
             host: None,
+            installed: Vec::new(),
+            detect_gate: None,
+            db_bytes: None,
         }
     }
 }
@@ -258,13 +278,34 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
-        self.model.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        let mut found = self
+            .model
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()?;
+        // Como o app: o modelo guardado nos ajustes quando a procura acontece.
+        if let Some(m) = pollster::block_on(ibid_core::usecases::model(&*self.store))
+            .ok()
+            .flatten()
+        {
+            found.model = m;
+        }
+        Some(found)
     }
     fn configured_provider(&self) -> Option<String> {
         self.configured.then(|| "claude".into())
     }
     fn find_host(&self) -> Option<TestHost> {
         self.host.clone()
+    }
+    fn installed(&self) -> Vec<Installed> {
+        if let Some(gate) = &self.detect_gate {
+            let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        }
+        self.installed.clone()
+    }
+    fn db_bytes(&self) -> Option<u64> {
+        self.db_bytes
     }
 }
 

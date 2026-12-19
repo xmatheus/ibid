@@ -1,0 +1,275 @@
+//! Os ajustes pelo trabalhador: ler o que está guardado, procurar os programas, guardar o
+//! programa, o modelo e as orientações, e a primeira abertura.
+
+use std::sync::Arc;
+use std::sync::mpsc::channel;
+
+use ibid_core::model::Author;
+use ibid_core::ports::{Clock, Repos};
+use ibid_core::testing::{FixedClock, MemStore};
+use ibid_core::usecases::{self as settings, create_project, link_repo};
+use ibid_providers::{DEFAULT_MODEL, Installed, ProviderKind};
+use pollster::block_on;
+
+use super::tests::{AT, Rig, name, next, rig_on, rig_with, send, spawned, store, task};
+use super::{Event, Job, JobError, Setting};
+use crate::state::FirstRun;
+use crate::testing::{Scripted, TestBackend};
+
+/// Os três programas, como `installed_in` os conta: só o Claude Code achado, se `claude`.
+pub(crate) fn programs(claude: bool) -> Vec<Installed> {
+    let row = |kind, found: bool, usable: bool| Installed {
+        kind,
+        found,
+        usable,
+        version: (found && usable).then(|| "2.1.4 (Claude Code)".into()),
+    };
+    vec![
+        row(ProviderKind::Claude, claude, true),
+        row(ProviderKind::OpenCode, false, false),
+        row(ProviderKind::Cursor, false, false),
+    ]
+}
+
+fn saved(r: &Rig, what: Setting, seq: u64) {
+    match r.next() {
+        Event::Saved(s, w) => {
+            assert_eq!((s, w), (seq, what));
+        }
+        ev => panic!("esperava Saved, veio {}", name(&ev)),
+    }
+}
+
+fn author(card: &ibid_core::card::Card) -> Author {
+    card.lines[0].claim.author.clone()
+}
+
+fn by(model: &str) -> Author {
+    Author::Model {
+        provider: "claude".into(),
+        model: model.into(),
+    }
+}
+
+#[test]
+fn settings_reports_what_is_saved_and_each_repository_with_its_reading() {
+    let store = store();
+    let clock = FixedClock::at(AT);
+    block_on(settings::save_provider(&*store, &clock, "claude")).unwrap();
+    block_on(settings::save_model(&*store, &clock, "opus")).unwrap();
+    block_on(settings::save_guidance(
+        &*store,
+        &clock,
+        "Responda sem pressa: ação",
+    ))
+    .unwrap();
+    let id = block_on(create_project(&*store, &clock, "água viva")).unwrap();
+    let read: ibid_core::host::RepoRef = "cooperativa-sul/agua-viva".parse().unwrap();
+    let never: ibid_core::host::RepoRef = "cooperativa-sul/migracao-do-banco".parse().unwrap();
+    block_on(link_repo(&*store, &clock, id, &read)).unwrap();
+    block_on(link_repo(&*store, &clock, id, &never)).unwrap();
+    block_on(store.set_last_read(&read, clock.now())).unwrap();
+    let r = rig_with(store, |b| b.db_bytes = Some(48 * 1024 * 1024));
+    let seq = r.worker.send(Job::Settings).unwrap();
+    match r.next() {
+        Event::Settings(s, data) => {
+            assert_eq!(s, seq);
+            assert_eq!(data.provider.as_deref(), Some("claude"));
+            assert_eq!(data.model.as_deref(), Some("opus"));
+            assert_eq!(data.guidance.as_deref(), Some("Responda sem pressa: ação"));
+            let mut repos = data.repos.clone();
+            repos.sort_by_key(|(r, _)| r.to_string());
+            assert_eq!(repos, [(read, Some(clock.now())), (never, None)]);
+            assert_eq!(data.db_bytes, Some(48 * 1024 * 1024));
+        }
+        ev => panic!("esperava Settings, veio {}", name(&ev)),
+    }
+}
+
+#[test]
+fn looking_for_the_programs_does_not_delay_storing_a_note() {
+    let (release, gate) = channel();
+    let mut backend = TestBackend::new(store(), FixedClock::at(AT), None);
+    backend.installed = programs(true);
+    backend.detect_gate = Some(std::sync::Mutex::new(gate));
+    let (tx, events) = channel();
+    let (worker, events) = spawned(backend, tx, events);
+    worker.send(Job::Detect).unwrap();
+    send(&worker, "guardada enquanto procura: ação");
+    assert!(
+        matches!(next(&events), Event::Captured(..)),
+        "guardada antes de a procura acabar"
+    );
+    release.send(()).unwrap();
+    match next(&events) {
+        Event::Installed(list) => assert_eq!(list, programs(true)),
+        ev => panic!("esperava Installed, veio {}", name(&ev)),
+    }
+}
+
+#[test]
+fn a_program_the_ibid_cannot_use_is_refused_and_nothing_is_written() {
+    let r = rig_on(store());
+    let seq = r.worker.send(Job::SaveProvider("opencode".into())).unwrap();
+    match r.next() {
+        Event::Failed(Some(s), e) => {
+            assert_eq!(s, seq);
+            assert_eq!(e, JobError::Setting(Setting::Provider));
+        }
+        ev => panic!("esperava Failed, veio {}", name(&ev)),
+    }
+    assert_eq!(block_on(settings::provider(&*r.store)).unwrap(), None);
+    // Um modelo que o programa não tem também não.
+    let seq = r.worker.send(Job::SaveModel("gpt-5".into())).unwrap();
+    assert!(matches!(
+        r.next(),
+        Event::Failed(Some(s), JobError::Setting(Setting::Model)) if s == seq
+    ));
+    assert_eq!(block_on(settings::model(&*r.store)).unwrap(), None);
+    let seq = r.worker.send(Job::SaveProvider("claude".into())).unwrap();
+    saved(&r, Setting::Provider, seq);
+    assert_eq!(
+        block_on(settings::provider(&*r.store)).unwrap().as_deref(),
+        Some("claude")
+    );
+}
+
+#[test]
+fn a_model_changed_during_a_call_applies_to_the_next_note() {
+    let r = rig_on(store());
+    r.send("primeira: ação");
+    let a = r.captured().message.id;
+    assert_eq!(r.started(), a, "o modelo está com a primeira");
+    let seq = r.worker.send(Job::SaveModel("opus".into())).unwrap();
+    saved(&r, Setting::Model, seq);
+    r.send("segunda: migração");
+    let b = r.captured().message.id;
+    r.answer(task("Ação"));
+    let first = r.finished();
+    assert_eq!(first.message.id, a);
+    assert_eq!(
+        author(&first),
+        by("sonnet"),
+        "a que estava sendo organizada"
+    );
+    assert_eq!(r.started(), b);
+    r.answer(task("Migração"));
+    let second = r.finished();
+    assert_eq!(second.message.id, b);
+    assert_eq!(author(&second), by("opus"), "a próxima, com o novo");
+}
+
+#[test]
+fn guidance_the_store_did_not_keep_is_reported_and_the_setting_stays() {
+    let store = store();
+    let r = rig_on(store.clone());
+    store.fail_settings(1);
+    let seq = r
+        .worker
+        .send(Job::SaveGuidance(Some("Responda sem pressa: ação".into())))
+        .unwrap();
+    match r.next() {
+        Event::Failed(Some(s), e) => {
+            assert_eq!(s, seq);
+            assert_eq!(e, JobError::Setting(Setting::Guidance));
+        }
+        ev => panic!("esperava Failed, veio {}", name(&ev)),
+    }
+    assert_eq!(block_on(settings::guidance(&*store)).unwrap(), None);
+    // `None` volta ao padrão.
+    let seq = r
+        .worker
+        .send(Job::SaveGuidance(Some("Responda sem pressa: ação".into())))
+        .unwrap();
+    saved(&r, Setting::Guidance, seq);
+    let seq = r.worker.send(Job::SaveGuidance(None)).unwrap();
+    saved(&r, Setting::Guidance, seq);
+    assert_eq!(block_on(settings::guidance(&*store)).unwrap(), None);
+}
+
+#[test]
+fn guidance_saved_during_a_call_is_used_by_the_next_note() {
+    let (model, replies, calls) = Scripted::new();
+    let prompts = model.prompts.clone();
+    let store = store();
+    let (tx, events) = channel();
+    let backend = TestBackend::new(store, FixedClock::at(AT), Some(model));
+    let (worker, events) = spawned(backend, tx, events);
+    send(&worker, "primeira: ação");
+    assert!(matches!(next(&events), Event::Captured(..)));
+    assert!(matches!(next(&events), Event::Started(_)));
+    // O prompt da primeira já foi montado: o modelo foi chamado.
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while calls.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+        assert!(
+            std::time::Instant::now() < limit,
+            "o modelo não foi chamado"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let seq = worker
+        .send(Job::SaveGuidance(Some(
+            "Escreva tudo em latim: não é só".into(),
+        )))
+        .unwrap();
+    assert!(matches!(next(&events), Event::Saved(s, Setting::Guidance) if s == seq));
+    send(&worker, "segunda: migração");
+    assert!(matches!(next(&events), Event::Captured(..)));
+    replies.send(task("Ação")).unwrap();
+    assert!(matches!(next(&events), Event::Finished(..)));
+    assert!(matches!(next(&events), Event::Started(_)));
+    replies.send(task("Migração")).unwrap();
+    assert!(matches!(next(&events), Event::Finished(..)));
+    let prompts = prompts.lock().unwrap();
+    assert_eq!(prompts.len(), 2);
+    assert!(!prompts[0].contains("Escreva tudo em latim"));
+    assert!(prompts[1].contains("Escreva tudo em latim: não é só"));
+}
+
+/// O trabalhador da primeira abertura, com estes programas instalados.
+fn first_run(installed: Vec<Installed>, store: Arc<MemStore>) -> Rig {
+    rig_with(store, |b| b.installed = installed)
+}
+
+#[test]
+fn the_first_run_with_claude_code_installed_chooses_it_with_sonnet() {
+    let r = first_run(programs(true), store());
+    r.worker.send(Job::FirstRun).unwrap();
+    match r.next() {
+        Event::FirstRun(FirstRun::Chosen { provider, model }) => {
+            assert_eq!(
+                (provider.as_str(), model.as_str()),
+                ("claude", DEFAULT_MODEL)
+            );
+        }
+        ev => panic!("esperava FirstRun, veio {}", name(&ev)),
+    }
+    assert_eq!(
+        block_on(settings::provider(&*r.store)).unwrap().as_deref(),
+        Some("claude")
+    );
+    assert_eq!(
+        block_on(settings::model(&*r.store)).unwrap().as_deref(),
+        Some(DEFAULT_MODEL)
+    );
+}
+
+#[test]
+fn the_first_run_with_nothing_installed_saves_nothing() {
+    let r = first_run(programs(false), store());
+    r.worker.send(Job::FirstRun).unwrap();
+    assert!(matches!(r.next(), Event::FirstRun(FirstRun::NoneInstalled)));
+    assert_eq!(block_on(settings::provider(&*r.store)).unwrap(), None);
+    assert_eq!(block_on(settings::model(&*r.store)).unwrap(), None);
+}
+
+#[test]
+fn the_first_run_with_a_program_already_saved_does_nothing() {
+    let store = store();
+    let clock = FixedClock::at(AT);
+    block_on(settings::save_provider(&*store, &clock, "claude")).unwrap();
+    let r = first_run(programs(false), store.clone());
+    r.worker.send(Job::FirstRun).unwrap();
+    r.quiet(300);
+    assert_eq!(block_on(settings::model(&*store)).unwrap(), None);
+}
