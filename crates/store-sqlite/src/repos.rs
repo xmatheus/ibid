@@ -17,7 +17,7 @@ const ITEM: &str = "SELECT repo, number, kind, title, state, url, updated_at, cl
 
 /// Repositórios hoje ligados, na ordem da linha que liga cada (projeto, repositório); vale a
 /// última linha gravada, com o projeto resolvido pelas fusões. `only` limita a um projeto
-/// (já resolvido). A grafia é a da primeira linha do par; um repositório aparece uma vez.
+/// (já resolvido). Um repositório aparece uma vez.
 fn linked(c: &Connection, only: Option<EntityId>) -> R<Vec<RepoRef>> {
     let merges = Merges::load(c)?;
     let mut st =
@@ -33,11 +33,8 @@ fn linked(c: &Connection, only: Option<EntityId>) -> R<Vec<RepoRef>> {
         if only.is_some_and(|o| o != p) {
             continue;
         }
-        let spelling = match out.iter().position(|(q, r, _)| *q == p && *r == repo) {
-            Some(i) => out.remove(i).1,
-            None => repo,
-        };
-        out.push((p, spelling, on));
+        out.retain(|(q, r, _)| !(*q == p && *r == repo));
+        out.push((p, repo, on));
     }
     let mut seen = HashSet::new();
     Ok(out
@@ -123,8 +120,8 @@ impl Repos for SqliteStore {
                 "INSERT INTO host_item \
                  (repo, number, kind, title, state, url, updated_at, closed_at) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
-                 ON CONFLICT(repo, number) DO UPDATE SET repo = excluded.repo, \
-                 kind = excluded.kind, title = excluded.title, state = excluded.state, \
+                 ON CONFLICT(repo, number) DO UPDATE SET kind = excluded.kind, \
+                 title = excluded.title, state = excluded.state, \
                  url = excluded.url, updated_at = excluded.updated_at, \
                  closed_at = excluded.closed_at",
             )?;
@@ -158,12 +155,10 @@ impl Repos for SqliteStore {
 
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError> {
         self.read(|c| {
-            Ok(c.query_row(
-                &format!("{ITEM} WHERE repo = ?1 AND number = ?2"),
-                params![at.repo.to_string(), number(at.number)?],
-                item_row,
-            )
-            .optional()?)
+            let mut st = c.prepare_cached(&format!("{ITEM} WHERE repo = ?1 AND number = ?2"))?;
+            Ok(st
+                .query_row(params![at.repo.to_string(), number(at.number)?], item_row)
+                .optional()?)
         })
     }
 

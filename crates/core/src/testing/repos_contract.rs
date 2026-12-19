@@ -15,7 +15,9 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     relink_after_unlink(make());
     relink_moves_the_repo_to_the_end(make());
     last_written_wins_regardless_of_at(make());
-    first_spelling_survives_unlink_and_relink(make());
+    names_come_back_lowercase(make());
+    linked_repos_keep_the_order_of_the_rows(make());
+    merge_decides_by_the_last_row_written(make());
     cache_keeps_kind_state_and_closed_at(make());
     link_is_idempotent(make());
     link_to_unknown_or_non_project_is_not_found(make());
@@ -107,10 +109,7 @@ fn link_is_idempotent<R: Repos + Store>(s: R) {
     block_on(s.set_repo_link(p, &repo("acme/site"), false, at())).unwrap();
     block_on(s.set_repo_link(p, &repo("acme/site"), true, at())).unwrap();
     block_on(s.set_repo_link(p, &repo("ACME/site"), true, at())).unwrap();
-    let got = block_on(s.repos_of_project(p)).unwrap();
-    assert_eq!(got.len(), 1);
-    // Fica a grafia gravada primeiro.
-    assert_eq!(got[0].to_string(), "acme/site");
+    assert_eq!(block_on(s.repos_of_project(p)).unwrap().len(), 1);
     block_on(s.set_repo_link(p, &repo("acme/site"), false, at())).unwrap();
     assert!(block_on(s.repos_of_project(p)).unwrap().is_empty());
     // Ligar o já ligado não grava: o repositório mantém o lugar.
@@ -154,16 +153,79 @@ fn last_written_wins_regardless_of_at<R: Repos + Store>(s: R) {
     );
 }
 
-fn first_spelling_survives_unlink_and_relink<R: Repos + Store>(s: R) {
+fn names_come_back_lowercase<R: Repos + Store>(s: R) {
     let p = add(&s, EntityKind::Project, "ibid");
     block_on(s.set_repo_link(p, &repo("Acme/Site"), true, at())).unwrap();
-    block_on(s.set_repo_link(p, &repo("acme/site"), false, at())).unwrap();
-    block_on(s.set_repo_link(p, &repo("ACME/SITE"), true, at())).unwrap();
-    let got = block_on(s.repos_of_project(p)).unwrap();
+    let names = |v: Vec<RepoRef>| v.iter().map(ToString::to_string).collect::<Vec<_>>();
     assert_eq!(
-        got.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        ["Acme/Site"]
+        names(block_on(s.repos_of_project(p)).unwrap()),
+        ["acme/site"]
     );
+    assert_eq!(names(block_on(s.linked_repos()).unwrap()), ["acme/site"]);
+    block_on(s.set_repo_link(p, &repo("ACME/SITE"), false, at())).unwrap();
+    assert!(block_on(s.repos_of_project(p)).unwrap().is_empty());
+    let mut issue = item(
+        "Acme/Site",
+        12,
+        "Ação",
+        HostState::Open,
+        "2026-12-18T10:00:00Z",
+    );
+    issue.url = "https://github.com/Acme/Site/issues/12".into();
+    block_on(s.put_host_items(std::slice::from_ref(&issue))).unwrap();
+    let got = block_on(s.host_item(&"acme/site#12".parse().unwrap()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(got.at.to_string(), "acme/site#12");
+    let listed = block_on(s.host_items(&repo("acme/site"))).unwrap();
+    assert_eq!(listed[0].at.to_string(), "acme/site#12");
+    block_on(s.set_last_read(&repo("Acme/Site"), at())).unwrap();
+    assert_eq!(
+        block_on(s.last_read(&repo("acme/site"))).unwrap(),
+        Some(at())
+    );
+}
+
+fn linked_repos_keep_the_order_of_the_rows<R: Repos + Store>(s: R) {
+    let a = add(&s, EntityKind::Project, "ibid");
+    let b = add(&s, EntityKind::Project, "site novo");
+    // Intercalado: a ordem é a das linhas, não projeto a projeto.
+    for (p, r) in [(a, "acme/x"), (b, "acme/y"), (a, "acme/z")] {
+        block_on(s.set_repo_link(p, &repo(r), true, at())).unwrap();
+    }
+    assert_eq!(
+        block_on(s.linked_repos()).unwrap(),
+        vec![repo("acme/x"), repo("acme/y"), repo("acme/z")]
+    );
+    // Ligado por dois projetos: fica no lugar do primeiro par.
+    block_on(s.set_repo_link(b, &repo("acme/x"), true, at())).unwrap();
+    assert_eq!(
+        block_on(s.linked_repos()).unwrap(),
+        vec![repo("acme/x"), repo("acme/y"), repo("acme/z")]
+    );
+}
+
+fn merge_decides_by_the_last_row_written<R: Repos + Store>(s: R) {
+    // A liga e desliga; depois C liga; C fundido em A: a última linha (C liga) vale.
+    let a = add(&s, EntityKind::Project, "ibid");
+    let c = add(&s, EntityKind::Project, "notas");
+    block_on(s.set_repo_link(a, &repo("acme/site"), true, at())).unwrap();
+    block_on(s.set_repo_link(a, &repo("acme/site"), false, at())).unwrap();
+    block_on(s.set_repo_link(c, &repo("acme/site"), true, at())).unwrap();
+    block_on(s.merge_entities(c, a, at())).unwrap();
+    assert_eq!(
+        block_on(s.repos_of_project(a)).unwrap(),
+        vec![repo("acme/site")]
+    );
+    // Ordem inversa: C liga antes; A liga e desliga depois: a última linha (A desliga) vale.
+    let a = add(&s, EntityKind::Project, "api");
+    let c = add(&s, EntityKind::Project, "api antiga");
+    block_on(s.set_repo_link(c, &repo("acme/api-de-notas"), true, at())).unwrap();
+    block_on(s.set_repo_link(a, &repo("acme/api-de-notas"), true, at())).unwrap();
+    block_on(s.set_repo_link(a, &repo("acme/api-de-notas"), false, at())).unwrap();
+    block_on(s.merge_entities(c, a, at())).unwrap();
+    assert!(block_on(s.repos_of_project(a)).unwrap().is_empty());
+    assert_eq!(block_on(s.linked_repos()).unwrap(), vec![repo("acme/site")]);
 }
 
 fn link_to_unknown_or_non_project_is_not_found<R: Repos + Store>(s: R) {

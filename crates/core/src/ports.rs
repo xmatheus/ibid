@@ -230,13 +230,15 @@ pub trait CodeHost {
 /// Ligações projeto↔repositório e cache de issues e PRs.
 ///
 /// Regras:
-/// - Nomes de repositório se comparam sem caixa; a primeira grafia gravada é a devolvida, e
-///   sobrevive a desligar e ligar de novo.
+/// - Nomes de repositório têm uma forma só, em minúsculas (`RepoRef` normaliza ao ler): o
+///   que se grava e o que se devolve é sempre essa forma.
 /// - "Última linha" é a última GRAVADA (ordem de inserção), nunca a de maior `at`.
 /// - `repos_of_project`: sem repetição, na ordem da linha que hoje liga cada repositório (ligar
 ///   de novo após desligar leva o repositório ao fim; ligar o já ligado não grava e mantém o
 ///   lugar). Com o id de um projeto fundido, dá a mesma resposta que o projeto que sobrou;
-///   `set_repo_link` com esse id age sobre o projeto que sobrou.
+///   `set_repo_link` com esse id age sobre o projeto que sobrou. Depois de uma fusão, vale a
+///   última linha gravada entre as dos dois projetos para o repositório (o fundido ligou por
+///   último: ligado; o que sobrou desligou por último: desligado).
 /// - `linked_repos`: sem repetição, entre todos os projetos, na ordem da linha que hoje liga
 ///   cada par (projeto, repositório); um repositório ligado por vários projetos fica no lugar
 ///   do primeiro desses pares.

@@ -4,7 +4,6 @@ use crate::model::EntityKind;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -16,8 +15,8 @@ pub enum HostRefError {
 }
 
 /// "dono/nome": duas partes não vazias de letras ASCII, dígitos, `-`, `_`, `.`.
-/// Compara e calcula o hash sem diferenciar caixa; guarda a grafia recebida.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Forma canônica em minúsculas (o GitHub não diferencia caixa): uma grafia só por repositório.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct RepoRef(String);
 
@@ -28,22 +27,6 @@ impl RepoRef {
 
     pub fn name(&self) -> &str {
         self.0.split_once('/').map_or("", |(_, n)| n)
-    }
-}
-
-impl PartialEq for RepoRef {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.eq_ignore_ascii_case(&other.0)
-    }
-}
-impl Eq for RepoRef {}
-
-impl Hash for RepoRef {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        for b in self.0.bytes() {
-            state.write_u8(b.to_ascii_lowercase());
-        }
-        state.write_u8(0xff);
     }
 }
 
@@ -63,7 +46,7 @@ impl FromStr for RepoRef {
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         };
         match s.split_once('/') {
-            Some((o, n)) if part_ok(o) && part_ok(n) => Ok(Self(s.to_owned())),
+            Some((o, n)) if part_ok(o) && part_ok(n) => Ok(Self(s.to_ascii_lowercase())),
             _ => Err(HostRefError::Repo),
         }
     }
@@ -179,9 +162,12 @@ mod tests {
 
     #[test]
     fn repo_ref_accepts_owner_and_name() {
-        for ok in ["acme/site", "Acme-Org/api_de.notas"] {
+        for (ok, canonical) in [
+            ("acme/site", "acme/site"),
+            ("Acme-Org/api_de.notas", "acme-org/api_de.notas"),
+        ] {
             let r: RepoRef = ok.parse().unwrap();
-            assert_eq!(r.to_string(), ok);
+            assert_eq!(r.to_string(), canonical);
         }
         let r: RepoRef = "acme/site".parse().unwrap();
         assert_eq!((r.owner(), r.name()), ("acme", "site"));
@@ -200,9 +186,14 @@ mod tests {
         assert_eq!(json, "\"acme/site\"");
         assert_eq!(serde_json::from_str::<RepoRef>(&json).unwrap(), r);
         assert!(serde_json::from_str::<RepoRef>("\"acme/si te\"").is_err());
+        // Uma grafia só: minúsculas, também vindo do JSON.
         let upper: RepoRef = "Acme/Site".parse().unwrap();
         assert_eq!(upper, r);
-        assert_eq!(upper.to_string(), "Acme/Site");
+        assert_eq!(upper.to_string(), "acme/site");
+        let from_json: RepoRef = serde_json::from_str("\"ACME/Site\"").unwrap();
+        assert_eq!(serde_json::to_string(&from_json).unwrap(), "\"acme/site\"");
+        let item: ItemRef = "Acme/Site#12".parse().unwrap();
+        assert_eq!(item.to_string(), "acme/site#12");
     }
 
     #[test]

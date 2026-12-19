@@ -1048,3 +1048,32 @@ fn a_purge_leaves_links_and_cache_intact() {
         assert_eq!(s.last_read(&repo("acme/site")).await.unwrap(), Some(at));
     });
 }
+
+#[test]
+fn a_failed_migration_leaves_the_v1_database_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let (m, _) = v1_database(&path);
+    // Uma tabela solta com o nome de uma da v2 faz a migração falhar no meio.
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE host_read (x TEXT);")
+        .unwrap();
+    assert!(SqliteStore::open(&path).is_err());
+    assert_eq!(user_version(&path), 1);
+    let c = rusqlite::Connection::open(&path).unwrap();
+    let tables: i64 = c
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'project_repo_log'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(tables, 0);
+    let text: String = c
+        .query_row("SELECT text FROM messages WHERE id = ?1", [m.0], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(text, "migração não é só ação");
+}

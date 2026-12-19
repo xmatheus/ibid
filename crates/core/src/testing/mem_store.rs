@@ -163,13 +163,9 @@ impl Db {
             if only.is_some_and(|o| o != p) {
                 continue;
             }
-            // A grafia gravada primeiro é a que fica; a posição é a da última linha.
-            let first = out.iter().position(|(q, r, _)| *q == p && r == repo);
-            let spelling = first.map_or_else(|| repo.clone(), |i| out[i].1.clone());
-            if let Some(i) = first {
-                out.remove(i);
-            }
-            out.push((p, spelling, *on));
+            // A posição é a da última linha do par.
+            out.retain(|(q, r, _)| !(*q == p && r == repo));
+            out.push((p, repo.clone(), *on));
         }
         let mut seen = HashSet::new();
         out.into_iter()
