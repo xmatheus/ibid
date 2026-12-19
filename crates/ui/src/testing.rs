@@ -267,6 +267,19 @@ pub struct TestBackend<S> {
     /// Como o app: o programa vem do que está guardado nos ajustes, e sem programa guardado a
     /// procura não acha modelo nenhum.
     pub from_store: bool,
+    /// Como o `--version` de verdade: com a bandeira de pé, a procura é cortada e não acha nada.
+    pub version_obeys_flag: bool,
+    /// Quantas procuras do modelo já terminaram.
+    pub searches: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// Conta uma procura quando ela termina, por qualquer caminho.
+struct Counted<'a>(&'a std::sync::atomic::AtomicUsize);
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// O `FakeHost` do core, compartilhado com o teste (que lê as chamadas); com `gate`, cada
@@ -331,6 +344,8 @@ impl<S> TestBackend<S> {
             detect_gate: None,
             db_bytes: None,
             from_store: false,
+            version_obeys_flag: false,
+            searches: Arc::default(),
         }
     }
 }
@@ -349,6 +364,10 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
     fn find_model(&self, cancel: &Cancel) -> Option<Scripted> {
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        }
+        let _counted = Counted(&self.searches);
+        if self.version_obeys_flag && cancel.cancelled() {
+            return None;
         }
         if self.from_store && self.configured_provider().is_none() {
             return None;

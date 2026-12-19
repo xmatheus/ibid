@@ -335,3 +335,87 @@ fn after_closing_no_call_to_the_model_begins() {
         MessageState::Waiting
     );
 }
+
+/// Espera `n` procuras do modelo terminarem.
+fn searched(searches: &std::sync::atomic::AtomicUsize, n: usize) {
+    let until = Instant::now() + Duration::from_secs(5);
+    while searches.load(Ordering::SeqCst) < n {
+        assert!(Instant::now() < until, "sem a procura {n}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Um «Cancelar» que ficou de pé (chegou depois da resposta) não corta o `--version` da próxima
+/// procura do modelo: o modelo é achado e a nota é organizada.
+#[test]
+fn a_leftover_cancel_does_not_cut_the_next_model_search() {
+    let mut slot = None;
+    let mut searches = None;
+    let r = rig_with(store(), |b| {
+        b.version_obeys_flag = true;
+        slot = Some(b.model.clone());
+        searches = Some(b.searches.clone());
+        *b.model.lock().unwrap() = None;
+    });
+    let (slot, searches) = (slot.unwrap(), searches.unwrap());
+    searched(&searches, 1);
+    r.worker.running.model.cancel();
+    let (model, replies, _) = crate::testing::Scripted::new();
+    *slot.lock().unwrap() = Some(model);
+    r.send("ação: rever o deploy da migração");
+    let a = r.captured().message.id;
+    loop {
+        match r.events.recv_timeout(Duration::from_secs(5)) {
+            Ok(super::Event::Model(p)) => {
+                assert_eq!(p.as_deref(), Some("claude"), "a procura foi cortada");
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => panic!("sem Model: a procura foi cortada"),
+        }
+    }
+    assert_eq!(r.started(), a);
+    replies.send(task("Rever o deploy")).unwrap();
+    assert_eq!(r.finished().state, MessageState::Structured);
+}
+
+/// Fechando, a bandeira fica de pé: a procura do modelo é cortada e nada começa.
+#[test]
+fn while_closing_the_model_search_is_cut() {
+    let mut slot = None;
+    let mut searches = None;
+    let r = rig_with(store(), |b| {
+        b.version_obeys_flag = true;
+        slot = Some(b.model.clone());
+        searches = Some(b.searches.clone());
+        *b.model.lock().unwrap() = None;
+    });
+    let (slot, searches) = (slot.unwrap(), searches.unwrap());
+    searched(&searches, 1);
+    // O primeiro passo de `Worker::close`, sem fechar os canais: a nota ainda chega e acorda
+    // quem organiza.
+    {
+        let _current = r.worker.running.current.lock().unwrap();
+        r.worker.closing.store(true, Ordering::SeqCst);
+        r.worker.running.model.cancel();
+    }
+    let (model, _replies, _) = crate::testing::Scripted::new();
+    *slot.lock().unwrap() = Some(model);
+    r.send("chegou fechando: ação");
+    let a = r.captured().message.id;
+    searched(&searches, 2);
+    let until = Instant::now() + Duration::from_millis(150);
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        if let Ok(ev) = r.events.recv_timeout(left) {
+            assert!(
+                !matches!(ev, super::Event::Model(Some(_)) | super::Event::Started(_)),
+                "a procura não foi cortada"
+            );
+        }
+    }
+    assert!(
+        r.worker.running.model.cancelled(),
+        "a bandeira continua de pé"
+    );
+    assert_eq!(r.state_of(a), MessageState::Waiting);
+}

@@ -109,6 +109,7 @@ pub(crate) fn kill_program() -> &'static Path {
     [Path::new("/bin/kill"), usr]
         .into_iter()
         .find(|p| p.is_file())
+        // Nenhum dos dois: o `kill` falha e só o líder morre (`child.kill()`); os netos sobram.
         .unwrap_or(usr)
 }
 

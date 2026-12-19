@@ -805,3 +805,54 @@ fn the_kill_program_is_found_by_absolute_path_never_through_path() {
     );
     assert!(p.is_file(), "{p:?}");
 }
+
+/// O corpo de `cancelling_kills_the_process_group`, rodado por
+/// `the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path` noutro processo.
+#[test]
+#[ignore = "só pelo teste do kill com PATH armadilha"]
+fn cancelling_kills_the_process_group_with_a_trap_kill_in_path() {
+    assert!(
+        std::env::var_os("IBID_TRAP_KILL").is_some(),
+        "só pelo outro teste"
+    );
+    cancelling_kills_the_process_group();
+}
+
+/// O `kill` do PATH é uma armadilha que só anota: o grupo morre mesmo assim (o `kill` roda pelo
+/// caminho absoluto) e a armadilha nunca é chamada. Noutro processo, para não mexer no PATH deste.
+#[test]
+fn the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let trap = tempfile::tempdir().unwrap();
+    let log = trap.path().join("log");
+    let k = trap.path().join("kill");
+    fs::write(
+        &k,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&k, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        trap.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let o = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "cancelling_kills_the_process_group_with_a_trap_kill_in_path",
+            "--ignored",
+            "--test-threads=1",
+        ])
+        .env("PATH", path)
+        .env("IBID_TRAP_KILL", "1")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
+    assert!(out.contains("1 passed"), "{out}");
+    assert!(
+        !log.exists(),
+        "o kill do PATH rodou: {:?}",
+        fs::read_to_string(&log)
+    );
+}

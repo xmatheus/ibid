@@ -463,6 +463,10 @@ fn a_note_sent_here_can_be_cancelled_and_organized_again_from_the_result_line() 
     );
     rt.frame(0.016);
     assert_eq!(text_of(&rt, "sent-failed"), "Não organizada");
+    // Neutra, não o vermelho de erro: a pessoa cancelou.
+    let t = crate::theme::theme(false);
+    assert_eq!(el(&rt, "sent-failed").fill, t.fill_1);
+    assert_ne!(el(&rt, "sent-failed").fill, t.danger_bg);
     assert_eq!(text_of(&rt, "sent-says"), "você cancelou");
     assert!(rt.find("sent-retry").is_none());
     assert!(rt.find(&cancel).is_none());
