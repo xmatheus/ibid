@@ -5,12 +5,10 @@ use std::sync::mpsc::Receiver;
 
 use chrono::{DateTime, Utc};
 
-use ibid_core::host::{HostItem, stale};
-use ibid_core::ids::MessageId;
 use ibid_core::model::StructureFailure;
-use ibid_core::ports::{Clock, Repos, Store, StoreError};
-use ibid_core::state::Standing;
-use ibid_core::usecases::{card_of, read_host};
+use ibid_core::ports::{Clock, Repos, StoreError};
+use ibid_core::project_view::stale_notes;
+use ibid_core::usecases::read_host;
 use pollster::block_on;
 
 use super::{Backend, Event, Job, Report, Seq};
@@ -101,10 +99,8 @@ fn read_once<D: Backend>(deps: &D, report: &Report) -> Result<HostHealth, StoreE
     }
     report(Event::Host(HostHealth::Reading));
     let done = block_on(read_host(store, &host, clock, None))?;
-    let stale_now = citing(deps, &done.closed)?;
-    if !stale_now.is_empty() {
-        report(Event::Stale(stale_now));
-    }
+    // Refeito pelo cache inteiro: o que fechou agora entra, o que reabriu sai.
+    report(Event::Stale(block_on(stale_notes(store))?));
     if done.failed.is_empty() {
         return Ok(HostHealth::Read { at: clock.now() });
     }
@@ -123,40 +119,6 @@ fn read_once<D: Backend>(deps: &D, report: &Report) -> Result<HostHealth, StoreE
         failed: done.failed,
         last: last.flatten(),
     })
-}
-
-/// Para cada item que fechou, as mensagens com um item vigente que o cita e foi escrito antes
-/// de ele fechar.
-fn citing<D: Backend>(
-    deps: &D,
-    closed: &[HostItem],
-) -> Result<Vec<(HostItem, Vec<MessageId>)>, StoreError> {
-    let store = deps.store();
-    let mut out = Vec::new();
-    for item in closed {
-        let name = item.at.to_string();
-        let Some(e) = block_on(store.entity_by_name(item.kind.entity_kind(), &name))? else {
-            continue;
-        };
-        let mut messages: Vec<MessageId> = Vec::new();
-        for c in block_on(store.claims_of_entity(e.id))? {
-            if messages.contains(&c.message) || !stale(item, c.created_at) {
-                continue;
-            }
-            let current = block_on(card_of(store, c.message))?.is_some_and(|card| {
-                card.lines
-                    .iter()
-                    .any(|l| l.claim.id == c.id && l.standing == Standing::Current)
-            });
-            if current {
-                messages.push(c.message);
-            }
-        }
-        if !messages.is_empty() {
-            out.push((item.clone(), messages));
-        }
-    }
-    Ok(out)
 }
 
 #[cfg(test)]
@@ -493,11 +455,22 @@ mod tests {
             &later,
         );
         worker.send(Job::ReadHost).unwrap();
-        let stale = wait(&events, "Stale", |e| match e {
-            Event::Stale(s) => Some(s),
-            _ => None,
-        });
-        assert_eq!(stale, [(closed, vec![id])]);
+        let stale = |events: &Receiver<Event>| {
+            wait(events, "Stale", |e| match e {
+                Event::Stale(s) => Some(s),
+                _ => None,
+            })
+        };
+        assert_eq!(stale(&events), [(closed.clone(), vec![id])]);
+        // Desfeita: o aviso sai; refeita, volta.
+        worker.send(Job::Undo(id)).unwrap();
+        assert_eq!(stale(&events), []);
+        worker.send(Job::Redo(id)).unwrap();
+        assert_eq!(stale(&events), [(closed.clone(), vec![id])]);
+        // Depois de reiniciar, sem ler o GitHub: o aviso vem do cache.
+        worker.close();
+        let chat = crate::load::load_chat(notes.store(), notes.clock(), crate::load::PAGE).unwrap();
+        assert_eq!(chat.stale, [(closed, vec![id])]);
     }
 
     /// O próximo estado de quem organiza.

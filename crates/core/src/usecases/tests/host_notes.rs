@@ -417,3 +417,63 @@ fn a_late_message_does_not_see_newer_claims_citing_the_issue() {
     );
     assert!(prompt.contains("\n\nCandidatas:\n\nMensagem:"), "{prompt}");
 }
+
+#[test]
+fn stale_notes_come_from_the_cache_and_follow_reopen_undo_and_purge() {
+    use crate::project_view::stale_notes;
+    let (store, clock) = setup();
+    link(&store, &clock, project(&store, "notas"), "acme/site");
+    let open = cached("acme/site#12", HostItemKind::Issue, HostState::Open);
+    block_on(store.put_host_items(std::slice::from_ref(&open))).unwrap();
+    let reply = |text: &str| {
+        citing(
+            "task",
+            text,
+            &[("project", "notas"), ("issue", "acme/site#12")],
+        )
+    };
+    let (a, b, c) = (
+        reply("Revisar a ação da issue"),
+        reply("Conferir a migração"),
+        reply("Já sabia que fechou"),
+    );
+    let model = replying(&[Ok(&a), Ok(&b), Ok(&c)]);
+    let first = send(&store, &clock, "#notas revisar a ação da acme/site#12");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    let second = send(&store, &clock, "#notas conferir a migração da acme/site#12");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "aberta: nada");
+
+    clock.advance(3600);
+    let closed = HostItem {
+        state: HostState::Closed,
+        closed_at: Some(clock.now()),
+        ..open.clone()
+    };
+    block_on(store.put_host_items(std::slice::from_ref(&closed))).unwrap();
+    clock.advance(60);
+    // Escrita depois de fechar: já sabia, não venceu.
+    send(&store, &clock, "#notas a acme/site#12 fechou");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(
+        block_on(stale_notes(&store)),
+        Ok(vec![(closed.clone(), vec![first, second])])
+    );
+
+    block_on(undo_message(&store, &clock, second)).unwrap();
+    assert_eq!(
+        block_on(stale_notes(&store)),
+        Ok(vec![(closed.clone(), vec![first])]),
+        "desfeita: sai"
+    );
+    block_on(purge(&store, &clock, first)).unwrap();
+    assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "apagada: sai");
+
+    block_on(redo_message(&store, &clock, second)).unwrap();
+    assert_eq!(
+        block_on(stale_notes(&store)),
+        Ok(vec![(closed, vec![second])])
+    );
+    block_on(store.put_host_items(&[open])).unwrap();
+    assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "reaberta: sai");
+}

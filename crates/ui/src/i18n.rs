@@ -769,9 +769,14 @@ impl T {
         }
     }
 
-    /// "issue 14 fechou: 2 notas possivelmente vencidas".
-    pub fn stale_tag(&self, item: &HostItem, notes: usize) -> String {
-        let n = item.at.number;
+    /// "issue 14 fechou: 2 notas possivelmente vencidas". `with_repo`: outro repositório tem o
+    /// mesmo número, e a etiqueta diz qual ("issue cooperativa-sul/api#14 fechou").
+    pub fn stale_tag(&self, item: &HostItem, notes: usize, with_repo: bool) -> String {
+        let n = if with_repo {
+            item.at.to_string()
+        } else {
+            item.at.number.to_string()
+        };
         let what = match (self.0, item.kind, item.state) {
             (Lang::Pt, HostItemKind::PullRequest, HostState::Merged) => format!("PR {n} entrou"),
             (Lang::Pt, HostItemKind::PullRequest, _) => format!("PR {n} foi fechado"),
@@ -1474,7 +1479,7 @@ mod tests {
                 tr.host_broke().into(),
                 tr.no_gh_items().into(),
                 tr.no_repos_items().into(),
-                tr.stale_tag(&item, 2),
+                tr.stale_tag(&item, 2, false),
             ]);
             for text in &all {
                 let low = text.to_lowercase();
@@ -1515,11 +1520,11 @@ mod tests {
             "2 de 3 repositórios lidos"
         );
         assert_eq!(
-            tr.stale_tag(&item, 2),
+            tr.stale_tag(&item, 2, false),
             "issue 14 fechou: 2 notas possivelmente vencidas"
         );
         assert_eq!(
-            tr.stale_tag(&item, 1),
+            tr.stale_tag(&item, 1, false),
             "issue 14 fechou: 1 nota possivelmente vencida"
         );
     }

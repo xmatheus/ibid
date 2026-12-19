@@ -130,11 +130,15 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
         .filter(|(_, messages)| messages.contains(&id))
         .enumerate()
         .map(|(i, (item, messages))| {
+            let twin = chat
+                .stale
+                .iter()
+                .any(|(o, _)| o.at.number == item.at.number && o.at.repo != item.at.repo);
             tag(
                 t,
                 Tag::Warn,
                 &k(&format!("stale-{i}")),
-                tr.stale_tag(item, messages.len()),
+                tr.stale_tag(item, messages.len(), twin),
             )
         })
         .collect();

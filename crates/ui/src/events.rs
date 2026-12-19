@@ -74,6 +74,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.wall = c.wall.max(fresh.now);
             c.tz = fresh.tz;
             c.source = fresh.source;
+            c.stale = fresh.stale;
             c.stream_rev = c.stream_rev.wrapping_add(1);
             drop_closed_drafts(c);
             sync_popup(c, None);
@@ -188,11 +189,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             }
             c.host = h;
         }
-        Event::Stale(closed) => {
-            for (item, messages) in closed {
-                c.stale.retain(|(i, _)| i.at != item.at);
-                c.stale.push((item, messages));
-            }
+        Event::Stale(all) => {
+            c.stale = all;
             c.stream_rev = c.stream_rev.wrapping_add(1);
         }
     }
@@ -631,6 +629,16 @@ mod tests {
                 ),
             );
             assert!(chat_of(&rt).started.is_empty(), "quem organiza parou");
+        }
+
+        #[test]
+        fn a_reload_brings_the_stale_notes_of_the_cache() {
+            let (fresh, _) = crate::sample::closed_issue();
+            let want = fresh.stale.clone();
+            assert!(!want.is_empty());
+            let mut rt = chat_rt(Notes::new().chat());
+            tell(&mut rt, Event::Loaded(Box::new(fresh)));
+            assert_eq!(chat_of(&rt).stale, want);
         }
 
         #[test]

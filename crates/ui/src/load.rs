@@ -5,6 +5,7 @@ use chrono::Local;
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
 use ibid_core::ports::{Clock, Repos, Store, StoreError};
+use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{sidebar, timeline};
 use pollster::block_on;
 
@@ -13,7 +14,8 @@ use crate::state::Chat;
 /// Quantas mensagens o chat lê de cada vez.
 pub const PAGE: usize = 50;
 
-/// As `limit` mensagens mais novas, se há mais antigas, e a barra lateral; `clock` diz que dia é
+/// As `limit` mensagens mais novas, se há mais antigas, a barra lateral e as notas possivelmente
+/// vencidas (pelo cache do GitHub); `clock` diz que dia é
 /// hoje ("Hoje", "Ontem").
 pub fn load_chat<S: Store + Repos>(
     store: &S,
@@ -30,9 +32,11 @@ pub fn load_chat<S: Store + Repos>(
             None => false,
         };
         let (inbox_open, projects) = sidebar(store).await?;
+        let stale = stale_notes(store).await?;
         let now = clock.now();
         Ok(Chat {
             cards,
+            stale,
             more_above,
             inbox_open,
             projects,

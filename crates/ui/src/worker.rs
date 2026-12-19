@@ -19,6 +19,7 @@ use ibid_core::ids::{ClaimId, MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::model::{MessageState, StructureFailure};
 use ibid_core::ports::{Clock, CodeHost, Repos, Store, StoreError, Structurer};
+use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
     NameError, PurgePreview, SidebarRow, StructureOutcome, UndoError, answer, capture, card_of,
     create_person, create_project, dismiss, mention_source, purge, purge_preview, redo_message,
@@ -415,6 +416,7 @@ impl<D: Backend> Quick<'_, D> {
                     .collect();
                 report(Event::Changed(changed));
                 self.redraw(touched, id)?;
+                self.stale_again()?;
                 sidebar_now()
             }
             Job::Purge(id) => {
@@ -438,6 +440,7 @@ impl<D: Backend> Quick<'_, D> {
                 self.organize(Poke::Organize);
                 pointing.extend(back.comes_back.iter().map(|c| c.message));
                 self.redraw(pointing, id)?;
+                self.stale_again()?;
                 sidebar_now()
             }
             Job::Preview(id) => {
@@ -516,6 +519,13 @@ impl<D: Backend> Quick<'_, D> {
                 (self.report)(Event::Changed(c));
             }
         }
+        Ok(())
+    }
+
+    /// Desfazer, refazer e apagar mudam o que vale: o aviso "possivelmente vencido" é refeito.
+    fn stale_again(&self) -> Result<(), JobError> {
+        let all = block_on(stale_notes(self.deps.store())).map_err(JobError::Store)?;
+        (self.report)(Event::Stale(all));
         Ok(())
     }
 

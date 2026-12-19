@@ -425,6 +425,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn two_closed_issues_with_the_same_number_name_their_repositories() {
+        let (mut chat, [a, b]) = crate::sample::closed_issue();
+        let mut twin = chat.stale[0].0.clone();
+        twin.at = "cooperativa-sul/api-de-notas#14".parse().unwrap();
+        chat.stale.push((twin, vec![b]));
+        let rt = chat_rt(chat);
+        assert_eq!(
+            text_of(&rt, &key("stale-0", a)),
+            format!(
+                "issue {}#14 fechou: 2 notas possivelmente vencidas",
+                crate::sample::REPO
+            )
+        );
+        assert_eq!(
+            text_of(&rt, &key("stale-1", b)),
+            "issue cooperativa-sul/api-de-notas#14 fechou: 1 nota possivelmente vencida"
+        );
+    }
+
     /// O board 01 com `typed` no campo, a lista de exemplo e a última leitura do GitHub falhada.
     fn popup_with(typed: &str) -> rune::Runtime<crate::state::State> {
         popup_on(

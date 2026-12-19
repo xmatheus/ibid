@@ -2,8 +2,8 @@
 //! repositórios ligados e o aviso "possivelmente vencido".
 
 use crate::host::{HostItem, HostState, ItemRef, item_ref_of, stale};
-use crate::ids::{ClaimId, EntityId};
-use crate::model::{Claim, ClaimKind};
+use crate::ids::{ClaimId, EntityId, MessageId};
+use crate::model::{Claim, ClaimKind, EntityKind};
 use crate::ports::{Repos, Store, StoreError};
 use crate::state::Standing;
 use crate::usecases::standings;
@@ -138,6 +138,40 @@ pub async fn load_project<S: Store + Repos>(
         );
     }
     Ok(with_host(project_view(current), open, &refs, &cached))
+}
+
+/// O aviso "possivelmente vencido" pelo cache, para a conversa inteira: cada issue ou PR que
+/// fechou, com as mensagens que têm um item vigente que o cita, escrito antes de ele fechar (na
+/// ordem das mensagens). Vale depois de reiniciar, de uma leitura pela CLI, de reabrir, desfazer
+/// ou apagar, porque é refeito a cada vez.
+pub async fn stale_notes<S: Store + Repos>(
+    store: &S,
+) -> Result<Vec<(HostItem, Vec<MessageId>)>, StoreError> {
+    let mut out = Vec::new();
+    for kind in [EntityKind::Issue, EntityKind::PullRequest] {
+        for e in store.entities(kind).await? {
+            let Some(at) = item_ref_of(&e) else {
+                continue;
+            };
+            let Some(item) = store.host_item(&at).await? else {
+                continue;
+            };
+            let claims = store.claims_of_entity(e.id).await?;
+            let st = standings(store, &claims).await?;
+            let mut messages: Vec<MessageId> = claims
+                .iter()
+                .filter(|c| st.get(&c.id) == Some(&Standing::Current) && stale(&item, c.created_at))
+                .map(|c| c.message)
+                .collect();
+            messages.sort_by_key(|m| m.0);
+            messages.dedup();
+            if !messages.is_empty() {
+                out.push((item, messages));
+            }
+        }
+    }
+    out.sort_by_cached_key(|(i, _)| (i.at.repo.to_string(), i.at.number));
+    Ok(out)
 }
 
 #[cfg(test)]
