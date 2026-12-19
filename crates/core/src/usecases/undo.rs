@@ -26,6 +26,8 @@ impl From<StoreError> for UndoError {
 }
 
 /// Retrata todos os itens e relações que saíram da mensagem. Bloqueado se um item dela já foi substituído ou concluído por item de outra mensagem.
+/// Todas as retratações de um desfazer saem com UM `clock.now()`: `redo_message` reconhece o
+/// ato pelo instante.
 pub async fn undo_message<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -124,35 +126,53 @@ pub(crate) async fn redo_plan<S: Store>(
         .into_iter()
         .filter(|r| undone(r.target))
         .collect();
-    // Uma relação volta só se foi retratada junto com um item (pelo mesmo desfazer): reabrir ou
-    // desfazer a troca à mão grava a retratação da relação sozinha, e refazer não a desfaz.
-    let when: HashSet<DateTime<Utc>> = active
+    // Refazer desfaz o último ato: as retratações de itens gravadas no instante mais recente
+    // (cada ato grava as suas com um `clock.now()` só). Um item desfeito antes, por outro ato
+    // («Desfazer» de uma mudança), continua desfeito.
+    let claim_at = |c: ClaimId, at: DateTime<Utc>| {
+        active
+            .iter()
+            .any(|r| r.target == RetractionTarget::Claim(c) && r.at == at)
+    };
+    let latest = active
         .iter()
         .filter(|r| matches!(r.target, RetractionTarget::Claim(_)))
         .map(|r| r.at)
-        .collect();
+        .max();
+    // Uma relação volta só junto com o item de onde ela sai, retratado no mesmo ato: reabrir ou
+    // desfazer a troca à mão grava a retratação da relação sozinha, e refazer não a desfaz.
     let restored: Vec<&Retraction> = active
-        .into_iter()
-        .filter(|r| matches!(r.target, RetractionTarget::Claim(_)) || when.contains(&r.at))
+        .iter()
+        .copied()
+        .filter(|r| Some(r.at) == latest)
+        .filter(|r| match r.target {
+            RetractionTarget::Claim(_) => true,
+            RetractionTarget::Relation(rid) => g
+                .relations
+                .iter()
+                .any(|x| x.id == rid && claim_at(x.from, r.at)),
+            RetractionTarget::Retraction(_) => false,
+        })
         .collect();
-    // Refazer devolveria a relação a um item que outra nota já substituiu ou concluiu.
-    let own: HashSet<ClaimId> = g.own.iter().map(|c| c.id).collect();
-    let mut targets = Vec::new();
+    // Refazer devolveria a relação a um item que outro item (não o de onde ela sai) já
+    // substituiu ou concluiu, como `restore_item`.
+    let mut pairs: Vec<(ClaimId, Claim)> = Vec::new();
     for r in &restored {
         if let RetractionTarget::Relation(rid) = r.target
             && let Some(rel) = g.relations.iter().find(|x| x.id == rid)
             // "Relaciona" não disputa o lugar de ninguém: só substituir e concluir bloqueiam.
             && rel.kind != RelationKind::Relates
-            && !own.contains(&rel.to)
+            && rel.from != rel.to
             && let Some(c) = store.claim(rel.to).await?
         {
-            targets.push(c);
+            pairs.push((rel.from, c));
         }
     }
+    let targets: Vec<Claim> = pairs.iter().map(|(_, c)| c.clone()).collect();
     let tst = standings(store, &targets).await?;
-    for t in &targets {
+    for (from, t) in &pairs {
         if let Some(Standing::SupersededBy(by) | Standing::ConcludedBy(by)) = tst.get(&t.id)
-            && !own.contains(by)
+            && by != from
         {
             return Err(UndoError::Blocked { by: *by });
         }

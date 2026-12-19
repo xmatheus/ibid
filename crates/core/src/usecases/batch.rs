@@ -173,18 +173,27 @@ async fn resolve_entity<S: Store>(
     e: &DraftEntity,
     now: DateTime<Utc>,
 ) -> Result<Option<EntityId>, StoreError> {
-    let name = taggable(&e.name);
-    if let Some(found) = store.entity_by_name(e.kind, &name).await? {
-        return Ok(Some(found.id));
-    }
-    let same = |n: &&Entity| n.kind == e.kind && n.name.to_lowercase() == name.to_lowercase();
-    if let Some(n) = new_entities.iter().find(same) {
-        return Ok(Some(n.id));
+    // O nome exato primeiro: entidades gravadas antes da regra de `valid_name` («#sede») valem.
+    let exact = taggable(&e.name);
+    if let Some(id) = known(store, new_entities, e.kind, &exact).await? {
+        return Ok(Some(id));
     }
     let name = match e.kind {
-        EntityKind::Project if name.eq_ignore_ascii_case(INBOX_NAME) => INBOX_NAME.to_owned(),
+        EntityKind::Project if exact.eq_ignore_ascii_case(INBOX_NAME) => INBOX_NAME.to_owned(),
         EntityKind::Project => return Ok(None),
-        _ => name,
+        // Pessoa e assunto novos: sem `#` ou `@` no começo; vazio sem eles = resposta inválida,
+        // como um nome vazio.
+        EntityKind::Person | EntityKind::Topic => {
+            let bare = untagged(&exact);
+            if bare.is_empty() {
+                return Ok(None);
+            }
+            if let Some(id) = known(store, new_entities, e.kind, &bare).await? {
+                return Ok(Some(id));
+            }
+            bare
+        }
+        _ => exact,
     };
     let created = Entity {
         id: EntityId::new(now),
@@ -196,13 +205,31 @@ async fn resolve_entity<S: Store>(
     Ok(Some(id))
 }
 
-/// O nome que o modelo deu, legível por uma marcação `@"…"`: aspas viram `'`, cada trecho de
-/// espaços ou quebras de linha vira um espaço só e `#` ou `@` no começo saem (`valid_name`). A
-/// resposta nunca é recusada por isso.
+/// A entidade gravada ou criada neste lote com esse nome (sem caixa).
+async fn known<S: Store>(
+    store: &S,
+    new_entities: &[Entity],
+    kind: EntityKind,
+    name: &str,
+) -> Result<Option<EntityId>, StoreError> {
+    if let Some(found) = store.entity_by_name(kind, name).await? {
+        return Ok(Some(found.id));
+    }
+    let same = |n: &&Entity| n.kind == kind && n.name.to_lowercase() == name.to_lowercase();
+    Ok(new_entities.iter().find(same).map(|n| n.id))
+}
+
+/// O nome que o modelo deu, legível por uma marcação `@"…"`: aspas viram `'` e cada trecho de
+/// espaços ou quebras de linha vira um espaço só. A resposta nunca é recusada por isso.
 fn taggable(name: &str) -> String {
-    let name = name.trim_start_matches(|c: char| c == '#' || c == '@' || c.is_whitespace());
     name.replace('"', "'")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Sem `#` nem `@` (nem espaços) no começo: o nome de uma pessoa ou assunto novo (`valid_name`).
+fn untagged(name: &str) -> String {
+    name.trim_start_matches(|c: char| c == '#' || c == '@' || c.is_whitespace())
+        .to_owned()
 }

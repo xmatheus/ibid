@@ -644,3 +644,118 @@ fn redoing_a_note_does_not_undo_a_reopening_or_an_unreplace_made_by_hand() {
         ["Banco: Postgres", "Banco: SQLite", "Revisar a migração"]
     );
 }
+
+#[test]
+fn redoing_a_note_does_not_bring_back_a_move_undone_before_another_move() {
+    use crate::usecases::UndoError;
+    // Em quatro passos: mover, desfazer a mudança, mover de novo, refazer a nota.
+    let (store, clock, old, copy, inbox, _) = moved();
+    clock.advance(60);
+    block_on(retract_item(&store, &clock, copy.id)).unwrap();
+    let web = block_on(create_project(&store, &clock, "web")).unwrap();
+    clock.advance(60);
+    let again = block_on(move_claim(&store, &clock, old.id, inbox, web)).unwrap();
+    clock.advance(60);
+    assert_eq!(
+        block_on(redo_message(&store, &clock, old.message)),
+        Err(UndoError::Blocked { by: again })
+    );
+    assert_eq!(st(&store, &copy), Standing::Retracted);
+    // Em cinco: desfazer a nota inteira e refazer traz de volta só o que o desfazer tirou.
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, old.message)).unwrap();
+    clock.advance(60);
+    block_on(redo_message(&store, &clock, old.message)).unwrap();
+    let again = block_on(store.claim(again)).unwrap().unwrap();
+    assert_eq!(st(&store, &again), Standing::Current);
+    assert_eq!(st(&store, &copy), Standing::Retracted, "uma cópia só");
+    assert_eq!(st(&store, &old), Standing::SupersededBy(again.id));
+}
+
+#[test]
+fn redoing_a_note_does_not_remove_a_completion_by_hand() {
+    use crate::usecases::UndoError;
+    let (store, clock, old, copy, _, _) = moved();
+    clock.advance(60);
+    block_on(retract_item(&store, &clock, copy.id)).unwrap();
+    clock.advance(60);
+    block_on(conclude_item(&store, &clock, old.id)).unwrap();
+    clock.advance(60);
+    assert_eq!(
+        block_on(redo_message(&store, &clock, old.message)),
+        Err(UndoError::Blocked { by: old.id })
+    );
+    assert_eq!(
+        block_on(restore_item(&store, &clock, copy.id)),
+        Err(ItemError::Blocked { by: old.id }),
+        "o item e a nota recusam igual"
+    );
+    assert_eq!(st(&store, &old), Standing::ConcludedBy(old.id));
+}
+
+#[test]
+fn unreplacing_a_move_is_blocked_when_the_copy_was_completed_by_hand() {
+    let (store, clock, old, copy, _, _) = moved();
+    clock.advance(60);
+    block_on(conclude_item(&store, &clock, copy.id)).unwrap();
+    assert_eq!(
+        block_on(unreplace_item(&store, &clock, old.id)),
+        Err(ItemError::Blocked { by: copy.id })
+    );
+    assert_eq!(st(&store, &copy), Standing::ConcludedBy(copy.id));
+}
+
+#[test]
+fn reopening_twice_retracts_only_the_live_completion() {
+    let (store, clock) = setup();
+    let t = task(&store, &clock, "Revisar a migração", &[notas(&store)]);
+    for _ in 0..2 {
+        clock.advance(60);
+        block_on(conclude_item(&store, &clock, t.id)).unwrap();
+        clock.advance(60);
+        let before = block_on(store.retractions()).unwrap().len();
+        block_on(reopen_item(&store, &clock, t.id)).unwrap();
+        assert_eq!(block_on(store.retractions()).unwrap().len(), before + 1);
+    }
+}
+
+#[test]
+fn an_item_that_left_with_its_question_is_not_restored() {
+    use crate::usecases::dismiss;
+    let (store, clock) = setup();
+    let model = replying(&[Ok(QUESTION)]);
+    let (msg, q) = asked(&store, &clock, &model);
+    let pending = block_on(store.claims_of_message(msg))
+        .unwrap()
+        .into_iter()
+        .find(|c| c.pending_on.is_some())
+        .unwrap();
+    clock.advance(60);
+    block_on(dismiss(&store, &clock, q)).unwrap();
+    assert_eq!(st(&store, &pending), Standing::Retracted);
+    assert_eq!(
+        block_on(restore_item(&store, &clock, pending.id)),
+        Err(ItemError::NothingToUndo)
+    );
+}
+
+#[test]
+fn retract_item_on_an_item_replaced_in_its_own_note_is_not_current() {
+    let (store, clock, old, copy, _, _) = moved();
+    assert_eq!(
+        block_on(retract_item(&store, &clock, old.id)),
+        Err(ItemError::NotCurrent)
+    );
+    let other = one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Enviar a proposta revisada",
+        &[],
+        Some((RelationKind::Supersedes, copy.id)),
+    );
+    assert_eq!(
+        block_on(retract_item(&store, &clock, copy.id)),
+        Err(ItemError::Blocked { by: other.id })
+    );
+}

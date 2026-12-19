@@ -127,9 +127,8 @@ pub(crate) async fn unreplace_plan<S: Store>(
             continue;
         }
         // Tirar a cópia de vigor devolveria o lugar dela a quem a substituiu ou concluiu.
-        if let Some(Standing::SupersededBy(by) | Standing::ConcludedBy(by)) = g.st.get(&copy.id)
-            && *by != copy.id
-        {
+        // Concluída à mão também: desfazer a troca apagaria a conclusão e a tarefa voltaria aberta.
+        if let Some(Standing::SupersededBy(by) | Standing::ConcludedBy(by)) = g.st.get(&copy.id) {
             return Err(ItemError::Blocked { by: *by });
         }
         targets.push(RetractionTarget::Claim(copy.id));
@@ -140,6 +139,8 @@ pub(crate) async fn unreplace_plan<S: Store>(
 /// Retrata um item em vigor e as relações que saem dele («Desfazer» de um item só; depois de uma
 /// mudança, desfaz a mudança). Bloqueado se outra nota o substituiu ou concluiu, como
 /// `undo_message`.
+/// Todas as retratações saem com UM `clock.now()`: `restore_item` e `redo_message` reconhecem o
+/// ato pelo instante.
 pub async fn retract_item<S: Store, C: Clock>(
     store: &S,
     clock: &C,

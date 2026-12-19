@@ -744,3 +744,57 @@ fn a_person_named_by_the_model_with_quotes_or_line_breaks_is_stored_with_a_tagga
     assert_eq!(people, ["Ana Paula", "João 'Jota' Silva", "Maria"]);
     assert!(people.iter().all(|n| valid_name(n)));
 }
+
+#[test]
+fn existing_names_with_a_tag_sign_still_resolve_and_no_empty_name_is_created() {
+    let (store, clock) = setup();
+    // Gravados por uma versão anterior à regra de `valid_name`.
+    for (kind, name) in [
+        (EntityKind::Project, "#sede"),
+        (EntityKind::Person, "@joão"),
+    ] {
+        clock.advance(1);
+        block_on(store.add_entity(&Entity {
+            id: EntityId::new(clock.now()),
+            kind,
+            name: name.into(),
+        }))
+        .unwrap();
+    }
+    let reply = r##"{"claims":[{"label":"c1","kind":"task","text":"Pintar a sede","entities":[{"kind":"project","name":"#sede"},{"kind":"person","name":"@joão"},{"kind":"person","name":"@Maria"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"##;
+    let model = replying(&[Ok(reply)]);
+    let id = send(&store, &clock, "o @joão pinta a #sede com a Maria");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(state(&store, id), MessageState::Structured);
+    let mut people: Vec<String> = block_on(store.entities(EntityKind::Person))
+        .unwrap()
+        .into_iter()
+        .map(|e| e.name)
+        .collect();
+    people.sort();
+    assert_eq!(people, ["@joão", "Maria"], "nenhum «joão» a mais");
+    let sede = block_on(store.entity_by_name(EntityKind::Project, "#sede"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(block_on(store.claims_of_entity(sede.id)).unwrap().len(), 1);
+    // Um nome que fica vazio sem o sinal: resposta inválida, como um nome vazio.
+    for empty in ["@", "# @ "] {
+        let reply = format!(
+            r#"{{"claims":[{{"label":"c1","kind":"task","text":"Ligar","entities":[{{"kind":"person","name":"{empty}"}}],"due":null,"needs_answer":false}}],"relations":[],"question":null}}"#
+        );
+        let model = replying(&[Ok(&reply)]);
+        let id = send(&store, &clock, "ligar para alguém");
+        block_on(structure_next(&store, &model, &clock)).unwrap();
+        assert_eq!(
+            state(&store, id),
+            MessageState::Unstructured(StructureFailure::InvalidResponse),
+            "{empty:?}"
+        );
+    }
+    assert!(
+        block_on(store.entities(EntityKind::Person))
+            .unwrap()
+            .iter()
+            .all(|e| !e.name.trim().is_empty())
+    );
+}
