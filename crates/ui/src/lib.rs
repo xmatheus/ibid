@@ -78,6 +78,21 @@ mod tests {
         }
     }
 
+    /// Só `nav.rs` troca a tela (e `state.rs`, ao abrir o banco).
+    #[test]
+    fn only_nav_changes_the_screen() {
+        for (rel, code) in window_code() {
+            if rel == "nav.rs" || rel == "state.rs" || rel == "scenes.rs" {
+                continue;
+            }
+            let squeezed: String = code.split_whitespace().collect();
+            let assigns = squeezed
+                .match_indices(".screen=")
+                .any(|(i, m)| !squeezed[i + m.len()..].starts_with('='));
+            assert!(!assigns, "{rel} troca a tela");
+        }
+    }
+
     /// Botões e links saem de `view/parts.rs` (e `view/button.rs`): nenhuma outra vista os monta à
     /// mão.
     #[test]

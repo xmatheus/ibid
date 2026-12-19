@@ -18,10 +18,15 @@ thread_local! {
 /// Monta `f` com os controles fora do Tab (`off`), ainda clicáveis e lidos pelo leitor de tela:
 /// no fluxo, só os da mensagem com o foco entram no Tab.
 pub(crate) fn outside_tab<R>(off: bool, f: impl FnOnce() -> R) -> R {
-    let was = TAB_OFF.replace(off);
-    let r = f();
-    TAB_OFF.set(was);
-    r
+    // Volta ao que era mesmo se `f` entrar em pânico.
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TAB_OFF.set(self.0);
+        }
+    }
+    let _restore = Restore(TAB_OFF.replace(off));
+    f()
 }
 
 /// Um controle no Tab, a não ser dentro de `outside_tab`.
@@ -112,7 +117,7 @@ pub(crate) fn nav_link(t: &Theme, row_: El, selected: bool) -> El {
         .press_on_return()
         .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus);
     if selected {
-        l
+        l.current(rune::Current::Page)
     } else {
         l.hover_fill(t.tint_hover).press_fill(t.tint_pressed)
     }
@@ -347,6 +352,14 @@ mod tests {
 
     use super::{Button, error_row, icon_button, link};
     use crate::icons;
+
+    /// Um pânico dentro de `outside_tab` não deixa os controles de fora do Tab para sempre.
+    #[test]
+    fn outside_tab_comes_back_even_after_a_panic() {
+        let hit = std::panic::catch_unwind(|| super::outside_tab(true, || panic!("no meio")));
+        assert!(hit.is_err());
+        assert!(!super::TAB_OFF.get(), "o Tab volta");
+    }
     use crate::testing::probe::{el, inside, probe};
     use crate::theme::{size, theme, type_};
 

@@ -8,13 +8,30 @@ use crate::i18n::T;
 use crate::state::{Screen, State};
 use crate::theme::{Theme, size, space};
 
+/// Quantos caracteres do nome do projeto a dica do campo mostra: com a frase, cabe numa linha
+/// do campo na janela mais estreita (720).
+const NAME_IN_HINT: usize = 40;
+
 pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) -> El {
     let chat = &s.chat;
     let narrow = cx.window_width() < size::NARROW;
     // Numa página de projeto, a nota vai marcada com ele, e o campo diz isso.
-    let placeholder = match &s.screen {
-        Screen::Project(p) if !p.inbox() => tr.write_in(p.stored_name()),
-        _ => tr.placeholder().to_owned(),
+    // O leitor de tela ouve o nome inteiro; a dica corta o nome longo para caber numa linha.
+    let (label, placeholder) = match &s.screen {
+        Screen::Project(p) if !p.inbox() => {
+            let name = p.stored_name();
+            // shortcut: corta por caracteres, não pela largura medida; trocar se a dica quebrar.
+            let short = if name.chars().count() > NAME_IN_HINT {
+                format!(
+                    "{}…",
+                    name.chars().take(NAME_IN_HINT - 1).collect::<String>()
+                )
+            } else {
+                name.to_owned()
+            };
+            (tr.write_in(name), tr.write_in(&short))
+        }
+        _ => (tr.placeholder().to_owned(), tr.placeholder().to_owned()),
     };
     let column = col()
         .grow(1.0)
@@ -29,7 +46,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                 .px(space::S24)
                 .pt(space::S8)
                 .pb(space::S16)
-                .child(composer::view(chat, t, tr, cx, &placeholder)),
+                .child(composer::view(chat, t, tr, cx, (&label, &placeholder))),
         );
     // Arquivos soltos em qualquer lugar da janela vão para o campo.
     row()

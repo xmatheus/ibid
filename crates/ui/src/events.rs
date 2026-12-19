@@ -67,10 +67,15 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     // O que é de uma página: só ela muda.
     let ev = match ev {
         Event::Project(seq, page) => {
+            s.page_asks.remove(&seq);
             crate::screens::project::landed(s, seq, page.map(|p| *p));
             return;
         }
-        Event::Failed(Some(seq), _) if crate::screens::project::failed(s, seq) => return,
+        // Um pedido de página: diz na página, se ainda é o dela; senão, some. Nunca no campo.
+        Event::Failed(Some(seq), _) if s.page_asks.remove(&seq) => {
+            crate::screens::project::failed(s, seq);
+            return;
+        }
         // Toda mudança que a barra lateral conta pode mudar a página aberta.
         Event::Sidebar(..) => {
             crate::screens::project::refresh(s);

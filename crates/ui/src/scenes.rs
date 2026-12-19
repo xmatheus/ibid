@@ -88,6 +88,7 @@ fn pagina(s: &mut State, notes: &crate::sample::Notes, id: Option<ibid_core::ids
     use crate::screens::project::ProjectScreen;
     let mut p = ProjectScreen::new(id, String::new());
     p.page = id.map(|id| crate::sample::page(notes, id));
+    p.answered = true;
     s.chat = notes.chat();
     s.screen = Screen::Project(Box::new(p));
 }

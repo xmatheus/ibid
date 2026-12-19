@@ -53,9 +53,10 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> El {
                 && s.concluded.is_empty()
                 && s.undone.is_empty()
         }),
-        None => p.inbox() && p.asked.is_none() && !p.failed,
+        None => p.inbox() && p.answered && p.asked.is_none() && !p.failed,
     };
-    if no_items {
+    // Com o erro, o vazio da página de antes não aparece junto.
+    if no_items && !p.failed {
         column = column.child(empty(p, t, tr));
     }
     // `.page`: 24 dos lados, a coluna de 640 no meio; rola e esmaece na borda de onde rola.
@@ -316,7 +317,8 @@ mod tests {
     #[test]
     fn a_project_that_no_longer_exists_says_so() {
         let (notes, id) = by_hand();
-        let p = ProjectScreen::new(Some(id), RELATORIOS.into());
+        let mut p = ProjectScreen::new(Some(id), RELATORIOS.into());
+        p.answered = true;
         let rt = rt_sized(
             State {
                 screen: Screen::Project(Box::new(p)),
@@ -334,7 +336,10 @@ mod tests {
         let notes = crate::sample::Notes::new();
         let rt = rt_sized(
             State {
-                screen: Screen::Project(Box::new(ProjectScreen::new(None, String::new()))),
+                screen: Screen::Project(Box::new(ProjectScreen {
+                    answered: true,
+                    ..ProjectScreen::new(None, String::new())
+                })),
                 ..chat_state(notes.chat())
             },
             crate::app::SIZE,

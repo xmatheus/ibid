@@ -174,12 +174,18 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// `placeholder`: o que o campo vazio diz (e o nome dele para o leitor de tela).
-pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>, placeholder: &str) -> El {
+/// `label`: o nome do campo para o leitor de tela; `placeholder`: o que o campo vazio diz.
+pub(crate) fn view(
+    chat: &Chat,
+    t: &Theme,
+    tr: &T,
+    cx: &mut Cx<State>,
+    (label, placeholder): (&str, &str),
+) -> El {
     let style = chip(t);
     let field = text_input(&chat.composer.field, type_::BODY)
         .key("field")
-        .label(placeholder)
+        .label(label)
         .placeholder(placeholder, t.text_placeholder)
         .color(t.text)
         .w_full()

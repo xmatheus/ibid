@@ -177,7 +177,11 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
     let mut msg = row()
         .key(k("msg"))
         .role("listitem")
-        .label(full.clone())
+        .label(if full.trim().is_empty() {
+            tr.image_note(images.len())
+        } else {
+            full.clone()
+        })
         .focusable(true)
         .keyboard_focus_only()
         .no_focus_ring()
@@ -353,6 +357,17 @@ mod tests {
     fn shown(text: &str) -> Vec<String> {
         let (shown, ranges) = chips(text);
         ranges.into_iter().map(|r| shown[r].to_owned()).collect()
+    }
+
+    /// Uma nota só com imagem tem nome para o leitor de tela.
+    #[test]
+    fn an_image_only_note_has_an_accessible_label() {
+        let notes = crate::sample::Notes::new();
+        let png = crate::sample::print_png(64, 64);
+        let id = notes.note_with("", vec![("image/png".into(), png)], None);
+        let rt = crate::testing::chat_rt(notes.chat());
+        let label = crate::testing::el(&rt, &format!("msg-{}", id.0)).label;
+        assert_eq!(label.as_deref(), Some("Nota com 1 imagem"));
     }
 
     #[test]

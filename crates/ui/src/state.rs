@@ -303,6 +303,8 @@ pub struct State {
     pub worker: Option<Worker>,
     /// Quando (relógio dos quadros) pedir de novo as que ficaram sem resposta do modelo.
     pub retry_at: Option<f64>,
+    /// Os pedidos de página ainda sem resposta: a falha de um deles nunca vira erro no campo.
+    pub page_asks: std::collections::BTreeSet<crate::worker::Seq>,
     /// Quando (relógio dos quadros) ler o GitHub de novo; o primeiro quadro lê.
     pub host_at: Option<f64>,
     /// A hora do relógio de parede, para "Hoje" e "Ontem" depois de suspender; `None` nas
@@ -337,6 +339,7 @@ pub fn start(
         handle,
         worker: None,
         retry_at: None,
+        page_asks: Default::default(),
         host_at: None,
         now: (!tooling).then(|| Box::new(Utc::now) as Box<dyn Fn() -> DateTime<Utc>>),
     };

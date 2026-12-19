@@ -124,8 +124,13 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
                         .label(tr.stream_label())
                         .focus_group()
                         .children(rows);
-                    match chat.stream.cards.last() {
-                        Some(last) => list.focus_group_active(format!("msg-{}", last.message.id.0)),
+                    // A mensagem em que o foco está segue ativa: o Tab sai pelos controles dela.
+                    let active =
+                        chat.stream
+                            .focused
+                            .or(chat.stream.cards.last().map(|c| c.message.id));
+                    match active {
+                        Some(id) => list.focus_group_active(format!("msg-{}", id.0)),
                         None => list,
                     }
                 }),

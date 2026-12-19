@@ -47,6 +47,7 @@ pub fn state(screen: Screen) -> State {
         handle: None,
         worker: None,
         retry_at: None,
+        page_asks: Default::default(),
         host_at: None,
         now: None,
     }

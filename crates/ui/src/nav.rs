@@ -30,6 +30,18 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     c.stream.menu = None;
     c.stream.purge = None;
     c.composer.popup = None;
+    // A página que já está aberta fica como está (o que foi lido, a nota escrita nela): só pede
+    // de novo.
+    let same = match (&s.screen, to) {
+        (Screen::Project(p), Dest::Project(id)) => p.id == Some(id),
+        (Screen::Project(p), Dest::Inbox) => p.id.is_none(),
+        _ => false,
+    };
+    if same {
+        project::refresh(s);
+        tx.focus("field", false);
+        return;
+    }
     s.screen = match to {
         Dest::Chat | Dest::ChatAt(_) => Screen::Chat,
         Dest::Inbox => Screen::Project(Box::new(ProjectScreen::new(None, String::new()))),
@@ -108,10 +120,12 @@ mod tests {
 
     use super::{Dest, go};
     use crate::sample::{Notes, board_01, page};
+    use crate::screens::project::ProjectScreen;
     use crate::state::{Screen, State};
     use crate::testing::{
         CTRL, chat_of, chat_rt, chat_state, click, el, press, rt_sized, tab_to, text_of, typ,
     };
+    use crate::worker::JobError;
     use crate::worker::{Event, Job, Worker};
 
     fn focused(rt: &Runtime<State>) -> Option<String> {
@@ -260,6 +274,236 @@ mod tests {
         assert_eq!(text_of(&rt, "page-created"), "Criado em 20/11");
     }
 
+    /// Um pedido de página que falhou depois de sair dela (ou que outro pedido da mesma página
+    /// já substituiu) não diz nada no campo de escrever.
+    #[test]
+    fn a_stale_failed_page_request_says_nothing_in_the_field() {
+        let notes = board_01();
+        let mut rt = chat_rt(notes.chat());
+        let (worker, inbox) = Worker::idle();
+        rt.update(|s, _| s.worker = Some(worker));
+        let api = project_named(&rt, "api");
+        let asked = |inbox: &std::sync::mpsc::Receiver<(u64, Job)>| -> Vec<u64> {
+            inbox
+                .try_iter()
+                .filter(|(_, j)| matches!(j, Job::Project(_) | Job::Inbox))
+                .map(|(s, _)| s)
+                .collect()
+        };
+        let busy = || JobError::Store(ibid_core::ports::StoreError::Backend("ocupado".into()));
+        let fail = |rt: &mut Runtime<State>, seq: u64| {
+            let e = busy();
+            rt.update(move |s, tx| crate::events::apply(s, tx, Event::Failed(Some(seq), e)));
+            rt.frame(0.016);
+        };
+        // Saiu da página.
+        to(&mut rt, Dest::Project(api));
+        let left = asked(&inbox)[0];
+        to(&mut rt, Dest::Chat);
+        fail(&mut rt, left);
+        assert_eq!(chat_of(&rt).composer.send_error, None, "nada no campo");
+        assert!(rt.find("send-error").is_none());
+        // Um pedido mais antigo da mesma página, substituído pelo da barra lateral.
+        to(&mut rt, Dest::Project(api));
+        let older = asked(&inbox)[0];
+        let (n, rows) = (
+            chat_of(&rt).shell.inbox_open,
+            chat_of(&rt).shell.projects.clone(),
+        );
+        rt.update(move |s, tx| crate::events::apply(s, tx, Event::Sidebar(n, rows)));
+        rt.frame(0.016);
+        assert_eq!(asked(&inbox).len(), 1, "a barra lateral pede de novo");
+        fail(&mut rt, older);
+        assert_eq!(chat_of(&rt).composer.send_error, None);
+        assert!(rt.find("page-error-row").is_none(), "nem erro na página");
+    }
+
+    #[test]
+    fn a_sidebar_change_asks_the_open_page_once_and_never_on_the_chat() {
+        let mut rt = chat_rt(board_01().chat());
+        let (worker, inbox) = Worker::idle();
+        rt.update(|s, _| s.worker = Some(worker));
+        let pages = |inbox: &std::sync::mpsc::Receiver<(u64, Job)>| {
+            inbox
+                .try_iter()
+                .filter(|(_, j)| matches!(j, Job::Project(_) | Job::Inbox))
+                .count()
+        };
+        let sidebar = |rt: &mut Runtime<State>| {
+            let (n, rows) = (
+                chat_of(rt).shell.inbox_open,
+                chat_of(rt).shell.projects.clone(),
+            );
+            rt.update(move |s, tx| crate::events::apply(s, tx, Event::Sidebar(n, rows)));
+            rt.frame(0.016);
+        };
+        sidebar(&mut rt);
+        assert_eq!(pages(&inbox), 0, "no chat, nada");
+        to(&mut rt, Dest::Inbox);
+        assert_eq!(pages(&inbox), 1);
+        sidebar(&mut rt);
+        assert_eq!(pages(&inbox), 1, "uma vez");
+    }
+
+    /// `Ctrl Z` numa página só age na nota escrita nela (`sent_here`), guardada com o número do
+    /// pedido; saindo e voltando, nada.
+    #[test]
+    fn ctrl_z_on_a_page_acts_only_on_the_note_sent_there() {
+        let notes = crate::sample::Notes::new();
+        notes.project("api");
+        notes.note(
+            "rever a migração #api",
+            Some(Ok(crate::sample::reply(
+                &[crate::sample::item("task", "Rever a migração", &["api"])],
+                &[],
+                None,
+            ))),
+        );
+        let mut rt = chat_rt(notes.chat());
+        let (worker, inbox) = Worker::idle();
+        rt.update(|s, _| s.worker = Some(worker));
+        let api = project_named(&rt, "api");
+        let undos = |inbox: &std::sync::mpsc::Receiver<(u64, Job)>| -> Vec<Job> {
+            inbox
+                .try_iter()
+                .map(|(_, j)| j)
+                .filter(|j| matches!(j, Job::Undo(_)))
+                .collect()
+        };
+        to(&mut rt, Dest::Project(api));
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert!(undos(&inbox).is_empty(), "nenhuma nota escrita aqui");
+        // Uma nota escrita na página: guardada como a mais nova.
+        typ(&mut rt, "ação");
+        press(&mut rt, Key::Enter, Mods::default());
+        let seq = inbox
+            .try_iter()
+            .find(|(_, j)| matches!(j, Job::Send { .. }))
+            .map(|(s, _)| s)
+            .expect("o envio");
+        let newest = chat_of(&rt)
+            .stream
+            .cards
+            .last()
+            .expect("organizada")
+            .clone();
+        let id = newest.message.id;
+        rt.update(move |s, tx| crate::events::apply(s, tx, Event::Captured(seq, newest)));
+        rt.frame(0.016);
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert_eq!(undos(&inbox), [Job::Undo(id)]);
+        // Saindo e voltando, a página não lembra.
+        to(&mut rt, Dest::Chat);
+        to(&mut rt, Dest::Project(api));
+        rt.update(|s, _| {
+            s.chat.stream.acting.clear();
+        });
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert!(undos(&inbox).is_empty(), "nada depois de sair e voltar");
+    }
+
+    #[test]
+    fn a_card_request_works_on_a_page() {
+        let mut rt = chat_rt(board_01().chat());
+        let (worker, inbox) = Worker::idle();
+        rt.update(|s, _| s.worker = Some(worker));
+        to(&mut rt, Dest::Inbox);
+        let id = chat_of(&rt).stream.cards[0].message.id;
+        rt.update(move |s, _| assert!(crate::view::message::act(s, id, Job::Undo(id))));
+        assert!(inbox.try_iter().any(|(_, j)| j == Job::Undo(id)));
+    }
+
+    #[test]
+    fn going_to_the_open_project_keeps_its_page_and_its_note() {
+        let notes = board_01();
+        let mut rt = chat_rt(notes.chat());
+        let api = project_named(&rt, "api");
+        let page = Box::new(page(&notes, api));
+        rt.update(move |s, _| {
+            let mut p = ProjectScreen::new(Some(api), "api".into());
+            p.page = Some(*page);
+            p.sent_here = Some(ibid_core::ids::MessageId::new(chrono::Utc::now()));
+            s.screen = Screen::Project(Box::new(p));
+        });
+        rt.frame(0.016);
+        to(&mut rt, Dest::Project(api));
+        match &rt.state.screen {
+            Screen::Project(p) => {
+                assert!(p.page.is_some(), "a página lida fica");
+                assert!(p.sent_here.is_some(), "e a nota escrita nela");
+            }
+            _ => panic!("na página"),
+        }
+    }
+
+    /// A linha da tela aberta é a página atual para o leitor de tela (`aria-current`).
+    #[test]
+    fn the_open_row_is_the_current_page_for_assistive_tech() {
+        let mut rt = chat_rt(board_01().chat());
+        click(&mut rt, "nav-inbox");
+        let tree = rt.accessibility_tree();
+        let current: Vec<String> = tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.aria_current().is_some())
+            .filter_map(|(_, n)| n.label().map(str::to_owned))
+            .collect();
+        assert_eq!(current, ["Notas sem projeto"]);
+    }
+
+    /// Sem trabalhador para pedir (fechando), a página não diz que o projeto não existe nem
+    /// mostra o vazio: só o cabeçalho.
+    #[test]
+    fn a_page_that_could_not_be_asked_shows_only_its_header() {
+        let mut rt = chat_rt(board_01().chat());
+        let (worker, inbox) = Worker::idle();
+        drop(inbox);
+        rt.update(|s, _| s.worker = Some(worker));
+        let api = project_named(&rt, "api");
+        to(&mut rt, Dest::Project(api));
+        assert!(rt.find("page-gone").is_none(), "não diz que não existe");
+        assert!(rt.find("page-empty").is_none(), "nem o vazio");
+        to(&mut rt, Dest::Inbox);
+        assert!(rt.find("page-empty").is_none());
+    }
+
+    #[test]
+    fn a_failed_reread_of_a_page_shows_the_error_without_the_empty_block() {
+        let notes = crate::sample::Notes::new();
+        notes.project("notas");
+        let id = crate::sample::project_id(&notes, "notas");
+        let mut rt = chat_rt(notes.chat());
+        let page = Box::new(page(&notes, id));
+        rt.update(move |s, _| {
+            let mut p = ProjectScreen::new(Some(id), "notas".into());
+            p.page = Some(*page);
+            p.failed = true;
+            s.screen = Screen::Project(Box::new(p));
+        });
+        rt.frame(0.016);
+        assert!(rt.find("page-error-row").is_some());
+        assert!(rt.find("page-empty").is_none(), "um ou outro");
+    }
+
+    /// Um nome longo de projeto não faz o campo de escrever crescer: a dica fica numa linha.
+    #[test]
+    fn a_very_long_project_name_keeps_the_field_at_one_line() {
+        let long = "relatórios trimestrais da diretoria e do conselho fiscal da cooperativa de água viva do sul, migração de 2027 incluída";
+        let notes = crate::sample::Notes::new();
+        notes.project("notas");
+        notes.project(long);
+        let mut rt = rt_sized(chat_state(notes.chat()), (720.0, 480.0), false);
+        let short = el(&rt, "field").rect[3];
+        let id = project_named(&rt, long);
+        to(&mut rt, Dest::Project(id));
+        assert_eq!(el(&rt, "field").rect[3], short, "uma linha");
+        assert_eq!(
+            el(&rt, "field").label.as_deref(),
+            Some(format!("Escreva uma nota em {long}").as_str()),
+            "o leitor de tela ouve o nome inteiro"
+        );
+    }
+
     #[test]
     fn escape_with_nothing_open_focuses_the_field() {
         let mut rt = chat_rt(board_01().chat());
@@ -373,7 +617,42 @@ mod tests {
         assert!(rt.find(&older).is_none());
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.find(&older).is_some());
-        let _ = CTRL;
+
+        // De uma mensagem mais antiga, o Tab passa pelos controles DELA e vai para o campo.
+        let walk_from = |rt: &mut Runtime<State>| {
+            let mut walk = Vec::new();
+            for _ in 0..20 {
+                press(rt, Key::Tab, Mods::default());
+                let k = focused(rt).expect("algo em foco");
+                if k == "field" {
+                    return walk;
+                }
+                walk.push(k);
+            }
+            panic!("o Tab não chega ao campo: {walk:?}");
+        };
+        let walk = walk_from(&mut rt);
+        assert!(
+            walk.iter().all(|k| k.ends_with(&prev.0.to_string())),
+            "só os controles da anterior: {walk:?}"
+        );
+        // Da mais antiga, depois de Home.
+        press(
+            &mut rt,
+            Key::Tab,
+            rune::Mods {
+                shift: true,
+                ..Mods::NONE
+            },
+        );
+        press(&mut rt, Key::Home, Mods::default());
+        assert_eq!(focused(&rt), Some(msg(first)));
+        let walk = walk_from(&mut rt);
+        assert!(
+            walk.iter()
+                .all(|k| k.ends_with(&first.0.to_string()) || k == "jump"),
+            "só os controles da mais antiga: {walk:?}"
+        );
     }
 
     #[test]

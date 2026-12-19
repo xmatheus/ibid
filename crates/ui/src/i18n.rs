@@ -568,6 +568,17 @@ impl T {
         }
     }
 
+    /// "Nota com 1 imagem" / "Note with 1 image": o nome, para o leitor de tela, da nota sem
+    /// texto.
+    pub fn image_note(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Nota com 1 imagem".into(),
+            (Lang::Pt, _) => format!("Nota com {n} imagens"),
+            (Lang::En, 1) => "Note with 1 image".into(),
+            (Lang::En, _) => format!("Note with {n} images"),
+        }
+    }
+
     /// "2 imagens · 1,4 MB" / "2 images · 1.4 MB": quantas vão com a nota e quanto somam.
     pub fn images_hint(&self, n: usize, bytes: usize) -> String {
         let count = match (self.0, n) {
@@ -1492,6 +1503,7 @@ mod tests {
         add("no_match_at", &|t| t.no_match_at("jo"));
         add("images_hint", &|t| t.images_hint(2, 1_468_006));
         add("reading_images", &|t| t.reading_images(2));
+        add("image_note", &|t| t.image_note(2));
         add("images_not_read", &|t| t.images_not_read(1).into());
         add("images_not_read", &|t| t.images_not_read(2).into());
         for why in [
