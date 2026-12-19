@@ -214,6 +214,12 @@ pub(crate) const SCENES: &[Scene] = &[
     ("item-concluida-agora", item::item_concluida_agora),
     #[cfg(any(test, feature = "scenes"))]
     ("ligar-desmarcado", ligar_desmarcado),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-falhas-10", novo_projeto_falhas_10),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ligar-sumido", ligar_sumido),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-mesmo-nome", novo_projeto_mesmo_nome),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1533,6 +1539,7 @@ fn novo_projeto_parcial(s: &mut State) {
                 r.taken = Some(Taken::Linked {
                     project: ibid_core::ids::EntityId::new(s.chat.shell.wall),
                     name: r.repo.name().into(),
+                    also: vec![],
                 });
             }
         }
@@ -1599,6 +1606,71 @@ fn novo_projeto_falhas(s: &mut State, n: usize) {
     nm.marked = failed.iter().map(|(r, _)| r.clone()).collect();
     nm.not_made = failed;
     nm.selected = 11;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto_falhas_10(s: &mut State) {
+    novo_projeto_falhas(s, 10);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Ligar repositórios» com um ligado que o GitHub não lista mais (mudou de nome): ele vem no
+/// fim, marcado, e diz por quê; o nome novo, desmarcado, no começo.
+fn ligar_sumido(s: &mut State) {
+    use ibid_core::usecases::{RepoRow, Taken};
+    ligar_repositorios(s);
+    let n = s.new_project.as_mut().expect("o diálogo");
+    let old: ibid_core::host::RepoRef = "cooperativa-sul/relatorios-conselho-antigo"
+        .parse()
+        .expect("repositório");
+    if let Some(crate::screens::new_project::Repos::Listed(rows)) = &mut n.repos {
+        rows.push(RepoRow {
+            repo: old.clone(),
+            taken: Some(Taken::Here),
+            gone: true,
+        });
+    }
+    n.marked = vec![n.marked[0].clone(), old];
+    // Filtrado pelo nome: o novo e o antigo, lado a lado.
+    n.filter = rune::TextEdit::new("relatorios-conselho");
+    n.selected = 0;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Dois repositórios com o mesmo nome: um virou projeto; o outro diz que o nome é de um projeto.
+fn novo_projeto_mesmo_nome(s: &mut State) {
+    use crate::screens::new_project::Repos;
+    use ibid_core::usecases::{ImportError, RepoRow, Taken};
+    novo_projeto_lista(s, Repos::Asking(0));
+    let id = ibid_core::ids::EntityId::new(s.chat.shell.wall);
+    let row = |r: &str, taken| RepoRow {
+        repo: r.parse().expect("repositório"),
+        taken,
+        gone: false,
+    };
+    let rows = vec![
+        row(
+            "cooperativa-sul/reforma",
+            Some(Taken::Linked {
+                project: id,
+                name: "reforma".into(),
+                also: vec![],
+            }),
+        ),
+        row(
+            "joaopedro-coop/reforma",
+            Some(Taken::Name {
+                project: id,
+                name: "reforma".into(),
+            }),
+        ),
+        row("cooperativa-sul/portal-transparencia-coopsul", None),
+    ];
+    let n = s.new_project.as_mut().expect("o diálogo");
+    n.not_made = vec![(rows[1].repo.clone(), ImportError::NameTaken)];
+    n.marked.clear();
+    n.selected = 2;
+    n.repos = Some(Repos::Listed(rows));
 }
 
 #[cfg(any(test, feature = "scenes"))]

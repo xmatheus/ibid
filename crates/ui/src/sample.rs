@@ -1292,6 +1292,7 @@ pub fn repo_rows(api: Option<ibid_core::ids::EntityId>) -> Vec<ibid_core::usecas
                 .to_utc(),
         ),
         name: SITE.into(),
+        also: vec![],
     };
     let named = [
         (REPO, Some(site())),
@@ -1322,6 +1323,7 @@ pub fn repo_rows(api: Option<ibid_core::ids::EntityId>) -> Vec<ibid_core::usecas
         .map(|(r, taken)| RepoRow {
             repo: r.parse().expect("repositório de exemplo"),
             taken,
+            gone: false,
         })
         .collect()
 }

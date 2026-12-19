@@ -31,14 +31,13 @@ strings! {
         "`gh` has no account. Run `gh auth login` in a terminal and look again. Projects created by hand keep working.";
     not_created: "Não criado", "Not created";
     not_linked: "Não ligado", "Not linked";
-    name_in_use: "já existe um projeto com esse nome", "a project with that name already exists";
     list_not_read: "Não lido", "Not read";
     repo_list: "a lista de repositórios", "the list of repositories";
     filter_repos_plain: "Filtrar repositórios", "Filter repositories";
     link_title: "Ligar repositórios", "Link repositories";
     link_intro:
-        "Lidos pelo `gh`. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub.",
-        "Read through `gh`. ibid reads in this project the issues and PRs of the marked repositories; unmarking one unlinks it from this project. Nothing is written to GitHub.";
+        "Lidos pelo `gh`. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub. Desligar não apaga nada: as issues e PRs já lidos ficam guardados e voltam se o repositório for ligado de novo.",
+        "Read through `gh`. ibid reads in this project the issues and PRs of the marked repositories; unmarking one unlinks it from this project. Nothing is written to GitHub. Unlinking deletes nothing: the issues and PRs already read stay saved and come back if the repository is linked again.";
     will_unlink: "desligar deste projeto", "unlink from this project";
     link_a_repo: "Ligar a um repositório do GitHub", "Link to a GitHub repository";
     link_another: "Ligar outro", "Link another";
@@ -46,6 +45,10 @@ strings! {
     hint_mark: "marcar", "mark";
     hint_create: "criar", "create";
     hint_link: "ligar", "link";
+    hint_unlink: "desligar", "unlink";
+    hint_link_unlink: "ligar e desligar", "link and unlink";
+    what_failed: "O que não deu", "What did not work";
+    gone_from_list: "não está mais na lista do GitHub", "no longer in GitHub's list";
     same_name_taken:
         "Já existe um projeto com o mesmo nome.",
         "A project with the same name already exists.";
@@ -164,11 +167,28 @@ impl T {
         }
     }
 
-    /// Na linha de um repositório ligado a outro projeto.
-    pub fn already_linked_to(&self, name: &str) -> String {
-        match self.0 {
-            Lang::Pt => format!("já ligado a {name}"),
-            Lang::En => format!("already linked to {name}"),
+    /// Na linha de um repositório ligado a outro projeto (`also`: os outros, se a mais de um).
+    pub fn already_linked_to(&self, name: &str, also: &[String]) -> String {
+        match (self.0, also) {
+            (Lang::Pt, []) => format!("já ligado a {name}"),
+            (Lang::Pt, [b]) => format!("já ligado a {name} e {b}"),
+            (Lang::Pt, more) => format!("já ligado a {name} e mais {}", more.len()),
+            (Lang::En, []) => format!("already linked to {name}"),
+            (Lang::En, [b]) => format!("already linked to {name} and {b}"),
+            (Lang::En, more) => format!("already linked to {name} and {} more", more.len()),
+        }
+    }
+
+    /// No pé de «Ligar repositórios»: as mudanças que o botão fará.
+    pub fn changes_n(&self, l: usize, u: usize) -> String {
+        let (link, unlink, sep) = match self.0 {
+            Lang::Pt => ("a ligar", "a desligar", " · "),
+            Lang::En => ("to link", "to unlink", " · "),
+        };
+        match (l, u) {
+            (l, 0) => format!("{l} {link}"),
+            (0, u) => format!("{u} {unlink}"),
+            (l, u) => format!("{l} {link}{sep}{u} {unlink}"),
         }
     }
 
@@ -196,11 +216,6 @@ impl T {
         }
     }
 
-    /// «{repo}: {motivo}» na linha do que não foi criado ou ligado.
-    pub fn repo_why(&self, repo: &str, why: &str) -> String {
-        format!("{repo}: {why}")
-    }
-
     /// A etiqueta do bloco de um motivo: «Não criado», «Não criados (6)».
     pub fn not_created_n(&self, n: usize) -> String {
         match (self.0, n) {
@@ -218,6 +233,132 @@ impl T {
             (Lang::En, 1) => "Not linked".into(),
             (Lang::En, n) => format!("Not linked ({n})"),
         }
+    }
+
+    pub fn not_unlinked_n(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Não desligado".into(),
+            (Lang::Pt, n) => format!("Não desligados ({n})"),
+            (Lang::En, 1) => "Not unlinked".into(),
+            (Lang::En, n) => format!("Not unlinked ({n})"),
+        }
+    }
+
+    /// O motivo curto, na primeira linha de um bloco de falhas: sempre à vista.
+    pub fn host_reason(&self, e: &ibid_core::ports::HostError) -> String {
+        use ibid_core::ports::HostError as H;
+        match (self.0, e) {
+            (Lang::Pt, H::Unavailable) => "o gh está sem login".into(),
+            (Lang::Pt, H::CannotRun) => "o gh não pôde ser rodado".into(),
+            (Lang::Pt, H::NotFound) => "não encontrado ou sem acesso".into(),
+            (Lang::Pt, H::Timeout) => "o gh demorou demais".into(),
+            (Lang::Pt, H::Offline) => "o GitHub não respondeu".into(),
+            (Lang::Pt, H::RateLimited) => "o GitHub limitou as leituras".into(),
+            (Lang::Pt, H::Renamed { now }) => format!("mudou de nome para {now}"),
+            (Lang::Pt, H::BadResponse) => "a resposta do gh não pôde ser lida".into(),
+            (Lang::Pt, H::Cancelled) => "a leitura foi interrompida".into(),
+            (Lang::Pt, H::Failed(_)) => "o gh terminou com erro".into(),
+            (Lang::En, H::Unavailable) => "gh is not logged in".into(),
+            (Lang::En, H::CannotRun) => "gh could not be run".into(),
+            (Lang::En, H::NotFound) => "not found or no access".into(),
+            (Lang::En, H::Timeout) => "gh took too long".into(),
+            (Lang::En, H::Offline) => "GitHub did not respond".into(),
+            (Lang::En, H::RateLimited) => "GitHub limited the reads".into(),
+            (Lang::En, H::Renamed { now }) => format!("renamed to {now}"),
+            (Lang::En, H::BadResponse) => "gh's answer could not be read".into(),
+            (Lang::En, H::Cancelled) => "the read was interrupted".into(),
+            (Lang::En, H::Failed(_)) => "gh ended with an error".into(),
+        }
+    }
+
+    pub fn fail_reason(&self, e: &ibid_core::usecases::ImportError) -> String {
+        use ibid_core::usecases::{ImportError, RepoError};
+        match (self.0, e) {
+            (_, ImportError::Read(e)) => self.host_reason(e),
+            (Lang::Pt, ImportError::NameTaken | ImportError::Repo(RepoError::NameTaken)) => {
+                "o nome já é de um projeto".into()
+            }
+            (Lang::Pt, ImportError::Repo(RepoError::NotAProject)) => {
+                "o projeto não existe mais".into()
+            }
+            (Lang::Pt, ImportError::Repo(RepoError::Store(_))) => {
+                "o banco de notas não respondeu".into()
+            }
+            (Lang::En, ImportError::NameTaken | ImportError::Repo(RepoError::NameTaken)) => {
+                "the name already belongs to a project".into()
+            }
+            (Lang::En, ImportError::Repo(RepoError::NotAProject)) => {
+                "the project no longer exists".into()
+            }
+            (Lang::En, ImportError::Repo(RepoError::Store(_))) => {
+                "the notes database did not respond".into()
+            }
+        }
+    }
+
+    /// Ligado e não lido, dentro de «Ligar repositórios»: a pessoa já está na lista que resolve.
+    pub fn unread_why(&self, e: &ibid_core::ports::HostError, repos: &str, n: usize) -> String {
+        use ibid_core::ports::HostError as H;
+        match (self.0, e) {
+            (Lang::Pt, H::Renamed { now }) => format!(
+                "Este repositório mudou de nome para {now}. Marque {now} e desmarque {repos} nesta lista."
+            ),
+            (Lang::En, H::Renamed { now }) => format!(
+                "This repository was renamed to {now}. Mark {now} and unmark {repos} in this list."
+            ),
+            (Lang::Pt, H::NotFound) => format!(
+                "{} Se ele mudou de lugar, marque o novo e desmarque {repos} nesta lista.",
+                self.repos_not_found(n)
+            ),
+            (Lang::En, H::NotFound) => format!(
+                "{} If it moved, mark the new one and unmark {repos} in this list.",
+                self.repos_not_found(n)
+            ),
+            _ => self.host_sentence(self.these_repos(n), e),
+        }
+    }
+
+    /// Para o leitor de tela, quando a resposta de ligar chega: `[ligados, desligados, não
+    /// ligados, não desligados]` e os ligados e não lidos.
+    pub fn link_summary(&self, n: [usize; 4], unread: usize) -> String {
+        let pt = self.0 == Lang::Pt;
+        let repos = |k: usize| match (pt, k) {
+            (true, 1) => "1 repositório".to_owned(),
+            (true, k) => format!("{k} repositórios"),
+            (false, 1) => "1 repository".to_owned(),
+            (false, k) => format!("{k} repositories"),
+        };
+        let s = |k: usize| if k == 1 { "" } else { "s" };
+        let mut parts = Vec::new();
+        let [l, u, nl, nu] = n;
+        if l > 0 {
+            parts.push(if pt {
+                format!("{} ligado{}", repos(l), s(l))
+            } else {
+                format!("{} linked", repos(l))
+            });
+        }
+        if u > 0 {
+            parts.push(if pt {
+                format!("{} desligado{}", repos(u), s(u))
+            } else {
+                format!("{} unlinked", repos(u))
+            });
+        }
+        for (k, pt_w, en_w) in [
+            (nl, "não ligado", "not linked"),
+            (nu, "não desligado", "not unlinked"),
+            (unread, "não lido", "not read"),
+        ] {
+            if k > 0 {
+                parts.push(if pt {
+                    format!("{k} {pt_w}{}", s(k))
+                } else {
+                    format!("{k} {en_w}")
+                });
+            }
+        }
+        parts.join(", ")
     }
 
     /// O sujeito da frase de leitura num bloco: os nomes já estão na linha de cima.
@@ -339,9 +480,19 @@ mod tests {
         assert_eq!(en.tried_at(t), "Tried at 14:20.");
         assert_eq!(pt.already_named("api"), "já existe o projeto «api»");
         assert_eq!(pt.link_to("api"), "Ligar a api");
+        assert_eq!(pt.changes_n(1, 0), "1 a ligar");
+        assert_eq!(en.changes_n(2, 1), "2 to link · 1 to unlink");
         assert_eq!(
-            pt.repo_why("cooperativa-sul/api", pt.name_in_use()),
-            "cooperativa-sul/api: já existe um projeto com esse nome"
+            pt.link_summary([2, 1, 0, 1], 1),
+            "2 repositórios ligados, 1 repositório desligado, 1 não desligado, 1 não lido"
+        );
+        assert_eq!(
+            en.link_summary([1, 0, 2, 0], 0),
+            "1 repository linked, 2 not linked"
+        );
+        assert_eq!(
+            en.already_linked_to("notas", &["api".into()]),
+            "already linked to notas and api"
         );
     }
 }

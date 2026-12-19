@@ -195,20 +195,22 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
             repos,
             unlink,
         } => {
-            let (mut not_linked, mut unread, mut read) = (Vec::new(), Vec::new(), 0);
+            let mut not_linked = Vec::new();
+            let mut done = crate::health::ProjectRead::default();
             let total = repos.len() + unlink.len();
             // Desligar primeiro: uma linha no banco do ibid; o `gh` não é chamado para isso.
             for repo in unlink {
-                if let Err(e) = block_on(unlink_repo(store, clock, project, &repo)) {
-                    not_linked.push((repo, ImportError::Repo(e)));
+                match block_on(unlink_repo(store, clock, project, &repo)) {
+                    Ok(()) => done.dropped.push(repo),
+                    Err(e) => not_linked.push((repo, ImportError::Repo(e))),
                 }
             }
             for repo in repos {
                 match block_on(link_and_read(store, &host, clock, project, &repo)) {
                     // A ligação fica; o que a leitura não leu é dito (aqui e na linha do GitHub).
-                    Ok(done) => {
-                        read = done.read.len();
-                        unread = done.failed;
+                    Ok(r) => {
+                        done.read = r.read.into_iter().map(|(r, _)| r).collect();
+                        done.failed = r.failed;
                     }
                     Err(e) => not_linked.push((repo, e)),
                 }
@@ -216,19 +218,15 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
             if not_linked.len() < total {
                 tell();
             }
-            if !unread.is_empty() {
-                let failed: Vec<RepoRef> = unread.iter().map(|(r, _)| r.clone()).collect();
-                let last = block_on(oldest_read(store, &failed)).ok().flatten();
-                report(Event::Host(HostHealth::Failed {
-                    failed: unread.clone(),
-                    of: read + unread.len(),
-                    last,
-                }));
+            done.of = block_on(store.linked_repos()).map_or(0, |l| l.len());
+            if !done.failed.is_empty() {
+                let failed: Vec<RepoRef> = done.failed.iter().map(|(r, _)| r.clone()).collect();
+                done.last = block_on(oldest_read(store, &failed)).ok().flatten();
             }
             report(Event::Linked {
                 seq,
                 not_linked,
-                unread,
+                read: done,
             });
         }
         _ => {}

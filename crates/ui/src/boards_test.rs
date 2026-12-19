@@ -1207,8 +1207,15 @@ fn novo_projeto_01_the_dialog_and_its_states() {
         ),
         (
             "novo-projeto-lendo",
-            &["np-state", "np-state-spin", "np-state-text"],
-            &["np-row-0", "np-hints", "np-chosen"],
+            &[
+                "np-state",
+                "np-state-spin",
+                "np-state-text",
+                "np-skel-0",
+                "np-skel-5",
+                "np-hints",
+            ],
+            &["np-row-0", "np-chosen"],
         ),
         (
             "novo-projeto-sem-gh",
@@ -1241,6 +1248,33 @@ fn novo_projeto_01_the_dialog_and_its_states() {
             "novo-projeto-falhas-30",
             &["np-fails", "np-fail-0", "np-fail-2", "np-list", "np-foot"],
             &["np-fail-3", "np-state"],
+        ),
+        (
+            "novo-projeto-falhas-10",
+            &["np-fails", "np-fail-0-reason", "np-list", "np-foot"],
+            &["np-fail-3", "np-state"],
+        ),
+        (
+            "ligar-sumido",
+            &[
+                "np-intro",
+                "np-row-0",
+                "np-row-1-meta",
+                "np-row-1-on",
+                "np-create",
+            ],
+            &["np-ways"],
+        ),
+        (
+            "novo-projeto-mesmo-nome",
+            &[
+                "np-fail-0",
+                "np-fail-0-reason",
+                "np-row-0-meta",
+                "np-row-1-meta",
+                "np-row-1-link",
+            ],
+            &["np-row-1-on", "np-state"],
         ),
         (
             "novo-projeto-parcial",

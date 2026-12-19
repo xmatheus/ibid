@@ -1184,12 +1184,14 @@ mod tests {
     const FORBIDDEN: &[&str] = &[
         "atualiz",
         "sincroniz",
-        "sincronizar",
         "importar",
         "afirmaç",
         "estrutur",
         "caixa de entrada",
     ];
+
+    /// Só nos textos da janela (o código tem `ImportError`): o radical, em qualquer forma.
+    const FORBIDDEN_VISIBLE: &[&str] = &["import", "sincroniz"];
 
     /// O mesmo em inglês: o GitHub só é lido, nada sugere que o ibid escreve lá.
     const FORBIDDEN_EN: &[&str] = &["sync", "refresh", "updat", "upload", "push", "import"];
@@ -1781,6 +1783,60 @@ mod tests {
         });
         add("already_named", &|t| t.already_named("api"));
         add("link_to", &|t| t.link_to("api"));
+        {
+            use ibid_core::usecases::{ImportError, RepoError};
+            let errors = [
+                HostError::Unavailable,
+                HostError::CannotRun,
+                HostError::NotFound,
+                HostError::Timeout,
+                HostError::Offline,
+                HostError::RateLimited,
+                HostError::Renamed {
+                    now: "cooperativa-sul/site-novo".into(),
+                },
+                HostError::BadResponse,
+                HostError::Cancelled,
+                HostError::Failed("falhou".into()),
+            ];
+            for n in [1, 2, 6] {
+                add("unlink_n", &|t| t.unlink_n(n));
+                add("link_and_unlink", &|t| t.link_and_unlink(n, 1));
+                add("not_created_n", &|t| t.not_created_n(n));
+                add("not_linked_n", &|t| t.not_linked_n(n));
+                add("not_unlinked_n", &|t| t.not_unlinked_n(n));
+                add("these_repos", &|t| t.these_repos(n).to_owned());
+                add("repos_not_found", &|t| t.repos_not_found(n).to_owned());
+                add("made_summary", &|t| t.made_summary(n, 1));
+                add("changes_n", &|t| t.changes_n(n, 1));
+                add("link_summary", &|t| t.link_summary([n, n, n, n], n));
+                for e in &errors {
+                    add("unread_why", &|t| {
+                        t.unread_why(e, "cooperativa-sul/site", n)
+                    });
+                    let ie = ImportError::Read(e.clone());
+                    add("fail_why", &|t| t.fail_why(&ie, n));
+                }
+                for ie in [
+                    ImportError::NameTaken,
+                    ImportError::Repo(RepoError::NotAProject),
+                    ImportError::Repo(RepoError::Store(ibid_core::ports::StoreError::NotFound)),
+                ] {
+                    add("fail_why", &|t| t.fail_why(&ie, n));
+                    add("fail_reason", &|t| t.fail_reason(&ie));
+                }
+            }
+            for e in &errors {
+                add("host_reason", &|t| t.host_reason(e));
+            }
+            add("renamed_mark", &|t| {
+                t.renamed_mark("cooperativa-sul/site-novo")
+            });
+            add("already_linked_to", &|t| t.already_linked_to("api", &[]));
+            add("already_linked_to", &|t| {
+                t.already_linked_to("api", &["site".into(), "notas".into()])
+            });
+        }
         let fixed = ALL
             .iter()
             .chain(project::ALL)
@@ -1792,7 +1848,7 @@ mod tests {
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
             let lower = pt.to_lowercase();
-            for word in FORBIDDEN {
+            for word in FORBIDDEN.iter().chain(FORBIDDEN_VISIBLE) {
                 assert!(!lower.contains(word), "{name}: «{pt}» usa «{word}»");
             }
             let lower = en.to_lowercase();

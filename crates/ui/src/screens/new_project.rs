@@ -22,6 +22,8 @@ use crate::worker::{Job, JobError, ReposError, Seq};
 pub const NAME: &str = "np-name";
 pub const FILTER: &str = "np-filter";
 pub const WAYS: &str = "np-ways";
+/// A caixa do que não deu: recebe o foco e rola pelas setas.
+pub const FAILS: &str = "np-fails";
 
 /// Quantas linhas a lista desenha no máximo: o filtro acha as outras.
 pub const SHOWN: usize = 100;
@@ -478,18 +480,46 @@ pub fn imported(
         go(s, tx, Dest::Project(made[0].0));
         return;
     }
+    // Um projeto que já tem o nome: o criado agora (dois repositórios de mesmo nome) ou um da
+    // barra lateral.
+    let projects: Vec<(EntityId, String)> = made
+        .iter()
+        .cloned()
+        .chain(s.chat.shell.projects.iter().map(|p| (p.id, p.name.clone())))
+        .collect();
+    let Some(n) = s.new_project.as_mut() else {
+        return;
+    };
+    let failed = |r: &RepoRef| not_made.iter().find(|(m, _)| m == r).map(|(_, e)| e);
     if let Some(Repos::Listed(rows)) = &mut n.repos {
         for row in rows.iter_mut() {
-            let mine = n.marked.contains(&row.repo);
-            if let Some((id, name)) = made.iter().find(|(_, m)| mine && m == row.repo.name()) {
-                row.taken = Some(Taken::Linked {
-                    project: *id,
-                    name: name.clone(),
-                });
+            if !n.marked.contains(&row.repo) {
+                continue;
+            }
+            let name = row.repo.name().to_lowercase();
+            let named = projects.iter().find(|(_, p)| p.to_lowercase() == name);
+            match (failed(&row.repo), named) {
+                // Virou projeto: pelo repositório inteiro, nunca só pelo nome.
+                (None, Some((id, p))) => {
+                    row.taken = Some(Taken::Linked {
+                        project: *id,
+                        name: p.clone(),
+                        also: Vec::new(),
+                    })
+                }
+                // O nome é de um projeto: tentar de novo nunca daria; o link liga a ele.
+                (Some(ImportError::NameTaken), Some((id, p))) => {
+                    row.taken = Some(Taken::Name {
+                        project: *id,
+                        name: p.clone(),
+                    })
+                }
+                _ => {}
             }
         }
     }
-    n.marked.retain(|r| not_made.iter().any(|(m, _)| m == r));
+    n.marked
+        .retain(|r| failed(r).is_some_and(|e| *e != ImportError::NameTaken));
     // Todos pela conta do `gh`: a lista diz como entrar, como quando ela não vem.
     let no_account = not_made
         .iter()
@@ -512,10 +542,27 @@ pub fn linked(
     unread: Vec<(RepoRef, HostError)>,
 ) {
     s.new_project_asks.remove(&seq);
+    let tr = crate::i18n::T(s.lang);
     let Some(n) = s.new_project.as_mut().filter(|n| n.creating == Some(seq)) else {
         return;
     };
     n.creating = None;
+    let (link, unlink) = n.changes();
+    let bad: Vec<RepoRef> = not_linked.iter().map(|(r, _)| r.clone()).collect();
+    let count =
+        |v: &[RepoRef], failed: bool| v.iter().filter(|r| bad.contains(r) == failed).count();
+    tx.announce(
+        tr.link_summary(
+            [
+                count(&link, false),
+                count(&unlink, false),
+                count(&link, true),
+                count(&unlink, true),
+            ],
+            unread.len(),
+        ),
+        rune::LiveRegion::Polite,
+    );
     if not_linked.is_empty() && unread.is_empty() {
         close(s, tx);
         crate::screens::project::refresh(s);
@@ -526,21 +573,22 @@ pub fn linked(
     let Some(n) = &mut s.new_project else {
         return;
     };
-    let (link, unlink) = n.changes();
-    let failed = |r: &RepoRef| not_linked.iter().any(|(m, _)| m == r);
     if let Some(Repos::Listed(rows)) = &mut n.repos {
         for row in rows.iter_mut() {
-            if link.contains(&row.repo) && !failed(&row.repo) {
+            if link.contains(&row.repo) && !bad.contains(&row.repo) {
                 row.taken = Some(Taken::Here);
             }
-            if unlink.contains(&row.repo) && !failed(&row.repo) {
+            if unlink.contains(&row.repo) && !bad.contains(&row.repo) {
                 row.taken = None;
             }
         }
+        // Desligado e fora da lista do GitHub: some da lista.
+        rows.retain(|r| !(r.gone && r.taken.is_none()));
     }
     // Marcados: os ligados agora (os que deram e os que estavam), e os que falharam de ligar.
     let here = n.here();
-    n.marked.retain(|r| here.contains(r) || failed(r));
+    n.marked
+        .retain(|r| here.contains(r) || (bad.contains(r) && !unlink.contains(r)));
     n.not_made = not_linked;
     n.unread = unread;
     n.selected = first_markable(n);
@@ -626,6 +674,11 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if let Some(i) = step(n, ev.key == Key::Down) {
                 tx.scroll_into_view(row_key(i));
             }
+            true
+        }
+        Key::Up | Key::Down | Key::PageUp | Key::PageDown if plain && on(FAILS) => {
+            let down = matches!(ev.key, Key::Down | Key::PageDown);
+            tx.scroll_page(FAILS, if down { 1 } else { -1 });
             true
         }
         Key::Text(ref t) if t == " " && plain && on(FILTER) => {

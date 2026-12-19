@@ -102,13 +102,18 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::new_project::imported(s, tx, seq, made, not_made);
             return;
         }
+        // O rodapé muda só nos repositórios deste projeto (a frase de cada um e a contagem).
         Event::Linked {
             seq,
             not_linked,
-            unread,
+            read,
         } => {
-            crate::screens::new_project::linked(s, tx, seq, not_linked, unread);
-            return;
+            let merged = s.chat.shell.host.with_project(&read, s.chat.shell.wall);
+            crate::screens::new_project::linked(s, tx, seq, not_linked, read.failed);
+            match merged {
+                Some(h) => Event::Host(h),
+                None => return,
+            }
         }
         Event::Done(seq) if s.new_project_asks.contains(&seq) => {
             crate::screens::new_project::created(s, tx, seq);

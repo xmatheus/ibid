@@ -513,6 +513,7 @@ fn importable_says_why_each_row_is_taken() {
     let row = |r: &str, taken| RepoRow {
         repo: repo(r),
         taken,
+        gone: false,
     };
     let named = Taken::Name {
         project: notas,
@@ -525,7 +526,8 @@ fn importable_says_why_each_row_is_taken() {
                 "acme/site",
                 Some(Taken::Linked {
                     project: notas,
-                    name: "notas".into()
+                    name: "notas".into(),
+                    also: vec![],
                 })
             ),
             row("cooperativa/Notas", Some(named.clone())),
@@ -546,7 +548,8 @@ fn importable_says_why_each_row_is_taken() {
             "acme/site",
             Some(Taken::Linked {
                 project: notas,
-                name: "notas".into()
+                name: "notas".into(),
+                also: vec![],
             })
         )
     );
@@ -689,4 +692,26 @@ fn a_read_cut_while_reading_one_item_calls_nothing_more() {
     );
     assert_eq!(report.failed, [(repo("acme/site"), HostError::Cancelled)]);
     assert_eq!(block_on(store.last_read(&repo("acme/site"))).unwrap(), None);
+}
+
+#[test]
+fn unlinking_keeps_the_cache_and_linking_again_shows_it_at_once() {
+    use crate::usecases::{project_page, unlink_repo};
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
+    let items = |store: &MemStore| {
+        block_on(project_page(store, notas, clock.now()))
+            .unwrap()
+            .unwrap()
+            .host_items
+            .len()
+    };
+    assert_eq!(items(&store), 1);
+    block_on(unlink_repo(&store, &clock, notas, &repo("acme/site"))).unwrap();
+    assert_eq!(items(&store), 0, "desligado: a página não mostra");
+    // Ligado de novo, sem nenhuma leitura: o que já foi lido volta.
+    link(&store, &clock, notas, "acme/site");
+    assert_eq!(items(&store), 1);
 }

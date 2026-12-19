@@ -215,12 +215,45 @@ fn importable_names_the_project<S: Store + Repos>(s: &S) {
         assert_eq!(
             importable(s, &host, None).await.unwrap(),
             [RepoRow {
-                repo: site,
+                repo: site.clone(),
                 taken: Some(Taken::Linked {
                     project: migracao,
-                    name: "migração".into()
+                    name: "migração".into(),
+                    also: vec![],
                 }),
+                gone: false,
             }]
+        );
+        // Ligado a dois projetos: a linha nomeia os dois.
+        let obra = create_project(s, &clock, "obra da sede").await.unwrap();
+        link_repo(s, &clock, obra, &site).await.unwrap();
+        let rows = importable(s, &host, None).await.unwrap();
+        let Some(Taken::Linked { name, also, .. }) = &rows[0].taken else {
+            panic!("{rows:?}")
+        };
+        let mut all: Vec<&str> = std::iter::once(name.as_str())
+            .chain(also.iter().map(String::as_str))
+            .collect();
+        all.sort();
+        assert_eq!(all, ["migração", "obra da sede"]);
+        // Para ligar a «migração»: o ligado que o GitHub não lista mais (mudou de nome, de lugar,
+        // ou foi apagado) vem no fim, para poder ser desmarcado.
+        let novo: ibid_core::host::RepoRef = "acme/site-novo".parse().unwrap();
+        let host = FakeHost::new().with_repos(vec![novo.clone()]);
+        assert_eq!(
+            importable(s, &host, Some(migracao)).await.unwrap(),
+            [
+                RepoRow {
+                    repo: novo,
+                    taken: None,
+                    gone: false,
+                },
+                RepoRow {
+                    repo: site,
+                    taken: Some(Taken::Here),
+                    gone: true,
+                },
+            ]
         );
     })
 }

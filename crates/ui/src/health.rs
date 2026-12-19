@@ -64,6 +64,68 @@ pub enum HostHealth {
     NotRead,
 }
 
+/// O que «Ligar repositórios» leu do projeto dele: entra no rodapé sem apagar o que é de outros
+/// projetos.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProjectRead {
+    /// Lidos agora.
+    pub read: Vec<RepoRef>,
+    /// Desligados agora.
+    pub dropped: Vec<RepoRef>,
+    pub failed: Vec<(RepoRef, HostError)>,
+    /// Quantos repositórios estão ligados, a todos os projetos, depois de ligar.
+    pub of: usize,
+    /// A última leitura dos que falharam (o mais antigo; algum nunca: `None`).
+    pub last: Option<DateTime<Utc>>,
+}
+
+impl HostHealth {
+    /// O rodapé depois de ligar: os repositórios do projeto saem dele e entram como esta leitura
+    /// os viu; os outros ficam. `None`: fica como está.
+    pub fn with_project(&self, p: &ProjectRead, now: DateTime<Utc>) -> Option<HostHealth> {
+        let failed_now = || HostHealth::Failed {
+            failed: p.failed.clone(),
+            of: p.of,
+            last: p.last,
+        };
+        match self {
+            // Uma leitura de todos em curso (ou sem `gh`, ou o ibid quebrou): ela decide.
+            HostHealth::Reading | HostHealth::NoGh | HostHealth::NotRead => None,
+            _ if p.of == 0 => Some(HostHealth::NoRepos),
+            HostHealth::Failed { failed, last, .. } => {
+                let touched = |r: &RepoRef| {
+                    p.read.contains(r)
+                        || p.dropped.contains(r)
+                        || p.failed.iter().any(|(f, _)| f == r)
+                };
+                let mut kept: Vec<(RepoRef, HostError)> = failed
+                    .iter()
+                    .filter(|(r, _)| !touched(r))
+                    .cloned()
+                    .collect();
+                if kept.is_empty() && p.failed.is_empty() {
+                    return Some(HostHealth::Read { at: now });
+                }
+                let last = match (kept.is_empty(), p.failed.is_empty()) {
+                    (false, true) => *last,
+                    (true, _) => p.last,
+                    // Os dois: o mais antigo; um nunca lido deixa sem data.
+                    (false, false) => last.zip(p.last).map(|(a, b)| a.min(b)),
+                };
+                kept.extend(p.failed.iter().cloned());
+                Some(HostHealth::Failed {
+                    failed: kept,
+                    of: p.of,
+                    last,
+                })
+            }
+            _ if !p.failed.is_empty() => Some(failed_now()),
+            HostHealth::NoRepos => Some(HostHealth::Read { at: now }),
+            _ => None,
+        }
+    }
+}
+
 /// Tentar de novo pode dar outro resultado: não para o repositório que não existe ou mudou de
 /// nome (só ligando outro).
 pub fn retry_helps(e: &HostError) -> bool {
@@ -263,6 +325,78 @@ pub fn banner(p: &ProviderHealth) -> Option<Banner> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_link_changes_only_the_repositories_of_its_project_in_the_footer() {
+        let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().to_utc();
+        let r = |s: &str| -> RepoRef { s.parse().unwrap() };
+        let now = at("2026-12-18T15:00:00Z");
+        let old = at("2026-12-18T14:00:00Z");
+        let other = (r("cooperativa-sul/portal"), HostError::Offline);
+        let gone = (
+            r("cooperativa-sul/site"),
+            HostError::Renamed {
+                now: "cooperativa-sul/site-novo".into(),
+            },
+        );
+        let before = HostHealth::Failed {
+            failed: vec![other.clone(), gone.clone()],
+            of: 5,
+            last: Some(old),
+        };
+        // Ligou o nome novo e desligou o velho: a falha do outro projeto fica, a deste sai.
+        let read = ProjectRead {
+            read: vec![r("cooperativa-sul/site-novo")],
+            dropped: vec![r("cooperativa-sul/site")],
+            failed: vec![],
+            of: 5,
+            last: None,
+        };
+        assert_eq!(
+            before.with_project(&read, now),
+            Some(HostHealth::Failed {
+                failed: vec![other.clone()],
+                of: 5,
+                last: Some(old),
+            })
+        );
+        // Era a única falha: o rodapé volta a «lido».
+        let only = HostHealth::Failed {
+            failed: vec![gone.clone()],
+            of: 4,
+            last: Some(old),
+        };
+        assert_eq!(
+            only.with_project(&read, now),
+            Some(HostHealth::Read { at: now })
+        );
+        // Lido antes e esta leitura falhou num: a falha entra com o total de todos os projetos.
+        let fresh = HostHealth::Read { at: old };
+        let bad = ProjectRead {
+            read: vec![],
+            dropped: vec![],
+            failed: vec![other.clone()],
+            of: 6,
+            last: None,
+        };
+        assert_eq!(
+            fresh.with_project(&bad, now),
+            Some(HostHealth::Failed {
+                failed: vec![other],
+                of: 6,
+                last: None,
+            })
+        );
+        // Lido e nada falhou: fica como estava; desligado o último: nenhum ligado.
+        assert_eq!(fresh.with_project(&read, now), None);
+        let none = ProjectRead {
+            of: 0,
+            ..read.clone()
+        };
+        assert_eq!(only.with_project(&none, now), Some(HostHealth::NoRepos));
+        assert_eq!(HostHealth::Reading.with_project(&bad, now), None);
+    }
+
     use super::*;
 
     fn t(s: &str) -> DateTime<Utc> {

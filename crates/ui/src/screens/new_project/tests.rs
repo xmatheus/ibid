@@ -342,6 +342,7 @@ fn the_list_draws_a_bounded_number_of_rows_and_the_filter_finds_the_rest() {
         .map(|i| RepoRow {
             repo: repo(&format!("cooperativa-sul/repositorio-{i:04}")),
             taken: None,
+            gone: false,
         })
         .collect();
     tell(&mut rt, Event::Repos(seq, Ok(many)));
@@ -479,9 +480,13 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
         text_of(&rt, "np-fail-0-why"),
         "Já existe um projeto com o mesmo nome."
     );
-    assert_eq!(dialog(&rt).marked, [b], "o que não foi fica marcado");
-    assert_eq!(text_of(&rt, "np-create"), "Tentar de novo");
+    // O nome tomado: tentar de novo nunca daria, então sai dos marcados e não é oferecido.
+    assert!(dialog(&rt).marked.is_empty(), "{:?}", dialog(&rt).marked);
+    assert_ne!(text_of(&rt, "np-create"), "Tentar de novo");
+    assert!(el(&rt, "np-create").disabled);
+    let _ = b;
     // Uma falha de leitura diz a frase do GitHub.
+    click(&mut rt, "np-row-4");
     press(&mut rt, Key::Enter, CTRL);
     let (seq, _) = asked(&inbox).pop().unwrap();
     tell(
@@ -658,7 +663,7 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     assert_eq!(text_of(&rt, "np-title"), "Ligar repositórios");
     assert_eq!(
         text_of(&rt, "np-intro"),
-        "Lidos pelo gh. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub."
+        "Lidos pelo gh. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub. Desligar não apaga nada: as issues e PRs já lidos ficam guardados e voltam se o repositório for ligado de novo."
     );
     let jobs: Vec<_> = asked(&inbox)
         .into_iter()
@@ -691,7 +696,7 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
         Event::Linked {
             seq,
             not_linked: vec![],
-            unread: vec![],
+            read: read_of(vec![]),
         },
     );
     assert!(rt.state.new_project.is_none(), "ligado: fecha");
@@ -1027,7 +1032,7 @@ fn linked_but_not_read_says_so_and_keeps_the_dialog() {
         Event::Linked {
             seq,
             not_linked: vec![],
-            unread: vec![(rows[4].repo.clone(), HostError::Offline)],
+            read: read_of(vec![(rows[4].repo.clone(), HostError::Offline)]),
         },
     );
     assert!(
@@ -1211,9 +1216,13 @@ fn in_link_mode_a_linked_repository_can_be_unmarked_to_unlink_it() {
             unlink: vec![rows[1].repo.clone()],
         }
     );
-    // Nada sugere que o GitHub muda.
+    // Nada sugere que o GitHub muda (só a frase que diz que nada é apagado).
     for e in rt.elements() {
-        let t = e.text.unwrap_or_default().to_lowercase();
+        let t = e
+            .text
+            .unwrap_or_default()
+            .to_lowercase()
+            .replace("não apaga nada", "");
         assert!(!t.contains("remov") && !t.contains("apag"), "«{t}»");
     }
 }
@@ -1229,6 +1238,7 @@ fn a_repository_linked_to_another_project_names_it() {
     rows[0].taken = Some(ibid_core::usecases::Taken::Linked {
         project: notas,
         name: "notas".into(),
+        also: vec![],
     });
     tell(&mut rt, Event::Repos(seq, Ok(rows)));
     assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a notas");
@@ -1243,4 +1253,528 @@ fn the_live_name_check_is_the_rule_of_the_core() {
     rt.update(|s, _| s.new_project.as_mut().unwrap().name = rune::TextEdit::new("nótas"));
     rt.update(|s, _| super::name_edited(s));
     assert_eq!(dialog(&rt).name_error, None, "acento conta, como no core");
+}
+
+/// O que «Ligar repositórios» leu, para os pedidos falsos: só `failed` conta para o diálogo.
+fn read_of(failed: Vec<(RepoRef, HostError)>) -> crate::health::ProjectRead {
+    crate::health::ProjectRead {
+        failed,
+        of: 1,
+        ..Default::default()
+    }
+}
+
+/// O projeto «site» ligado a `old`, num banco de verdade, com o GitHub de mentira listando só
+/// `listed` e `old` falhando com `why`; a janela já na página do projeto.
+fn stale_link(
+    old: &RepoRef,
+    listed: Vec<RepoRef>,
+    why: HostError,
+) -> (Runtime<State>, crate::testing::Db, TestHost, EntityId) {
+    let db = crate::testing::db();
+    let site = pollster::block_on(ibid_core::usecases::create_project(
+        &*db.store, &db.clock, "site",
+    ))
+    .unwrap();
+    pollster::block_on(ibid_core::usecases::link_repo(
+        &*db.store, &db.clock, site, old,
+    ))
+    .unwrap();
+    let host = TestHost::new(FakeHost::new().with_repos(listed).failing(old.clone(), why));
+    let mut backend = TestBackend::new(
+        db.store.clone(),
+        ibid_core::testing::FixedClock::at("2026-12-18T14:02:00Z"),
+        None,
+    );
+    backend.host = Some(host.clone());
+    let chat = crate::load::load_chat(&*db.store, &db.clock, crate::load::PAGE).unwrap();
+    let mut rt = crate::testing::worker_rt(chat, backend);
+    rt.update(move |s, tx| go(s, tx, Dest::Project(site)));
+    settle(&mut rt, "a página do projeto", |rt| {
+        rt.find("page-link-another").is_some()
+    });
+    click(&mut rt, "page-link-another");
+    settle(&mut rt, "a lista", |rt| {
+        matches!(
+            rt.state.new_project.as_ref().and_then(|n| n.repos.as_ref()),
+            Some(Repos::Listed(_))
+        )
+    });
+    (rt, db, host, site)
+}
+
+#[test]
+fn a_renamed_repository_is_cured_through_the_dialog() {
+    let old = repo("cooperativa-sul/site");
+    let new = repo("cooperativa-sul/site-novo");
+    let (mut rt, db, host, site) = stale_link(
+        &old,
+        vec![new.clone()],
+        HostError::Renamed {
+            now: new.to_string(),
+        },
+    );
+    // O GitHub lista só o nome novo; o velho, ligado, vem no fim, marcado, e diz por quê.
+    assert_eq!(text_of(&rt, "np-row-0-name"), new.to_string());
+    assert_eq!(text_of(&rt, "np-row-1-name"), old.to_string());
+    assert!(row_is_on(&rt, 1) && !el(&rt, "np-row-1").disabled);
+    assert_eq!(
+        text_of(&rt, "np-row-1-meta"),
+        "não está mais na lista do GitHub"
+    );
+    click(&mut rt, "np-row-0");
+    click(&mut rt, "np-row-1");
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "desligar deste projeto");
+    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 e desligar 1");
+    press(&mut rt, Key::Enter, CTRL);
+    settle(&mut rt, "o diálogo fechado", |rt| {
+        rt.state.new_project.is_none()
+    });
+    assert_eq!(
+        pollster::block_on(ibid_core::ports::Repos::repos_of_project(&*db.store, site)).unwrap(),
+        vec![new]
+    );
+    let next = pollster::block_on(ibid_core::usecases::read_host(
+        &*db.store,
+        &*host.fake,
+        &db.clock,
+        Some(site),
+    ))
+    .unwrap();
+    assert!(next.failed.is_empty(), "a próxima leitura não falha");
+}
+
+#[test]
+fn a_repository_not_found_is_unlinked_through_the_dialog() {
+    let old = repo("cooperativa-sul/site-apagado");
+    let (mut rt, db, _host, site) = stale_link(&old, vec![], HostError::NotFound);
+    assert_eq!(text_of(&rt, "np-row-0-name"), old.to_string());
+    click(&mut rt, "np-row-0");
+    assert_eq!(text_of(&rt, "np-create"), "Desligar 1 repositório");
+    assert_eq!(
+        text_of(&rt, "np-chosen"),
+        "1 a desligar",
+        "o pé conta as mudanças"
+    );
+    // Só desliga: a dica do Ctrl ↵ segue o verbo do botão.
+    assert!(
+        text_of(&rt, "np-hints-2") == "desligar",
+        "{}",
+        text_of(&rt, "np-hints-2")
+    );
+    press(&mut rt, Key::Enter, CTRL);
+    settle(&mut rt, "o diálogo fechado", |rt| {
+        rt.state.new_project.is_none()
+    });
+    assert!(
+        pollster::block_on(ibid_core::ports::Repos::repos_of_project(&*db.store, site))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn two_repositories_with_the_same_name_make_one_project_and_the_other_is_not_shown_linked() {
+    let (mut rt, inbox) = idle();
+    open(&mut rt);
+    click(&mut rt, "np-way-repos");
+    let seq = repos_seq(&inbox);
+    let (a, b) = (
+        repo("cooperativa-sul/reforma"),
+        repo("joaopedro-coop/reforma"),
+    );
+    let rows: Vec<RepoRow> = [&a, &b]
+        .iter()
+        .map(|r| RepoRow {
+            repo: (*r).clone(),
+            taken: None,
+            gone: false,
+        })
+        .collect();
+    tell(&mut rt, Event::Repos(seq, Ok(rows)));
+    click(&mut rt, "np-row-0");
+    click(&mut rt, "np-row-1");
+    press(&mut rt, Key::Enter, CTRL);
+    let (seq, _) = asked(&inbox).pop().unwrap();
+    let id = EntityId::new(chrono::Utc::now());
+    tell(
+        &mut rt,
+        Event::Imported {
+            seq,
+            made: vec![(id, "reforma".into())],
+            not_made: vec![(b.clone(), ImportError::NameTaken)],
+        },
+    );
+    assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a reforma");
+    // O segundo não virou projeto: nada de «já ligado»; o nome agora é de um projeto.
+    assert_eq!(
+        text_of(&rt, "np-row-1-meta"),
+        "já existe o projeto «reforma»"
+    );
+    assert!(!row_is_on(&rt, 1));
+    assert!(dialog(&rt).marked.is_empty());
+    // Tentar de novo nunca daria: não é oferecido.
+    assert_ne!(text_of(&rt, "np-create"), "Tentar de novo");
+    assert!(el(&rt, "np-create").disabled);
+}
+
+/// `n` repositórios que não viraram projeto, cada um por um motivo diferente.
+fn failing_apart(rt: &mut Runtime<State>, inbox: &Inbox, n: usize) {
+    listed(rt, inbox);
+    let rows = repo_rows(None);
+    let not_made: Vec<(RepoRef, ImportError)> = rows[11..11 + n]
+        .iter()
+        .map(|r| {
+            let now = format!("{}-novo", r.repo);
+            (
+                r.repo.clone(),
+                ImportError::Read(HostError::Renamed { now }),
+            )
+        })
+        .collect();
+    for (r, _) in &not_made {
+        rt.update(|s, _| s.new_project.as_mut().unwrap().marked.push(r.clone()));
+    }
+    press(rt, Key::Enter, CTRL);
+    let (seq, _) = asked(inbox).pop().expect("o pedido de criar");
+    tell(
+        rt,
+        Event::Imported {
+            seq,
+            made: vec![],
+            not_made,
+        },
+    );
+}
+
+#[test]
+fn thirty_distinct_reasons_stay_in_a_bounded_box_and_the_foot_stays_visible() {
+    for size in [crate::app::SIZE, (720.0, 480.0)] {
+        let (mut rt, inbox) = idle_at(size);
+        failing_apart(&mut rt, &inbox, 30);
+        rt.frame(1.0);
+        rt.frame(1.0);
+        let what = format!("30 motivos em {size:?}");
+        assert!(
+            rt.find("np-fail-29").is_some(),
+            "{what}: um bloco por motivo"
+        );
+        let dialog = el(&rt, "np-dialog").rect;
+        let foot = el(&rt, "np-foot").rect;
+        let fails = el(&rt, "np-fails").rect;
+        let pick = el(&rt, "np-pick").rect;
+        assert!(inside(foot, size), "{what}: o pé {foot:?}");
+        assert!(foot[1] + foot[3] <= dialog[1] + dialog[3] + 0.5, "{what}");
+        assert!(
+            fails[3] <= crate::theme::size::FAILS + 0.5,
+            "{what}: a caixa tem teto {fails:?}"
+        );
+        assert!(fails[1] + fails[3] <= pick[1] + 0.5, "{what}");
+        assert!(
+            el(&rt, "np-list").rect[3] >= crate::theme::size::ROW * 2.0 - 0.5,
+            "{what}: a lista guarda a altura mínima"
+        );
+    }
+}
+
+#[test]
+fn in_the_low_window_the_first_line_of_a_failure_carries_the_reason() {
+    for lang in [crate::i18n::Lang::Pt, crate::i18n::Lang::En] {
+        let (mut rt, inbox) = idle_at((720.0, 480.0));
+        rt.update(move |s, _| s.lang = lang);
+        listed(&mut rt, &inbox);
+        let rows = repo_rows(None);
+        let not_made: Vec<(RepoRef, ImportError)> = rows[11..21]
+            .iter()
+            .map(|r| (r.repo.clone(), ImportError::Read(HostError::Offline)))
+            .chain([(rows[21].repo.clone(), ImportError::Read(HostError::Timeout))])
+            .collect();
+        for (r, _) in &not_made {
+            rt.update(|s, _| s.new_project.as_mut().unwrap().marked.push(r.clone()));
+        }
+        press(&mut rt, Key::Enter, CTRL);
+        let (seq, _) = asked(&inbox).pop().unwrap();
+        tell(
+            &mut rt,
+            Event::Imported {
+                seq,
+                made: vec![],
+                not_made,
+            },
+        );
+        rt.frame(1.0);
+        rt.frame(1.0);
+        let reason = el(&rt, "np-fail-0-reason");
+        let expect = match lang {
+            crate::i18n::Lang::Pt => "o GitHub não respondeu",
+            crate::i18n::Lang::En => "GitHub did not respond",
+        };
+        assert_eq!(reason.text.as_deref(), Some(expect));
+        let r = reason.rect;
+        let b = el(&rt, "np-fails").rect;
+        assert!(
+            r[1] >= b[1] - 0.5 && r[1] + r[3] <= b[1] + b[3] + 0.5,
+            "{lang:?}: o motivo à vista na caixa {r:?} {b:?}"
+        );
+        assert!(
+            r[0] + r[2] <= b[0] + b[2] + 0.5,
+            "{lang:?}: o motivo cabe na largura {r:?} {b:?}"
+        );
+        // A caixa recebe o foco e rola pelo teclado.
+        let fails = el(&rt, "np-fails");
+        assert!(fails.focusable, "{lang:?}: a caixa recebe o foco");
+    }
+}
+
+#[test]
+fn the_box_of_failures_scrolls_with_the_keys() {
+    let (mut rt, inbox) = idle_at((720.0, 480.0));
+    failing_apart(&mut rt, &inbox, 10);
+    rt.frame(1.0);
+    rt.frame(1.0);
+    let top = el(&rt, "np-fail-0").rect[1];
+    rt.update(|_, tx| tx.focus("np-fails", false));
+    rt.frame(0.016);
+    press(&mut rt, Key::PageDown, Mods::default());
+    rt.frame(1.0);
+    rt.frame(1.0);
+    assert!(
+        el(&rt, "np-fail-0").rect[1] < top - 1.0,
+        "a caixa rolou: {top} → {}",
+        el(&rt, "np-fail-0").rect[1]
+    );
+}
+
+#[test]
+fn the_foot_counts_the_changes_in_link_mode() {
+    let (mut rt, _inbox, _id, _rows) = link_mode();
+    assert!(
+        rt.find("np-chosen").is_none(),
+        "nada a mudar: o pé não conta"
+    );
+    click(&mut rt, "np-row-1");
+    assert_eq!(text_of(&rt, "np-chosen"), "1 a desligar");
+    click(&mut rt, "np-row-4");
+    assert_eq!(text_of(&rt, "np-chosen"), "1 a ligar · 1 a desligar");
+}
+
+#[test]
+fn the_intro_of_link_mode_says_unlinking_deletes_nothing() {
+    let (rt, ..) = link_mode();
+    assert_eq!(
+        text_of(&rt, "np-intro"),
+        "Lidos pelo gh. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub. Desligar não apaga nada: as issues e PRs já lidos ficam guardados e voltam se o repositório for ligado de novo."
+    );
+}
+
+#[test]
+fn a_failed_unlink_says_not_unlinked_and_the_result_is_announced() {
+    let (mut rt, inbox, _id, rows) = link_mode();
+    click(&mut rt, "np-row-1");
+    click(&mut rt, "np-row-4");
+    press(&mut rt, Key::Enter, CTRL);
+    let (seq, _) = asked(&inbox).pop().unwrap();
+    rt.take_announcements();
+    tell(
+        &mut rt,
+        Event::Linked {
+            seq,
+            not_linked: vec![(
+                rows[1].repo.clone(),
+                ImportError::Repo(ibid_core::usecases::RepoError::Store(
+                    ibid_core::ports::StoreError::Backend("ocupado".into()),
+                )),
+            )],
+            read: read_of(vec![]),
+        },
+    );
+    assert_eq!(text_of(&rt, "np-fail-0"), "Não desligado");
+    let heard = rt.take_announcements();
+    assert!(
+        heard
+            .iter()
+            .any(|(t, _)| t == "1 repositório ligado, 1 não desligado"),
+        "{heard:?}"
+    );
+}
+
+#[test]
+fn a_link_that_closes_the_dialog_is_announced_and_clears_the_old_footer_failure() {
+    let (mut rt, inbox, _id, rows) = link_mode();
+    let old = rows[1].repo.clone();
+    let failed = crate::health::HostHealth::Failed {
+        failed: vec![(old.clone(), HostError::NotFound)],
+        of: 1,
+        last: None,
+    };
+    tell(&mut rt, Event::Host(failed));
+    click(&mut rt, "np-row-1");
+    press(&mut rt, Key::Enter, CTRL);
+    let (seq, _) = asked(&inbox).pop().unwrap();
+    rt.take_announcements();
+    tell(
+        &mut rt,
+        Event::Linked {
+            seq,
+            not_linked: vec![],
+            read: crate::health::ProjectRead {
+                dropped: vec![old],
+                of: 0,
+                ..Default::default()
+            },
+        },
+    );
+    assert!(rt.state.new_project.is_none());
+    assert_eq!(chat_of(&rt).shell.host, crate::health::HostHealth::NoRepos);
+    let heard = rt.take_announcements();
+    assert!(
+        heard.iter().any(|(t, _)| t == "1 repositório desligado"),
+        "{heard:?}"
+    );
+}
+
+#[test]
+fn a_repository_linked_to_two_projects_names_both() {
+    let (mut rt, inbox) = idle();
+    open(&mut rt);
+    click(&mut rt, "np-way-repos");
+    let seq = repos_seq(&inbox);
+    let notas = project_named(&rt, "notas");
+    let mut rows = repo_rows(None);
+    rows[0].taken = Some(ibid_core::usecases::Taken::Linked {
+        project: notas,
+        name: "notas".into(),
+        also: vec!["api".into()],
+    });
+    rows[4].taken = Some(ibid_core::usecases::Taken::Linked {
+        project: notas,
+        name: "notas".into(),
+        also: vec!["api".into(), "site".into()],
+    });
+    tell(&mut rt, Event::Repos(seq, Ok(rows)));
+    assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a notas e api");
+    assert_eq!(text_of(&rt, "np-row-4-meta"), "já ligado a notas e mais 2");
+}
+
+#[test]
+fn inside_link_mode_a_renamed_repository_says_to_mark_it_in_this_list() {
+    let (mut rt, inbox, _id, rows) = link_mode();
+    click(&mut rt, "np-row-4");
+    press(&mut rt, Key::Enter, CTRL);
+    let (seq, _) = asked(&inbox).pop().unwrap();
+    let now = "cooperativa-sul/emissor-nfe".to_owned();
+    tell(
+        &mut rt,
+        Event::Linked {
+            seq,
+            not_linked: vec![],
+            read: read_of(vec![(rows[4].repo.clone(), HostError::Renamed { now })]),
+        },
+    );
+    let why = text_of(&rt, "np-unread-why");
+    assert!(!why.contains("No projeto dele"), "«{why}»");
+    assert_eq!(
+        why,
+        format!(
+            "Este repositório mudou de nome para cooperativa-sul/emissor-nfe. Marque cooperativa-sul/emissor-nfe e desmarque {} nesta lista.",
+            rows[4].repo
+        )
+    );
+}
+
+/// Nenhum texto do diálogo mostra uma crase, também nas falhas que as cenas não têm.
+#[test]
+fn no_backtick_in_any_failure_of_the_dialog() {
+    let errors = [
+        // As crases do próprio gh voltam como crases (o detalhe dele): fora daqui.
+        HostError::Failed("erro estranho do gh".into()),
+        HostError::Failed(String::new()),
+        HostError::BadResponse,
+        HostError::Unavailable,
+        HostError::CannotRun,
+        HostError::RateLimited,
+    ];
+    for lang in [crate::i18n::Lang::Pt, crate::i18n::Lang::En] {
+        for e in &errors {
+            // Criar a partir de repositórios.
+            let (mut rt, inbox) = idle();
+            rt.update(move |s, _| s.lang = lang);
+            listed(&mut rt, &inbox);
+            let rows = repo_rows(None);
+            let r = rows[11].repo.clone();
+            let r2 = rows[12].repo.clone();
+            rt.update(|s, _| s.new_project.as_mut().unwrap().marked.push(r.clone()));
+            press(&mut rt, Key::Enter, CTRL);
+            let (seq, _) = asked(&inbox).pop().unwrap();
+            tell(
+                &mut rt,
+                Event::Imported {
+                    seq,
+                    made: vec![(EntityId::new(chrono::Utc::now()), r2.name().into())],
+                    not_made: vec![(r.clone(), ImportError::Read(e.clone()))],
+                },
+            );
+            for el in rt.elements() {
+                let t = el.text.unwrap_or_default();
+                assert!(!t.contains('`'), "{lang:?} {e:?}: «{t}»");
+            }
+            // Ligar, com o que não foi lido e o que não foi ligado.
+            let (mut rt, inbox, _id, rows) = link_mode();
+            rt.update(move |s, _| s.lang = lang);
+            click(&mut rt, "np-row-4");
+            click(&mut rt, "np-row-5");
+            press(&mut rt, Key::Enter, CTRL);
+            let (seq, _) = asked(&inbox).pop().unwrap();
+            tell(
+                &mut rt,
+                Event::Linked {
+                    seq,
+                    not_linked: vec![(rows[5].repo.clone(), ImportError::Read(e.clone()))],
+                    read: read_of(vec![(rows[4].repo.clone(), e.clone())]),
+                },
+            );
+            for el in rt.elements() {
+                let t = el.text.unwrap_or_default();
+                assert!(!t.contains('`'), "ligar {lang:?} {e:?}: «{t}»");
+            }
+        }
+    }
+}
+
+#[test]
+fn while_reading_the_list_shows_waiting_rows_and_keeps_its_height() {
+    for size in [crate::app::SIZE, (720.0, 480.0)] {
+        let (mut rt, inbox) = idle_at(size);
+        open(&mut rt);
+        click(&mut rt, "np-way-repos");
+        let seq = repos_seq(&inbox);
+        rt.frame(1.0);
+        rt.frame(1.0);
+        for i in 0..6 {
+            assert!(
+                rt.find(&format!("np-skel-{i}")).is_some(),
+                "{size:?}: linha {i}"
+            );
+        }
+        assert_eq!(
+            text_of(&rt, "np-state-text"),
+            "Lendo seus repositórios no GitHub"
+        );
+        assert!(el(&rt, "np-filter").disabled, "nada a filtrar");
+        let waiting = el(&rt, "np-list").rect;
+        // A frase alinha com o nome das linhas.
+        let line = el(&rt, "np-state-text").rect;
+        tell(&mut rt, Event::Repos(seq, Ok(repo_rows(None))));
+        rt.frame(1.0);
+        assert!(
+            rt.find("np-skel-0").is_none(),
+            "{size:?}: as de espera somem"
+        );
+        assert_eq!(el(&rt, "np-list").rect, waiting, "{size:?}: sem pulo");
+        assert_eq!(line[0], el(&rt, "np-row-0-name").rect[0], "{size:?}");
+        // Pedida de novo («Tentar de novo»): as mesmas linhas.
+        rt.update(|s, _| super::ask(s));
+        rt.frame(0.016);
+        assert!(rt.find("np-skel-0").is_some());
+    }
 }

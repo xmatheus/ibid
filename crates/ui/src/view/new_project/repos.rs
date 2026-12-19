@@ -5,7 +5,7 @@
 use ibid_core::host::RepoRef;
 use ibid_core::ports::HostError;
 use ibid_core::usecases::{ImportError, RepoRow, Taken};
-use rune::{El, ScrollSpec, Tx, col, icon, row, text, text_input};
+use rune::{El, ScrollSpec, Tx, col, el, icon, row, text, text_input};
 
 use super::super::button::Button;
 use super::super::parts::{
@@ -77,7 +77,12 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         .gap(space::S8)
         .items_center()
         .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider)
-        .child(icon(&icons::SEARCH, size::ICON).color(t.text_muted))
+        // Sem nada a filtrar, o filtro fica apagado.
+        .child(icon(&icons::SEARCH, size::ICON).color(if listed.is_some() {
+            t.text_muted
+        } else {
+            t.text_placeholder
+        }))
         .child(field)
         .children(count);
     let list = col()
@@ -134,7 +139,9 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         .child(filter)
         .child(list);
     body = body.child(pick);
-    if listed.is_some() {
+    // Lendo, as dicas já ficam: o diálogo não muda de altura quando as linhas chegam.
+    let waiting = matches!(n.repos, None | Some(Repos::Asking(_)));
+    if listed.is_some() || waiting {
         body = body.child(
             key_hints(
                 t,
@@ -144,9 +151,16 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
                     (tr.space_key(), tr.hint_mark()),
                     (
                         tr.ctrl_enter(),
-                        match n.purpose {
-                            Purpose::Create => tr.hint_create(),
-                            Purpose::Link { .. } => tr.hint_link(),
+                        match (&n.purpose, n.changes()) {
+                            (Purpose::Create, _) => tr.hint_create(),
+                            // O verbo do botão: só desligar, ligar e desligar, ou ligar.
+                            (Purpose::Link { .. }, (l, u)) if l.is_empty() && !u.is_empty() => {
+                                tr.hint_unlink()
+                            }
+                            (Purpose::Link { .. }, (l, u)) if !u.is_empty() && !l.is_empty() => {
+                                tr.hint_link_unlink()
+                            }
+                            (Purpose::Link { .. }, _) => tr.hint_link(),
                         },
                     ),
                     (tr.esc(), tr.hint_closes()),
@@ -158,16 +172,20 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
     body
 }
 
-/// O que não deu no último pedido, numa caixa que rola sobre a lista: um bloco por motivo
-/// («Não criados (6)», os nomes numa linha, a frase uma vez, o comando com «Copiar»); os
-/// ligados e não lidos; um erro do ibid. A lista guarda a altura mínima e o pé fica à vista.
+/// O que não deu no último pedido, numa caixa que rola sobre a lista: um bloco por motivo, com
+/// o motivo na primeira linha («Não criados (6)» e por quê, sempre à vista), os nomes numa linha,
+/// a frase com o que fazer e o comando com «Copiar»; os ligados e não lidos; um erro do ibid. A
+/// caixa recebe o foco e rola pelas setas; a lista guarda a altura mínima e o pé fica à vista.
 fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
     let copied = s.copied.as_ref();
-    let mut groups: Vec<(&ImportError, Vec<&RepoRef>)> = Vec::new();
+    // Em «Ligar repositórios», o que falhou de desligar continua ligado e desmarcado.
+    let (_, unlink) = n.changes();
+    let mut groups: Vec<((&ImportError, bool), Vec<&RepoRef>)> = Vec::new();
     for (repo, e) in &n.not_made {
-        match groups.iter_mut().find(|(g, _)| *g == e) {
+        let g = (e, unlink.contains(repo));
+        match groups.iter_mut().find(|(k, _)| *k == g) {
             Some((_, repos)) => repos.push(repo),
-            None => groups.push((e, vec![repo])),
+            None => groups.push((g, vec![repo])),
         }
     }
     let mut unread: Vec<(&HostError, Vec<&RepoRef>)> = Vec::new();
@@ -177,18 +195,32 @@ fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
             None => unread.push((e, vec![repo])),
         }
     }
-    let block = |key: String, tag: String, repos: &[&RepoRef], why: String| {
-        let names = repos
+    let names_of = |repos: &[&RepoRef]| {
+        repos
             .iter()
             .map(|r| r.to_string())
             .collect::<Vec<_>>()
-            .join(", ");
-        let body = col()
+            .join(", ")
+    };
+    let block = |key: String, tag: String, reason: String, repos: &[&RepoRef], why: String| {
+        let first = error_row(
+            t,
+            &key,
+            &tag,
+            text(reason)
+                .key(format!("{key}-reason"))
+                .font(type_::SMALL)
+                .color(t.text)
+                .truncate(),
+            None,
+        );
+        col()
             .w_full()
             .min_w(0.0)
             .gap(space::S4)
+            .child(first)
             .child(
-                text(names)
+                text(names_of(repos))
                     .key(format!("{key}-names"))
                     .font(type_::MONO)
                     .color(t.text)
@@ -202,18 +234,19 @@ fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
                     .color(t.text_muted)
                     .wrap(),
             )
-            .children(command_copies(t, tr, copied, &format!("{key}-cmd"), &why));
-        error_row(t, &key, &tag, body, None)
+            .children(command_copies(t, tr, copied, &format!("{key}-cmd"), &why))
     };
     let mut blocks: Vec<El> = Vec::new();
-    for (g, (e, repos)) in groups.iter().enumerate() {
-        let tag = match n.purpose {
-            Purpose::Create => tr.not_created_n(repos.len()),
-            Purpose::Link { .. } => tr.not_linked_n(repos.len()),
+    for (g, ((e, unlinking), repos)) in groups.iter().enumerate() {
+        let tag = match (&n.purpose, unlinking) {
+            (Purpose::Create, _) => tr.not_created_n(repos.len()),
+            (Purpose::Link { .. }, false) => tr.not_linked_n(repos.len()),
+            (Purpose::Link { .. }, true) => tr.not_unlinked_n(repos.len()),
         };
         blocks.push(block(
             format!("np-fail-{g}"),
             tag,
+            tr.fail_reason(e),
             repos,
             tr.fail_why(e, repos.len()),
         ));
@@ -227,8 +260,9 @@ fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
         blocks.push(block(
             key,
             tr.linked_unread().into(),
+            tr.host_reason(e),
             repos,
-            tr.host_sentence(tr.these_repos(repos.len()), e),
+            tr.unread_why(e, &names_of(repos), repos.len()),
         ));
     }
     if n.broke {
@@ -253,7 +287,11 @@ fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
     }
     Some(
         col()
-            .key("np-fails")
+            .key(new_project::FAILS)
+            .role("region")
+            .label(tr.what_failed())
+            .focusable(true)
+            .focus_ring(size::FOCUS_RING, 0.0, t.focus)
             .w_full()
             .max_h(size::FAILS)
             .min_h(0.0)
@@ -348,19 +386,80 @@ fn not_listed(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
             ))
         }
         // Pedida e ainda sem resposta (ou, um instante, ainda não pedida).
-        _ => state(t).child(
-            row()
-                .gap(space::S8)
-                .items_center()
-                .child(spinner(t, "np-state-spin"))
-                .child(
-                    text(tr.reading_repos())
-                        .key("np-state-text")
-                        .font(type_::SMALL)
-                        .color(t.text_muted),
-                ),
-        ),
+        _ => waiting(t, tr),
     }
+}
+
+/// Lendo: a frase numa linha, com o giro no lugar da caixa de marcar, e linhas de espera no
+/// formato das de verdade (caixa, nome, motivo), sem brilho; a lista guarda a mesma altura.
+fn waiting(t: &Theme, tr: &T) -> El {
+    // As larguras do nome e do motivo, variadas como nomes de repositório.
+    const BARS: [(f32, f32); 6] = [
+        (208.0, 72.0),
+        (152.0, 0.0),
+        (240.0, 96.0),
+        (176.0, 0.0),
+        (128.0, 64.0),
+        (200.0, 0.0),
+    ];
+    let line = row()
+        .key("np-state")
+        .h(size::ROW)
+        .px(space::S8)
+        .mb(space::S4)
+        .gap(space::S8)
+        .items_center()
+        .child(
+            row()
+                .w(size::ICON)
+                .h(size::ICON)
+                .center()
+                .child(spinner(t, "np-state-spin")),
+        )
+        .child(
+            text(tr.reading_repos())
+                .key("np-state-text")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .min_w(0.0)
+                .truncate(),
+        );
+    let bar = |w: f32| {
+        el().w(w)
+            .min_w(0.0)
+            .shrink()
+            .h(space::S8)
+            .radius(radius::SM)
+            .fill(t.fill_2)
+    };
+    let rows = BARS.iter().enumerate().map(|(i, (name, why))| {
+        row()
+            .key(format!("np-skel-{i}"))
+            .h(size::ROW)
+            .px(space::S8)
+            .mb(space::S4)
+            .gap(space::S8)
+            .items_center()
+            .child(
+                el().w(size::ICON)
+                    .h(size::ICON)
+                    .radius(radius::SM)
+                    .fill(t.fill_1)
+                    .border(size::STROKE, t.divider),
+            )
+            .child(bar(*name))
+            .child(el().grow(1.0))
+            .children((*why > 0.0).then(|| bar(*why)))
+    });
+    col()
+        .key("np-waiting")
+        .role("status")
+        .label(tr.reading_repos())
+        .w_full()
+        .min_h(0.0)
+        .clip_y()
+        .child(line)
+        .children(rows)
 }
 
 /// `.pick .opt`: a caixa de marcar, `dono/nome` em mono e, no já tomado, por quê. A escolhida
@@ -402,10 +501,11 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
         );
     }
     let meta = match (&n.purpose, &r.taken) {
+        (_, Some(Taken::Here)) if on && r.gone => Some(tr.gone_from_list().to_owned()),
         (_, Some(Taken::Here)) if on => Some(tr.already_linked().to_owned()),
         // Desmarcado: ao confirmar, sai deste projeto (uma linha no ibid; o GitHub não muda).
         (_, Some(Taken::Here)) => Some(tr.will_unlink().to_owned()),
-        (_, Some(Taken::Linked { name, .. })) => Some(tr.already_linked_to(name)),
+        (_, Some(Taken::Linked { name, also, .. })) => Some(tr.already_linked_to(name, also)),
         (Purpose::Create, Some(Taken::Name { name, .. })) => Some(tr.already_named(name)),
         (Purpose::Create, Some(Taken::Reserved)) => Some(tr.name_reserved().to_owned()),
         _ => None,

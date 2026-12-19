@@ -146,6 +146,9 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
 pub struct RepoRow {
     pub repo: RepoRef,
     pub taken: Option<Taken>,
+    /// Ligado ao projeto do pedido, mas fora da lista do GitHub (mudou de nome, de lugar, ou
+    /// foi apagado): vem no fim, para poder ser desligado.
+    pub gone: bool,
 }
 
 /// Por que um repositório não vira um projeto novo. O primeiro que vale, nesta ordem.
@@ -153,8 +156,12 @@ pub struct RepoRow {
 pub enum Taken {
     /// Já ligado ao projeto do pedido (`importable` com `project`).
     Here,
-    /// Já ligado a um projeto (o primeiro, se a mais de um): qual.
-    Linked { project: EntityId, name: String },
+    /// Já ligado a um projeto: qual (o primeiro) e os nomes dos outros, se a mais de um.
+    Linked {
+        project: EntityId,
+        name: String,
+        also: Vec<String>,
+    },
     /// Um projeto já tem o nome do repositório: ele pode ser ligado a esse projeto.
     Name { project: EntityId, name: String },
     /// O nome do repositório é o reservado.
@@ -181,7 +188,7 @@ pub async fn importable<S: Store + Repos, H: CodeHost>(
         None => Vec::new(),
     };
     // A qual projeto cada repositório ligado está ligado (seguindo fusões).
-    let mut owner: Vec<(RepoRef, EntityId, String)> = Vec::new();
+    let mut owner: Vec<(RepoRef, EntityId, String, Vec<String>)> = Vec::new();
     if !linked.is_empty() {
         for p in store
             .entities(EntityKind::Project)
@@ -193,20 +200,27 @@ pub async fn importable<S: Store + Repos, H: CodeHost>(
                 .await
                 .map_err(ListError::Store)?
             {
-                if !owner.iter().any(|(o, ..)| *o == r) {
-                    owner.push((r, p.id, p.name.clone()));
+                match owner.iter_mut().find(|(o, ..)| *o == r) {
+                    Some((.., also)) => also.push(p.name.clone()),
+                    None => owner.push((r, p.id, p.name.clone(), Vec::new())),
                 }
             }
         }
     }
     let mut out = Vec::new();
+    let gone: Vec<RepoRef> = here
+        .iter()
+        .filter(|r| !repos.contains(r))
+        .cloned()
+        .collect();
     for repo in repos {
         let taken = if here.contains(&repo) {
             Some(Taken::Here)
-        } else if let Some((_, project, name)) = owner.iter().find(|(r, ..)| *r == repo) {
+        } else if let Some((_, project, name, also)) = owner.iter().find(|(r, ..)| *r == repo) {
             Some(Taken::Linked {
                 project: *project,
                 name: name.clone(),
+                also: also.clone(),
             })
         } else if fold(repo.name()) == INBOX_NAME {
             Some(Taken::Reserved)
@@ -220,8 +234,17 @@ pub async fn importable<S: Store + Repos, H: CodeHost>(
                     name: e.name,
                 })
         };
-        out.push(RepoRow { repo, taken });
+        out.push(RepoRow {
+            repo,
+            taken,
+            gone: false,
+        });
     }
+    out.extend(gone.into_iter().map(|repo| RepoRow {
+        repo,
+        taken: Some(Taken::Here),
+        gone: true,
+    }));
     Ok(out)
 }
 

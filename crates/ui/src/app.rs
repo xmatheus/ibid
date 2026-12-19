@@ -153,6 +153,9 @@ mod tests {
                 "item-nao-concluida",
                 "item-concluida-agora",
                 "ligar-desmarcado",
+                "novo-projeto-falhas-10",
+                "ligar-sumido",
+                "novo-projeto-mesmo-nome",
             ]
         );
     }

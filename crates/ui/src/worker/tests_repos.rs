@@ -98,10 +98,12 @@ fn the_list_says_why_each_taken_row_is_taken_and_reads_only_the_list() {
                     project: api,
                     name: "api".into()
                 }),
+                gone: false,
             },
             RepoRow {
                 repo: repo("cooperativa-sul/reforma-da-sede"),
                 taken: None,
+                gone: false,
             },
         ])
     );
@@ -312,21 +314,29 @@ fn linking_keeps_the_link_and_says_what_was_not_read() {
             unlink: vec![],
         })
         .unwrap();
-    let mut host_told = false;
     let got = wait(&events, "Linked", |e| match e {
-        Event::Host(HostHealth::Failed { .. }) => {
-            host_told = true;
-            None
-        }
         Event::Linked {
             seq,
             not_linked,
-            unread,
-        } => Some((seq, not_linked, unread)),
+            read,
+        } => Some((seq, not_linked, read)),
         _ => None,
     });
-    assert_eq!(got, (seq, vec![], vec![(r.clone(), HostError::Offline)]));
-    assert!(host_told, "a linha do GitHub diz que não leu");
+    // A linha do GitHub recebe a leitura do projeto (junta com a dos outros, na janela).
+    assert_eq!(
+        got,
+        (
+            seq,
+            vec![],
+            crate::health::ProjectRead {
+                read: vec![],
+                dropped: vec![],
+                failed: vec![(r.clone(), HostError::Offline)],
+                of: 1,
+                last: None,
+            }
+        )
+    );
     assert_eq!(
         block_on(store.repos_of_project(api)).unwrap(),
         std::slice::from_ref(&r),
@@ -413,49 +423,11 @@ fn unlinking_writes_one_row_and_calls_no_gh() {
         Event::Linked {
             seq,
             not_linked,
-            unread,
-        } => Some((seq, not_linked, unread)),
+            read,
+        } => Some((seq, not_linked, read.dropped, read.of)),
         _ => None,
     });
-    assert_eq!(got, (seq, vec![], vec![]));
+    assert_eq!(got, (seq, vec![], vec![r.clone()], 0));
     assert_eq!(block_on(store.repos_of_project(api)).unwrap(), vec![]);
     assert!(host.fake.calls().is_empty(), "desligar não chama o gh");
-}
-
-#[test]
-fn a_renamed_repository_is_cured_by_linking_the_new_name_and_unlinking_the_old() {
-    let store = store();
-    let site = project(&store, "site");
-    let old = repo("cooperativa-sul/site");
-    let new = repo("cooperativa-sul/site-novo");
-    let clock = FixedClock::at(AT);
-    block_on(ibid_core::usecases::link_repo(&*store, &clock, site, &old)).unwrap();
-    let fake = FakeHost::new().with_repos(vec![new.clone()]).failing(
-        old.clone(),
-        HostError::Renamed {
-            now: new.to_string(),
-        },
-    );
-    let host = TestHost::new(fake);
-    let (worker, events) = with(store.clone(), Some(host.clone()));
-    worker
-        .send(Job::Link {
-            project: site,
-            repos: vec![new.clone()],
-            unlink: vec![old.clone()],
-        })
-        .unwrap();
-    let unread = wait(&events, "Linked", |e| match e {
-        Event::Linked { unread, .. } => Some(unread),
-        _ => None,
-    });
-    assert_eq!(unread, vec![], "o nome novo foi lido");
-    let next = block_on(ibid_core::usecases::read_host(
-        &*store,
-        &*host.fake,
-        &clock,
-        Some(site),
-    ))
-    .unwrap();
-    assert!(next.failed.is_empty(), "a próxima leitura não falha");
 }

@@ -125,7 +125,13 @@ fn ways(n: &NewProject, t: &Theme, tr: &T) -> El {
 /// principal gira e «Cancelar» espera: fechar é recusado.
 fn foot(n: &NewProject, t: &Theme, tr: &T) -> El {
     let busy = n.creating.is_some();
-    let again = n.broke || !n.not_made.is_empty() || n.name_error.as_ref().is_some_and(store);
+    let (link, unlink) = n.changes();
+    // Tentar de novo só quando algum que falhou ainda espera (o de nome tomado não espera).
+    let pending = n
+        .not_made
+        .iter()
+        .any(|(r, _)| n.marked.contains(r) || unlink.contains(r));
+    let again = n.broke || pending || n.name_error.as_ref().is_some_and(store);
     let marked = n.marked.len();
     let (label, cap, can): (String, &'static str, bool) = match (&n.purpose, n.way) {
         (Purpose::Create, Way::ByHand) => (
@@ -138,7 +144,6 @@ fn foot(n: &NewProject, t: &Theme, tr: &T) -> El {
             n.can_create_by_hand(),
         ),
         (Purpose::Link { .. }, _) => {
-            let (link, unlink) = n.changes();
             let (l, u) = (link.len(), unlink.len());
             let label = match (l, u) {
                 _ if again && l + u > 0 => tr.try_again().into(),
@@ -169,10 +174,15 @@ fn foot(n: &NewProject, t: &Theme, tr: &T) -> El {
         .disabled(!busy && !can)
         .on_press(create)
         .el(t);
-    let chosen = (n.way == Way::FromRepos
-        && matches!(n.repos, Some(new_project::Repos::Listed(_))))
-    .then(|| {
-        text(tr.chosen(marked))
+    let listed = n.way == Way::FromRepos && matches!(n.repos, Some(new_project::Repos::Listed(_)));
+    // Ao ligar, o pé conta as mudanças (nada, sem mudança); ao criar, os escolhidos.
+    let count = match n.purpose {
+        Purpose::Link { .. } if link.is_empty() && unlink.is_empty() => None,
+        Purpose::Link { .. } => Some(tr.changes_n(link.len(), unlink.len())),
+        Purpose::Create => Some(tr.chosen(marked)),
+    };
+    let chosen = count.filter(|_| listed).map(|c| {
+        text(c)
             .key("np-chosen")
             .font(type_::SMALL)
             .color(t.text_muted)
