@@ -678,7 +678,7 @@ impl T {
             (Lang::Pt, HostError::CannotRun) => {
                 "o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`.".to_owned()
             }
-            (Lang::Pt, HostError::NotFound) => "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo.".to_owned(),
+            (Lang::Pt, HostError::NotFound) => "o repositório não existe ou a sua conta não tem acesso.".to_owned(),
             (Lang::Pt, HostError::Timeout) => {
                 "o gh demorou demais para responder. Tente de novo daqui a pouco.".to_owned()
             }
@@ -689,9 +689,9 @@ impl T {
                 "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde."
                     .to_owned()
             }
-            // Sem comando do ibid: ligar e desligar repositórios é coisa da janela.
+            // Só o que houve: a janela ainda não liga nem desliga repositórios (etapa 10).
             (Lang::Pt, HostError::Renamed { now }) => format!(
-                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo e ligue o novo."
+                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome."
             ),
             (Lang::Pt, HostError::BadResponse) => "a resposta do gh não pôde ser lida. Tente de novo; se continuar, confira a versão com `gh --version`.".to_owned(),
             (Lang::Pt, HostError::Failed(t)) if t.trim().is_empty() => {
@@ -706,7 +706,7 @@ impl T {
             (Lang::En, HostError::CannotRun) => {
                 "gh was found but could not be run. Check the installation with `gh --version`.".to_owned()
             }
-            (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access. If it was renamed on GitHub, unlink the old name and link the new one.".to_owned(),
+            (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access.".to_owned(),
             (Lang::En, HostError::Timeout) => {
                 "gh took too long to respond. Try again in a moment.".to_owned()
             }
@@ -717,7 +717,7 @@ impl T {
                 "GitHub is limiting reads for now. Try again later.".to_owned()
             }
             (Lang::En, HostError::Renamed { now }) => format!(
-                "GitHub responded with another repository ({now}): it was probably renamed. Unlink the old name and link the new one."
+                "GitHub responded with another repository ({now}): it was probably renamed."
             ),
             (Lang::En, HostError::BadResponse) => "the response from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
             (Lang::En, HostError::Failed(t)) if t.trim().is_empty() => {
@@ -1121,6 +1121,7 @@ strings! {
     host_details: "Por que issues e PRs não foram lidos", "Why issues and PRs were not read";
     host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error interrupted the read. Try again.";
     no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
+    see_settings_github: "Veja em Ajustes › GitHub.", "See Settings › GitHub.";
     no_repos_items: "Sem issues e PRs: nenhum repositório ligado a um projeto.", "No issues or PRs: no repository is linked to a project.";
     banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are saved, not organized.";
     banner_no_answer: "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not respond. Your notes are saved and get organized when it responds again.";
@@ -1561,9 +1562,14 @@ mod tests {
             });
             add("installed_v", &|t| t.installed_v(None));
             add("repo_failed", &|t| {
-                t.repo_failed("às 14h20", Some("às 13h08"))
+                t.repo_failed("às 14h20", Some("às 13h08"), &HostError::Timeout)
             });
-            add("repo_failed", &|t| t.repo_failed("às 14h20", None));
+            add("repo_failed", &|t| {
+                t.repo_failed("às 14h20", None, &HostError::Timeout)
+            });
+            add("repo_failed", &|t| {
+                t.repo_failed("às 14h20", Some("às 13h08"), &HostError::NotFound)
+            });
             for b in [0, 4_404_019, 50_331_648] {
                 add("db_size", &|t| t.db_size(b));
             }
@@ -1777,7 +1783,8 @@ mod tests {
         assert_eq!(tr.host_more(1), "e mais 1 repositório");
         assert_eq!(T(Lang::En).host_more(2), "and 2 more repositories");
         assert_eq!(T(Lang::En).host_more(1), "and 1 more repository");
-        // Renomeado: o que fazer, sem comando do ibid (ligar e desligar é coisa da janela).
+        // Renomeado e não achado: só o que houve. A janela ainda não liga nem desliga um
+        // repositório (etapa 10): nenhuma frase manda fazer isso.
         let renamed = [(
             repo.clone(),
             HostError::Renamed {
@@ -1786,7 +1793,39 @@ mod tests {
         )];
         assert_eq!(
             tr.host_sentences(&renamed),
-            "Não foi possível ler cooperativa-sul/site: o GitHub respondeu com outro repositório (cooperativa-sul/site-novo): ele deve ter mudado de nome. Desligue o nome antigo e ligue o novo."
+            "Não foi possível ler cooperativa-sul/site: o GitHub respondeu com outro repositório (cooperativa-sul/site-novo): ele deve ter mudado de nome."
+        );
+        assert_eq!(
+            T(Lang::En).host_sentences(&renamed),
+            "Could not read cooperativa-sul/site: GitHub responded with another repository (cooperativa-sul/site-novo): it was probably renamed."
+        );
+        let missing = [(repo.clone(), HostError::NotFound)];
+        assert_eq!(
+            tr.host_sentences(&missing),
+            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso."
+        );
+        assert_eq!(
+            T(Lang::En).host_sentences(&missing),
+            "Could not read cooperativa-sul/site: the repository does not exist or your account has no access."
+        );
+        assert_eq!(tr.no_repos_linked(), "Nenhum repositório ligado.");
+        assert_eq!(T(Lang::En).no_repos_linked(), "No repository linked.");
+        // Só a rede e a demora «não responderam».
+        assert_eq!(
+            tr.repo_failed("às 18h00", Some("às 16h48"), &HostError::NotFound),
+            "não lido às 18h00 · lido às 16h48"
+        );
+        assert_eq!(
+            T(Lang::En).repo_failed("at 18:00", Some("at 16:48"), &HostError::RateLimited),
+            "not read at 18:00 · read at 16:48"
+        );
+        assert_eq!(
+            tr.repo_failed("às 18h00", None, &HostError::Unavailable),
+            "não lido às 18h00"
+        );
+        assert_eq!(
+            tr.repo_failed("às 14h20", Some("às 13h08"), &HostError::Timeout),
+            "não respondeu às 14h20 · lido às 13h08"
         );
         assert_eq!(
             tr.host_label(&[(other, HostError::RateLimited)], 3),

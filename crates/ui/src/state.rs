@@ -49,15 +49,15 @@ pub struct Guidance {
     pub status: GuidanceStatus,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum GuidanceStatus {
     /// Igual ao guardado.
     #[default]
     Same,
     /// Mudou; ainda não guardado.
     Changed,
-    /// O pedido de guardar ainda sem resposta.
-    Saving(Seq),
+    /// O pedido de guardar ainda sem resposta, com o texto enviado.
+    Saving(Seq, String),
     /// Acabou de ser guardado.
     SavedNow,
     /// O banco não guardou; o texto continua no campo.
@@ -353,8 +353,12 @@ pub struct State {
     pub now: Option<Box<dyn Fn() -> DateTime<Utc>>>,
     /// Os ajustes lidos e o que a pessoa faz com eles, valendo em qualquer tela.
     pub settings: crate::screens::settings::Settings,
-    /// Põe um texto na área de transferência; os testes e as cenas trocam por um que só anota.
-    pub copy: fn(&mut rune::Tx, &str),
+    /// Põe um texto (do bloco de chave dada) na área de transferência. Diz na hora se ela
+    /// aceitou, ou `None` se a resposta chega depois (`clip::done`); os testes e as cenas trocam
+    /// por um que só anota.
+    pub copy: fn(&mut rune::Tx, &str, &str) -> Option<bool>,
+    /// O bloco de comando copiado agora.
+    pub copied: Option<crate::clip::Copied>,
 }
 
 /// Depois de tantos segundos, "Organizando" vira "Ainda organizando".
@@ -390,10 +394,11 @@ pub fn start(
         settings: Default::default(),
         // Nas ferramentas (fotos, cenas), nada vai para a área de transferência.
         copy: if tooling {
-            |_, _| {}
+            |_, _, _| None
         } else {
-            |tx, text| tx.copy(text)
+            crate::clip::system
         },
+        copied: None,
     };
     if !tooling {
         open_chat(&mut s);

@@ -23,8 +23,13 @@ pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
 }
 
 /// A faixa que o estado de quem organiza pede, se pede.
-pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
+/// `in_settings`: a tela de ajustes aberta, onde escolher o programa já está à vista; a faixa
+/// de «nenhum programa» não se repete nela.
+pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, in_settings: bool) -> Option<El> {
     let which = banner(&chat.shell.health)?;
+    if in_settings && matches!(which, Banner::NotConfigured | Banner::Missing { .. }) {
+        return None;
+    }
     let (ic, ink) = match which {
         Banner::Offline | Banner::NoAnswer => (&icons::OFFLINE, t.text_muted),
         Banner::NotConfigured | Banner::Missing { .. } | Banner::LoggedOut => {
@@ -96,7 +101,7 @@ fn settings_focus(s: &mut State) -> Option<String> {
         return Some("login-program-copy".into());
     }
     if s.settings.installed.is_none() {
-        s.settings.focus_program = true;
+        crate::screens::settings::focus_program_later(s);
         return None;
     }
     Some(crate::view::settings::first_program(s).unwrap_or_else(|| "look-again".into()))
@@ -724,23 +729,30 @@ mod tests {
         assert!(rt.find("popup-host-note").is_none(), "@ é de pessoas");
     }
 
-    /// Os comandos que rodam fora do ibid vêm, sob a frase da lista, num bloco para copiar.
+    /// A lista de `#` não tem bloco de copiar (ficaria abaixo da dobra, fora do Tab): a frase
+    /// diz onde o bloco está, e cabe na lista nas duas janelas.
     #[test]
-    fn a_command_in_the_hash_list_note_comes_with_a_copy_block() {
-        let rt = popup_on(
-            "rever o #",
-            crate::sample::failed_read(ibid_core::ports::HostError::Unavailable, None),
-        );
-        assert!(text_of(&rt, "popup-host-note").contains("gh auth login"));
-        assert_eq!(text_of(&rt, "popup-host-cmd-0-text"), "gh auth login");
-        assert_eq!(
-            el(&rt, "popup-host-cmd-0-copy").label.as_deref(),
-            Some("Copiar o comando")
-        );
+    fn the_hash_list_note_points_to_settings_instead_of_a_copy_block() {
+        for size in [crate::app::SIZE, crate::theme::size::MIN_WINDOW] {
+            let host = crate::sample::failed_read(ibid_core::ports::HostError::Unavailable, None);
+            let rt = popup_sized("rever o #", host, vec![], size);
+            let note = text_of(&rt, "popup-host-note");
+            assert!(
+                note.ends_with("Veja em Ajustes › GitHub."),
+                "{size:?}: {note}"
+            );
+            assert!(rt.find("popup-host-cmd-0").is_none(), "{size:?}: sem bloco");
+            // A parte visível da nota (o texto rola dentro dela, como antes).
+            let (n, p) = (el(&rt, "popup-host-notes").rect, el(&rt, "popup").rect);
+            assert!(
+                n[1] >= p[1] - 0.5 && n[1] + n[3] <= p[1] + p[3] + 0.5,
+                "{size:?}: a nota {n:?} dentro da lista {p:?}"
+            );
+        }
         let rt = popup_with("rever o #");
         assert!(
-            rt.find("popup-host-cmd-0").is_none(),
-            "sem comando, sem bloco"
+            !text_of(&rt, "popup-host-note").contains("Ajustes"),
+            "sem comando, sem o caminho"
         );
     }
 

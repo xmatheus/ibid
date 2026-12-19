@@ -63,8 +63,8 @@ strings! {
     repo_reading: "lendo", "reading";
     repo_never: "ainda não lido", "not read yet";
     no_repos_linked:
-        "Nenhum repositório ligado. Para ligar, abra um projeto ou crie um a partir de repositórios.",
-        "No repository linked. To link one, open a project or create one from repositories.";
+        "Nenhum repositório ligado.",
+        "No repository linked.";
     data_intro:
         "Todas as notas ficam num arquivo só, nesta máquina, com as imagens numa pasta ao lado.",
         "All notes are in a single file, on this machine, with the images in a folder beside it.";
@@ -85,6 +85,7 @@ strings! {
     host_no_account_link: "Issues e PRs: sem conta no gh", "Issues and PRs: no gh account";
     copy: "Copiar", "Copy";
     copied: "Copiado", "Copied";
+    not_copied: "Não copiado", "Not copied";
     copy_command: "Copiar o comando", "Copy the command";
 }
 
@@ -132,11 +133,21 @@ impl T {
     }
 
     /// "não respondeu às 14h20 · lido às 13h08": a leitura que falhou e, se houve, a última que
-    /// deu (`at` e `last` de `read_at`).
-    pub fn repo_failed(&self, at: &str, last: Option<&str>) -> String {
-        let failed = match self.0 {
-            Lang::Pt => format!("não respondeu {at}"),
-            Lang::En => format!("did not respond {at}"),
+    /// deu (`at` e `last` de `read_at`). Só a demora e a rede «não responderam»; com qualquer
+    /// outro motivo o GitHub respondeu, e a frase é "não lido às 18h00".
+    pub fn repo_failed(
+        &self,
+        at: &str,
+        last: Option<&str>,
+        e: &ibid_core::ports::HostError,
+    ) -> String {
+        use ibid_core::ports::HostError::{Offline, Timeout};
+        let silent = matches!(e, Timeout | Offline);
+        let failed = match (self.0, silent) {
+            (Lang::Pt, true) => format!("não respondeu {at}"),
+            (Lang::En, true) => format!("did not respond {at}"),
+            (Lang::Pt, false) => format!("não lido {at}"),
+            (Lang::En, false) => format!("not read {at}"),
         };
         match (self.0, last) {
             (Lang::Pt, Some(l)) => format!("{failed}{}lido {l}", self.meta_sep()),
@@ -209,10 +220,17 @@ mod tests {
         assert_eq!(pt.repo_read(12, ""), "lido há 12 min");
         assert_eq!(en.repo_read(12, ""), "read 12 min ago");
         assert_eq!(
-            pt.repo_failed("às 14h20", Some("às 13h08")),
+            pt.repo_failed(
+                "às 14h20",
+                Some("às 13h08"),
+                &ibid_core::ports::HostError::Timeout
+            ),
             "não respondeu às 14h20 · lido às 13h08"
         );
-        assert_eq!(en.repo_failed("at 14:20", None), "did not respond at 14:20");
+        assert_eq!(
+            en.repo_failed("at 14:20", None, &ibid_core::ports::HostError::Timeout),
+            "did not respond at 14:20"
+        );
         assert_eq!(
             pt.installed_v(Some("2.1.4 (Claude Code)")),
             "instalado · 2.1.4 (Claude Code)"

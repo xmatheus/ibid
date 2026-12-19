@@ -1,21 +1,29 @@
 //! Board 02: o chat sem mensagens e sem projetos.
 
-use rune::{El, col, text};
+use rune::{El, ScrollSpec, col, el, text};
 
 use super::parts::{chip, kbd_pill};
 use crate::i18n::T;
 use crate::theme::{Theme, size, space, type_};
 
 /// O lugar do fluxo quando ainda não há mensagens: a orientação, no fim.
-pub(crate) fn stream(t: &Theme, tr: &T) -> El {
+/// `top`: o cartão da primeira abertura, no alto; numa janela baixa, os dois rolam.
+pub(crate) fn stream(t: &Theme, tr: &T, top: Option<El>) -> El {
     col()
         .key("stream")
         .grow(1.0)
         .min_h(0.0)
-        .justify_end()
-        .items_center()
-        .px(space::S24)
-        .child(guide(t, tr))
+        .scroll(ScrollSpec::default())
+        .child(
+            col()
+                .w_full()
+                .min_h_frac(1.0)
+                .items_center()
+                .px(space::S24)
+                .children(top)
+                .child(el().grow(1.0))
+                .child(guide(t, tr)),
+        )
 }
 
 /// Antes da primeira leitura: nada; se ela falhou, por quê (o pedido de 60 s lê de novo).

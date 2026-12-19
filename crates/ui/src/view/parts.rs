@@ -243,9 +243,6 @@ pub(crate) fn command(t: &Theme, key: &str, line: &str) -> El {
 /// tamanho ao trocar.
 const COPY_W: f32 = space::S64 + space::S32;
 
-/// Um comando para rodar fora do ibid, num terminal: mono 13/20, selecionável, num bloco com
-/// fundo, e «Copiar» ao lado. Copiado, o botão diz «Copiado» por dois segundos (e o leitor de
-/// tela ouve), sem mudar de tamanho. `copied`: a chave do bloco copiado agora.
 /// Os comandos entre crases de uma frase (os do próprio `gh` já vêm sem crase), na ordem.
 pub(crate) fn commands_in(sentence: &str) -> Vec<String> {
     sentence
@@ -260,7 +257,7 @@ pub(crate) fn commands_in(sentence: &str) -> Vec<String> {
 pub(crate) fn command_copies(
     t: &Theme,
     tr: &crate::i18n::T,
-    copied: Option<&str>,
+    copied: Option<&crate::clip::Copied>,
     prefix: &str,
     sentence: &str,
 ) -> Vec<El> {
@@ -271,24 +268,33 @@ pub(crate) fn command_copies(
         .collect()
 }
 
+/// Um comando para rodar fora do ibid, num terminal: mono 13/20, selecionável, num bloco com
+/// fundo, e «Copiar» ao lado. Copiado, o botão diz «Copiado» por dois segundos (e o leitor de
+/// tela ouve), sem mudar de tamanho; recusado pela área de transferência, «Não copiado».
+/// `copied`: o bloco copiado agora.
 pub(crate) fn command_copy(
     t: &Theme,
     tr: &crate::i18n::T,
-    copied: Option<&str>,
+    copied: Option<&crate::clip::Copied>,
     key: &str,
     line: &str,
 ) -> El {
-    let done = copied == Some(key);
-    let shown = if done { tr.copied() } else { tr.copy() };
+    let done = copied.filter(|c| c.key == key).map(|c| c.ok);
+    let shown = match done {
+        Some(true) => tr.copied(),
+        Some(false) => tr.not_copied(),
+        None => tr.copy(),
+    };
     let button_key = format!("{key}-copy");
     let (k, l) = (key.to_owned(), line.to_owned());
     let button = Button::new(&button_key, shown)
         .kind(Kind::Plain)
-        .icon(if done { &icons::CHECK } else { &icons::COPY })
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            crate::screens::settings::copy(s, tx, &k, &l);
-            tx.announce(crate::i18n::T(s.lang).copied(), rune::LiveRegion::Polite);
+        .icon(if done == Some(true) {
+            &icons::CHECK
+        } else {
+            &icons::COPY
         })
+        .on_press(move |s: &mut State, tx: &mut Tx| crate::clip::copy(s, tx, &k, &l))
         .el(t)
         .label(tr.copy_command())
         .w(COPY_W)

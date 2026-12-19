@@ -185,7 +185,6 @@ pub(crate) fn view(
     cx: &mut Cx<State>,
     (label, placeholder, hints): (&str, &str, Option<El>),
     model: Option<El>,
-    copied: Option<&str>,
 ) -> El {
     let style = chip(t);
     let field = text_input(&chat.composer.field, type_::BODY)
@@ -277,7 +276,7 @@ pub(crate) fn view(
         (popup::shown(chat), cx.caret("field"), cx.layout("composer"))
     {
         let at = [caret[0], edge[1], caret[2].max(1.0), 0.0];
-        composer = composer.child(popup::view(chat, p, (t, tr, copied), at));
+        composer = composer.child(popup::view(chat, p, (t, tr), at));
     }
     composer
 }

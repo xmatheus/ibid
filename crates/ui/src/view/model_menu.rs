@@ -10,7 +10,7 @@ use crate::health::ProviderHealth;
 use crate::i18n::T;
 use crate::icons;
 use crate::nav::{Dest, go};
-use crate::screens::settings::{MenuFrom, choose_model};
+use crate::screens::settings::{MenuFrom, choose_model, close_menu, toggle_menu};
 use crate::state::State;
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 
@@ -41,18 +41,13 @@ pub(crate) fn button(s: &State, t: &Theme, tr: &T) -> Option<El> {
             .kind(Kind::Plain)
             .trailing(&icons::CHEVRON_DOWN)
             .pressed(s.settings.model_menu == Some(MenuFrom::Field))
-            .on_press(|s: &mut State| {
-                s.settings.model_menu = match s.settings.model_menu {
-                    Some(MenuFrom::Field) => None,
-                    _ => Some(MenuFrom::Field),
-                };
-            })
+            .on_press(|s: &mut State| toggle_menu(s, MenuFrom::Field))
             .el(t),
     )
 }
 
 fn close(s: &mut State) {
-    s.settings.model_menu = None;
+    close_menu(s);
 }
 
 /// Uma linha do menu (`.popup .opt`): 32 de altura, o foco e o fundo ao passar.
@@ -108,9 +103,11 @@ pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
                     .px(space::S8)
                     .py(space::S4),
             );
-            let names = kind_named(p)
+            let mut names = kind_named(p)
                 .and_then(|k| models(k).ok())
                 .unwrap_or_default();
+            // A ordem dos boards: do maior para o menor.
+            names.sort_by_key(|m| ["opus", "sonnet", "haiku"].iter().position(|o| o == m));
             for m in names {
                 let here = m == now;
                 let key = format!("model-opt-{m}");

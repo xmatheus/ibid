@@ -47,7 +47,12 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .h_full()
         .min_w(0.0)
         .children(narrow.then(|| sidebar::topbar(t, tr, chat)))
-        .children(banner::view(chat, t, tr))
+        .children(banner::view(
+            chat,
+            t,
+            tr,
+            matches!(s.screen, Screen::Settings(_)),
+        ))
         .child(main)
         .child(
             col()
@@ -63,7 +68,6 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                     cx,
                     (&label, &placeholder, hints),
                     super::model_menu::button(s, t, tr),
-                    s.settings.copied.as_ref().map(|(k, _)| k.as_str()),
                 )),
         );
     // Arquivos soltos em qualquer lugar da janela vão para o campo.

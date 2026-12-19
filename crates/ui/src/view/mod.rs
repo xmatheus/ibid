@@ -77,6 +77,7 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
             cx.system_dark(),
             chat.shell.provider.clone(),
             s.settings.first_run.clone(),
+            s.settings.first_run_looking,
             chat.shell.now,
             chat.shell.tz,
             // O "Ctrl Z" do botão Desfazer some enquanto a pessoa escreve.
@@ -97,28 +98,29 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
                 .collect::<Vec<_>>(),
         ),
         || {
-            let inner = if !chat.stream.cards.is_empty() {
-                stream::view(chat, t, tr)
-            } else if chat.shell.loaded {
-                empty::stream(t, tr)
-            } else {
-                empty::not_loaded(chat, t, tr)
-            };
-            // A primeira abertura: o cartão no alto, o chat (vazio ou não) embaixo.
+            // A primeira abertura: o cartão no alto, dentro do que rola com o chat (vazio ou
+            // não), para não cobrir nada numa janela baixa.
             let card = s.settings.first_run.as_ref().map(|f| {
                 col()
                     .w_full()
-                    .px(space::S24)
+                    .max_w(size::CONTENT)
                     .pt(space::S24)
-                    .items_center()
-                    .child(
-                        col()
-                            .w_full()
-                            .max_w(size::CONTENT)
-                            .child(first_run::card(f, t, tr)),
-                    )
+                    .pb(space::S16)
+                    .child(first_run::card(f, s.settings.first_run_looking, t, tr))
             });
-            col().grow(1.0).min_h(0.0).children(card).child(inner)
+            if !chat.stream.cards.is_empty() {
+                stream::view(chat, t, tr, card)
+            } else if chat.shell.loaded {
+                empty::stream(t, tr, card)
+            } else {
+                col()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .items_center()
+                    .px(space::S24)
+                    .children(card)
+                    .child(empty::not_loaded(chat, t, tr))
+            }
         },
     )
 }

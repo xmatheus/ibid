@@ -256,18 +256,12 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
             None,
             (Dest::Settings, on_settings, drawer),
         ))
-        .child(status(
-            t,
-            tr,
-            chat,
-            s.settings.copied.as_ref().map(|(k, _)| k.as_str()),
-            h,
-        ))
+        .child(status(t, tr, chat, s.copied.as_ref(), h))
 }
 
 /// `.sidebar .status`, no pé, abaixo de um traço: a leitura do GitHub. Vazia sem repositório
 /// ligado; sem `gh` ou sem conta, um link para os ajustes, onde está o que fazer.
-fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&str>, h: f32) -> El {
+fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&crate::clip::Copied>, h: f32) -> El {
     let foot = col().key("sidebar-status");
     let line = || {
         row()
@@ -346,7 +340,12 @@ fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&str>, h: f32) -> El {
             .child(line)
             .child(details)
             .children(more.map(|m| hint(text(m).key("host-more").wrap()).px(space::S8)))
-            .children(copies.into_iter().map(|c| c.mx(space::S8).mt(space::S4)))
+            // O bloco ocupa a largura toda: o recuo fica por fora dele.
+            .children(
+                copies
+                    .into_iter()
+                    .map(|c| col().w_full().px(space::S8).mt(space::S4).child(c)),
+            )
     };
     // Sem `gh` ou sem conta: a linha leva aos ajustes, com o foco no que resolve.
     let to_settings = |says: &str, to: &'static str| {
@@ -687,10 +686,7 @@ mod tests {
             crate::app::SIZE,
         );
         let detail = text_of(&rt, "host-detail");
-        assert!(
-            detail.ends_with("Desligue o nome antigo e ligue o novo."),
-            "{detail}"
-        );
+        assert!(detail.ends_with("ele deve ter mudado de nome."), "{detail}");
         assert!(!detail.contains("ibid "), "{detail}");
     }
 
@@ -909,6 +905,11 @@ mod tests {
         let mut rt = with_host(crate::sample::failed_read(HostError::CannotRun, None));
         assert!(text_of(&rt, "host-detail").contains("gh --version"));
         assert_eq!(text_of(&rt, "host-cmd-0-text"), "gh --version");
+        let (b, side) = (el(&rt, "host-cmd-0").rect, el(&rt, "sidebar").rect);
+        assert!(
+            b[0] >= side[0] + 8.0 - 0.5 && b[0] + b[2] <= side[0] + side[2] - 8.0 + 0.5,
+            "o bloco {b:?} dentro da barra {side:?}, com 8 de cada lado"
+        );
         click(&mut rt, "host-cmd-0-copy");
         assert_eq!(
             crate::testing::copied().last().map(String::as_str),

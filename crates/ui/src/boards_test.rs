@@ -719,3 +719,69 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         "um clique não acende o anel"
     );
 }
+
+/// Dois textos que não estão um dentro do outro e se cobrem na tela de `rt`.
+fn overlaps(rt: &Runtime<State>) -> Vec<String> {
+    let all = rt.elements();
+    let texts: Vec<usize> = (0..all.len())
+        .filter(|&i| all[i].text.is_some() && !all[i].exiting && all[i].visible[3] > 0.0)
+        .collect();
+    let inside = |mut i: usize, of: usize| {
+        while let Some(p) = all[i].parent {
+            if p == of {
+                return true;
+            }
+            i = p;
+        }
+        false
+    };
+    let mut bad = Vec::new();
+    for (n, &a) in texts.iter().enumerate() {
+        for &b in &texts[n + 1..] {
+            let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (all[a].visible, all[b].visible);
+            let cross = ax < bx + bw - 0.5
+                && bx < ax + aw - 0.5
+                && ay < by + bh - 0.5
+                && by < ay + ah - 0.5;
+            if cross && !inside(a, b) && !inside(b, a) {
+                bad.push(format!(
+                    "{} «{}» cobre {} «{}»",
+                    all[a].key.as_deref().unwrap_or("?"),
+                    all[a].text.clone().unwrap_or_default(),
+                    all[b].key.as_deref().unwrap_or("?"),
+                    all[b].text.clone().unwrap_or_default()
+                ));
+            }
+        }
+    }
+    bad
+}
+
+/// O cartão da primeira abertura e a orientação do chat vazio não se cobrem, nem a 720×480:
+/// nos dois idiomas e temas, e nenhum texto das duas cenas cobre outro.
+#[test]
+fn the_first_run_card_and_the_empty_chat_do_not_overlap() {
+    let mut bad = Vec::new();
+    for name in ["primeira-abertura", "primeira-abertura-nenhum"] {
+        for lang in [Lang::Pt, Lang::En] {
+            for dark in [false, true] {
+                for size in [MIN_WINDOW, SIZE] {
+                    let rt = scene(name, lang, size, dark);
+                    let at = format!("{name} {lang:?} {size:?} escuro={dark}");
+                    let (card, empty) = (el(&rt, "first-run").visible, el(&rt, "empty").visible);
+                    let cross = card[1] < empty[1] + empty[3] - 0.5
+                        && empty[1] < card[1] + card[3] - 0.5
+                        && card[3] > 0.0
+                        && empty[3] > 0.0;
+                    if cross {
+                        bad.push(format!(
+                            "{at}: o cartão {card:?} cobre a orientação {empty:?}"
+                        ));
+                    }
+                    bad.extend(overlaps(&rt).into_iter().map(|b| format!("{at}: {b}")));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

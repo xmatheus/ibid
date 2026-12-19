@@ -65,7 +65,7 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
             .child(again());
     }
     if no_account(&shell.host) {
-        let copied = s.settings.copied.as_ref().map(|(k, _)| k.as_str());
+        let copied = s.copied.as_ref();
         return sec
             .child(problem(
                 Tag::Warn,
@@ -111,15 +111,17 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
         |d: chrono::DateTime<chrono::Utc>| tr.read_at(d.with_timezone(&tz).naive_local(), today);
     for (i, (repo, last)) in repos.iter().enumerate() {
         let failed = match &shell.host {
-            HostHealth::Failed { failed, .. } => failed.iter().any(|(r, _)| r == repo),
-            _ => false,
+            HostHealth::Failed { failed, .. } => {
+                failed.iter().find(|(r, _)| r == repo).map(|(_, e)| e)
+            }
+            _ => None,
         };
         let (meta, ink) = if shell.host == HostHealth::Reading {
             (tr.repo_reading().to_owned(), t.text_muted)
-        } else if failed {
+        } else if let Some(e) = failed {
             let when = shell.host_failed_at.map(at).unwrap_or_default();
             let last = last.map(at);
-            (tr.repo_failed(&when, last.as_deref()), t.danger_text)
+            (tr.repo_failed(&when, last.as_deref(), e), t.danger_text)
         } else {
             match last {
                 Some(l) => {

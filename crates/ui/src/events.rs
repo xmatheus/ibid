@@ -526,7 +526,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         retry_at,
         host_at,
         now,
-        settings,
+        copied,
         ..
     } = s;
     // O chat vale em toda tela com campo de escrever: os relógios, o pedido de 60 s e a leitura
@@ -570,16 +570,9 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
             tx.wake_at_wall_time(m.with_timezone(&Utc).into());
         }
     }
-    let mut next: Option<f64> = None;
     // «Copiado» volta a «Copiar» depois de dois segundos.
-    if let Some((_, until)) = &settings.copied {
-        if t >= *until {
-            settings.copied = None;
-            changed = true;
-        } else {
-            next = Some(*until - t);
-        }
-    }
+    let (back, mut next) = crate::clip::tick(copied, t);
+    changed |= back;
     if let Some(w) = worker {
         let at = *retry_at.get_or_insert(t + RETRY_EVERY);
         if t >= at {

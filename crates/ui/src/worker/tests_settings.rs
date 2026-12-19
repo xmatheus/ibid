@@ -273,3 +273,61 @@ fn the_first_run_with_a_program_already_saved_does_nothing() {
     r.quiet(300);
     assert_eq!(block_on(settings::model(&*store)).unwrap(), None);
 }
+
+/// Os eventos de `r` até `n` deles, sem os que não dizem respeito a organizar.
+fn organizing_events(r: &Rig, n: usize) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    while out.len() < n {
+        let ev = r
+            .events
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap_or_else(|_| panic!("nenhum evento em 5 s; até aqui: {out:?}"));
+        match &ev {
+            Event::Saved(..)
+            | Event::Model(_)
+            | Event::Provider(_)
+            | Event::Started(_)
+            | Event::Finished(..)
+            | Event::FirstRun(_) => out.push(name(&ev)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// O trabalhador sem programa guardado, que acha o modelo de mentira só depois que um é guardado.
+fn unconfigured(installed: Vec<Installed>) -> Rig {
+    rig_with(store(), |b| {
+        b.from_store = true;
+        b.installed = installed;
+    })
+}
+
+/// O que o dono pediu: sem programa e com uma nota esperando, escolher o Claude Code nos
+/// ajustes organiza a nota na hora — sem reabrir e sem esperar o pedido de 60 s.
+#[test]
+fn choosing_a_program_organizes_the_waiting_note_right_away() {
+    let r = unconfigured(vec![]);
+    r.send("o @João revê a migração até sexta #notas");
+    r.captured();
+    r.quiet(300);
+    r.worker.send(Job::SaveProvider("claude".into())).unwrap();
+    let first = organizing_events(&r, 4);
+    assert_eq!(first, ["Saved", "Model", "Provider", "Started"]);
+    r.answer(task("Rever a migração"));
+    r.finished();
+}
+
+/// A primeira abertura escolhe o Claude Code sozinha: a nota que esperava é organizada.
+#[test]
+fn the_first_run_choice_organizes_the_waiting_note() {
+    let r = unconfigured(programs(true));
+    r.send("o @João revê a migração até sexta #notas");
+    r.captured();
+    r.quiet(300);
+    r.worker.send(Job::FirstRun).unwrap();
+    let first = organizing_events(&r, 4);
+    assert_eq!(first, ["FirstRun", "Model", "Provider", "Started"]);
+    r.answer(task("Rever a migração"));
+    r.finished();
+}

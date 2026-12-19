@@ -168,13 +168,7 @@ pub(crate) fn created(c: &mut Chat, offer: &Offer) {
 
 /// `.popup.is-floating`: 320 de largura, acima do cursor, a lista rolando depois de 272.
 /// `at`: onde a lista se apoia, no x do cursor e na borda de cima do campo.
-/// `copied`: o bloco de comando copiado agora (`Settings::copied`).
-pub(crate) fn view(
-    chat: &Chat,
-    p: &PopupState,
-    (t, tr, copied): (&Theme, &T, Option<&str>),
-    at: [f32; 4],
-) -> El {
+pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32; 4]) -> El {
     let all = rows(&p.offers);
     let selected = p.selected.min(all.len().saturating_sub(1));
     let o = &p.offers;
@@ -310,7 +304,11 @@ pub(crate) fn view(
         HostHealth::NotRead => Some(tr.host_broke().to_owned()),
         HostHealth::NotYet | HostHealth::Reading | HostHealth::Read { .. } => None,
     };
-    if let Some(note) = note {
+    if let Some(mut note) = note {
+        // Um comando para rodar fora do ibid não cabe na lista: a nota diz onde ele está.
+        if !super::parts::commands_in(&note).is_empty() {
+            note = format!("{note} {}", tr.see_settings_github());
+        }
         // Todas as frases (a barra lateral mostra só a primeira), até três linhas da lista; o
         // resto rola, com a roda ou com Page Up e Page Down no campo, que guarda o foco.
         list_and_note = list_and_note.child(
@@ -333,12 +331,6 @@ pub(crate) fn view(
                                 c.composer.popup_note_h = r[3];
                             }
                         }),
-                )
-                // Os comandos que rodam fora do ibid, cada um num bloco para copiar.
-                .children(
-                    super::parts::command_copies(t, tr, copied, "popup-host-cmd", &note)
-                        .into_iter()
-                        .map(|c| c.mx(space::S8).mb(space::S8)),
                 ),
         );
     }

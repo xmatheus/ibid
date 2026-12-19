@@ -10,7 +10,8 @@ use crate::screens::settings::first_run_again;
 use crate::state::{FirstRun, State};
 use crate::theme::{Theme, radius, size, space, type_};
 
-pub(crate) fn card(decided: &FirstRun, t: &Theme, tr: &T) -> El {
+/// `looking`: «Procurar de novo» pedido e ainda sem resposta.
+pub(crate) fn card(decided: &FirstRun, looking: bool, t: &Theme, tr: &T) -> El {
     let (kind, sentence) = match decided {
         FirstRun::Chosen { provider, model } => (Tag::Neutral, tr.first_chosen(provider, model)),
         FirstRun::NoneInstalled => (Tag::Warn, tr.first_none().to_owned()),
@@ -30,6 +31,7 @@ pub(crate) fn card(decided: &FirstRun, t: &Theme, tr: &T) -> El {
         FirstRun::NoneInstalled => actions
             .child(
                 Button::new("first-run-again", tr.look_again())
+                    .loading(looking)
                     .on_press(first_run_again)
                     .el(t),
             )

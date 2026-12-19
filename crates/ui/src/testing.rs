@@ -53,6 +53,7 @@ pub fn state(screen: Screen) -> State {
         now: None,
         settings: Default::default(),
         copy: record_copy,
+        copied: None,
     }
 }
 
@@ -61,9 +62,24 @@ thread_local! {
     static COPIED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// O `copy` dos testes e das cenas: anota o texto e não toca a área de transferência real.
-pub fn record_copy(_: &mut rune::Tx, text: &str) {
+/// O `copy` dos testes: anota o texto e não toca a área de transferência real, que aceita na
+/// hora (ou recusa, com `refuse_copies`).
+pub fn record_copy(_: &mut rune::Tx, text: &str, _key: &str) -> Option<bool> {
+    if REFUSE.get() {
+        return Some(false);
+    }
     COPIED.with(|c| c.borrow_mut().push(text.to_owned()));
+    Some(true)
+}
+
+thread_local! {
+    /// A área de transferência dos testes recusa as cópias.
+    static REFUSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Faz a área de transferência dos testes recusar (ou aceitar de novo) as cópias.
+pub fn refuse_copies(yes: bool) {
+    REFUSE.set(yes);
 }
 
 /// O que a janela deste teste copiou até agora.
@@ -225,6 +241,9 @@ pub struct TestBackend<S> {
     pub detect_gate: Option<Mutex<Receiver<()>>>,
     /// O tamanho do arquivo de notas.
     pub db_bytes: Option<u64>,
+    /// Como o app: o programa vem do que está guardado nos ajustes, e sem programa guardado a
+    /// procura não acha modelo nenhum.
+    pub from_store: bool,
 }
 
 /// O `FakeHost` do core, compartilhado com o teste (que lê as chamadas); com `gate`, cada
@@ -276,6 +295,7 @@ impl<S> TestBackend<S> {
             installed: Vec::new(),
             detect_gate: None,
             db_bytes: None,
+            from_store: false,
         }
     }
 }
@@ -295,6 +315,9 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
+        if self.from_store && self.configured_provider().is_none() {
+            return None;
+        }
         let mut found = self
             .model
             .lock()
@@ -310,6 +333,11 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         Some(found)
     }
     fn configured_provider(&self) -> Option<String> {
+        if self.from_store {
+            return pollster::block_on(ibid_core::usecases::provider(&*self.store))
+                .ok()
+                .flatten();
+        }
         self.configured.then(|| "claude".into())
     }
     fn find_host(&self) -> Option<TestHost> {

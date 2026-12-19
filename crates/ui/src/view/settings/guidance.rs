@@ -54,7 +54,7 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
                     .font(type_::SMALL)
                     .color(t.text_muted),
             ),
-            GuidanceStatus::Saving(_) => Some(
+            GuidanceStatus::Saving(..) => Some(
                 row()
                     .key("guidance-status")
                     .gap(space::S8)

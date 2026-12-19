@@ -83,12 +83,7 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
         .trailing(&icons::CHEVRON_DOWN)
         .pressed(open)
         .disabled(saved.is_none())
-        .on_press(|s: &mut State| {
-            s.settings.model_menu = match s.settings.model_menu {
-                Some(MenuFrom::Settings) => None,
-                _ => Some(MenuFrom::Settings),
-            };
-        })
+        .on_press(|s: &mut State| crate::screens::settings::toggle_menu(s, MenuFrom::Settings))
         .el(t);
     sec = sec.child(
         line(t, "settings-model-line", Some(tr.section_model()))
@@ -227,7 +222,7 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
             .color(t.text_muted)
             .wrap()
     };
-    let copied = s.settings.copied.as_ref().map(|(k, _)| k.as_str());
+    let copied = s.copied.as_ref();
     let body = match h {
         ProviderHealth::Ready => return None,
         // A lista de programas acima resolve: só a frase.

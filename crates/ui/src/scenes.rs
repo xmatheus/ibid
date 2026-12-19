@@ -740,7 +740,11 @@ fn ajustes_sem_conta(s: &mut State) {
 /// O comando do login copiado: o botão diz «Copiado» (por dois segundos, no app).
 fn ajustes_copiado(s: &mut State) {
     ajustes_sem_conta(s);
-    s.settings.copied = Some(("gh-login".into(), s.chat.shell.clock + 3600.0));
+    s.copied = Some(crate::clip::Copied {
+        key: "gh-login".into(),
+        ok: true,
+        until: s.chat.shell.clock + 3600.0,
+    });
 }
 
 #[cfg(any(test, feature = "scenes"))]

@@ -118,19 +118,20 @@ fn choosing_a_program_saves_it_and_the_default_model_when_none_is_saved() {
     rt.update(|s, _| s.settings.installed = Some(crate::sample::programs(true)));
     rt.frame(0.016);
     click(&mut rt, "program-claude");
-    let got: Vec<Job> = jobs(&inbox)
-        .into_iter()
-        .map(|(_, j)| j)
-        .filter(|j| matches!(j, Job::SaveProvider(_) | Job::SaveModel(_)))
-        .collect();
-    assert_eq!(
-        got,
-        [
-            Job::SaveProvider("claude".into()),
-            Job::SaveModel("sonnet".into())
-        ]
-    );
+    let saves = |inbox: &Receiver<(Seq, Job)>| -> Vec<(Seq, Job)> {
+        jobs(inbox)
+            .into_iter()
+            .filter(|(_, j)| matches!(j, Job::SaveProvider(_) | Job::SaveModel(_)))
+            .collect()
+    };
+    let got = saves(&inbox);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].1, Job::SaveProvider("claude".into()));
     assert_eq!(text_of(&rt, "settings-model-button"), "Sonnet");
+    // O modelo, depois que o programa foi guardado.
+    tell(&mut rt, Event::Saved(got[0].0, Setting::Provider));
+    let got: Vec<Job> = saves(&inbox).into_iter().map(|(_, j)| j).collect();
+    assert_eq!(got, [Job::SaveModel("sonnet".into())]);
 }
 
 #[test]
@@ -231,7 +232,12 @@ fn guidance_save_states() {
 
 #[test]
 fn restore_default_fills_the_field_and_does_not_save() {
-    let (mut rt, inbox) = scene("ajustes-orientacoes-mudou");
+    // O texto guardado não é o do ibid: «não guarda» quer dizer algo.
+    let (mut rt, inbox) = scene("ajustes-orientacoes-guardado");
+    assert_ne!(
+        rt.state.settings.guidance.saved.as_deref(),
+        Some(DEFAULT_GUIDANCE)
+    );
     assert!(rt.find("guidance-restore").is_some());
     click(&mut rt, "guidance-restore");
     assert_eq!(field_text(&rt), DEFAULT_GUIDANCE);
@@ -242,6 +248,8 @@ fn restore_default_fills_the_field_and_does_not_save() {
             .any(|(_, j)| matches!(j, Job::SaveGuidance(_))),
         "não guarda"
     );
+    assert_eq!(rt.state.settings.guidance.status, GuidanceStatus::Changed);
+    assert_eq!(text_of(&rt, "guidance-status"), "Mudou; ainda não guardado");
 }
 
 #[test]
@@ -362,10 +370,59 @@ fn github_section_states() {
     let (mut rt, _) = scene("ajustes");
     rt.update(|s, _| s.settings.data.as_mut().unwrap().repos.clear());
     rt.frame(0.016);
-    assert_eq!(
-        text_of(&rt, "github-none"),
-        "Nenhum repositório ligado. Para ligar, abra um projeto ou crie um a partir de repositórios."
-    );
+    assert_eq!(text_of(&rt, "github-none"), "Nenhum repositório ligado.");
+    // 8d: três repositórios em três estados — lendo, nunca lido e um que não deu.
+    let (mut rt, _) = scene("ajustes");
+    rt.update(|s, _| {
+        let d = s.settings.data.as_mut().unwrap();
+        d.repos[1].1 = None;
+        s.chat.shell.host = crate::health::HostHealth::Reading;
+    });
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "repo-0-meta"), "lendo");
+    let (mut rt, _) = scene("ajustes");
+    rt.update(|s, _| s.settings.data.as_mut().unwrap().repos[1].1 = None);
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "repo-0-meta"), "lido há 12 min");
+    assert_eq!(text_of(&rt, "repo-1-meta"), "ainda não lido");
+    assert!(text_of(&rt, "repo-3-meta").starts_with("não respondeu às "));
+}
+
+/// Só a rede e a demora «não responderam»: os outros motivos dizem «não lido às …».
+#[test]
+fn a_failed_repository_says_not_read_unless_github_did_not_respond() {
+    use ibid_core::ports::HostError;
+    for (e, responded) in [
+        (HostError::Timeout, false),
+        (HostError::Offline, false),
+        (
+            HostError::Renamed {
+                now: "cooperativa-sul/novo".into(),
+            },
+            true,
+        ),
+        (HostError::NotFound, true),
+        (HostError::RateLimited, true),
+        (HostError::BadResponse, true),
+        (HostError::CannotRun, true),
+    ] {
+        let (mut rt, _) = scene("ajustes");
+        let err = e.clone();
+        rt.update(move |s, _| {
+            if let crate::health::HostHealth::Failed { failed, .. } = &mut s.chat.shell.host {
+                failed[0].1 = err;
+            }
+        });
+        rt.frame(0.016);
+        let meta = text_of(&rt, "repo-3-meta");
+        let want = if responded {
+            "não lido às "
+        } else {
+            "não respondeu às "
+        };
+        assert!(meta.starts_with(want), "{e:?}: {meta}");
+        assert!(meta.contains(" · lido às "), "{e:?}: {meta}");
+    }
 }
 
 #[test]
@@ -518,4 +575,205 @@ fn every_new_state_reads_in_english_too() {
         "installed · 2.1.4 (Claude Code)"
     );
     assert_eq!(text_of(&rt, "repo-0-meta"), "read 12 min ago");
+}
+
+/// A primeira abertura sem programa, e a pessoa escolhe o Claude Code nos ajustes: o cartão
+/// «não está instalado» não fica no chat.
+#[test]
+fn choosing_a_program_after_a_first_run_with_none_drops_the_none_card() {
+    let (mut rt, inbox) = scene("primeira-abertura-nenhum");
+    assert!(rt.find("first-run").is_some());
+    rt.update(|s, tx| go(s, tx, Dest::Settings));
+    rt.frame(0.016);
+    tell(&mut rt, Event::Installed(crate::sample::programs(true)));
+    click(&mut rt, "program-claude");
+    for (seq, j) in jobs(&inbox) {
+        let what = match j {
+            Job::SaveProvider(_) => Setting::Provider,
+            Job::SaveModel(_) => Setting::Model,
+            _ => continue,
+        };
+        tell(&mut rt, Event::Saved(seq, what));
+    }
+    tell(
+        &mut rt,
+        Event::Provider(crate::health::ProviderHealth::Ready),
+    );
+    rt.update(|s, tx| go(s, tx, Dest::Chat));
+    rt.frame(0.016);
+    let says = rt
+        .find("first-run-text")
+        .map(|_| text_of(&rt, "first-run-text"));
+    assert!(
+        !says
+            .as_deref()
+            .is_some_and(|t| t.contains("não está instalado")),
+        "{says:?}"
+    );
+}
+
+/// Guardar e escrever mais antes de o banco responder: o que foi escrito depois não está
+/// guardado, e «Guardar» continua.
+#[test]
+fn typing_while_saving_is_not_called_saved() {
+    let (mut rt, inbox) = scene("ajustes");
+    write_guidance(&mut rt, "\nmigração");
+    click(&mut rt, "guidance-save");
+    let (seq, _) = jobs(&inbox).pop().expect("o pedido");
+    write_guidance(&mut rt, " ação");
+    tell(&mut rt, Event::Saved(seq, Setting::Guidance));
+    assert_eq!(
+        rt.state.settings.guidance.saved.as_deref(),
+        Some(format!("{DEFAULT_GUIDANCE}\nmigração").as_str()),
+        "guardado é o que foi enviado"
+    );
+    assert_eq!(rt.state.settings.guidance.status, GuidanceStatus::Changed);
+    assert!(!el(&rt, "guidance-save").disabled);
+}
+
+/// A resposta de um pedido de ajustes mais antigo que a escolha da pessoa não desfaz a escolha;
+/// depois de guardar, os ajustes são lidos de novo.
+#[test]
+fn an_older_settings_reply_does_not_undo_a_newer_choice() {
+    let (mut rt, inbox) = scene("ajustes-nenhum-programa");
+    rt.update(|s, _| {
+        s.settings.installed = Some(crate::sample::programs(true));
+        crate::screens::settings::refresh(s);
+    });
+    rt.frame(0.016);
+    let (old, _) = jobs(&inbox)
+        .into_iter()
+        .find(|(_, j)| *j == Job::Settings)
+        .expect("pediu");
+    let before = rt.state.settings.data.clone().unwrap();
+    click(&mut rt, "program-claude");
+    tell(&mut rt, Event::Settings(old, Box::new(before)));
+    assert_eq!(
+        rt.state.settings.data.as_ref().unwrap().provider.as_deref(),
+        Some("claude"),
+        "a escolha fica"
+    );
+    let saves: Vec<_> = jobs(&inbox)
+        .into_iter()
+        .filter(|(_, j)| matches!(j, Job::SaveProvider(_)))
+        .collect();
+    tell(&mut rt, Event::Saved(saves[0].0, Setting::Provider));
+    let got = jobs(&inbox);
+    assert!(
+        !got.iter().any(|(_, j)| *j == Job::Settings),
+        "o modelo ainda não"
+    );
+    let (model, _) = got
+        .into_iter()
+        .find(|(_, j)| matches!(j, Job::SaveModel(_)))
+        .expect("o modelo, depois do programa");
+    tell(&mut rt, Event::Saved(model, Setting::Model));
+    assert!(
+        jobs(&inbox).iter().any(|(_, j)| *j == Job::Settings),
+        "guardado, lê de novo"
+    );
+}
+
+/// Se o programa não foi guardado, o modelo também não é.
+#[test]
+fn the_model_is_saved_only_after_the_program_was() {
+    let (mut rt, inbox) = scene("ajustes-nenhum-programa");
+    rt.update(|s, _| s.settings.installed = Some(crate::sample::programs(true)));
+    rt.frame(0.016);
+    click(&mut rt, "program-claude");
+    let got = jobs(&inbox);
+    assert!(
+        !got.iter().any(|(_, j)| matches!(j, Job::SaveModel(_))),
+        "ainda não"
+    );
+    let (seq, _) = got
+        .iter()
+        .find(|(_, j)| matches!(j, Job::SaveProvider(_)))
+        .cloned()
+        .expect("guardar o programa");
+    tell(
+        &mut rt,
+        Event::Failed(Some(seq), JobError::Setting(Setting::Provider)),
+    );
+    assert!(
+        !jobs(&inbox)
+            .iter()
+            .any(|(_, j)| matches!(j, Job::SaveModel(_)))
+    );
+    // De novo, e agora o programa é guardado: o modelo vai em seguida.
+    rt.update(|s, _| {
+        if let Some(d) = &mut s.settings.data {
+            d.provider = None;
+            d.model = None;
+        }
+    });
+    rt.frame(0.016);
+    click(&mut rt, "program-claude");
+    let (seq, _) = jobs(&inbox)
+        .into_iter()
+        .find(|(_, j)| matches!(j, Job::SaveProvider(_)))
+        .expect("guardar o programa");
+    tell(&mut rt, Event::Saved(seq, Setting::Provider));
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .any(|(_, j)| *j == Job::SaveModel("sonnet".into()))
+    );
+}
+
+/// O bloco só diz «Copiado» quando a área de transferência aceitou; recusado, «Não copiado».
+#[test]
+fn a_refused_copy_says_not_copied() {
+    let (mut rt, _) = scene("ajustes-sem-conta");
+    crate::testing::refuse_copies(true);
+    click(&mut rt, "gh-login-copy");
+    crate::testing::refuse_copies(false);
+    assert_eq!(text_of(&rt, "gh-login-copy"), "Não copiado");
+    for _ in 0..150 {
+        rt.frame(0.016);
+    }
+    assert_eq!(text_of(&rt, "gh-login-copy"), "Copiar");
+}
+
+/// «Procurar de novo» no cartão: uma procura de cada vez, com o anel enquanto procura.
+#[test]
+fn look_again_on_the_first_run_card_asks_once_and_shows_the_ring() {
+    let (mut rt, inbox) = scene("primeira-abertura-nenhum");
+    click(&mut rt, "first-run-again");
+    click(&mut rt, "first-run-again");
+    let asked = jobs(&inbox)
+        .iter()
+        .filter(|(_, j)| *j == Job::FirstRun)
+        .count();
+    assert_eq!(asked, 1);
+    assert!(rt.find("first-run-again-spin").is_some(), "procurando");
+    tell(
+        &mut rt,
+        Event::FirstRun(crate::state::FirstRun::NoneInstalled),
+    );
+    assert!(rt.find("first-run-again-spin").is_none());
+}
+
+/// O menu de modelos na ordem dos boards: Opus, Sonnet, Haiku.
+#[test]
+fn the_models_come_in_the_order_of_the_boards() {
+    let (mut rt, _) = scene("ajustes");
+    click(&mut rt, "settings-model-button");
+    let order: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("model-opt-") && !k.ends_with("-current"))
+        .collect();
+    assert_eq!(
+        order,
+        ["model-opt-opus", "model-opt-sonnet", "model-opt-haiku"]
+    );
+}
+
+/// Nos ajustes, a faixa de «nenhum modelo» não aparece: a própria tela é onde se resolve.
+#[test]
+fn settings_does_not_repeat_the_no_model_banner() {
+    let (rt, _) = scene("ajustes-nenhum-programa");
+    assert!(rt.find("banner").is_none());
 }

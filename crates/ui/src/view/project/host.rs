@@ -104,7 +104,7 @@ pub(super) fn section(
     }
     let r = Reading::of(s, page);
     let sh = &s.chat.shell;
-    let copied = s.settings.copied.as_ref().map(|(k, _)| k.as_str());
+    let copied = s.copied.as_ref();
     let no_gh = sh.host == HostHealth::NoGh;
     let no_account = crate::view::settings::github::no_account(&sh.host) && !r.failed.is_empty();
     let read_once = r.oldest.is_some();

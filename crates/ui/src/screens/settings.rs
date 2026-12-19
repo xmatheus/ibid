@@ -64,13 +64,16 @@ pub struct Settings {
     pub model_menu: Option<MenuFrom>,
     /// A primeira abertura desta sessão.
     pub first_run: Option<FirstRun>,
+    /// «Procurar de novo» do cartão da primeira abertura, ainda sem resposta.
+    pub first_run_looking: bool,
+    /// O último `Job::Settings` pedido: a resposta de um mais antigo não vale.
+    pub asked: Option<Seq>,
+    /// O modelo padrão, guardado só depois que o programa do pedido `Seq` for.
+    pub model_after: Option<(Seq, String)>,
     /// Os ajustes pedidos para guardar, ainda sem resposta.
     pub saving: BTreeMap<Seq, Setting>,
     /// O programa ou o modelo não foi guardado: os ajustes dizem, até a próxima escolha.
     pub failed: Option<Setting>,
-    /// O bloco de comando copiado agora (chave) e até quando (relógio dos quadros) diz
-    /// «Copiado».
-    pub copied: Option<(String, f64)>,
     /// Já pediu os ajustes e a primeira abertura nesta sessão.
     pub started: bool,
     /// «Abrir ajustes» da faixa antes de a procura terminar: o foco vai ao primeiro programa
@@ -87,7 +90,7 @@ pub fn saved_text(g: &Guidance) -> &str {
 pub fn can_save(g: &Guidance) -> bool {
     !g.field.text.trim().is_empty()
         && g.field.text != saved_text(g)
-        && !matches!(g.status, GuidanceStatus::Saving(_))
+        && !matches!(g.status, GuidanceStatus::Saving(..))
 }
 
 /// Abre os ajustes (`nav::go`): pede o que está guardado e, se ainda não procurou, os programas.
@@ -105,6 +108,7 @@ pub fn refresh(s: &mut State) {
     };
     if let Ok(seq) = w.send(Job::Settings) {
         s.page_asks.insert(seq);
+        s.settings.asked = Some(seq);
         if let Screen::Settings(p) = &mut s.screen {
             p.asked = Some(seq);
             p.failed = false;
@@ -126,6 +130,8 @@ pub fn detect(s: &mut State) {
 
 /// A resposta de `Job::Settings`: vale para a tela e para o menu do campo. As orientações
 /// entram no campo se a pessoa não tem uma mudança por guardar.
+/// Uma resposta mais antiga que o último pedido, ou lida com um ajuste ainda por guardar, não
+/// vale: desfaria o que a pessoa acabou de escolher. Guardado, os ajustes são lidos de novo.
 pub fn landed(s: &mut State, seq: Seq, data: SettingsData) {
     if let Screen::Settings(p) = &mut s.screen
         && p.asked == Some(seq)
@@ -133,10 +139,14 @@ pub fn landed(s: &mut State, seq: Seq, data: SettingsData) {
         p.asked = None;
         p.failed = false;
     }
+    let older = s.settings.asked.is_some_and(|newest| seq < newest);
+    if older || !s.settings.saving.is_empty() {
+        return;
+    }
     let g = &mut s.settings.guidance;
     let untouched = g.field.text.is_empty() || g.field.text == saved_text(g);
     g.saved = data.guidance.clone();
-    if untouched && !matches!(g.status, GuidanceStatus::Saving(_)) {
+    if untouched && !matches!(g.status, GuidanceStatus::Saving(..)) {
         let text = saved_text(g).to_owned();
         let focused = g.field.focused;
         g.field = rune::TextEdit::new(text);
@@ -194,10 +204,9 @@ pub fn choose_provider(s: &mut State, name: &str) {
         data.model = Some(DEFAULT_MODEL.into());
     }
     s.settings.failed = None;
-    save(s, Job::SaveProvider(name.to_owned()), Setting::Provider);
-    if no_model {
-        save(s, Job::SaveModel(DEFAULT_MODEL.into()), Setting::Model);
-    }
+    let seq = save(s, Job::SaveProvider(name.to_owned()), Setting::Provider);
+    // O modelo é conferido com o programa guardado: só depois que ele for.
+    s.settings.model_after = seq.filter(|_| no_model).map(|q| (q, DEFAULT_MODEL.into()));
 }
 
 /// Escolhe o modelo, no menu do campo ou dos ajustes: guarda na hora.
@@ -212,10 +221,25 @@ pub fn choose_model(s: &mut State, model: &str) {
     save(s, Job::SaveModel(model.to_owned()), Setting::Model);
 }
 
+/// Abre o menu de modelos a partir de `from`, ou fecha se já estava aberto dali.
+pub fn toggle_menu(s: &mut State, from: MenuFrom) {
+    let m = &mut s.settings.model_menu;
+    *m = if *m == Some(from) { None } else { Some(from) };
+}
+
+pub fn close_menu(s: &mut State) {
+    s.settings.model_menu = None;
+}
+
+/// O foco vai ao primeiro programa quando a procura chegar (`installed`).
+pub fn focus_program_later(s: &mut State) {
+    s.settings.focus_program = true;
+}
+
 /// A pessoa escreveu nas orientações.
 pub fn edited(s: &mut State) {
     let g = &mut s.settings.guidance;
-    if matches!(g.status, GuidanceStatus::Saving(_)) {
+    if matches!(g.status, GuidanceStatus::Saving(..)) {
         return;
     }
     g.status = if g.field.text == saved_text(g) {
@@ -240,25 +264,46 @@ pub fn save_guidance(s: &mut State) {
         return;
     }
     let text = s.settings.guidance.field.text.clone();
-    if let Some(seq) = save(s, Job::SaveGuidance(Some(text)), Setting::Guidance) {
-        s.settings.guidance.status = GuidanceStatus::Saving(seq);
+    if let Some(seq) = save(s, Job::SaveGuidance(Some(text.clone())), Setting::Guidance) {
+        s.settings.guidance.status = GuidanceStatus::Saving(seq, text);
     }
 }
 
 /// O ajuste do pedido `seq` foi guardado.
 pub fn saved(s: &mut State, seq: Seq, what: Setting) {
     s.settings.saving.remove(&seq);
-    if what != Setting::Guidance {
-        return;
+    if what == Setting::Provider {
+        // A escolha nos ajustes vale mais que a da primeira abertura: o cartão sai.
+        s.settings.first_run = None;
+        if let Some((_, model)) = s.settings.model_after.take_if(|(q, _)| *q == seq) {
+            save(s, Job::SaveModel(model), Setting::Model);
+        }
     }
+    if what == Setting::Guidance {
+        guidance_saved(s, seq);
+    }
+    if s.settings.saving.is_empty() {
+        refresh(s);
+    }
+}
+
+/// O texto enviado pelo pedido `seq` foi guardado; o que a pessoa escreveu depois, não.
+fn guidance_saved(s: &mut State, seq: Seq) {
     let g = &mut s.settings.guidance;
-    if g.status != GuidanceStatus::Saving(seq) {
+    let GuidanceStatus::Saving(q, sent) = &g.status else {
+        return;
+    };
+    if *q != seq {
         return;
     }
     // Igual ao do ibid, fica guardado como o do ibid.
-    let text = g.field.text.clone();
-    g.saved = (text.trim() != DEFAULT_GUIDANCE.trim()).then_some(text);
-    g.status = GuidanceStatus::SavedNow;
+    let sent = sent.clone();
+    g.saved = (sent.trim() != DEFAULT_GUIDANCE.trim()).then(|| sent.clone());
+    g.status = if g.field.text == sent {
+        GuidanceStatus::SavedNow
+    } else {
+        GuidanceStatus::Changed
+    };
     if let Some(d) = &mut s.settings.data {
         d.guidance = g.saved.clone();
     }
@@ -273,11 +318,13 @@ pub fn failed(s: &mut State, seq: Seq) -> bool {
     match what {
         Setting::Guidance => {
             let g = &mut s.settings.guidance;
-            if g.status == GuidanceStatus::Saving(seq) {
+            if matches!(&g.status, GuidanceStatus::Saving(q, _) if *q == seq) {
                 g.status = GuidanceStatus::NotSaved;
             }
         }
         Setting::Provider | Setting::Model => {
+            // Sem o programa, o modelo dele também não.
+            s.settings.model_after.take_if(|(q, _)| *q == seq);
             s.settings.failed = Some(what);
             refresh(s);
         }
@@ -294,12 +341,18 @@ pub fn first_run(s: &mut State, decided: FirstRun) {
         data.model = Some(model.clone());
     }
     s.settings.first_run = Some(decided);
+    s.settings.first_run_looking = false;
 }
 
-/// «Procurar de novo» no cartão da primeira abertura.
+/// «Procurar de novo» no cartão da primeira abertura: uma procura de cada vez.
 pub fn first_run_again(s: &mut State) {
-    if let Some(w) = &s.worker {
-        let _ = w.send(Job::FirstRun);
+    if s.settings.first_run_looking {
+        return;
+    }
+    if let Some(w) = &s.worker
+        && w.send(Job::FirstRun).is_ok()
+    {
+        s.settings.first_run_looking = true;
     }
 }
 
@@ -310,14 +363,4 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     }
     save_guidance(s);
     true
-}
-
-/// Quantos segundos o bloco de comando diz «Copiado».
-pub const COPIED_FOR: f64 = 2.0;
-
-/// Copia `text` (o bloco de chave `key`) e diz «Copiado» por dois segundos (no relógio dos
-/// quadros; `events::poll` apaga).
-pub fn copy(s: &mut State, tx: &mut Tx, key: &str, text: &str) {
-    (s.copy)(tx, text);
-    s.settings.copied = Some((key.to_owned(), s.chat.shell.clock + COPIED_FOR));
 }

@@ -60,7 +60,8 @@ pub(crate) fn toggle(c: &mut Chat, id: MessageId) -> bool {
     true
 }
 
-pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
+/// `top`: o cartão da primeira abertura, no alto do que rola.
+pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, top: Option<El>) -> El {
     let newest = newest_structured(chat);
     let today = chat.shell.now.with_timezone(&chat.shell.tz).date_naive();
     let mut rows = Vec::new();
@@ -82,6 +83,8 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
             message::view(chat, card, open, t, tr)
         }));
     }
+    // Com o cartão, as mensagens continuam junto do campo.
+    let top_gap = top.is_some().then(|| el().grow(1.0));
     let list = col()
         .key("stream")
         .grow(1.0)
@@ -115,6 +118,8 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
                 .justify_end()
                 .px(space::S24)
                 .items_center()
+                .children(top)
+                .children(top_gap)
                 .child({
                     // O fluxo é uma parada só do Tab, na mensagem mais nova; as setas andam nele.
                     let list = col()
