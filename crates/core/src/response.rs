@@ -67,8 +67,6 @@ pub enum ResponseError {
     EmptyText(String),
     #[error("unknown project: {0}")]
     UnknownProject(String),
-    #[error("needs_answer without a question")]
-    NeedsAnswerWithoutQuestion,
 }
 
 /// `null` explícito vale o mesmo que campo ausente.
@@ -188,9 +186,6 @@ pub fn parse_response(
         if c.text.trim().is_empty() {
             return Err(ResponseError::EmptyText(c.label));
         }
-        if c.needs_answer && parsed.question.is_none() {
-            return Err(ResponseError::NeedsAnswerWithoutQuestion);
-        }
         let mut entities = Vec::new();
         for e in c.entities {
             let kind: EntityKind = parse_kind(&e.kind)?;
@@ -228,7 +223,8 @@ pub fn parse_response(
             text: c.text,
             entities,
             due: c.due,
-            needs_answer: c.needs_answer,
+            // Sem pergunta, nada espera resposta: `needs_answer` sozinho é lido como falso.
+            needs_answer: c.needs_answer && parsed.question.is_some(),
         });
     }
 
@@ -402,6 +398,18 @@ mod tests {
         format!(r#"{{"label":"{label}","kind":"fact","text":"Ação não é só isso"{extra}}}"#)
     }
 
+    #[test]
+    fn needs_answer_without_a_question_is_read_as_false() {
+        let raw = doc(&[claim("c1", r#","needs_answer":true"#)], "", "null");
+        let known = Known {
+            projects: &[],
+            host_items: &[],
+        };
+        let d = parse_response(&raw, 0, &known).unwrap();
+        assert_eq!(d.claims.len(), 1);
+        assert!(!d.claims[0].needs_answer);
+    }
+
     fn doc(claims: &[String], relations: &str, question: &str) -> String {
         format!(
             r#"{{"claims":[{}],"relations":[{relations}],"question":{question}}}"#,
@@ -446,10 +454,6 @@ mod tests {
                     r#"{"text":" ","options":[]}"#,
                 ),
                 ResponseError::EmptyText("question".into()),
-            ),
-            (
-                doc(&[claim("c1", r#","needs_answer":true"#)], "", "null"),
-                ResponseError::NeedsAnswerWithoutQuestion,
             ),
             (
                 doc(std::slice::from_ref(&c1), &rel("c9", "c1"), "null"),

@@ -74,9 +74,6 @@ fn response(e: &ResponseError) -> String {
         ResponseError::UnknownProject(p) => {
             format!("usou um projeto que não existe («{}»)", short(p))
         }
-        ResponseError::NeedsAnswerWithoutQuestion => {
-            "marcou um item como dependente de uma pergunta que não fez".into()
-        }
     };
     format!("a resposta do modelo {what}")
 }

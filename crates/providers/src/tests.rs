@@ -450,14 +450,13 @@ fn real_envelopes_yield_valid_drafts() {
     }
 }
 
-/// Resposta real do modelo que o core recusa: o item c3 pede resposta (`needs_answer`), mas `question` é null.
-/// O esquema não expressa essa regra; a validação do core continua sendo a barreira.
+/// Resposta real: o item c3 traz `needs_answer: true` com `question` null; o core o lê como não pendente.
 #[test]
-fn real_schema_answer_with_needs_answer_but_no_question_is_rejected_by_core() {
-    assert_eq!(
-        draft_of("claude-envelope-real-schema.json"),
-        Err(ibid_core::response::ResponseError::NeedsAnswerWithoutQuestion)
-    );
+fn real_schema_answer_with_needs_answer_but_no_question_keeps_all_items() {
+    let d = draft_of("claude-envelope-real-schema.json").unwrap();
+    assert_eq!(d.claims.len(), 3);
+    assert!(d.claims.iter().all(|c| !c.needs_answer));
+    assert!(d.question.is_none());
 }
 
 #[test]
