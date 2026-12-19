@@ -3,7 +3,9 @@
 
 use std::ops::Range;
 
+use ibid_core::mentions::MentionSource;
 use ibid_core::tags::{TagKind, tag_spans};
+use ibid_core::usecases::valid_name;
 
 /// Um `#` ou `@` antes do cursor, com o que foi escrito depois dele.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,18 +16,38 @@ pub struct Trigger {
     pub query: String,
 }
 
-/// O `#` ou `@` que o cursor (`caret`, em bytes) está escrevendo: no começo do texto ou depois
-/// de um espaço, sem espaço nem quebra de linha até o cursor, e fora das marcações já feitas.
+/// O `#` ou `@` que o cursor (`caret`, em bytes) está escrevendo, fora das marcações já feitas.
+/// O sinal abre no começo do texto ou depois de um espaço. Sem aspas, ele é o primeiro caractere
+/// da palavra (`#acme/site#14`) e um espaço termina a consulta. Com aspas (`#"água vi`), a
+/// consulta é o que vem depois delas, com espaços, até a aspa que fecha ou uma quebra de linha.
 pub fn trigger(text: &str, caret: usize, pills: &[Range<usize>]) -> Option<Trigger> {
     let before = text.get(..caret)?;
-    let start = before.rfind(['#', '@'])?;
-    let query = &before[start + 1..];
-    let boundary = before[..start]
-        .chars()
-        .next_back()
-        .is_none_or(char::is_whitespace);
-    if !boundary || query.contains(char::is_whitespace) || pills.iter().any(|p| p.contains(&start))
-    {
+    let boundary = |at: usize| {
+        before[..at]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace)
+    };
+    let quoted = before.match_indices(['#', '@']).rev().find(|(at, _)| {
+        before[at + 1..].starts_with('"')
+            && !before[at + 2..].contains(['"', '\n', '\r'])
+            && boundary(*at)
+    });
+    let (start, query) = match quoted {
+        Some((at, _)) => (at, &before[at + 2..]),
+        None => {
+            let word = before
+                .char_indices()
+                .rev()
+                .find(|(_, c)| c.is_whitespace())
+                .map_or(0, |(i, c)| i + c.len_utf8());
+            if !before[word..].starts_with(['#', '@']) {
+                return None;
+            }
+            (word, &before[word + 1..])
+        }
+    };
+    if pills.iter().any(|p| p.contains(&start)) {
         return None;
     }
     Some(Trigger {
@@ -33,6 +55,25 @@ pub fn trigger(text: &str, caret: usize, pills: &[Range<usize>]) -> Option<Trigg
         sigil: before[start..].chars().next()?,
         query: query.to_owned(),
     })
+}
+
+/// O que a lista pode oferecer: sem os nomes antigos que nenhuma marcação lê inteiros.
+pub fn offerable(src: &MentionSource) -> MentionSource {
+    MentionSource {
+        projects: src
+            .projects
+            .iter()
+            .filter(|(n, ..)| valid_name(n))
+            .cloned()
+            .collect(),
+        items: src.items.clone(),
+        people: src
+            .people
+            .iter()
+            .filter(|n| valid_name(n))
+            .cloned()
+            .collect(),
+    }
 }
 
 /// A marcação que o core lê para o nome escolhido (`#nome`, `@nome` ou `dono/repo#12`): entre
@@ -102,6 +143,75 @@ mod tests {
         let text = "#água viva";
         assert_eq!(t(text, text.len(), &[]), None);
         assert_eq!(t("#a\nb", 4, &[]), None);
+    }
+
+    #[test]
+    fn a_quoted_query_may_have_spaces_until_the_closing_quote_or_a_line_break() {
+        let text = "#\"água vi";
+        assert_eq!(t(text, text.len(), &[]), Some((0, '#', "água vi".into())));
+        let text = "ver @\"Maria Fer";
+        assert_eq!(t(text, text.len(), &[]), Some((4, '@', "Maria Fer".into())));
+        let text = "#\"água viva\"";
+        assert_eq!(t(text, text.len(), &[]), None, "a aspa que fecha termina");
+        let text = "#\"água\nvi";
+        assert_eq!(t(text, text.len(), &[]), None, "a quebra de linha termina");
+        let text = "#\"água viva\" e #\"no";
+        assert_eq!(t(text, text.len(), &[]), Some((16, '#', "no".into())));
+        let text = "x#\"água vi";
+        assert_eq!(t(text, text.len(), &[]), None, "depois de letra não abre");
+    }
+
+    #[test]
+    fn the_sign_is_the_first_of_the_word() {
+        let text = "ver #acme/site#14";
+        assert_eq!(
+            t(text, text.len(), &[]),
+            Some((4, '#', "acme/site#14".into()))
+        );
+        assert_eq!(t("(#a", 3, &[]), None, "depois de um parêntese não abre");
+    }
+
+    #[test]
+    fn only_names_a_tag_can_carry_whole_are_offered() {
+        use ibid_core::mentions::{MentionSource, Offer, offers};
+        let src = MentionSource {
+            projects: [
+                "água viva",
+                "o \"site\"",
+                "linha\nquebrada",
+                "v2.",
+                "2027",
+                "c++",
+                "notas",
+            ]
+            .into_iter()
+            .map(|n| (n.to_owned(), 0, false))
+            .collect(),
+            items: Vec::new(),
+            people: vec!["Maria Fernanda".into(), "Ana \"RH\"".into(), "João".into()],
+        };
+        let ok = offerable(&src);
+        let mut seen = 0;
+        for (sigil, kind) in [('#', TagKind::Project), ('@', TagKind::Person)] {
+            let o = offers(sigil, "", &ok);
+            for offer in o.projects.iter().chain(&o.people) {
+                let name = match offer {
+                    Offer::Project { name, .. } | Offer::Person { name } => name,
+                    _ => unreachable!("só nomes"),
+                };
+                assert!(!name.contains(['"', '\n']), "{name:?} não é oferecido");
+                let label = format!("{sigil}{name}");
+                let note = note_text(&label, &[(0..label.len(), label.clone())]);
+                let spans = tag_spans(&note);
+                assert_eq!(spans, [(0..note.len(), kind)], "{note}");
+                assert_eq!(tag_name(&note), name, "{note}");
+                seen += 1;
+            }
+        }
+        assert_eq!(
+            seen, 7,
+            "5 projetos e 2 pessoas que dão uma marcação inteira"
+        );
     }
 
     #[test]

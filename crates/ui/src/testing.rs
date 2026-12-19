@@ -78,3 +78,11 @@ pub fn chat_of(rt: &Runtime<State>) -> &crate::state::Chat {
         Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
     }
 }
+
+/// O chat dentro do estado, para mudar.
+pub fn chat_mut(rt: &mut Runtime<State>) -> &mut crate::state::Chat {
+    match &mut rt.state.screen {
+        Screen::Chat(c) => c,
+        Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
+    }
+}

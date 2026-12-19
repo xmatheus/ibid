@@ -3,14 +3,15 @@
 
 use std::ops::Range;
 
+use ibid_core::mentions::Offer;
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
-use ibid_core::usecases::{capture, create_person, create_project};
+use ibid_core::usecases::{capture, create_person, create_project, valid_name};
 use pollster::block_on;
 use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
 
 use super::parts::{Tag, chip, kbd, strong, tag};
 use super::popup;
-use crate::compose_text::{note_text, trigger};
+use crate::compose_text::{note_text, offerable, trigger};
 use crate::i18n::T;
 use crate::load::{load_source, reload};
 use crate::state::{Chat, PopupState, Screen, SendError, State};
@@ -73,8 +74,15 @@ pub(crate) fn sync_popup(chat: &mut Chat) {
         Some(p) => (0, p.closed_at),
         None => (0, None),
     };
+    // Só nomes que uma marcação lê inteiros; "Criar" nunca para um nome que o core recusa.
+    let mut offers = ibid_core::mentions::offers(at.sigil, &at.query, &offerable(&chat.source));
+    if let Some(Offer::CreateProject(n) | Offer::CreatePerson(n)) = &offers.create
+        && !valid_name(n)
+    {
+        offers.create = None;
+    }
     chat.popup = Some(PopupState {
-        offers: ibid_core::mentions::offers(at.sigil, &at.query, &chat.source),
+        offers,
         at,
         selected,
         closed_at,
@@ -292,7 +300,7 @@ mod tests {
     use crate::compose::open;
     use crate::sample::{MARIA, SITE, mentions};
     use crate::state::{Chat, SendError, State};
-    use crate::testing::{chat_of, chat_rt, el, text_of};
+    use crate::testing::{chat_mut, chat_of, chat_rt, el, text_of};
 
     /// O chat com o campo em foco: o clique foca, como a pessoa faz.
     fn focused(chat: Chat) -> Runtime<State> {
@@ -514,14 +522,7 @@ mod tests {
         let (_dir, mut rt) = with_db();
         typ(&mut rt, "reunião com a ");
         // Com banco, a lista vem do banco: a pessoa precisa existir.
-        crate::view::composer::write(
-            match &mut rt.state.screen {
-                crate::state::Screen::Chat(c) => c,
-                crate::state::Screen::Fatal(_) => unreachable!(),
-            },
-            crate::view::composer::Write::Person(MARIA.into()),
-        )
-        .unwrap();
+        super::write(chat_mut(&mut rt), super::Write::Person(MARIA.into())).unwrap();
         typ(&mut rt, "@mari");
         hit(&mut rt, Key::Tab);
         assert_eq!(pills(&rt), [format!("@{MARIA}")]);
@@ -531,6 +532,91 @@ mod tests {
             stored(&rt),
             [format!("reunião com a @\"{MARIA}\" sobre a ação")]
         );
+    }
+
+    /// Aperta e solta com o mouse onde `key` está desenhada, um quadro entre os dois.
+    fn mouse(rt: &mut Runtime<State>, key: &str) {
+        let [x, y, w, h] = rt.presented(key).unwrap().0;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn a_mouse_click_on_an_offer_picks_it_and_the_field_keeps_focus() {
+        let mut rt = offline();
+        typ(&mut rt, "ver #");
+        mouse(&mut rt, "opt-1");
+        assert_eq!(pills(&rt), ["#notas-fiscais-importador-legado"]);
+        assert!(chat_of(&rt).field.focused, "o campo continua em foco");
+        assert!(rt.find("popup").is_none());
+        typ(&mut rt, "ação");
+        assert_eq!(text(&rt), "ver #notas-fiscais-importador-legado ação");
+    }
+
+    #[test]
+    fn a_locked_database_keeps_the_note_and_its_pills_in_the_field() {
+        let (dir, mut rt) = with_db();
+        let db = dir.path().join("ibid de teste.db");
+        super::write(chat_mut(&mut rt), super::Write::Project("notas".into())).unwrap();
+        chat_of(&rt)
+            .deps
+            .as_ref()
+            .unwrap()
+            .store
+            .set_busy_timeout(std::time::Duration::from_millis(50))
+            .unwrap();
+        typ(&mut rt, "migração #nota");
+        hit(&mut rt, Key::Enter);
+        typ(&mut rt, "não é só trocar");
+        let before = text(&rt);
+        assert_eq!(pills(&rt), ["#notas"]);
+
+        let lock = rusqlite::Connection::open(&db).unwrap();
+        lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+        hit(&mut rt, Key::Enter);
+        assert_eq!(text(&rt), before, "o texto fica");
+        assert_eq!(pills(&rt), ["#notas"], "as marcações ficam");
+        assert_eq!(chat_of(&rt).send_error, Some(SendError::Note));
+        assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
+        assert!(stored(&rt).is_empty());
+
+        lock.execute_batch("ROLLBACK").unwrap();
+        hit(&mut rt, Key::Enter);
+        assert_eq!(stored(&rt), ["migração #notas não é só trocar"]);
+        assert_eq!(text(&rt), "");
+    }
+
+    #[test]
+    fn a_quoted_query_finds_a_name_with_spaces_and_the_pick_replaces_the_quote() {
+        let mut rt = offline();
+        typ(&mut rt, "no #\"água vi");
+        assert!(rt.find("popup").is_some(), "a lista abre com aspas");
+        assert_eq!(text_of(&rt, "opt-0"), "água viva");
+        hit(&mut rt, Key::Enter);
+        assert_eq!(text(&rt), "no #água viva ");
+        assert_eq!(pills(&rt), ["#água viva"]);
+    }
+
+    #[test]
+    fn create_is_offered_for_the_unquoted_text_and_never_for_a_name_the_core_refuses() {
+        let mut rt = offline();
+        typ(&mut rt, "#\"nova frente");
+        let create = chat_of(&rt).popup.as_ref().unwrap().offers.create.clone();
+        assert_eq!(
+            create,
+            Some(ibid_core::mentions::Offer::CreateProject(
+                "nova frente".into()
+            ))
+        );
+        hit(&mut rt, Key::Escape);
+        let mut rt = offline();
+        typ(&mut rt, "#ab\"c");
+        let p = chat_of(&rt).popup.as_ref().unwrap();
+        assert_eq!(p.offers.create, None, "aspas no nome: sem Criar");
     }
 
     #[test]

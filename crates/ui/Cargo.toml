@@ -19,6 +19,8 @@ rune.workspace = true
 
 [dev-dependencies]
 ibid-core = { version = "0.1.0", path = "../core", features = ["testing"] }
+# Uma segunda conexão que trava o banco de teste: a nota que não foi guardada fica no campo.
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 tempfile.workspace = true
 
 [features]

@@ -126,6 +126,12 @@ impl SqliteStore {
         })
     }
 
+    /// Quanto esperar por uma trava de outra conexão antes de falhar (5 s ao abrir). Os testes
+    /// que simulam um banco travado encurtam.
+    pub fn set_busy_timeout(&self, wait: Duration) -> Result<(), StoreError> {
+        self.with(|c| Ok(c.busy_timeout(wait)?))
+    }
+
     fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }

@@ -210,6 +210,8 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, caret: [f32; 
     }
     col()
         .key("popup")
+        // Clicar numa opção não tira o foco do campo: a marcação entra e a escrita continua.
+        .preserve_focus_on_press(true)
         .w(size::POPUP)
         .padding(space::S4)
         .radius(radius::LG)
