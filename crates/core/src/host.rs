@@ -14,7 +14,7 @@ pub enum HostRefError {
     Item,
 }
 
-/// "dono/nome": duas partes não vazias de letras ASCII, dígitos, `-`, `_`, `.`.
+/// "dono/nome": duas partes não vazias de letras ASCII, dígitos, `-`, `_`, `.`; nenhuma é `.` ou `..`.
 /// Forma canônica em minúsculas (o GitHub não diferencia caixa): uma grafia só por repositório.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -40,8 +40,11 @@ impl FromStr for RepoRef {
     type Err = HostRefError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        // `.` e `..` são reservados pelo GitHub (e viajariam num caminho como `repos/../user`).
         let part_ok = |p: &str| {
             !p.is_empty()
+                && p != "."
+                && p != ".."
                 && p.chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         };
@@ -194,6 +197,17 @@ mod tests {
         assert_eq!(serde_json::to_string(&from_json).unwrap(), "\"acme/site\"");
         let item: ItemRef = "Acme/Site#12".parse().unwrap();
         assert_eq!(item.to_string(), "acme/site#12");
+    }
+
+    #[test]
+    fn repo_ref_rejects_dot_parts() {
+        for bad in ["../user", "./x", "acme/..", "acme/.", "./.", "../.."] {
+            assert_eq!(bad.parse::<RepoRef>(), Err(HostRefError::Repo), "{bad:?}");
+        }
+        assert!("../user#1".parse::<ItemRef>().is_err());
+        for ok in ["acme/.github", "a.b/c.d", "acme/..x", ".acme/x"] {
+            assert!(ok.parse::<RepoRef>().is_ok(), "{ok:?}");
+        }
     }
 
     #[test]

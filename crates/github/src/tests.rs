@@ -42,7 +42,7 @@ fn issue_json(
         format!(r#","pull_request":{{"url":"x","merged_at":{}}}"#, q(m))
     });
     format!(
-        r#"{{"number":{number},"title":"Item {number}","state":"{state}","html_url":"https://github.com/acme/site/issues/{number}","updated_at":"2026-12-10T10:00:00Z","closed_at":{}{pr}}}"#,
+        r#"{{"repository_url":"https://api.github.com/repos/acme/site","number":{number},"title":"Item {number}","state":"{state}","html_url":"https://github.com/acme/site/issues/{number}","updated_at":"2026-12-10T10:00:00Z","closed_at":{}{pr}}}"#,
         q(closed_at)
     )
 }
@@ -73,7 +73,7 @@ fn parses_issue_and_pr_from_the_issues_endpoint() {
             },
         ]
     );
-    let closed = parse::item(&fixture("issue-closed.json"), &site()).unwrap();
+    let closed = parse::item(&fixture("issue-closed.json"), &item_ref("acme/site#9")).unwrap();
     assert_eq!(closed.kind, HostItemKind::Issue);
     assert_eq!(closed.state, HostState::Closed);
     assert_eq!(closed.closed_at, Some(t("2026-12-02T14:00:00Z")));
@@ -87,7 +87,7 @@ fn parses_issue_and_pr_from_the_issues_endpoint() {
 
 #[test]
 fn closed_pr_with_merged_at_is_merged() {
-    let pr = parse::item(&fixture("pr-merged.json"), &site()).unwrap();
+    let pr = parse::item(&fixture("pr-merged.json"), &item_ref("acme/site#14")).unwrap();
     assert_eq!(pr.at.to_string(), "acme/site#14");
     assert_eq!(pr.kind, HostItemKind::PullRequest);
     assert_eq!(pr.state, HostState::Merged);
@@ -97,13 +97,16 @@ fn closed_pr_with_merged_at_is_merged() {
 #[test]
 fn closed_pr_without_merged_at_is_closed() {
     let json = issue_json(7, "closed", Some("2026-12-09T10:00:00Z"), Some(None));
-    let pr = parse::item(&json, &site()).unwrap();
+    let pr = parse::item(&json, &item_ref("acme/site#7")).unwrap();
     assert_eq!(pr.kind, HostItemKind::PullRequest);
     assert_eq!(pr.state, HostState::Closed);
     assert_eq!(pr.closed_at, Some(t("2026-12-09T10:00:00Z")));
     // Um merged_at numa issue (não PR) não existe; um PR aberto com merged_at seria incoerente: fica aberto.
     let open = issue_json(8, "open", None, Some(Some("2026-12-09T10:00:00Z")));
-    assert_eq!(parse::item(&open, &site()).unwrap().state, HostState::Open);
+    assert_eq!(
+        parse::item(&open, &item_ref("acme/site#8")).unwrap().state,
+        HostState::Open
+    );
 }
 
 #[test]
@@ -140,17 +143,19 @@ fn unknown_fields_are_ignored() {
         r#"{"reactions":{"+1":2},"novidade_da_api":[1,2,{"x":null}],"#,
         1,
     );
-    let got = parse::item(&json, &site()).unwrap();
+    let got = parse::item(&json, &item_ref("acme/site#3")).unwrap();
     assert_eq!(got.at.number, 3);
     assert_eq!(got.title, "Item 3");
 }
 
 #[test]
 fn titles_keep_accents_and_emoji_but_not_control_characters() {
-    let json = issue_json(4, "open", None, None)
-        .replace("Item 4", r"Ação\nnão é só \u001b[31mvermelho\t🚀");
-    let got = parse::item(&json, &site()).unwrap();
-    assert_eq!(got.title, "Ação não é só  [31mvermelho 🚀");
+    let json = issue_json(4, "open", None, None).replace(
+        "Item 4",
+        r"Ação\nnão é só \u001b[31mvermelho\t🚀 \u202eavon\u202c\u2066x\u2069\u200e\u200f",
+    );
+    let got = parse::item(&json, &item_ref("acme/site#4")).unwrap();
+    assert_eq!(got.title, "Ação não é só  [31mvermelho 🚀  avon  x   ");
 }
 
 #[test]
@@ -167,7 +172,10 @@ fn garbage_is_failed_not_a_panic() {
     ] {
         assert!(is_failed(parse::items(out, &site())), "items {out:?}");
         assert!(is_failed(parse::repos(out)), "repos {out:?}");
-        assert!(is_failed(parse::item(out, &site())), "item {out:?}");
+        assert!(
+            is_failed(parse::item(out, &item_ref("acme/site#1"))),
+            "item {out:?}"
+        );
     }
     // Um item que não dá para mapear falha a chamada inteira, sem pular o item.
     for bad in [
@@ -233,7 +241,7 @@ fn argv_of_every_operation() -> Vec<Vec<String>> {
         dir.path(),
         r#"for a; do last=$a; done
 case "$last" in
-  status) exit 0 ;;
+  --active) exit 0 ;;
   user/*) cat '{F}/repos-page1.json' ;;
   */issues/*) cat '{F}/issue-closed.json' ;;
   *) cat '{F}/issues-open.json' ;;
@@ -262,7 +270,7 @@ fn argv_is_exactly_the_read_only_call() {
     let _g = lock();
     let got = argv_of_every_operation();
     let want: Vec<Vec<&str>> = vec![
-        vec!["auth", "status"],
+        vec!["auth", "status", "--active"],
         vec!["api", "--paginate", "user/repos?per_page=100&sort=pushed"],
         vec![
             "api",
@@ -289,16 +297,45 @@ fn no_call_ever_carries_a_write_flag() {
         "-i",
         "--include",
     ];
-    for argv in argv_of_every_operation() {
+    let mut all = argv_of_every_operation();
+    // Caminhos de erro também: 404, sem login e lixo.
+    for stderr in ["gh: Not Found (HTTP 404)\n", "gh auth login\n", ""] {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = failing_gh(dir.path(), stderr, 1);
+        let _ = gh.logged_in();
+        all.push(argv(dir.path()));
+        let _ = block_on(gh.repos());
+        all.push(argv(dir.path()));
+        let _ = block_on(gh.open_items(&site()));
+        all.push(argv(dir.path()));
+        let _ = block_on(gh.item(&item_ref("acme/site#9")));
+        all.push(argv(dir.path()));
+    }
+    assert_eq!(all.len(), 16);
+    for argv in all {
         for a in &argv {
-            assert!(
-                !forbidden
-                    .iter()
-                    .any(|f| a == f || a.starts_with(&format!("{f}="))),
-                "{argv:?}"
-            );
+            assert!(!forbidden.iter().any(|f| a.starts_with(f)), "{argv:?}");
         }
     }
+}
+
+#[test]
+fn a_repo_that_looks_like_a_flag_stays_inside_the_path() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let gh = fake_gh(dir.path(), "echo '[]'");
+    let repo: RepoRef = "-x/-y".parse().unwrap();
+    assert_eq!(block_on(gh.open_items(&repo)), Ok(vec![]));
+    assert_eq!(
+        argv(dir.path()),
+        [
+            "api",
+            "--paginate",
+            "repos/-x/-y/issues?state=open&per_page=100"
+        ]
+    );
+    let _ = block_on(gh.item(&ItemRef { repo, number: 1 }));
+    assert_eq!(argv(dir.path()), ["api", "repos/-x/-y/issues/1"]);
 }
 
 /// Escreve as páginas em `dir/p0..pN` e devolve o corpo de script que as imprime em sequência.
@@ -414,7 +451,7 @@ fn not_logged_in_is_unavailable() {
         "echo 'You are not logged into any GitHub hosts. To log in, run: gh auth login' >&2\nexit 1",
     );
     assert_eq!(gh.logged_in(), Ok(false));
-    assert_eq!(argv(dir.path()), ["auth", "status"]);
+    assert_eq!(argv(dir.path()), ["auth", "status", "--active"]);
 
     for (stderr, code) in [
         (
@@ -502,4 +539,149 @@ fn environment_is_passed_through_except_pagers() {
         let v = std::env::var(var).unwrap();
         assert!(lines.contains(&format!("{var}={v}").as_str()), "{var}");
     }
+}
+
+#[test]
+fn an_item_from_another_repository_or_number_is_not_found() {
+    // Issue transferida: o GitHub redireciona e o gh segue; a resposta é de outro lugar.
+    let moved =
+        issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/acme/api-de-notas");
+    assert_eq!(
+        parse::item(&moved, &item_ref("acme/site#9")),
+        Err(HostError::NotFound)
+    );
+    let renumbered = issue_json(31, "open", None, None);
+    assert_eq!(
+        parse::item(&renumbered, &item_ref("acme/site#9")),
+        Err(HostError::NotFound)
+    );
+    // Caixa diferente é o mesmo repositório.
+    let upper = issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/Acme/Site");
+    assert_eq!(
+        parse::item(&upper, &item_ref("acme/site#9"))
+            .unwrap()
+            .at
+            .number,
+        9
+    );
+    // Um sufixo parecido não engana.
+    let lookalike =
+        issue_json(9, "open", None, None).replace("/repos/acme/site", "/repos/xacme/site");
+    assert_eq!(
+        parse::item(&lookalike, &item_ref("acme/site#9")),
+        Err(HostError::NotFound)
+    );
+    let missing = issue_json(9, "open", None, None).replace(
+        r#""repository_url":"https://api.github.com/repos/acme/site","#,
+        "",
+    );
+    assert!(is_failed(parse::item(&missing, &item_ref("acme/site#9"))));
+}
+
+#[test]
+fn open_items_from_another_repository_are_failed() {
+    let other =
+        issue_json(2, "open", None, None).replace("/repos/acme/site", "/repos/acme/api-de-notas");
+    let page = format!("[{},{other}]", issue_json(1, "open", None, None));
+    assert!(is_failed(parse::items(&page, &site())));
+}
+
+#[test]
+fn html_url_must_be_https() {
+    for url in [
+        "javascript:alert(1)",
+        "http://github.com/acme/site/issues/3",
+        "",
+    ] {
+        let json =
+            issue_json(3, "open", None, None).replace("https://github.com/acme/site/issues/3", url);
+        assert!(
+            is_failed(parse::item(&json, &item_ref("acme/site#3"))),
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn gh_runs_from_the_root_directory() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let gh = fake_gh(dir.path(), "pwd > '{D}/cwd'\necho '[]'");
+    assert_eq!(block_on(gh.repos()), Ok(vec![]));
+    assert_eq!(fs::read_to_string(dir.path().join("cwd")).unwrap(), "/\n");
+}
+
+/// `set_var` exige `unsafe` (proibido): o teste roda a si mesmo de novo com `GH_DEBUG` no ambiente.
+#[test]
+fn gh_debug_is_not_passed_on() {
+    let _g = lock();
+    if std::env::var_os("IBID_GH_TEST_CHILD").is_some() {
+        assert_eq!(std::env::var("GH_DEBUG").as_deref(), Ok("api"));
+        let dir = tempfile::tempdir().unwrap();
+        let gh = fake_gh(dir.path(), "env > '{D}/env'\necho '[]'");
+        assert_eq!(block_on(gh.repos()), Ok(vec![]));
+        let env = fs::read_to_string(dir.path().join("env")).unwrap();
+        assert!(!env.lines().any(|l| l.starts_with("GH_DEBUG=")), "{env}");
+        assert!(env.lines().any(|l| l == "IBID_GH_TEST_CHILD=1"));
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::gh_debug_is_not_passed_on",
+            "--test-threads=1",
+        ])
+        .env("GH_DEBUG", "api")
+        .env("IBID_GH_TEST_CHILD", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
+#[test]
+fn find_in_skips_what_is_not_an_executable_gh_at_an_absolute_path() {
+    let _g = lock();
+    let not_exec = tempfile::tempdir().unwrap();
+    fs::write(not_exec.path().join("gh"), "#!/bin/sh\n").unwrap();
+    fs::set_permissions(
+        not_exec.path().join("gh"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let a_dir = tempfile::tempdir().unwrap();
+    fs::create_dir(a_dir.path().join("gh")).unwrap();
+    let good = tempfile::tempdir().unwrap();
+    fake_gh(good.path(), "true");
+    // O mesmo diretório bom, por caminho relativo ao cwd do teste.
+    let cwd = std::env::current_dir().unwrap();
+    let mut relative = PathBuf::new();
+    for _ in cwd.components().skip(1) {
+        relative.push("..");
+    }
+    relative.push(good.path().strip_prefix("/").unwrap());
+    assert!(relative.join("gh").is_file());
+
+    for dirs in [
+        vec![not_exec.path().to_path_buf()],
+        vec![a_dir.path().to_path_buf()],
+        vec![PathBuf::new()],
+        vec![relative.clone()],
+    ] {
+        assert!(GhHost::find_in(&dirs).is_none(), "{dirs:?}");
+    }
+    let found = GhHost::find_in(&[
+        PathBuf::new(),
+        relative,
+        not_exec.path().to_path_buf(),
+        a_dir.path().to_path_buf(),
+        good.path().to_path_buf(),
+    ])
+    .unwrap();
+    assert_eq!(found.program, good.path().join("gh"));
 }

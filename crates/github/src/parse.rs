@@ -29,6 +29,8 @@ struct RawPr {
 /// Um elemento do endpoint `issues`: issue ou, com `pull_request`, PR.
 #[derive(Deserialize)]
 struct RawItem {
+    /// `https://api.github.com/repos/{dono}/{nome}`: diz de que repositório o item é.
+    repository_url: String,
     number: u64,
     title: String,
     state: RawState,
@@ -52,12 +54,39 @@ pub(crate) fn repos(out: &str) -> Result<Vec<RepoRef>, HostError> {
 pub(crate) fn items(out: &str, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
     pages::<RawItem>(out)?
         .into_iter()
-        .map(|r| to_item(r, repo))
+        .map(|r| {
+            if !belongs(&r, repo) {
+                return Err(failed(format!(
+                    "item #{} is from {}, not {repo}",
+                    r.number, r.repository_url
+                )));
+            }
+            to_item(r, repo)
+        })
         .collect()
 }
 
-pub(crate) fn item(out: &str, repo: &RepoRef) -> Result<HostItem, HostError> {
-    to_item(serde_json::from_str(out).map_err(bad_json)?, repo)
+/// Uma resposta de outro número ou repositório (issue transferida: o gh segue o redirecionamento)
+/// não é o item pedido: NotFound.
+pub(crate) fn item(out: &str, at: &ItemRef) -> Result<HostItem, HostError> {
+    let r: RawItem = serde_json::from_str(out).map_err(bad_json)?;
+    if r.number != at.number || !belongs(&r, &at.repo) {
+        return Err(HostError::NotFound);
+    }
+    to_item(r, &at.repo)
+}
+
+fn belongs(r: &RawItem, repo: &RepoRef) -> bool {
+    r.repository_url
+        .to_ascii_lowercase()
+        .ends_with(&format!("/repos/{repo}"))
+}
+
+/// Controles e marcas de direção do texto (bidi) não chegam a um terminal.
+fn shown(c: char) -> char {
+    let bidi =
+        matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}');
+    if c.is_control() || bidi { ' ' } else { c }
 }
 
 /// Todas as páginas, em ordem; zero páginas (saída vazia) é falha.
@@ -77,6 +106,9 @@ fn pages<T: DeserializeOwned>(out: &str) -> Result<Vec<T>, HostError> {
 fn to_item(r: RawItem, repo: &RepoRef) -> Result<HostItem, HostError> {
     if r.number == 0 {
         return Err(failed("item number 0".into()));
+    }
+    if !r.html_url.starts_with("https://") {
+        return Err(failed(format!("item #{} has a non-https url", r.number)));
     }
     let kind = match r.pull_request {
         Some(_) => HostItemKind::PullRequest,
@@ -101,11 +133,7 @@ fn to_item(r: RawItem, repo: &RepoRef) -> Result<HostItem, HostError> {
             number: r.number,
         },
         kind,
-        title: r
-            .title
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect(),
+        title: r.title.chars().map(shown).collect(),
         state,
         url: r.html_url,
         updated_at: r.updated_at,
