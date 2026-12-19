@@ -501,21 +501,10 @@ fn start(text: &str) -> String {
 
 // ---- notas ----
 
-fn mime_of(path: &Path) -> Option<&'static str> {
-    let ext = path.extension()?.to_str()?.to_lowercase();
-    match ext.as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "gif" => Some("image/gif"),
-        "webp" => Some("image/webp"),
-        _ => None,
-    }
-}
-
-/// Confere extensão, tamanho e conteúdo antes de ler tudo; o motivo sai em português.
+/// Confere o arquivo e o tamanho antes de ler tudo, e o tipo pelos bytes (como a janela); o motivo
+/// sai em português.
 fn read_image(path: &Path) -> Result<(String, Vec<u8>), &'static str> {
     use std::io::ErrorKind::{NotFound, PermissionDenied};
-    mime_of(path).ok_or(messages::IMG_TYPE)?;
     let meta = std::fs::metadata(path).map_err(|e| match e.kind() {
         NotFound => messages::IMG_MISSING,
         PermissionDenied => messages::IMG_DENIED,
@@ -531,11 +520,11 @@ fn read_image(path: &Path) -> Result<(String, Vec<u8>), &'static str> {
         PermissionDenied => messages::IMG_DENIED,
         _ => messages::IMG_UNREADABLE,
     })?;
-    // Os bytes decidem o tipo; a extensão só barra o que nem se diz imagem.
     let name = path.file_name().and_then(|n| n.to_str());
     let mime = image_mime(name, &bytes).map_err(|e| match e {
         ImageError::TooBig => messages::IMG_BIG,
-        ImageError::NotAnImage | ImageError::Empty => messages::IMG_MISMATCH,
+        ImageError::NotAnImage | ImageError::Unsupported => messages::IMG_TYPE,
+        ImageError::Empty => messages::IMG_EMPTY,
     })?;
     Ok((mime.to_owned(), bytes))
 }

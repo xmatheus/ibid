@@ -7,8 +7,10 @@ pub const MAX_IMAGE: usize = 20 * 1024 * 1024;
 /// Por que um arquivo não pode ser anexado. O texto para a pessoa fica em quem mostra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageError {
-    /// Não é png, jpeg, gif nem webp.
+    /// Não é imagem.
     NotAnImage,
+    /// Uma imagem de um tipo que ainda não se anexa (heic, avif, bmp, tiff, svg).
+    Unsupported,
     /// Maior que `MAX_IMAGE`.
     TooBig,
     Empty,
@@ -16,9 +18,9 @@ pub enum ImageError {
 
 /// O tipo da imagem (`image/png`, `image/jpeg`, `image/gif`, `image/webp`) pelos bytes. Os
 /// bytes decidem: um `.png` que é um PDF não é imagem, e um `.png` que é um jpeg é jpeg. O nome
-/// só desempataria bytes que servissem a dois tipos, e os quatro não se confundem.
+/// só serve quando os bytes não são de nenhum dos quatro: `foto.heic` é uma imagem que ainda não
+/// se anexa (`Unsupported`), não "não é imagem".
 pub fn image_mime(name: Option<&str>, bytes: &[u8]) -> Result<&'static str, ImageError> {
-    let _ = name;
     if bytes.is_empty() {
         return Err(ImageError::Empty);
     }
@@ -34,9 +36,34 @@ pub fn image_mime(name: Option<&str>, bytes: &[u8]) -> Result<&'static str, Imag
         Ok("image/gif")
     } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
         Ok("image/webp")
+    } else if other_image(b) || name.is_some_and(other_image_name) {
+        Err(ImageError::Unsupported)
     } else {
         Err(ImageError::NotAnImage)
     }
+}
+
+/// Os bytes de uma imagem heic, avif, bmp, tiff ou svg.
+fn other_image(b: &[u8]) -> bool {
+    let iso = b.len() >= 12
+        && &b[4..8] == b"ftyp"
+        && [
+            b"heic", b"heix", b"hevc", b"mif1", b"msf1", b"avif", b"avis",
+        ]
+        .iter()
+        .any(|brand| &b[8..12] == *brand);
+    let head = String::from_utf8_lossy(&b[..b.len().min(512)]);
+    let svg = head.contains("<svg");
+    iso || b.starts_with(b"BM") || b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") || svg
+}
+
+/// Um nome de imagem heic, avif, bmp, tiff ou svg.
+fn other_image_name(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase());
+    matches!(
+        ext.as_deref(),
+        Some("heic" | "heif" | "avif" | "bmp" | "tif" | "tiff" | "svg")
+    )
 }
 
 #[cfg(test)]
@@ -77,6 +104,32 @@ mod tests {
         assert_eq!(
             image_mime(None, b"RIFF\0\0WEBP"),
             Err(ImageError::NotAnImage)
+        );
+    }
+
+    #[test]
+    fn other_image_types_are_known_by_bytes_or_name_and_not_accepted() {
+        let unsupported = Err(ImageError::Unsupported);
+        assert_eq!(image_mime(None, b"\0\0\0\x18ftypheic\0\0"), unsupported);
+        assert_eq!(image_mime(None, b"\0\0\0\x1cftypavif\0\0"), unsupported);
+        assert_eq!(image_mime(None, b"BM\x36\0\0\0"), unsupported);
+        assert_eq!(image_mime(None, b"II*\0\x08\0"), unsupported);
+        assert_eq!(
+            image_mime(None, b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+            unsupported
+        );
+        assert_eq!(
+            image_mime(Some("foto da obra.HEIC"), b"\x01\x02\x03"),
+            unsupported
+        );
+        assert_eq!(
+            image_mime(Some("relatório-trimestral.pdf"), b"%PDF-1.7"),
+            Err(ImageError::NotAnImage)
+        );
+        // Bytes de png valem mais que o nome.
+        assert_eq!(
+            image_mime(Some("a.bmp"), b"\x89PNG\r\n\x1a\n\0"),
+            Ok("image/png")
         );
     }
 

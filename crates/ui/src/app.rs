@@ -66,6 +66,8 @@ fn campo_imagens(s: &mut State) {
         chat.refused = Some(Refused {
             name: Some("relatório-trimestral.pdf".into()),
             why: Why::Image(ibid_core::image::ImageError::NotAnImage),
+            count: 1,
+            batch: 1,
         });
     }
 }

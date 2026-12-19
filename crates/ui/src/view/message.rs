@@ -107,10 +107,15 @@ pub(crate) fn view(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> E
         body = body.child(row_);
     }
     body = body.child(outcome(chat, card, open, t, tr));
-    // Uma linha só, mesmo com várias imagens.
-    if chat.images_not_read.contains(&id) && card.state != MessageState::Waiting {
+    // Uma linha só, mesmo com várias imagens; nem enquanto espera nem sob a nota que não foi
+    // organizada (lá o aviso de falha já diz o que houve). Só nesta sessão: não fica gravado.
+    let organized = matches!(
+        card.state,
+        MessageState::Structured | MessageState::AwaitingAnswer
+    );
+    if chat.images_not_read.contains(&id) && organized {
         body = body.child(
-            text(tr.image_not_read())
+            text(tr.images_not_read(images.len()))
                 .key(k("not-read"))
                 .mt(space::S8)
                 .font(type_::SMALL)

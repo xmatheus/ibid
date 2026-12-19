@@ -73,12 +73,18 @@ pub struct Chat {
     pub send_error: Option<SendError>,
     /// As imagens que vão com a nota, na ordem em que entraram.
     pub attached: Vec<Attached>,
-    /// O número da última imagem que entrou no campo: a chave da miniatura.
+    /// O número da última imagem pedida (colada, solta ou escolhida): a ordem e a chave dela.
     pub next_attached: u64,
+    /// Quantas vezes se colou, soltou ou escolheu: as recusas de uma mesma vez se juntam.
+    pub batch: u64,
     /// O último arquivo que não entrou, e por quê.
     pub refused: Option<Refused>,
     /// Um arquivo está sendo arrastado sobre a janela.
     pub dropping: bool,
+    /// Arquivos ou imagens coladas ainda sendo lidos: Enviar espera.
+    pub reading: usize,
+    /// O seletor de arquivos de "Anexar" está aberto.
+    pub choosing: bool,
     /// As miniaturas das imagens das mensagens, pelo sha256; `None` enquanto o trabalhador lê,
     /// ou se não deu para desenhar.
     pub thumbs: HashMap<String, Option<rune::Pixels>>,
@@ -148,8 +154,11 @@ impl Default for Chat {
             send_error: None,
             attached: Vec::new(),
             next_attached: 0,
+            batch: 0,
             refused: None,
             dropping: false,
+            reading: 0,
+            choosing: false,
             thumbs: HashMap::new(),
             images_not_read: HashSet::new(),
             stream_rev: 0,

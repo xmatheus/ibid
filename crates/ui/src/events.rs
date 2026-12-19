@@ -99,6 +99,14 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         Event::Changed(card) => upsert(c, card),
         Event::Removed(id) => {
             c.cards.retain(|k| k.message.id != id);
+            // As miniaturas que só ela usava saem junto.
+            let used: std::collections::HashSet<&str> = c
+                .cards
+                .iter()
+                .flat_map(|k| &k.message.attachments)
+                .map(|a| a.sha256.as_str())
+                .collect();
+            c.thumbs.retain(|sha, _| used.contains(sha.as_str()));
             c.started.remove(&id);
             c.stream_rev = c.stream_rev.wrapping_add(1);
         }
@@ -138,7 +146,9 @@ fn failed(c: &mut Chat, seq: Option<Seq>, e: JobError) {
         // Guardada (só não mostrada): nada volta, nem as imagens.
         if e != JobError::NotShown {
             crate::view::composer::put_back(c, &note);
-            c.attached.extend(images);
+            for a in images {
+                crate::attach::insert(c, a);
+            }
         }
     }
     c.send_error = match e {
@@ -323,18 +333,18 @@ mod tests {
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
             assert_eq!(
                 ids(&rt),
-                [4, 1, 2],
-                "as da nota voltam, depois das do campo"
+                [1, 2, 4],
+                "as da nota voltam antes das anexadas depois, como o texto"
             );
             tell(&mut rt, Event::Failed(Some(1), JobError::Note));
-            assert_eq!(ids(&rt), [4, 1, 2], "uma vez só");
+            assert_eq!(ids(&rt), [1, 2, 4], "uma vez só");
             tell(&mut rt, Event::Failed(Some(2), JobError::NotShown));
-            assert_eq!(ids(&rt), [4, 1, 2], "guardada: as imagens não voltam");
+            assert_eq!(ids(&rt), [1, 2, 4], "guardada: as imagens não voltam");
             assert!(chat_of(&rt).sending.is_empty());
         }
 
         #[test]
-        fn a_restored_note_starts_a_line_and_ends_with_a_break_before_what_follows() {
+        fn a_restored_note_starts_a_line_and_never_splits_what_was_written_glued_to_it() {
             let chat = Chat {
                 sending: vec![
                     (1, note("primeira nota ", "#notas"), vec![]),
@@ -354,9 +364,53 @@ mod tests {
             tell(&mut rt, Event::Failed(Some(2), JobError::Note));
             assert_eq!(
                 chat_of(&rt).field.text,
-                "primeira nota #notas\nsegunda nota @João\ndepois",
-                "a segunda começa numa linha e não cola no que vem depois"
+                "primeira nota #notasdepois\nsegunda nota @João",
+                "a segunda começa numa linha e não parte o que foi escrito colado"
             );
+        }
+
+        #[test]
+        fn a_restore_point_left_inside_a_line_moves_past_the_end_of_that_line() {
+            let chat = Chat {
+                sending: vec![
+                    (1, note("primeira nota ", "#notas"), vec![]),
+                    (2, note("segunda nota ", "@João"), vec![]),
+                ],
+                ..Chat::default()
+            };
+            let mut rt = chat_rt(chat);
+            tell(&mut rt, Event::Failed(Some(1), JobError::Note));
+            // A pessoa trocou tudo: o ponto antigo (20) cai no meio da segunda linha.
+            rt.update(|s, _| {
+                if let Screen::Chat(c) = &mut s.screen {
+                    c.field.clear();
+                    c.field.insert("ação\nmigração do banco de dados\nfim");
+                }
+            });
+            tell(&mut rt, Event::Failed(Some(2), JobError::Note));
+            assert_eq!(
+                chat_of(&rt).field.text,
+                "ação\nmigração do banco de dados\nsegunda nota @João\nfim",
+                "não parte a linha que a pessoa escreveu"
+            );
+        }
+
+        #[test]
+        fn removing_a_message_drops_the_thumbnails_only_it_used() {
+            let notes = Notes::new();
+            let png = crate::sample::print_png(16, 16);
+            let shared = ("image/png".to_owned(), png.clone());
+            let other = ("image/png".to_owned(), crate::sample::print_png(24, 16));
+            let a = notes.note_with("print da migração", vec![shared.clone(), other], None);
+            notes.note_with("o mesmo print, de novo", vec![shared], None);
+            let mut chat = notes.chat();
+            for att in chat.cards.iter().flat_map(|k| &k.message.attachments) {
+                chat.thumbs.insert(att.sha256.clone(), None);
+            }
+            assert_eq!(chat.thumbs.len(), 2);
+            let mut rt = chat_rt(chat);
+            tell(&mut rt, Event::Removed(a));
+            assert_eq!(chat_of(&rt).thumbs.len(), 1, "a que a outra nota usa fica");
         }
 
         #[test]

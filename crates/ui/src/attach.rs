@@ -1,17 +1,22 @@
 //! Imagens no campo de escrever: coladas, soltas na janela ou escolhidas em "Anexar". O core diz
-//! se o arquivo é imagem; ler o arquivo e fazer a miniatura acontece fora da thread da janela.
+//! se o arquivo é imagem; ler o arquivo e fazer a miniatura acontece fora da thread da janela,
+//! uma tarefa por arquivo, e o resultado entra no campo na ordem em que a pessoa pediu.
 
+use std::io::Read;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use ibid_core::image::{ImageError, MAX_IMAGE, image_mime};
 use rune::image::{ImageLimits, raster_rgba_contain};
-use rune::{ClipboardContent, FileDialogOptions, Pixels, Tx};
+use rune::{AppHandle, ClipboardContent, FileDialogOptions, Pixels, Tx};
 
 use crate::i18n::T;
 use crate::state::{Chat, Screen, State};
 
-/// Quantas imagens uma nota leva. Com 20 MB cada, o campo segura no máximo 200 MB.
+/// Quantas imagens se anexam a uma nota. Com 20 MB cada, o campo segura no máximo 200 MB.
+/// A regra vale ao anexar: as de uma nota que não foi guardada sempre voltam ao campo, mesmo
+/// passando de 10 (não perder a nota vale mais).
 pub const MAX_IMAGES: usize = 10;
 /// A miniatura cabe em 256×256: cobre os 96×64 do quadro com folga para a escala 2.
 const THUMB_PX: u32 = 256;
@@ -26,7 +31,8 @@ pub struct Pending {
     pub name: Option<String>,
 }
 
-/// Uma imagem no campo, com a miniatura (`None`: não deu para desenhar, fica o ícone).
+/// Uma imagem no campo, com a miniatura (`None`: não deu para desenhar, fica o ícone). `id` é a
+/// ordem em que a pessoa pediu: o campo fica ordenado por ele.
 #[derive(Clone)]
 pub struct Attached {
     pub id: u64,
@@ -46,12 +52,16 @@ pub enum Why {
     NoDialog,
 }
 
-/// O último arquivo que não entrou, no lugar da dica, como "Não anexado" do board 07.
+/// O que não entrou da última vez que se colou, soltou ou escolheu, no lugar da dica, como "Não
+/// anexado" do board 07: o primeiro recusado e quantos foram.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
     /// `None`: a imagem colada, ou nenhum arquivo (o seletor não abriu).
     pub name: Option<String>,
     pub why: Why,
+    pub count: usize,
+    /// De qual vez (`Chat::batch`) veio.
+    pub batch: u64,
 }
 
 /// O que se pediu para anexar: bytes colados ou um arquivo a ler.
@@ -60,7 +70,7 @@ enum Source {
     File(PathBuf),
 }
 
-type Got = Result<(Pending, Option<Pixels>), Refused>;
+type Got = Result<(Pending, Option<Pixels>), (Option<String>, Why)>;
 
 /// Colar no campo: uma imagem ou arquivos copiados viram anexos, e nada vai para o texto.
 pub(crate) fn paste(s: &mut State, content: &ClipboardContent, _: &mut Tx) -> bool {
@@ -91,23 +101,34 @@ pub(crate) fn hover(s: &mut State, over: bool, _: &mut Tx) {
     }
 }
 
-/// "Anexar": o seletor de arquivos do sistema, só com imagens à mostra.
+/// "Anexar": o seletor de arquivos do sistema, só com imagens à mostra. Com ele aberto, outro
+/// clique não faz nada.
 pub(crate) fn choose(s: &mut State, tx: &mut Tx) {
     let tr = T(s.lang);
+    let Screen::Chat(c) = &mut s.screen else {
+        return;
+    };
+    if c.choosing {
+        return;
+    }
+    c.choosing = true;
     let options = FileDialogOptions {
         title: tr.attach_title().into(),
         ..Default::default()
     }
     .filter(tr.images(), &["png", "jpg", "jpeg", "gif", "webp"]);
-    tx.open_files(options, |s: &mut State, answer, _| match answer {
-        Ok(Some(paths)) => load(s, paths.into_iter().map(Source::File).collect()),
-        Ok(None) => {}
-        Err(_) => {
-            if let Screen::Chat(c) = &mut s.screen {
-                c.refused = Some(Refused {
-                    name: None,
-                    why: Why::NoDialog,
-                });
+    tx.open_files(options, |s: &mut State, answer, _| {
+        if let Screen::Chat(c) = &mut s.screen {
+            c.choosing = false;
+        }
+        match answer {
+            Ok(Some(paths)) => load(s, paths.into_iter().map(Source::File).collect()),
+            Ok(None) => {}
+            Err(_) => {
+                if let Screen::Chat(c) = &mut s.screen {
+                    c.batch += 1;
+                    refuse(c, c.batch, None, Why::NoDialog);
+                }
             }
         }
     });
@@ -119,21 +140,65 @@ pub(crate) fn remove(c: &mut Chat, id: u64) {
     c.refused = None;
 }
 
-/// Lê e confere fora da thread da janela; o resultado volta ao campo na ordem pedida.
+/// Põe a imagem no lugar da ordem dela (`id`): as que voltam de uma nota não guardada ficam antes
+/// das anexadas depois.
+pub(crate) fn insert(c: &mut Chat, a: Attached) {
+    let at = c.attached.partition_point(|b| b.id < a.id);
+    c.attached.insert(at, a);
+}
+
+/// Cada arquivo é lido e conferido na sua tarefa: um que trava não segura os outros. Enquanto
+/// houver leitura, Enviar espera (`reading`).
 fn load(s: &mut State, sources: Vec<Source>) {
     let Some(handle) = s.handle.clone() else {
         return;
     };
-    // shortcut: sem thread livre no sistema, o que foi colado ou solto não entra e nada é dito;
-    // um aviso "Não anexado" pediria mais um motivo.
-    let _ = rune::task::spawn("ibid-anexar", move || {
-        let got: Vec<Got> = sources.into_iter().map(open).collect();
-        handle.update(move |s, _| {
+    let Screen::Chat(c) = &mut s.screen else {
+        return;
+    };
+    c.batch += 1;
+    c.refused = None;
+    for source in sources {
+        c.next_attached += 1;
+        let landing = Landing {
+            handle: handle.clone(),
+            id: c.next_attached,
+            batch: c.batch,
+            got: None,
+        };
+        // shortcut: sem thread livre no sistema, esse arquivo não entra e nada é dito; um aviso
+        // "Não anexado" pediria mais um motivo.
+        let spawned = rune::task::spawn("ibid-anexar", move || {
+            let mut landing = landing;
+            landing.got = Some(open(source));
+        });
+        if spawned.is_ok() {
+            c.reading += 1;
+        }
+    }
+}
+
+/// O resultado de uma leitura, entregue à janela ao sair de cena: também se a leitura entrou em
+/// pânico, a conta de `reading` desce.
+struct Landing {
+    handle: AppHandle<State>,
+    id: u64,
+    batch: u64,
+    got: Option<Got>,
+}
+
+impl Drop for Landing {
+    fn drop(&mut self) {
+        let (id, batch, got) = (self.id, self.batch, self.got.take());
+        self.handle.update(move |s, _| {
             if let Screen::Chat(c) = &mut s.screen {
-                landed(c, got);
+                c.reading = c.reading.saturating_sub(1);
+                if let Some(got) = got {
+                    landed(c, id, batch, got);
+                }
             }
         });
-    });
+    }
 }
 
 /// Lê (se é arquivo), confere pelo core e faz a miniatura.
@@ -142,26 +207,25 @@ fn open(source: Source) -> Got {
         Source::Pasted(bytes) => (None, bytes),
         Source::File(path) => {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-            let refuse = |why| Refused {
-                name: name.clone(),
-                why,
+            let read = || -> Result<Vec<u8>, Why> {
+                let meta = std::fs::metadata(&path).map_err(|_| Why::Unreadable)?;
+                // Pasta, cano, dispositivo: só arquivo comum, que não trava a leitura.
+                if !meta.is_file() {
+                    return Err(Why::Image(ImageError::NotAnImage));
+                }
+                // Um arquivo grande demais nem é lido.
+                if meta.len() > MAX_IMAGE as u64 {
+                    return Err(Why::Image(ImageError::TooBig));
+                }
+                read_capped(std::fs::File::open(&path).map_err(|_| Why::Unreadable)?)
             };
-            let meta = std::fs::metadata(&path).map_err(|_| refuse(Why::Unreadable))?;
-            if meta.is_dir() {
-                return Err(refuse(Why::Image(ImageError::NotAnImage)));
+            match read() {
+                Ok(bytes) => (name, bytes),
+                Err(why) => return Err((name, why)),
             }
-            // Um arquivo grande demais nem é lido.
-            if meta.len() > MAX_IMAGE as u64 {
-                return Err(refuse(Why::Image(ImageError::TooBig)));
-            }
-            let bytes = std::fs::read(&path).map_err(|_| refuse(Why::Unreadable))?;
-            (name, bytes)
         }
     };
-    let mime = image_mime(name.as_deref(), &bytes).map_err(|e| Refused {
-        name: name.clone(),
-        why: Why::Image(e),
-    })?;
+    let mime = image_mime(name.as_deref(), &bytes).map_err(|e| (name.clone(), Why::Image(e)))?;
     let thumb = thumb(&bytes);
     let image = Pending {
         mime,
@@ -171,33 +235,53 @@ fn open(source: Source) -> Got {
     Ok((image, thumb))
 }
 
-/// A miniatura, reduzida; `None` se o Rune não consegue desenhar a imagem.
+/// Lê no máximo um byte além do limite: um arquivo que cresce enquanto é lido não passa dele.
+fn read_capped(r: impl Read) -> Result<Vec<u8>, Why> {
+    let mut bytes = Vec::new();
+    r.take(MAX_IMAGE as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Why::Unreadable)?;
+    if bytes.len() > MAX_IMAGE {
+        return Err(Why::Image(ImageError::TooBig));
+    }
+    Ok(bytes)
+}
+
+/// A miniatura, reduzida; `None` se o Rune não consegue desenhar a imagem (ou quebra tentando).
 pub(crate) fn thumb(bytes: &[u8]) -> Option<Pixels> {
-    let (w, h, rgba) =
-        raster_rgba_contain(bytes, THUMB_PX, THUMB_PX, ImageLimits::default()).ok()?;
+    let made = catch_unwind(AssertUnwindSafe(|| {
+        raster_rgba_contain(bytes, THUMB_PX, THUMB_PX, ImageLimits::default())
+    }));
+    let (w, h, rgba) = made.ok()?.ok()?;
     Some(Pixels::from_rgba(w, h, rgba))
 }
 
-/// O que chegou entra no campo, até `MAX_IMAGES`; o último recusado fica no lugar da dica.
-fn landed(c: &mut Chat, got: Vec<Got>) {
-    c.refused = None;
-    for g in got {
-        match g {
-            Ok((image, _)) if c.attached.len() >= MAX_IMAGES => {
-                c.refused = Some(Refused {
-                    name: image.name,
-                    why: Why::TooMany,
-                });
+/// Uma leitura chegou: entra no lugar da ordem dela. Passando de `MAX_IMAGES`, sai a última
+/// pedida, seja qual for a leitura que terminou antes: a recusa não depende de quem chega primeiro.
+fn landed(c: &mut Chat, id: u64, batch: u64, got: Got) {
+    match got {
+        Ok((image, thumb)) => {
+            insert(c, Attached { id, image, thumb });
+            if c.attached.len() > MAX_IMAGES {
+                let last = c.attached.pop().expect("mais de dez");
+                refuse(c, batch, last.image.name, Why::TooMany);
             }
-            Ok((image, thumb)) => {
-                c.next_attached += 1;
-                c.attached.push(Attached {
-                    id: c.next_attached,
-                    image,
-                    thumb,
-                });
-            }
-            Err(r) => c.refused = Some(r),
+        }
+        Err((name, why)) => refuse(c, batch, name, why),
+    }
+}
+
+/// Da mesma vez, a primeira recusa dá o nome e o motivo, e as outras só contam.
+fn refuse(c: &mut Chat, batch: u64, name: Option<String>, why: Why) {
+    match &mut c.refused {
+        Some(r) if r.batch == batch => r.count += 1,
+        _ => {
+            c.refused = Some(Refused {
+                name,
+                why,
+                count: 1,
+                batch,
+            })
         }
     }
 }
@@ -369,10 +453,12 @@ mod tests {
             .collect();
         let list: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &png[..])).collect();
         rt.drop_files(files(&dir, &list), MIDDLE);
-        settle(&mut rt, "as dez", |rt| attached(rt) == MAX_IMAGES);
+        settle(&mut rt, "as onze lidas", |rt| {
+            chat_of(rt).reading == 0 && attached(rt) == MAX_IMAGES
+        });
         assert_eq!(
             text_of(&rt, "attach-error-why"),
-            "ação 11.png: a nota já tem 10 imagens, o limite"
+            "ação 11.png: no máximo 10 imagens por nota"
         );
     }
 
@@ -390,6 +476,139 @@ mod tests {
         );
         rt.resolve_file_dialog_files(Some(paths)).unwrap();
         settle(&mut rt, "a escolhida no campo", |rt| attached(rt) == 1);
+    }
+
+    fn typ(rt: &mut Runtime<State>, s: &str) {
+        for c in s.chars() {
+            rt.key(KeyEvent {
+                key: Key::Text(c.to_string()),
+                mods: Mods::default(),
+            });
+            rt.frame(0.016);
+        }
+    }
+
+    fn enter(rt: &mut Runtime<State>) {
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+    }
+
+    #[test]
+    fn enter_waits_while_an_image_is_being_read_and_then_sends_it_with_the_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = files(
+            &dir,
+            &[("print do erro às 14h.png", &print_png(1600, 1000))],
+        );
+        let notes = Notes::new();
+        let store = notes.shared();
+        let (mut rt, _replies) = window(&notes);
+        typ(&mut rt, "migração do banco");
+        // Solta e aperta Enter no mesmo quadro: a leitura ainda não terminou.
+        rt.drop_files(paths, MIDDLE);
+        enter(&mut rt);
+        rt.frame(0.016);
+        assert_eq!(
+            chat_of(&rt).field.text,
+            "migração do banco",
+            "nada saiu do campo"
+        );
+        assert!(chat_of(&rt).sending.is_empty(), "nada enviado");
+        assert_eq!(text_of(&rt, "attach-hint"), "Lendo 1 imagem");
+        assert!(el(&rt, "send").disabled, "Enviar espera a leitura");
+        settle(&mut rt, "a imagem lida", |rt| attached(rt) == 1);
+        assert!(
+            pollster::block_on(store.messages_before(None, 10))
+                .unwrap()
+                .is_empty(),
+            "nada guardado antes da leitura"
+        );
+        enter(&mut rt);
+        settle(&mut rt, "a nota guardada", |rt| {
+            chat_of(rt).cards.len() == 1
+        });
+        let card = &chat_of(&rt).cards[0];
+        assert_eq!(card.message.text, "migração do banco");
+        assert_eq!(card.message.attachments.len(), 1, "com a imagem");
+    }
+
+    #[test]
+    fn a_fifo_beside_a_png_is_refused_at_once_and_the_png_attaches() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = files(&dir, &[("print do erro às 14h.png", &print_png(8, 8))]);
+        let fifo = dir.path().join("cano de migração");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo");
+        let mut rt = chat_rt(Chat::default());
+        rt.drop_files(vec![fifo, png[0].clone()], MIDDLE);
+        settle(&mut rt, "o PNG, sem esperar o cano", |rt| {
+            attached(rt) == 1 && chat_of(rt).refused.is_some()
+        });
+        assert_eq!(
+            text_of(&rt, "attach-error-why"),
+            "cano de migração: só imagens por enquanto"
+        );
+        assert_eq!(chat_of(&rt).reading, 0);
+    }
+
+    #[test]
+    fn reading_stops_one_byte_past_the_limit() {
+        use std::io::Read;
+        // Um leitor sem fim (como um arquivo que cresce): para logo depois dos 20 MB.
+        let mut endless = std::io::repeat(7);
+        assert_eq!(
+            super::read_capped(Read::by_ref(&mut endless)),
+            Err(super::Why::Image(ibid_core::image::ImageError::TooBig))
+        );
+        let exact = vec![1u8; ibid_core::image::MAX_IMAGE];
+        assert_eq!(super::read_capped(&exact[..]).unwrap().len(), exact.len());
+    }
+
+    #[test]
+    fn several_refused_at_once_are_counted_on_one_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = files(
+            &dir,
+            &[
+                ("relatório.pdf", PDF),
+                ("ata da reunião.pdf", PDF),
+                ("print do erro.png", &print_png(8, 8)),
+                ("notas de ação.txt", "não é imagem".as_bytes()),
+            ],
+        );
+        let mut rt = chat_rt(Chat::default());
+        rt.drop_files(paths, MIDDLE);
+        settle(&mut rt, "as quatro lidas", |rt| {
+            chat_of(rt).reading == 0 && attached(rt) == 1
+        });
+        assert_eq!(
+            text_of(&rt, "attach-error-why"),
+            "3 arquivos: só imagens por enquanto"
+        );
+    }
+
+    #[test]
+    fn a_second_press_on_attach_while_the_chooser_is_open_does_nothing() {
+        let mut rt = chat_rt(Chat::default());
+        rt.click("attach");
+        frames(&mut rt);
+        rt.click("attach");
+        frames(&mut rt);
+        rt.resolve_file_dialog_files(None).unwrap();
+        frames(&mut rt);
+        assert_eq!(chat_of(&rt).refused, None, "nenhum erro falso");
+        assert!(!chat_of(&rt).choosing);
+        rt.click("attach");
+        frames(&mut rt);
+        assert!(
+            rt.file_dialog_multiple(),
+            "abre de novo depois de responder"
+        );
     }
 
     /// O chat das notas com um trabalhador e o modelo de mentira (que não lê imagens).
@@ -447,6 +666,39 @@ mod tests {
         assert_eq!(
             text_of(&rt, &key("not-read", id)),
             "A imagem ficou guardada; o modelo não a leu."
+        );
+    }
+
+    #[test]
+    fn the_not_read_line_shows_only_under_an_organized_note_and_in_the_plural_for_several() {
+        let notes = Notes::new();
+        let png = || ("image/png".to_owned(), print_png(32, 32));
+        let failed = notes.note_with(
+            "print da falha",
+            vec![png()],
+            Some(Err(ibid_core::ports::StructurerError::Timeout)),
+        );
+        let two = notes.note_with(
+            "dois prints da migração",
+            vec![png(), png()],
+            Some(Ok(crate::sample::reply(&[], &[], None))),
+        );
+        // Por último: a sample organiza a mais antiga que espera.
+        let waiting = notes.note_with("print da fila", vec![png()], None);
+        let mut chat = notes.chat();
+        chat.images_not_read.extend([waiting, failed, two]);
+        let rt = chat_rt(chat);
+        assert!(
+            rt.find(&key("not-read", waiting)).is_none(),
+            "ainda esperando"
+        );
+        assert!(
+            rt.find(&key("not-read", failed)).is_none(),
+            "não organizada"
+        );
+        assert_eq!(
+            text_of(&rt, &key("not-read", two)),
+            "As imagens ficaram guardadas; o modelo não as leu."
         );
     }
 

@@ -83,6 +83,29 @@ fn provider_name(provider: &str) -> &str {
     }
 }
 
+/// O nome de um arquivo como aparece numa linha: sem caracteres de controle nem de direção do
+/// texto (trocados por �) e, passando de 40 letras, cortado no meio.
+fn shown_name(name: &str) -> String {
+    const MAX: usize = 40;
+    let bidi = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let clean: Vec<char> = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || bidi(c) {
+                '\u{fffd}'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if clean.len() <= MAX {
+        return clean.into_iter().collect();
+    }
+    let head: String = clean[..MAX / 2 - 1].iter().collect();
+    let tail: String = clean[clean.len() - MAX / 2..].iter().collect();
+    format!("{head}…{tail}")
+}
+
 const WEEKDAYS_PT: [&str; 7] = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const WEEKDAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS_EN: [&str; 12] = [
@@ -367,14 +390,16 @@ impl T {
         format!("{count} · {}", self.size(bytes))
     }
 
-    /// "1,4 MB", "812 KB" / "1.4 MB", "812 KB" (1 MB = 1024 KB, como o limite de 20 MB).
+    /// "1,4 MB", "812 KB" / "1.4 MB", "812 KB" (1 MB = 1024 KB, como o limite de 20 MB); até
+    /// "999 KB", e daí "1,0 MB".
     fn size(&self, bytes: usize) -> String {
         const KB: usize = 1024;
         const MB: usize = KB * KB;
-        if bytes < MB {
-            return format!("{} KB", bytes.div_ceil(KB).max(1));
+        let kb = bytes.div_ceil(KB).max(1);
+        if kb <= 999 {
+            return format!("{kb} KB");
         }
-        let tenths = (bytes * 10 + MB / 2) / MB;
+        let tenths = ((bytes * 10 + MB / 2) / MB).max(10);
         let sep = match self.0 {
             Lang::Pt => ',',
             Lang::En => '.',
@@ -382,18 +407,31 @@ impl T {
         format!("{}{sep}{} MB", tenths / 10, tenths % 10)
     }
 
-    /// Por que o arquivo não foi anexado, com o nome dele: "relatório.pdf: só imagens por enquanto".
-    pub fn not_attached_why(&self, name: Option<&str>, why: Why) -> String {
+    /// "Lendo 1 imagem" / "Reading 2 images": Enviar espera a leitura.
+    pub fn reading_images(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Lendo 1 imagem".into(),
+            (Lang::Pt, _) => format!("Lendo {n} imagens"),
+            (Lang::En, 1) => "Reading 1 image".into(),
+            (Lang::En, _) => format!("Reading {n} images"),
+        }
+    }
+
+    /// Por que não foi anexado: "relatório.pdf: só imagens por enquanto"; com vários da mesma
+    /// vez, "3 arquivos: …" com o motivo do primeiro.
+    pub fn not_attached_why(&self, name: Option<&str>, count: usize, why: Why) -> String {
         let pt = self.0 == Lang::Pt;
         let reason = match why {
             Why::Image(ImageError::NotAnImage) if pt => "só imagens por enquanto",
             Why::Image(ImageError::NotAnImage) => "images only for now",
+            Why::Image(ImageError::Unsupported) if pt => "só png, jpg, gif ou webp por enquanto",
+            Why::Image(ImageError::Unsupported) => "only png, jpg, gif or webp for now",
             Why::Image(ImageError::Empty) if pt => "o arquivo está vazio",
             Why::Image(ImageError::Empty) => "the file is empty",
             Why::Image(ImageError::TooBig) if pt => "passa de 20 MB, o limite de cada imagem",
             Why::Image(ImageError::TooBig) => "over 20 MB, the limit for each image",
-            Why::TooMany if pt => "a nota já tem 10 imagens, o limite",
-            Why::TooMany => "the note already has 10 images, the limit",
+            Why::TooMany if pt => "no máximo 10 imagens por nota",
+            Why::TooMany => "at most 10 images per note",
             Why::Unreadable if pt => "o arquivo não pôde ser lido",
             Why::Unreadable => "the file could not be read",
             Why::NoDialog if pt => {
@@ -404,12 +442,24 @@ impl T {
                     .into();
             }
         };
-        let name = name.unwrap_or(if pt {
-            "A imagem colada"
-        } else {
-            "The pasted image"
-        });
-        format!("{name}: {reason}")
+        let who = match (count, name) {
+            (2.., _) if pt => format!("{count} arquivos"),
+            (2.., _) => format!("{count} files"),
+            (_, Some(name)) => shown_name(name),
+            (_, None) if pt => "A imagem colada".into(),
+            (_, None) => "The pasted image".into(),
+        };
+        format!("{who}: {reason}")
+    }
+
+    /// "A imagem ficou guardada; o modelo não a leu.", no plural com mais de uma.
+    pub fn images_not_read(&self, n: usize) -> &'static str {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "A imagem ficou guardada; o modelo não a leu.",
+            (Lang::Pt, _) => "As imagens ficaram guardadas; o modelo não as leu.",
+            (Lang::En, 1) => "The image was kept; the model did not read it.",
+            (Lang::En, _) => "The images were kept; the model did not read them.",
+        }
     }
 
     /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
@@ -450,7 +500,6 @@ strings! {
     remove_image: "Tirar a imagem", "Remove the image";
     not_attached: "Não anexado", "Not attached";
     drop_here: "Solte para anexar à nota", "Drop to attach to the note";
-    image_not_read: "A imagem ficou guardada; o modelo não a leu.", "The image was kept; the model did not read it.";
     hash: "#", "#";
     at: "@", "@";
     hint_project: "projeto", "project";
@@ -715,21 +764,63 @@ mod tests {
         assert_eq!(en.images_hint(2, mb * 14 / 10), "2 images · 1.4 MB");
         assert_eq!(pt.images_hint(1, 812 * 1024), "1 imagem · 812 KB");
         assert_eq!(pt.images_hint(1, 70), "1 imagem · 1 KB");
+        assert_eq!(pt.images_hint(1, 999 * 1024), "1 imagem · 999 KB");
+        assert_eq!(pt.images_hint(1, 999 * 1024 + 1), "1 imagem · 1,0 MB");
+        assert_eq!(pt.images_hint(1, mb), "1 imagem · 1,0 MB");
         assert_eq!(pt.images_hint(3, 20 * mb), "3 imagens · 20,0 MB");
+        assert_eq!(pt.reading_images(1), "Lendo 1 imagem");
+        assert_eq!(pt.reading_images(2), "Lendo 2 imagens");
+        assert_eq!(en.reading_images(1), "Reading 1 image");
         let pdf = Some("relatorio-final-v3.pdf");
         let not_image = Why::Image(ImageError::NotAnImage);
         assert_eq!(
-            pt.not_attached_why(pdf, not_image),
+            pt.not_attached_why(pdf, 1, not_image),
             "relatorio-final-v3.pdf: só imagens por enquanto"
         );
         assert_eq!(
-            en.not_attached_why(pdf, not_image),
+            en.not_attached_why(pdf, 1, not_image),
             "relatorio-final-v3.pdf: images only for now"
         );
         assert_eq!(
-            pt.not_attached_why(None, Why::Image(ImageError::TooBig)),
+            pt.not_attached_why(pdf, 3, not_image),
+            "3 arquivos: só imagens por enquanto"
+        );
+        assert_eq!(
+            pt.not_attached_why(Some("foto.heic"), 1, Why::Image(ImageError::Unsupported)),
+            "foto.heic: só png, jpg, gif ou webp por enquanto"
+        );
+        assert_eq!(
+            pt.not_attached_why(Some("ação 11.png"), 1, Why::TooMany),
+            "ação 11.png: no máximo 10 imagens por nota"
+        );
+        assert_eq!(
+            pt.not_attached_why(None, 1, Why::Image(ImageError::TooBig)),
             "A imagem colada: passa de 20 MB, o limite de cada imagem"
         );
+        assert_eq!(
+            pt.images_not_read(1),
+            "A imagem ficou guardada; o modelo não a leu."
+        );
+        assert_eq!(
+            pt.images_not_read(2),
+            "As imagens ficaram guardadas; o modelo não as leu."
+        );
+    }
+
+    #[test]
+    fn a_file_name_is_shown_on_one_readable_line() {
+        let why = Why::Image(ImageError::NotAnImage);
+        let pt = T(Lang::Pt);
+        assert_eq!(
+            pt.not_attached_why(Some("nota\nfalsa\u{202e}fdp.exe"), 1, why),
+            "nota\u{fffd}falsa\u{fffd}fdp.exe: só imagens por enquanto"
+        );
+        let long = "relatório-trimestral-da-cooperativa-de-água-viva-2027-final-v3.pdf";
+        let shown = pt.not_attached_why(Some(long), 1, why);
+        let name = shown.split(": ").next().unwrap();
+        assert_eq!(name.chars().count(), 40);
+        assert!(name.starts_with("relatório-trimestr") && name.ends_with("2027-final-v3.pdf"));
+        assert!(name.contains('…'));
     }
 
     #[test]
@@ -794,15 +885,22 @@ mod tests {
         add("no_match_hash", &|t| t.no_match_hash("relat"));
         add("no_match_at", &|t| t.no_match_at("jo"));
         add("images_hint", &|t| t.images_hint(2, 1_468_006));
+        add("reading_images", &|t| t.reading_images(2));
+        add("images_not_read", &|t| t.images_not_read(1).into());
+        add("images_not_read", &|t| t.images_not_read(2).into());
         for why in [
             Why::Image(ImageError::NotAnImage),
+            Why::Image(ImageError::Unsupported),
             Why::Image(ImageError::Empty),
             Why::Image(ImageError::TooBig),
             Why::TooMany,
             Why::Unreadable,
             Why::NoDialog,
         ] {
-            add("not_attached_why", &|t| t.not_attached_why(None, why));
+            add("not_attached_why", &|t| t.not_attached_why(None, 1, why));
+            add("not_attached_why", &|t| {
+                t.not_attached_why(Some("ação.pdf"), 3, why)
+            });
         }
         let fixed = ALL
             .iter()

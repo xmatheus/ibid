@@ -389,18 +389,23 @@ impl<D: Backend> Quick<'_, D> {
                 Ok(())
             }
             Job::Thumbs(shas) => {
-                for sha in shas {
-                    // Sem os bytes, fica o ícone no lugar da miniatura.
-                    let Ok(bytes) = block_on(store.attachment(&sha)) else {
-                        report(Event::Thumb(sha, None));
-                        continue;
-                    };
-                    // Desenhar uma imagem grande leva tempo: fora desta thread, que guarda as notas.
-                    let report = report.clone();
-                    let _ = rune::task::spawn("ibid-miniatura", move || {
-                        report(Event::Thumb(sha, crate::attach::thumb(&bytes)));
-                    });
-                }
+                // Os bytes saem do banco aqui; desenhar leva tempo, então uma tarefa só desenha
+                // todas, na ordem, fora desta thread que guarda as notas.
+                let found: Vec<_> = shas
+                    .into_iter()
+                    .map(|sha| {
+                        let bytes = block_on(store.attachment(&sha)).ok();
+                        (sha, bytes)
+                    })
+                    .collect();
+                let report = report.clone();
+                let _ = rune::task::spawn("ibid-miniaturas", move || {
+                    for (sha, bytes) in found {
+                        // Sem os bytes, fica o ícone no lugar da miniatura.
+                        let thumb = bytes.and_then(|b| crate::attach::thumb(&b));
+                        report(Event::Thumb(sha, thumb));
+                    }
+                });
                 Ok(())
             }
             Job::Reload => {
@@ -968,19 +973,29 @@ mod tests {
     #[test]
     fn only_jobs_the_person_asked_for_report_done() {
         let r = rig();
+        r.send("nota da migração");
+        let first = r.captured().message.id;
+        while r.events.recv_timeout(Duration::from_millis(300)).is_ok() {}
         r.worker.send(Job::LoadSource(vec![])).unwrap();
         r.worker.send(Job::RetryStalled).unwrap();
+        r.worker.send(Job::Thumbs(vec!["0".repeat(64)])).unwrap();
+        r.worker.send(Job::Reload).unwrap();
+        r.worker.send(Job::LoadOlder(first)).unwrap();
         let asked = r.worker.send(Job::CreatePerson("João".into())).unwrap();
         let mut done = Vec::new();
+        let mut older = false;
         while let Ok(ev) = r.events.recv_timeout(Duration::from_millis(300)) {
-            if let Event::Done(seq) = ev {
-                done.push(seq);
+            match ev {
+                Event::Done(seq) => done.push(seq),
+                Event::Older(_) => older = true,
+                _ => {}
             }
         }
+        assert!(older, "as mais antigas foram lidas, sem erro");
         assert_eq!(
             done,
             [asked],
-            "a lista de # e @ e o pedido de 60 s não contam"
+            "a lista de # e @, o pedido de 60 s, as miniaturas e recarregar não contam"
         );
     }
 

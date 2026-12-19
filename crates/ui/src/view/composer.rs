@@ -6,14 +6,13 @@ use std::ops::Range;
 use ibid_core::mentions::Offer;
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
 use ibid_core::usecases::{NameError, valid_name};
-use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, icon, row, text, text_input};
+use rune::{Cx, El, TextEdit, Tx, auto_grow, col, el, row, text, text_input};
 
-use super::parts::{Tag, chip, kbd, strong, tag, thumb};
+use super::attach;
+use super::parts::{Tag, chip, kbd, strong, tag};
 use super::popup;
-use crate::attach;
 use crate::compose_text::{note_text, offerable, trigger};
 use crate::i18n::T;
-use crate::icons;
 use crate::state::{Chat, PopupState, Screen, SendError, State};
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::worker::{Job, Worker};
@@ -93,8 +92,8 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
 }
 
 /// Uma nota que não foi guardada volta ao campo, com as marcações: depois das que já voltaram e
-/// antes do que se escreveu desde então, numa linha só dela (começa uma linha e, se vem texto
-/// depois, termina com uma quebra).
+/// antes do que se escreveu desde então em outra linha, numa linha só dela (começa uma linha e,
+/// se vem texto depois, termina com uma quebra). Nunca no meio de uma linha.
 // shortcut: `restored` é um tamanho em bytes; se a pessoa edita as notas que voltaram antes de a
 // próxima voltar, ela entra no ponto antigo (ajustado ao texto). Marcar o trecho no campo resolveria.
 pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
@@ -103,6 +102,11 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
     let mut at = c.restored.min(f.text.len());
     while !f.text.is_char_boundary(at) {
         at -= 1;
+    }
+    // Um ponto no meio de uma linha (a pessoa editou ou escreveu colado) vai para depois dela: a
+    // frase da pessoa não se parte, e a nota continua depois das que voltaram antes.
+    if at > 0 && !f.text[..at].ends_with('\n') {
+        at = f.text[at..].find('\n').map_or(f.text.len(), |n| at + n + 1);
     }
     let after = f.text.len() - at;
     f.set_caret(at);
@@ -126,12 +130,13 @@ pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
 }
 
 /// Enter ou "Enviar": a nota e as imagens vão para o trabalhador e o campo limpa na hora; se ela
-/// não for guardada, o texto e as imagens voltam ao campo. Campo vazio e sem imagem não faz
-/// nada; sem banco ou sem trabalhador, tudo fica.
+/// não for guardada, o texto e as imagens voltam ao campo. Campo vazio e sem imagem, ou imagem
+/// ainda sendo lida, não faz nada; sem banco ou sem trabalhador, tudo fica.
 pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
     let sent = with_field(s, |c, w| {
         let note = note_of(c);
-        if note.trim().is_empty() && c.attached.is_empty() {
+        // Com uma imagem ainda sendo lida, Enter espera: ela iria faltar na nota.
+        if c.reading > 0 || (note.trim().is_empty() && c.attached.is_empty()) {
             return false;
         }
         let images = c.attached.iter().map(|a| a.image.clone()).collect();
@@ -175,7 +180,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
             });
         })
         .on_input_key(popup::on_key)
-        .on_input_paste(attach::paste)
+        .on_input_paste(crate::attach::paste)
         .on_submit(submit);
     let mut input = col()
         .key("field-box")
@@ -187,35 +192,21 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
     input = if chat.dropping {
         input
             .child(auto_grow(field, 1, size::FIELD_LINES).opacity(0.0).inert())
-            .child(
-                row()
-                    .key("drop-here")
-                    .absolute(space::S16, space::S16)
-                    .items_center()
-                    .gap(space::S8)
-                    .child(icon(&icons::IMAGE, size::ICON).color(t.text_muted))
-                    .child(text(tr.drop_here()).font(type_::BODY).color(t.text_muted)),
-            )
+            .child(attach::drop_here(t, tr))
     } else {
         input.child(auto_grow(field, 1, size::FIELD_LINES))
     };
-    let left = match (&chat.send_error, &chat.refused) {
-        (Some(e), _) => error(t, tr, e),
-        (None, Some(r)) => refused(t, tr, r),
-        (None, None) if !chat.attached.is_empty() => {
-            text(tr.images_hint(chat.attached.len(), attach::total_bytes(&chat.attached)))
-                .key("attach-hint")
-                .font(type_::HINT)
-                .color(t.text_muted)
-        }
-        (None, None) => hint(t, tr),
+    let left = match &chat.send_error {
+        Some(e) => error(t, tr, e),
+        None => attach::status(chat, t, tr).unwrap_or_else(|| hint(t, tr)),
     };
-    let ready = !note_of(chat).trim().is_empty() || !chat.attached.is_empty();
+    let ready =
+        chat.reading == 0 && (!note_of(chat).trim().is_empty() || !chat.attached.is_empty());
     let mut bar = row()
         .items_center()
         .gap(space::S8)
         .padding(space::S8)
-        .child(attach_button(t, tr))
+        .child(attach::button(t, tr))
         .child(left)
         .child(el().grow(1.0))
         .child(send(t, tr, ready));
@@ -240,7 +231,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
         composer = composer.border_dash(space::S4, space::S4);
     }
     if !chat.attached.is_empty() {
-        composer = composer.child(thumbs(chat, t, tr));
+        composer = composer.child(attach::thumbs(chat, t, tr));
     }
     composer = composer.child(bar);
     if !focused && !chat.dropping {
@@ -254,93 +245,6 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T, cx: &mut Cx<State>) -> El {
         composer = composer.child(popup::view(chat, p, t, tr, at));
     }
     composer
-}
-
-/// `.composer .attach`: as miniaturas do que vai com a nota, cada uma com o × de tirar.
-fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
-    let shown = chat.attached.iter().map(|a| {
-        let id = a.id;
-        let x = row()
-            .key(format!("thumb-x-{id}"))
-            .role("button")
-            .label(tr.remove_image())
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-            .absolute(
-                size::THUMB_W - size::THUMB_X + size::THUMB_X_OUT,
-                -size::THUMB_X_OUT,
-            )
-            .w(size::THUMB_X)
-            .h(size::THUMB_X)
-            .radius(radius::FULL)
-            .fill(t.surface)
-            .border(size::STROKE, t.border)
-            .hover_border(t.border_hover)
-            .center()
-            .child(icon(&icons::CLOSE, size::THUMB_X_ICON).color(t.text))
-            .on_press(move |s: &mut State| {
-                with_field(s, |c, _| attach::remove(c, id));
-            });
-        let label = a.image.name.as_deref().unwrap_or(tr.image());
-        col()
-            .w(size::THUMB_W)
-            .h(size::THUMB_H)
-            .child(thumb(t, &format!("thumb-{id}"), label, a.thumb.as_ref()))
-            .child(x)
-    });
-    row()
-        .key("attached")
-        .flex_wrap()
-        .gap(space::S8)
-        .px(space::S16)
-        .pt(space::S8)
-        .pb(space::S8)
-        .children(shown)
-}
-
-/// `.btn.sm.plain` com o clipe: o seletor de arquivos do sistema.
-fn attach_button(t: &Theme, tr: &T) -> El {
-    row()
-        .key("attach")
-        .role("button")
-        .label(tr.attach())
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-        .h(size::CONTROL)
-        .px(space::S8)
-        .radius(radius::MD)
-        .items_center()
-        .gap(space::S8)
-        .hover_fill(t.tint_hover)
-        .press_fill(t.tint_pressed)
-        .child(icon(&icons::CLIP, size::ICON).color(t.text))
-        .child(text(tr.attach()).font(type_::SMALL).color(t.text))
-        .on_press(attach::choose)
-}
-
-/// "Não anexado" e por quê, no lugar da dica (board 07).
-fn refused(t: &Theme, tr: &T, r: &attach::Refused) -> El {
-    row()
-        .key("attach-error")
-        .shrink()
-        .min_w(0.0)
-        .clip_x()
-        .items_center()
-        .gap(space::S8)
-        .child(tag(
-            t,
-            Tag::Danger,
-            "attach-error-tag",
-            tr.not_attached().into(),
-        ))
-        .child(
-            text(tr.not_attached_why(r.name.as_deref(), r.why))
-                .key("attach-error-why")
-                .font(type_::HINT)
-                .color(t.text_muted),
-        )
 }
 
 /// `.hint`: as teclas de marcar e de nova linha. Numa janela estreita é ela que encolhe.
@@ -823,6 +727,61 @@ mod tests {
         hit(&mut rt, Key::Enter);
         assert_eq!(text(&rt), "");
         assert_eq!(stored_soon(&mut rt, 1), ["migração #notas não é só trocar"]);
+    }
+
+    #[test]
+    fn a_locked_database_brings_the_text_and_both_images_back_and_the_retry_stores_them_once() {
+        let db = db();
+        db.store
+            .set_busy_timeout(std::time::Duration::from_millis(50))
+            .unwrap();
+        let mut rt = on(&db);
+        let file = db.dir.path().join("ibid de teste.db");
+        let pics = tempfile::tempdir().unwrap();
+        let bytes = [
+            crate::sample::print_png(64, 40),
+            crate::sample::print_png(40, 64),
+        ];
+        let paths: Vec<_> = ["print do erro às 14h.png", "lousa da reunião.png"]
+            .iter()
+            .zip(&bytes)
+            .map(|(name, b)| {
+                let p = pics.path().join(name);
+                std::fs::write(&p, b).unwrap();
+                p
+            })
+            .collect();
+        typ(&mut rt, "prints da migração");
+        rt.drop_files(paths, Some((640.0, 300.0)));
+        settle(&mut rt, "as duas no campo", |rt| {
+            chat_of(rt).attached.len() == 2
+        });
+
+        let lock = rusqlite::Connection::open(&file).unwrap();
+        lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+        hit(&mut rt, Key::Enter);
+        settle(&mut rt, "o aviso de não guardada", |rt| {
+            chat_of(rt).send_error.is_some()
+        });
+        assert_eq!(text(&rt), "prints da migração");
+        let back: Vec<Vec<u8>> = chat_of(&rt)
+            .attached
+            .iter()
+            .map(|a| a.image.bytes.to_vec())
+            .collect();
+        assert_eq!(
+            back, bytes,
+            "as duas de volta, com os mesmos bytes, na ordem"
+        );
+        assert!(stored(&rt).is_empty());
+
+        lock.execute_batch("ROLLBACK").unwrap();
+        hit(&mut rt, Key::Enter);
+        stored_soon(&mut rt, 1);
+        let cards = &chat_of(&rt).cards;
+        assert_eq!(cards.len(), 1, "uma mensagem só");
+        assert_eq!(cards[0].message.attachments.len(), 2);
+        assert!(chat_of(&rt).attached.is_empty());
     }
 
     #[test]

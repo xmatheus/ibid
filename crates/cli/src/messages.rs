@@ -341,6 +341,7 @@ pub const IMG_DIR: &str = "é uma pasta";
 pub const IMG_DENIED: &str = "você não tem permissão para ler";
 pub const IMG_TYPE: &str = "não é png, jpg, gif ou webp";
 pub const IMG_BIG: &str = "é maior que 20 MB";
+pub const IMG_EMPTY: &str = "o arquivo está vazio";
 pub const IMG_UNREADABLE: &str = "não consegui ler o arquivo";
 pub const NEWER_DB: &str =
     "Este banco foi criado por uma versão mais nova do ibid. Atualize o ibid para abrir.";
@@ -362,7 +363,6 @@ pub fn db_dir(dir: &str) -> String {
 pub const NO_DATA_DIR: &str =
     "Não sei onde guardar o banco neste computador. Defina IBID_DB com o caminho de um arquivo.";
 pub const WRITE_FAILED: &str = "Não consegui escrever a saída.";
-pub const IMG_MISMATCH: &str = "o conteúdo não corresponde à extensão do arquivo";
 pub const NO_TEXT_IMAGE: &str = "(só imagem)";
 pub fn zero_items(code: &str) -> String {
     format!("Não encontrei nenhum item nela. Para tentar de novo, rode `ibid retry {code}`.")

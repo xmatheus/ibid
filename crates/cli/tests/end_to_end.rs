@@ -670,17 +670,26 @@ fn bad_images_refuse_the_whole_note() {
     assert_image_refused(&e, &d.join("nao-existe.png"), "o arquivo não existe");
     std::fs::create_dir(d.join("pasta.png")).unwrap();
     assert_image_refused(&e, &d.join("pasta.png"), "é uma pasta");
-    std::fs::write(d.join("a.bmp"), tiny_png()).unwrap();
+    std::fs::write(d.join("a.bmp"), b"BM\x36\0\0\0").unwrap();
     assert_image_refused(&e, &d.join("a.bmp"), "não é png, jpg, gif ou webp");
     std::fs::write(d.join("texto.png"), "isto não é uma imagem").unwrap();
-    assert_image_refused(
-        &e,
-        &d.join("texto.png"),
-        "o conteúdo não corresponde à extensão do arquivo",
-    );
+    assert_image_refused(&e, &d.join("texto.png"), "não é png, jpg, gif ou webp");
+    std::fs::write(d.join("vazia.png"), "").unwrap();
+    assert_image_refused(&e, &d.join("vazia.png"), "o arquivo está vazio");
     let big = std::fs::File::create(d.join("grande.png")).unwrap();
     big.set_len(21 * 1024 * 1024).unwrap();
     assert_image_refused(&e, &d.join("grande.png"), "é maior que 20 MB");
+}
+
+#[test]
+fn the_bytes_decide_the_type_whatever_the_name() {
+    let e = Env::new();
+    for name in ["foto", "x.pdf", "a.bmp"] {
+        let img = e.dir.path().join(name);
+        std::fs::write(&img, tiny_png()).unwrap();
+        let o = e.run(&["note", "print da ação", "--image", img.to_str().unwrap()]);
+        assert_eq!(o.code, 0, "{name}: {}", o.stderr);
+    }
 }
 
 #[test]

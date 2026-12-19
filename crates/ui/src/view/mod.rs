@@ -1,5 +1,6 @@
 //! A janela: escolhe a tela e monta o chat (barra lateral, fluxo e campo de escrever).
 
+pub(crate) mod attach;
 pub(crate) mod composer;
 pub mod empty;
 pub mod fatal;
