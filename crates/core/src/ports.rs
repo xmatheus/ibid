@@ -94,7 +94,8 @@ pub trait Store {
     async fn attachment(&self, sha256: &str) -> Result<Vec<u8>, StoreError>;
     async fn message(&self, id: MessageId) -> Result<Message, StoreError>;
     async fn message_state(&self, id: MessageId) -> Result<MessageState, StoreError>;
-    /// Insere em message_status; o último registro vale.
+    /// Insere em message_status; vale o último registro gravado (ordem de gravação, não `at`):
+    /// num aparelho, o último gravado é a verdade.
     async fn set_message_state(
         &self,
         id: MessageId,

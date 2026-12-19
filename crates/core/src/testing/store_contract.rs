@@ -170,17 +170,19 @@ fn state_log_returns_the_latest<S: Store>(s: S) {
             s.set_message_state(m.id, state, t(at)).await.unwrap();
             assert_eq!(s.message_state(m.id).await, Ok(state));
         }
-        // Instante mais antigo gravado depois não vence.
+        // Vale a ordem de gravação, não o `at`: num aparelho, o último gravado é a verdade.
         s.set_message_state(m.id, MessageState::Waiting, t("2026-12-18T14:01:00Z"))
             .await
             .unwrap();
-        assert_eq!(s.message_state(m.id).await, Ok(MessageState::Structured));
+        assert_eq!(s.message_state(m.id).await, Ok(MessageState::Waiting));
+        assert_eq!(s.oldest_waiting().await, Ok(Some(m.clone())));
         // Empate no instante: vence o gravado por último.
-        let cancelled = MessageState::Unstructured(StructureFailure::Cancelled);
-        s.set_message_state(m.id, cancelled, t("2026-12-18T14:04:00Z"))
+        let invalid = MessageState::Unstructured(StructureFailure::InvalidResponse);
+        s.set_message_state(m.id, invalid, t("2026-12-18T14:01:00Z"))
             .await
             .unwrap();
-        assert_eq!(s.message_state(m.id).await, Ok(cancelled));
+        assert_eq!(s.message_state(m.id).await, Ok(invalid));
+        assert_eq!(s.oldest_waiting().await, Ok(None));
 
         let unknown = MessageId::new(t("2026-12-18T15:00:00Z"));
         assert_eq!(
@@ -1102,14 +1104,6 @@ fn add_entity_rejects_a_reused_id<S: Store>(s: S) {
     })
 }
 
-/// `new` com o id de `old`: colide com um item que já existe.
-fn same_id_of(old: &Claim, new: &Claim) -> Claim {
-    Claim {
-        id: old.id,
-        ..new.clone()
-    }
-}
-
 fn supersede_claim_is_atomic<S: Store>(s: S) {
     block_on(async {
         let inbox = entity(EntityKind::Project, "inbox");
@@ -1184,7 +1178,14 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         let mut both = to_nowhere.clone();
         both.kind = RelationKind::Relates;
         assert_eq!(
-            s.supersede_claim(&same_id_of(&old, &new), &both).await,
+            s.supersede_claim(
+                &Claim {
+                    id: old.id,
+                    ..new.clone()
+                },
+                &both
+            )
+            .await,
             Err(StoreError::NotFound)
         );
         only(vec![old.clone()], vec![]).await;

@@ -107,7 +107,7 @@ impl Store for SqliteStore {
             let id = c
                 .query_row(
                     "SELECT m.id FROM messages m WHERE COALESCE((SELECT s.state FROM message_status s \
-                     WHERE s.message_id = m.id ORDER BY s.at DESC, s.seq DESC LIMIT 1), ?1) = ?1 \
+                     WHERE s.message_id = m.id ORDER BY s.seq DESC LIMIT 1), ?1) = ?1 \
                      ORDER BY m.sent_at, m.rowid LIMIT 1",
                     [waiting],
                     |r| Ok(MessageId(r.get(0)?)),

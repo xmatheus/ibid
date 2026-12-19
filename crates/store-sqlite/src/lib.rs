@@ -56,8 +56,9 @@ impl SqliteStore {
     fn setup(mut conn: Connection, files: PathBuf, in_memory: bool) -> R<Self> {
         conn.busy_timeout(BUSY)?;
         // Primeira leitura: arquivo que não é banco falha aqui, antes de qualquer escrita.
-        // Numa consulta só (um instante): versão e quantas tabelas o arquivo já tem.
-        let (version, tables): (i64, i64) = conn.query_row(
+        // Numa consulta só (um instante): versão e quantos objetos (tabelas, views, índices) o
+        // arquivo já tem.
+        let (version, objects): (i64, i64) = conn.query_row(
             "SELECT (SELECT user_version FROM pragma_user_version), \
              (SELECT count(*) FROM sqlite_master)",
             [],
@@ -66,8 +67,8 @@ impl SqliteStore {
         if version > SCHEMA_VERSION {
             return Err(newer(version).into());
         }
-        // Banco de outro programa (versão 0, mas com tabelas, views ou índices): o esquema nosso não vai nele.
-        if version == 0 && tables > 0 {
+        // Banco de outro programa (versão 0, mas com algum objeto): o esquema nosso não vai nele.
+        if version == 0 && objects > 0 {
             return Err(StoreError::NotADatabase.into());
         }
         conn.pragma_update(None, "foreign_keys", true)?;

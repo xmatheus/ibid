@@ -50,7 +50,7 @@ pub(crate) fn load_message(c: &Connection, id: MessageId) -> R<Message> {
 /// Último registro por `at`; empate, o gravado por último. Sem registro: Waiting.
 pub(crate) fn state(c: &Connection, id: MessageId) -> R<MessageState> {
     Ok(c.query_row(
-        "SELECT state FROM message_status WHERE message_id = ?1 ORDER BY at DESC, seq DESC LIMIT 1",
+        "SELECT state FROM message_status WHERE message_id = ?1 ORDER BY seq DESC LIMIT 1",
         [id.0],
         |r| get_word(r, 0),
     )

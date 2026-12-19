@@ -53,12 +53,11 @@ impl Db {
             .ok_or(StoreError::NotFound)
     }
 
-    /// Último registro vale; empate no instante, o inserido por último.
+    /// O último registro gravado vale (ordem de inserção, não `at`).
     fn state(&self, id: MessageId) -> MessageState {
         self.status
             .iter()
-            .filter(|(m, ..)| *m == id)
-            .max_by_key(|(.., at)| *at)
+            .rfind(|(m, ..)| *m == id)
             .map_or(MessageState::Waiting, |(_, s, _)| *s)
     }
 
