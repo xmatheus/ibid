@@ -1475,6 +1475,12 @@ mod tests {
             "o item continua em Notas sem projeto"
         );
         assert_eq!(en.still_in("notas"), "the item is still in notas");
+        // O «Desfazer» de 8 s não se confunde com o «Desfazer» da nota, no mesmo cartão.
+        assert_eq!(pt.undo_move(), "Desfazer o movimento");
+        assert_eq!(en.undo_move(), "Undo the move");
+        assert_eq!(pt.item_not_undone(), "Não desfeito");
+        assert_eq!(pt.moved_to("api"), "movido para api");
+        assert_eq!(en.moved_to("api"), "moved to api");
     }
 
     #[test]
@@ -1690,6 +1696,10 @@ mod tests {
             });
             add("leaves_and_goes", &|t| t.leaves_and_goes("api"));
             add("still_in", &|t| t.still_in("Notas sem projeto"));
+            add("moved_to", &|t| t.moved_to("api"));
+            add("failed_because", &|t| {
+                t.failed_because(t.not_moved(), &t.still_in("Notas sem projeto"))
+            });
             add("project_created", &|t| t.project_created("relat"));
         }
         for n in [1, 12] {

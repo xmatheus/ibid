@@ -5,6 +5,16 @@ use crate::ids::EntityId;
 use crate::model::{Entity, EntityKind, INBOX_NAME};
 use crate::ports::{Clock, Store, StoreError};
 
+/// O projeto reservado («Notas sem projeto»), novo e ainda não gravado. Nasce sob demanda: quando
+/// uma nota sem projeto chega (`batch.rs`) ou quando a pessoa move um item para ele.
+pub(crate) fn new_inbox(now: chrono::DateTime<chrono::Utc>) -> Entity {
+    Entity {
+        id: EntityId::new(now),
+        kind: EntityKind::Project,
+        name: INBOX_NAME.to_owned(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NameError {
     Empty,

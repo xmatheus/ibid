@@ -90,6 +90,8 @@ pub struct CardParts {
     /// Itens de outras mensagens que substituem ou concluem os itens acima (a origem das relações).
     pub sources: Vec<Claim>,
     pub questions: Vec<AskedQuestion>,
+    /// Projetos fundidos em outro: (o fundido, o que sobrou).
+    pub survivors: Vec<(EntityId, EntityId)>,
 }
 
 /// Uma linha para cada item de `parts.claims`, na mesma ordem, retratados também: o estado de
@@ -152,7 +154,10 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
             projects: names(c, EntityKind::Project),
             project_ids: of_kind(c, EntityKind::Project)
                 .iter()
-                .map(|e| e.id)
+                .map(|e| {
+                    let alive = parts.survivors.iter().find(|(merged, _)| *merged == e.id);
+                    alive.map_or(e.id, |(_, into)| *into)
+                })
                 .collect(),
             people: names(c, EntityKind::Person),
             replaces: targets(c, RelationKind::Supersedes),

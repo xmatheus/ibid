@@ -56,17 +56,14 @@ pub(super) async fn to_batch<S: Store + Repos>(
         if owner.is_some() || !d.entities.iter().any(|e| e.kind == EntityKind::Project) {
             let project = match owner {
                 Some(p) => p,
-                None => {
-                    let inbox = DraftEntity {
-                        kind: EntityKind::Project,
-                        name: INBOX_NAME.to_owned(),
-                    };
-                    let Some(eid) = resolve_entity(store, &mut new_entities, &inbox, now).await?
-                    else {
-                        return Ok(None);
-                    };
-                    eid
-                }
+                None => match known(store, &new_entities, EntityKind::Project, INBOX_NAME).await? {
+                    Some(eid) => eid,
+                    None => {
+                        let inbox = super::entities::new_inbox(now);
+                        new_entities.push(inbox.clone());
+                        inbox.id
+                    }
+                },
             };
             entities.push(project);
         }

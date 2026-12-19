@@ -159,6 +159,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("nao-movido", nao_movido),
     #[cfg(any(test, feature = "scenes"))]
+    ("desfeita-depois-de-mover", desfeita_depois_de_mover),
+    #[cfg(any(test, feature = "scenes"))]
     ("novo-projeto", novo_projeto),
     #[cfg(any(test, feature = "scenes"))]
     ("novo-projeto-nome-errado", novo_projeto_nome_errado),
@@ -1330,6 +1332,27 @@ fn movido(s: &mut State) {
         until: crate::screens::picker::UNDO_FOR,
         what: crate::screens::picker::Took::Move,
     });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Movido para api e de volta para «Notas sem projeto», e depois a nota desfeita: cada item
+/// aparece uma vez no cartão desfeito.
+fn desfeita_depois_de_mover(s: &mut State) {
+    use ibid_core::usecases::{inbox_id, move_claim};
+    use pollster::block_on;
+    let notes = crate::sample::board_09();
+    let line = linha(&notes.chat(), DOMINIO);
+    let api = crate::sample::project_id(&notes, "api");
+    let inbox = block_on(inbox_id(notes.store()))
+        .unwrap()
+        .expect("o reservado");
+    let st = notes.store();
+    let copy = block_on(move_claim(st, notes.clock(), line.claim.id, inbox, api)).expect("ida");
+    notes.clock().advance(1);
+    block_on(move_claim(st, notes.clock(), copy, api, inbox)).expect("volta");
+    notes.undo(line.claim.message);
+    s.screen = Screen::Chat;
+    s.chat = notes.chat();
 }
 
 #[cfg(any(test, feature = "scenes"))]

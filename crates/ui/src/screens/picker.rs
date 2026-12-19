@@ -162,12 +162,13 @@ pub fn rows(p: &Picker, shell: &Shell, tr: &T) -> Vec<Row> {
     let query = p.filter.text.trim();
     let keep = |shown: &str| query.is_empty() || matches(shown, query);
     let mut out = Vec::new();
-    if keep(tr.inbox()) {
+    let two = p.places.len() > 1;
+    // Saindo de um de dois projetos, o item fica no outro: «Notas sem projeto» não cabe.
+    if !two && keep(tr.inbox()) {
         out.push(Row::Inbox {
             here: p.places.iter().any(|(_, n)| n == INBOX_NAME),
         });
     }
-    let two = p.places.len() > 1;
     for r in &shell.projects {
         if two && r.id == from.0 {
             continue;
@@ -180,7 +181,12 @@ pub fn rows(p: &Picker, shell: &Shell, tr: &T) -> Vec<Row> {
             });
         }
     }
-    if out.is_empty() && !query.is_empty() {
+    // O nome de um projeto que já existe (até o de onde sai) não se cria: o core recusaria.
+    let taken = shell
+        .projects
+        .iter()
+        .any(|r| ibid_core::fold::fold(&r.name) == ibid_core::fold::fold(query));
+    if out.is_empty() && !query.is_empty() && !taken {
         out.push(Row::Create(query.to_owned()));
     }
     out
@@ -325,13 +331,31 @@ pub fn choose(s: &mut State, tx: &mut Tx, i: usize) {
 /// O trabalhador moveu o item: «Desfazer» por 8 s no lugar do link, a lista fecha e o foco vai
 /// para o «Desfazer». Uma resposta a um pedido que já não vale (a mensagem saiu) some.
 pub fn moved(s: &mut State, tx: &mut Tx, seq: Seq, was: ClaimId, now: ClaimId) {
-    let Some(&(message, _)) = s.chat.stream.acting.get(&seq) else {
+    let Some((message, job)) = s.chat.stream.acting.get(&seq) else {
         return;
     };
+    let message = *message;
+    let tr = T(s.lang);
+    if let Job::Move { to, .. } = job {
+        let name = match to {
+            MoveTo::Inbox => Some(tr.inbox().to_owned()),
+            MoveTo::New(name) => Some(name.trim().to_owned()),
+            MoveTo::Project(id) => s
+                .chat
+                .shell
+                .projects
+                .iter()
+                .find(|p| p.id == *id)
+                .map(|p| p.name.clone()),
+        };
+        if let Some(name) = name {
+            tx.announce(tr.moved_to(&name), rune::LiveRegion::Polite);
+        }
+    }
     s.moved = Some(Moved {
         was,
         now,
-        until: s.chat.shell.clock + UNDO_FOR,
+        until: tx.clock() + UNDO_FOR,
         what: Took::Move,
     });
     s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
@@ -360,9 +384,30 @@ pub fn tick(moved: &mut Option<Moved>, t: f64) -> (bool, Option<f64>) {
     }
 }
 
-/// «Desfazer» depois de mover: retrata a cópia movida.
+/// «Desfazer» depois de mover: retrata a cópia movida. O botão fica (desligado) até a resposta.
 pub fn undo(s: &mut State, message: MessageId, now: ClaimId) {
-    if crate::view::message::act(s, message, Job::UndoItem(now)) {
+    crate::view::message::act(s, message, Job::UndoItem(now));
+}
+
+/// Um pedido da linha do item não deu: o leitor de tela ouve o mesmo que a linha diz.
+pub fn failed(s: &State, tx: &mut Tx, seq: Seq, e: &crate::worker::JobError) {
+    let Some((_, job)) = s.chat.stream.acting.get(&seq) else {
+        return;
+    };
+    let tr = T(s.lang);
+    let (what, why) = match job {
+        Job::Move { .. } => crate::view::picker::not_moved(&s.chat, job, e, &tr),
+        _ => return,
+    };
+    tx.announce(tr.failed_because(what, &why), rune::LiveRegion::Polite);
+}
+
+/// O «Desfazer» de 8 s respondeu (deu ou não): o botão sai; se não deu, a linha diz por quê.
+pub fn undo_answered(s: &mut State, seq: Seq) {
+    let Some((_, Job::UndoItem(now))) = s.chat.stream.acting.get(&seq) else {
+        return;
+    };
+    if s.moved.as_ref().is_some_and(|m| m.now == *now) {
         s.moved = None;
     }
 }
@@ -561,13 +606,66 @@ mod tests {
         assert_eq!(
             names(&all),
             [
-                "Notas sem projeto",
                 "água viva",
                 "notas *",
                 "site-antigo-wordpress",
                 "site-institucional-da-cooperativa-2027"
             ],
-            "sem api, de onde sai; notas já está"
+            "sem api, de onde sai, e sem Notas sem projeto (board 09); notas já está"
+        );
+        // Finding 4: o nome de um projeto que existe (até o de onde sai) não vira «Criar».
+        for q in ["api", "API", "Notas"] {
+            assert!(
+                !rows(
+                    &typed(
+                        new(&line_of(&chat, "Autenticação via gh CLI"), "a")
+                            .map(|mut p| {
+                                p.step = Step::To {
+                                    from: (api, "api".into()),
+                                };
+                                p
+                            })
+                            .unwrap(),
+                        q
+                    ),
+                    &chat.shell,
+                    &tr
+                )
+                .iter()
+                .any(|r| matches!(r, Row::Create(_))),
+                "sem «Criar o projeto \"{q}\"»"
+            );
+        }
+        let one = picker(&chat, "Auth por device flow");
+        assert_eq!(
+            names(&rows(&typed(one, "água VIVA"), &chat.shell, &tr)),
+            ["água viva"]
+        );
+    }
+
+    /// Finding 5: o item num projeto fundido em outro: o que sobrou aparece «está aqui».
+    #[test]
+    fn a_merged_project_marks_its_survivor_as_here() {
+        let n = notes();
+        let api = project_id(&n, "api");
+        n.project("velho");
+        let velho = project_id(&n, "velho");
+        n.note(
+            "#velho a reunião é na sexta",
+            Some(Ok(reply(
+                &[item("fact", "A reunião é na sexta", &["velho"])],
+                &[],
+                None,
+            ))),
+        );
+        pollster::block_on(ibid_core::usecases::merge(n.store(), n.clock(), velho, api)).unwrap();
+        let chat = n.chat();
+        let tr = T(Lang::Pt);
+        let all = rows(&picker(&chat, "A reunião é na sexta"), &chat.shell, &tr);
+        assert!(
+            names(&all).contains(&"api *".to_owned()),
+            "{:?}",
+            names(&all)
         );
     }
 }

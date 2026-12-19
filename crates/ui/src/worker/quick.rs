@@ -13,7 +13,7 @@ use ibid_core::ports::{Repos, Store, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
     ItemError, MoveError, answer, capture, card_of, create_person, create_project, dismiss,
-    guidance, inbox_id, mention_source, model, move_claim, oldest_read, provider, purge,
+    guidance, inbox_or_new, mention_source, model, move_claim, oldest_read, provider, purge,
     purge_preview, purge_touches, redo_message, reset_guidance, retract_item, retry, save_guidance,
     save_model, save_provider, sidebar, undo_message,
 };
@@ -258,9 +258,8 @@ impl<D: Backend> Quick<'_, D> {
                     .ok_or(refused(StoreError::NotFound))?;
                 let to = match to {
                     MoveTo::Project(id) => id,
-                    MoveTo::Inbox => block_on(inbox_id(store))
-                        .map_err(refused)?
-                        .ok_or(refused(StoreError::NotFound))?,
+                    // O reservado nasce aqui se nenhuma nota caiu nele ainda.
+                    MoveTo::Inbox => block_on(inbox_or_new(store, clock)).map_err(refused)?,
                     // A pessoa cria o projeto; se o movimento falhar depois, ele continua
                     // existindo (a barra lateral já o mostra) e a linha diz isso.
                     MoveTo::New(name) => {

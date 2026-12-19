@@ -13,6 +13,8 @@ strings! {
     hint_continue: "seguir", "continue";
     hint_back: "volta", "back";
     not_moved: "Não movido", "Not moved";
+    item_not_undone: "Não desfeito", "Not undone";
+    undo_move: "Desfazer o movimento", "Undo the move";
     item_changed: "o item mudou enquanto a lista estava aberta", "the item changed while the list was open";
 }
 
@@ -49,6 +51,19 @@ impl T {
             Lang::Pt => format!("Sai de {project} e vai para"),
             Lang::En => format!("Leaves {project} and goes to"),
         }
+    }
+
+    /// O que o leitor de tela ouve quando o item foi movido.
+    pub fn moved_to(&self, project: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("movido para {project}"),
+            Lang::En => format!("moved to {project}"),
+        }
+    }
+
+    /// O que o leitor de tela ouve quando um pedido da linha do item não deu.
+    pub fn failed_because(&self, what: &str, why: &str) -> String {
+        format!("{what}: {why}")
     }
 
     /// Por que o item não foi movido: o banco não gravou.

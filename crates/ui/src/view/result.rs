@@ -6,7 +6,6 @@ use std::ops::Range;
 use chrono::NaiveDate;
 use ibid_core::card::{Card, CardLine};
 use ibid_core::ids::ClaimId;
-use ibid_core::item_page::moved_away;
 use ibid_core::model::{Author, Claim, INBOX_NAME};
 use ibid_core::state::Standing;
 use rune::{El, PillStyle, Tx, col, el, row, text};
@@ -70,16 +69,13 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
         let control = picker::line_control(chat, card, line, on.moved, t, tr);
         let error = picker::line_error(chat, card, line, t, tr);
         told_on_line |= error.is_some();
-        result = result.child(claim(
-            t,
-            tr,
-            &days,
-            &k,
+        let at = At {
             i,
-            line,
-            card.undone,
-            (control, error),
-        ));
+            undone: card.undone,
+            control,
+            error,
+        };
+        result = result.child(claim(t, tr, &days, &k, line, at));
     }
     // Organizada nesta sessão: quanto o modelo levou ("Sonnet via Claude Code · 4 s").
     let via = card.lines.iter().find_map(|l| match &l.claim.author {
@@ -194,11 +190,12 @@ pub(crate) fn shown_lines(card: &Card) -> Vec<CardLine> {
     } else {
         &card.lines
     };
-    let by_id = |id: ClaimId| lines.iter().find(|l| l.claim.id == id);
+    // A cópia de um movimento substitui um item da própria nota (o modelo só substitui itens de
+    // notas anteriores): pela relação, não pelo estado, que numa nota desfeita é «retratado».
     let copy_of = |l: &CardLine| {
-        moved_away(l)
-            .then(|| l.replaced_by.as_ref().and_then(|c| by_id(c.id)))
-            .flatten()
+        lines.iter().find(|c| {
+            c.claim.message == l.claim.message && c.replaces.iter().any(|r| r.id == l.claim.id)
+        })
     };
     let copies: Vec<ClaimId> = lines
         .iter()
@@ -223,16 +220,27 @@ pub(crate) fn shown_lines(card: &Card) -> Vec<CardLine> {
 }
 
 /// `.result .claim`: a cabeça (tipo e onde) e o texto, ou a troca `−antigo` / `+novo`.
-#[allow(clippy::too_many_arguments)]
+/// Onde a linha está no cartão e o que vai nela além do item: o link ou botão da cabeça e a
+/// linha de erro embaixo.
+struct At {
+    i: usize,
+    undone: bool,
+    control: Option<El>,
+    error: Option<El>,
+}
+
 fn claim(
     t: &Theme,
     tr: &T,
     days: &Days,
     k: &dyn Fn(&str) -> String,
-    i: usize,
     line: &CardLine,
-    undone: bool,
-    (control, error): (Option<El>, Option<El>),
+    At {
+        i,
+        undone,
+        control,
+        error,
+    }: At,
 ) -> El {
     let part = |p: &str| format!("{}-{i}", k(p));
     let mut meta: Vec<String> = Vec::new();

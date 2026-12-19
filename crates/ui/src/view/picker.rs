@@ -243,7 +243,7 @@ pub(crate) fn line_control(
     let id = line.claim.id;
     if moved.is_some_and(|m| m.now == id && m.what == Took::Move) {
         return Some(
-            Button::new(&undo_key(id, msg), tr.undo())
+            Button::new(&undo_key(id, msg), tr.undo_move())
                 .disabled(busy(chat, msg))
                 .on_press(move |s: &mut State| picker::undo(s, msg, id))
                 .el(t),
@@ -280,7 +280,8 @@ pub(crate) fn line_error(
             (tag, why, again)
         }
         (Job::UndoItem(now), _) if *now == id => {
-            (tr.undo_not_done(), not_undone(line, e, tr), false)
+            let again = matches!(e, JobError::Item(ItemError::Store(_)) | JobError::Panicked);
+            (tr.item_not_undone(), not_undone(line, e, tr), again)
         }
         _ => return None,
     };
@@ -378,7 +379,7 @@ mod tests {
     use rune::{Key, Mods, Runtime};
 
     use crate::sample::board_09;
-    use crate::screens::picker::{self, Step};
+    use crate::screens::picker::{self, Step, UNDO_FOR};
     use crate::state::State;
     use crate::testing::{
         CTRL, chat_of, chat_rt, click, el, press, settle, text_of, typ, with_model,
@@ -498,7 +499,7 @@ mod tests {
             "em api · até 10/01/2027",
             "a linha diz o projeto novo, no mesmo lugar"
         );
-        assert_eq!(text_of(&rt, &undo_key(&rt, now)), "Desfazer");
+        assert_eq!(text_of(&rt, &undo_key(&rt, now)), "Desfazer o movimento");
         assert!(
             rt.find(&format!("{}-cap", undo_key(&rt, now))).is_none(),
             "sem Ctrl Z: o atalho é da nota mais nova"
@@ -909,5 +910,316 @@ mod tests {
         let k = |p: &str| format!("{p}-{}", card.message.id.0);
         assert_eq!(text_of(&rt, &k("card-error")), "Não movido");
         assert_eq!(text_of(&rt, &k("card-error-why")), "o item continua em api");
+    }
+
+    /// Finding 1: em um banco SQLite sem o projeto reservado (nenhuma nota caiu nele ainda),
+    /// «Notas sem projeto» — a linha escolhida ao abrir — move o item.
+    #[test]
+    fn moving_to_the_inbox_before_it_exists_works_on_sqlite() {
+        use ibid_core::model::EntityKind;
+        use ibid_core::ports::Store;
+        use ibid_core::testing::FakeStructurer;
+        use ibid_core::usecases::{capture, create_project, inbox_id, structure_next};
+        use pollster::block_on;
+        let db = crate::testing::db();
+        let (s, c) = (&*db.store, &db.clock);
+        block_on(create_project(s, c, "notas")).unwrap();
+        block_on(capture(s, c, "banco vai ser postgres #notas", vec![])).unwrap();
+        let raw = crate::sample::reply(
+            &[crate::sample::item(
+                "decision",
+                "Banco: Postgres",
+                &["notas"],
+            )],
+            &[],
+            None,
+        );
+        let model = FakeStructurer::replying(vec![Ok(raw.as_str())]);
+        block_on(structure_next(s, &model, c)).unwrap();
+        assert_eq!(block_on(inbox_id(s)).unwrap(), None);
+        let mut rt = crate::testing::on(&db);
+        let id = claim(&rt, "Banco: Postgres");
+        let k = link_key(&rt, id);
+        click(&mut rt, &k);
+        assert_eq!(text_of(&rt, "picker-opt-0"), "Notas sem projeto");
+        assert_eq!(
+            rt.state.picker.as_ref().unwrap().selected,
+            0,
+            "a escolhida ao abrir"
+        );
+        press(&mut rt, Key::Enter, Mods::default());
+        settle(&mut rt, "movido ou recusado", |rt| {
+            rt.state.moved.is_some() || rt.find(&part(rt, "move-error", id)).is_some()
+        });
+        assert!(rt.state.moved.is_some(), "movido, sem «Não movido»");
+        let inbox = block_on(inbox_id(s)).unwrap().expect("o reservado nasceu");
+        assert_eq!(block_on(s.claims_of_entity(inbox)).unwrap().len(), 1);
+        assert_eq!(block_on(s.entities(EntityKind::Project)).unwrap().len(), 2);
+    }
+
+    /// Finding 3: movido para api e de volta, a nota desfeita lista cada item uma vez.
+    #[test]
+    fn a_note_undone_after_a_move_lists_each_item_once() {
+        let notes = board_09();
+        let (mut rt, _model) = with_model(&notes);
+        let id = claim(&rt, DOMAIN);
+        let k = link_key(&rt, id);
+        click(&mut rt, &k);
+        typ(&mut rt, "api");
+        press(&mut rt, Key::Enter, Mods::default());
+        settle(&mut rt, "movido", |rt| rt.state.moved.is_some());
+        let api = rt.state.moved.as_ref().unwrap().now;
+        rt.frame(UNDO_FOR + 0.1);
+        settle(&mut rt, "o link de novo", |rt| {
+            rt.find(&link_key(rt, api)).is_some()
+        });
+        let k = link_key(&rt, api);
+        click(&mut rt, &k);
+        typ(&mut rt, "sem proj");
+        press(&mut rt, Key::Enter, Mods::default());
+        settle(&mut rt, "de volta", |rt| {
+            rt.state.moved.as_ref().is_some_and(|m| m.now != api)
+        });
+        let msg = message_of(&rt, id);
+        let k = format!("undo-{}", msg.0);
+        click(&mut rt, &k);
+        settle(&mut rt, "nota desfeita", |rt| {
+            chat_of(rt)
+                .stream
+                .cards
+                .iter()
+                .any(|c| c.message.id == msg && c.undone)
+        });
+        let lines = (0..8)
+            .filter(|i| rt.find(&format!("claim-{}-{i}", msg.0)).is_some())
+            .count();
+        assert_eq!(lines, 2, "cada item uma vez");
+        assert!(
+            (0..8).all(|i| rt.find(&format!("diff-{}-{i}", msg.0)).is_none()),
+            "nenhuma troca −antigo / +novo: mover não é substituir"
+        );
+    }
+
+    /// Findings 6 e 7: o «Desfazer o movimento» fica até a resposta; se o banco falhar, a linha
+    /// diz «Não desfeito» (o item) e oferece «Tentar de novo», que manda o mesmo pedido.
+    #[test]
+    fn a_failed_undo_of_a_move_keeps_a_way_to_try_again() {
+        let notes = board_09();
+        let mut rt = chat_rt(notes.chat());
+        let inbox = idle(&mut rt);
+        let id = claim(&rt, DOMAIN);
+        let msg = message_of(&rt, id);
+        let k = link_key(&rt, id);
+        click(&mut rt, &k);
+        press(&mut rt, Key::Enter, Mods::default());
+        let seq = moves(&inbox)[0].0;
+        rt.update(move |s, tx| {
+            crate::events::apply(
+                s,
+                tx,
+                Event::Moved {
+                    seq,
+                    was: id,
+                    now: id,
+                },
+            );
+            crate::events::apply(s, tx, Event::Done(seq));
+        });
+        rt.frame(0.016);
+        let undo = picker::undo_key(id, msg);
+        click(&mut rt, &undo);
+        let sent: Vec<(Seq, Job)> = inbox.try_iter().collect();
+        let [(seq, Job::UndoItem(c))] = sent.as_slice() else {
+            panic!("um pedido: {sent:?}");
+        };
+        assert_eq!(*c, id);
+        assert!(rt.find(&undo).is_some(), "o botão fica até a resposta");
+        let seq = *seq;
+        let e = JobError::Item(ibid_core::usecases::ItemError::Store(StoreError::Backend(
+            "ocupado".into(),
+        )));
+        rt.update(move |s, tx| crate::events::apply(s, tx, Event::Failed(Some(seq), e)));
+        rt.frame(0.016);
+        assert_eq!(text_of(&rt, &part(&rt, "move-error", id)), "Não desfeito");
+        let retry = part(&rt, "move-retry", id);
+        click(&mut rt, &retry);
+        let again: Vec<Job> = inbox.try_iter().map(|(_, j)| j).collect();
+        assert_eq!(again, [Job::UndoItem(id)], "o mesmo pedido");
+    }
+
+    /// Finding 8: os 8 s contam da hora em que a resposta chega, não do último quadro anterior.
+    #[test]
+    fn the_eight_seconds_start_when_the_reply_is_handled() {
+        let notes = board_09();
+        let mut rt = chat_rt(notes.chat());
+        let inbox = idle(&mut rt);
+        let id = claim(&rt, DOMAIN);
+        let k = link_key(&rt, id);
+        click(&mut rt, &k);
+        press(&mut rt, Key::Enter, Mods::default());
+        let seq = moves(&inbox)[0].0;
+        rt.frame(5.0);
+        let at = std::rc::Rc::new(std::cell::Cell::new(0.0));
+        let seen = at.clone();
+        rt.update(move |s, tx| {
+            // O último `poll` foi há tempo: a resposta chega agora, num quadro sem ele ainda.
+            s.chat.shell.clock = 0.0;
+            seen.set(tx.clock());
+            crate::events::apply(
+                s,
+                tx,
+                Event::Moved {
+                    seq,
+                    was: id,
+                    now: id,
+                },
+            );
+        });
+        let until = rt.state.moved.as_ref().unwrap().until;
+        assert!(at.get() >= 5.0);
+        assert_eq!(until, at.get() + UNDO_FOR);
+    }
+
+    /// Finding 9: passados os 8 s, o foco que estava no «Desfazer o movimento» vai para o link
+    /// «Mover» da linha; se a pessoa o levou para outro lugar, fica lá.
+    #[test]
+    fn after_eight_seconds_the_focus_goes_back_to_the_link() {
+        for moved_away in [false, true] {
+            let notes = board_09();
+            let (mut rt, _model) = with_model(&notes);
+            let id = claim(&rt, DOMAIN);
+            let k = link_key(&rt, id);
+            click(&mut rt, &k);
+            typ(&mut rt, "api");
+            press(&mut rt, Key::Enter, Mods::default());
+            settle(&mut rt, "o foco no Desfazer", |rt| {
+                rt.state
+                    .moved
+                    .as_ref()
+                    .is_some_and(|m| focused(rt) == Some(undo_key(rt, m.now)))
+            });
+            let now = rt.state.moved.as_ref().unwrap().now;
+            if moved_away {
+                click(&mut rt, "field");
+            }
+            rt.frame(UNDO_FOR + 0.1);
+            rt.frame(0.016);
+            rt.frame(0.016);
+            let want = if moved_away {
+                "field".to_owned()
+            } else {
+                link_key(&rt, now)
+            };
+            assert_eq!(
+                focused(&rt),
+                Some(want),
+                "levado para outro lugar: {moved_away}"
+            );
+        }
+    }
+
+    /// Finding 10: o leitor de tela ouve «movido para api» e «Não movido: …».
+    #[test]
+    fn moving_and_failing_to_move_are_announced() {
+        let notes = board_09();
+        let mut rt = chat_rt(notes.chat());
+        let inbox = idle(&mut rt);
+        let id = claim(&rt, DOMAIN);
+        let k = link_key(&rt, id);
+        click(&mut rt, &k);
+        typ(&mut rt, "api");
+        press(&mut rt, Key::Enter, Mods::default());
+        let seq = moves(&inbox)[0].0;
+        let _ = rt.take_announcements();
+        rt.update(move |s, tx| {
+            crate::events::apply(
+                s,
+                tx,
+                Event::Moved {
+                    seq,
+                    was: id,
+                    now: id,
+                },
+            )
+        });
+        rt.update(move |s, tx| crate::events::apply(s, tx, Event::Done(seq)));
+        let said: Vec<String> = rt
+            .take_announcements()
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect();
+        assert_eq!(said, ["movido para api"]);
+
+        rt.frame(UNDO_FOR + 0.1);
+        rt.frame(0.016);
+        let k = link_key(&rt, id);
+        click(&mut rt, &k);
+        press(&mut rt, Key::Enter, Mods::default());
+        let seq = moves(&inbox)[0].0;
+        let e = JobError::Move(MoveError::Store(StoreError::Backend("ocupado".into())));
+        rt.update(move |s, tx| crate::events::apply(s, tx, Event::Failed(Some(seq), e)));
+        let said: Vec<String> = rt
+            .take_announcements()
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect();
+        assert_eq!(said, ["Não movido: o item continua em Notas sem projeto"]);
+    }
+
+    /// Finding 11: ↑ ↓ pulam a linha «está aqui» e dão a volta.
+    #[test]
+    fn arrows_skip_the_row_where_the_item_already_is() {
+        let notes = board_09();
+        let mut rt = chat_rt(notes.chat());
+        let id = claim(&rt, DOMAIN);
+        let k = link_key(&rt, id);
+        click(&mut rt, &k);
+        let sel = |rt: &Runtime<State>| rt.state.picker.as_ref().unwrap().selected;
+        assert_eq!(text_of(&rt, "picker-here-0"), "está aqui");
+        assert_eq!(sel(&rt), 1);
+        press(&mut rt, Key::Up, Mods::default());
+        let last = (0..20)
+            .filter(|i| rt.find(&format!("picker-opt-{i}")).is_some())
+            .last()
+            .unwrap();
+        assert_eq!(
+            sel(&rt),
+            last,
+            "↑ da primeira livre vai para a última, sem parar na 0"
+        );
+        press(&mut rt, Key::Down, Mods::default());
+        assert_eq!(sel(&rt), 1, "↓ da última volta à primeira livre");
+    }
+
+    /// Finding 12, medida (rode com `--release -- --ignored`): uma tecla no filtro com 300
+    /// projetos, do evento ao quadro desenhado.
+    #[test]
+    #[ignore]
+    fn a_keystroke_with_three_hundred_projects() {
+        let notes = board_09();
+        for i in 0..300 {
+            notes.project(&format!("projeto-de-teste-{i:03}"));
+        }
+        let mut rt = chat_rt(notes.chat());
+        let id = claim(&rt, DOMAIN);
+        let k = link_key(&rt, id);
+        click(&mut rt, &k);
+        let mut worst = std::time::Duration::ZERO;
+        for (i, ch) in "projeto".chars().chain("\u{8}\u{8}".chars()).enumerate() {
+            let start = std::time::Instant::now();
+            match ch {
+                '\u{8}' => press(&mut rt, Key::Backspace, Mods::default()),
+                c => typ(&mut rt, &c.to_string()),
+            }
+            let took = start.elapsed();
+            eprintln!("tecla {i}: {took:?}");
+            worst = worst.max(took);
+        }
+        rt.frame(0.016);
+        let start = std::time::Instant::now();
+        press(&mut rt, Key::Escape, Mods::default());
+        click(&mut rt, &k);
+        eprintln!("abrir: {:?}", start.elapsed());
+        eprintln!("pior tecla: {worst:?}");
     }
 }

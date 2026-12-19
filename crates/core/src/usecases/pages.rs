@@ -10,7 +10,7 @@ use crate::ids::{ClaimId, EntityId};
 use crate::item_page::{HistoryParts, ItemAction, ItemPage, actions, history, moved_away};
 use crate::model::{Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState};
 use crate::palette::{Found, PALETTE_NAMES, PALETTE_ROWS, PALETTE_SCAN, PaletteQuery, matches};
-use crate::ports::{Repos, SearchMode, Store, StoreError};
+use crate::ports::{Clock, Repos, SearchMode, Store, StoreError};
 use crate::project_page::{ProjectPage, sections};
 use crate::project_view::view_with_cache;
 use crate::state::Standing;
@@ -127,6 +127,20 @@ pub async fn inbox_id<S: Store>(store: &S) -> Result<Option<EntityId>, StoreErro
         .entity_by_name(EntityKind::Project, INBOX_NAME)
         .await?
         .map(|e| e.id))
+}
+
+/// O projeto reservado, criado agora se nenhuma nota caiu nele ainda (mover para «Notas sem
+/// projeto» funciona antes disso).
+pub async fn inbox_or_new<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+) -> Result<EntityId, StoreError> {
+    if let Some(id) = inbox_id(store).await? {
+        return Ok(id);
+    }
+    let inbox = super::entities::new_inbox(clock.now());
+    store.add_entity(&inbox).await?;
+    Ok(inbox.id)
 }
 
 /// O painel do item; None se não há item com esse id.

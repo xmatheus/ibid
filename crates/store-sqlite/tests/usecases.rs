@@ -7,8 +7,8 @@ use ibid_core::ports::{Clock, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::testing::{FakeStructurer, FixedClock, MemStore};
 use ibid_core::usecases::{
-    StructureOutcome, answer, capture, create_project, merge, move_claim, purge, redo_message,
-    search, structure_next, undo_message,
+    StructureOutcome, answer, capture, create_project, inbox_id, inbox_or_new, merge, move_claim,
+    purge, redo_message, search, structure_next, undo_message,
 };
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
@@ -142,4 +142,62 @@ fn the_scenario_runs_on_sqlite_on_disk() {
 fn the_scenario_runs_on_the_mem_store() {
     let clock = FixedClock::at("2026-12-18T14:00:00Z");
     scenario(&MemStore::new(DeviceId::new(clock.now())));
+}
+
+/// Mover para «Notas sem projeto» antes de alguma nota cair lá: o projeto reservado nasce uma
+/// vez, com o nome reservado, e a próxima nota sem projeto cai nele.
+fn into_the_inbox_before_it_exists<S: Store + Repos>(s: &S) {
+    block_on(async {
+        let clock = FixedClock::at("2026-12-18T14:00:00Z");
+        let model = FakeStructurer::replying(vec![Ok(POSTGRES), Ok(LOOSE)]);
+        create_project(s, &clock, "notas").await.unwrap();
+        capture(s, &clock, "banco vai ser postgres #notas", vec![])
+            .await
+            .unwrap();
+        structure_next(s, &model, &clock).await.unwrap();
+        assert_eq!(
+            inbox_id(s).await.unwrap(),
+            None,
+            "nenhuma nota sem projeto ainda"
+        );
+        let notas = s
+            .entity_by_name(EntityKind::Project, "notas")
+            .await
+            .unwrap()
+            .unwrap()
+            .id;
+        let item = s.claims_of_entity(notas).await.unwrap().remove(0);
+        let inbox = inbox_or_new(s, &clock).await.unwrap();
+        assert_eq!(inbox_or_new(s, &clock).await.unwrap(), inbox, "uma vez só");
+        let e = s.entity(inbox).await.unwrap().unwrap();
+        assert_eq!(
+            (e.kind, e.name.as_str()),
+            (EntityKind::Project, ibid_core::model::INBOX_NAME)
+        );
+        let moved = move_claim(s, &clock, item.id, notas, inbox).await.unwrap();
+        assert_eq!(s.claim(moved).await.unwrap().unwrap().entities, [inbox]);
+        clock.advance(60);
+        capture(s, &clock, "comprar café", vec![]).await.unwrap();
+        structure_next(s, &model, &clock).await.unwrap();
+        assert_eq!(
+            s.claims_of_entity(inbox).await.unwrap().len(),
+            2,
+            "a nota cai no mesmo"
+        );
+        assert_eq!(s.entities(EntityKind::Project).await.unwrap().len(), 2);
+    })
+}
+
+const LOOSE: &str = r#"{"claims":[{"label":"c1","kind":"task","text":"Comprar café","entities":[],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+
+#[test]
+fn into_the_inbox_before_it_exists_on_sqlite() {
+    let dir = tempfile::tempdir().unwrap();
+    into_the_inbox_before_it_exists(&SqliteStore::open(&dir.path().join("ibid.db")).unwrap());
+}
+
+#[test]
+fn into_the_inbox_before_it_exists_on_the_mem_store() {
+    let clock = FixedClock::at("2026-12-18T14:00:00Z");
+    into_the_inbox_before_it_exists(&MemStore::new(DeviceId::new(clock.now())));
 }

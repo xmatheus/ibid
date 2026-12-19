@@ -30,7 +30,7 @@ pub use item::{ItemError, conclude_item, reopen_item, restore_item, retract_item
 pub(crate) use item::{conclude_plan, reopen_plan, restore_plan, retract_plan, unreplace_plan};
 pub use lines::item_lines;
 pub use move_claim::{MoveError, move_claim};
-pub use pages::{find, inbox_id, item_page, project_page};
+pub use pages::{find, inbox_id, inbox_or_new, item_page, project_page};
 pub use question::{answer, dismiss};
 pub use repos::{
     ImportError, ListError, ReadReport, RepoError, RepoRow, Taken, import_and_read, import_repo,

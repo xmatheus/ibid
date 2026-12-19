@@ -3,7 +3,7 @@
 
 use crate::card::{CardLine, CardParts, card_lines};
 use crate::ids::ClaimId;
-use crate::model::{Claim, Retraction};
+use crate::model::{Claim, EntityKind, Retraction};
 use crate::ports::{Store, StoreError};
 use std::collections::HashSet;
 
@@ -28,11 +28,20 @@ pub(super) async fn parts_of<S: Store>(
     let mut list: Vec<ClaimId> = claims.iter().map(|c| c.id).collect();
     list.dedup();
     let relations = store.relations_touching(&list).await?;
-    let mut entities = Vec::new();
+    let mut entities: Vec<crate::model::Entity> = Vec::new();
     let mut seen = HashSet::new();
     for id in claims.iter().flat_map(|c| &c.entities) {
         if seen.insert(*id) {
             entities.extend(store.entity(*id).await?);
+        }
+    }
+    // O nome de um projeto fundido leva ao que sobrou (como em `move_claim`).
+    let mut survivors = Vec::new();
+    for e in entities.iter().filter(|e| e.kind == EntityKind::Project) {
+        if let Some(alive) = store.entity_by_name(EntityKind::Project, &e.name).await?
+            && alive.id != e.id
+        {
+            survivors.push((e.id, alive.id));
         }
     }
     let mut targets: Vec<Claim> = Vec::new();
@@ -58,5 +67,6 @@ pub(super) async fn parts_of<S: Store>(
         targets,
         sources,
         questions: Vec::new(),
+        survivors,
     })
 }

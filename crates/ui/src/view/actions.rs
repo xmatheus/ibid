@@ -198,7 +198,7 @@ pub(crate) fn card_error(
                 Some(l) => super::picker::not_undone(l, e, tr),
                 None => tr.nothing_to_undo().to_owned(),
             };
-            (true, undo_tag, why)
+            (true, tr.item_not_undone(), why)
         }
         (_, JobError::Panicked) => (false, tr.not_done(), tr.internal_error().to_owned()),
         // Com o campo aberto, Enter tenta de novo; pela opção, o link.

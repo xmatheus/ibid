@@ -233,3 +233,16 @@ fn move_refuses_a_pending_claim() {
         Err(MoveError::NotCurrent)
     );
 }
+
+/// Finding 5 (lista de projetos): o projeto do item fundido em outro aparece no cartão com o id
+/// do que sobrou, para a janela marcar «está aqui» no lugar certo.
+#[test]
+fn the_card_line_gives_the_surviving_project_ids_of_a_merged_project() {
+    let (store, clock, msg, _old, _inbox, notas) = in_projects(&["migração"]);
+    let migracao = project(&store, "migração");
+    block_on(merge(&store, &clock, migracao.id, notas.id)).unwrap();
+    let card = block_on(crate::usecases::card_of(&store, msg))
+        .unwrap()
+        .unwrap();
+    assert_eq!(card.lines[0].project_ids, [notas.id]);
+}

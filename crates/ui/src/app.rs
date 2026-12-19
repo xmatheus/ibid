@@ -125,6 +125,7 @@ mod tests {
                 "mover-dois-2",
                 "movido",
                 "nao-movido",
+                "desfeita-depois-de-mover",
                 "novo-projeto",
                 "novo-projeto-nome-errado",
                 "novo-projeto-existe",

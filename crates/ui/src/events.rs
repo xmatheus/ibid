@@ -174,11 +174,14 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::picker::moved(s, tx, seq, was, now);
             return;
         }
-        // O pedido de mover respondeu: a lista que esperava por ele fecha.
-        Event::Done(seq) | Event::Failed(Some(seq), _)
-            if s.picker.as_ref().is_some_and(|p| p.asked == Some(seq)) =>
-        {
+        // O pedido de mover respondeu: a lista que esperava por ele fecha; o «Desfazer» de 8 s
+        // que esperava sai.
+        Event::Done(seq) | Event::Failed(Some(seq), _) => {
+            if let Event::Failed(_, e) = &ev {
+                crate::screens::picker::failed(s, tx, seq, e);
+            }
             crate::screens::picker::answered(s, tx, seq);
+            crate::screens::picker::undo_answered(s, seq);
             ev
         }
         // Uma nota escrita na página que não foi guardada (ou não foi mostrada): a linha não
@@ -687,11 +690,26 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // «Copiado» volta a «Copiar» depois de dois segundos.
     let (back, mut next) = crate::clip::tick(copied, t);
     changed |= back;
-    // Passados os 8 s de «Desfazer», o link «Mover» volta.
+    // Passados os 8 s de «Desfazer», o link «Mover» volta, e o foco que estava no botão vai
+    // para ele.
+    let was = moved.as_ref().map(|m| m.now);
     let (gone, undo_left) = crate::screens::picker::tick(moved, t);
     if gone {
         c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
         changed = true;
+        let card = was.and_then(|now| {
+            let c = c
+                .stream
+                .cards
+                .iter()
+                .find(|c| c.lines.iter().any(|l| l.claim.id == now));
+            c.map(|c| (now, c.message.id))
+        });
+        if let Some((now, msg)) = card
+            && tx.focused() == Some(crate::screens::picker::undo_key(now, msg).as_str())
+        {
+            tx.focus_when_shown(crate::screens::picker::link_key(now, msg), true);
+        }
     }
     if let Some(left) = undo_left {
         next = Some(next.map_or(left, |n| n.min(left)));
