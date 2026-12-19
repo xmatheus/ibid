@@ -1757,20 +1757,38 @@ fn no_command_writes_to_github() {
 }
 
 #[test]
-fn import_of_a_missing_repo_says_the_project_was_created_anyway() {
+fn import_of_a_missing_repo_creates_nothing() {
     let e = Env::new();
     let gh = Gh::new();
     let o = e.gh(&gh, &["github", "import", "acme/sitee"]);
     assert_eq!(o.code, 1);
-    assert!(
-        o.stdout
-            .contains("Projeto «sitee» criado e ligado a acme/sitee."),
-        "{}",
-        o.stdout
-    );
+    assert_eq!(o.stdout, "");
     assert_eq!(
         o.stderr.trim(),
-        "Não consegui ler acme/sitee: o repositório não existe ou a sua conta não tem acesso. Confira o nome. O projeto «sitee» foi criado mesmo assim."
+        "Não consegui ler acme/sitee: o repositório não existe ou a sua conta não tem acesso. Confira o nome."
+    );
+    let status = e.gh(&gh, &["github"]).stdout;
+    assert!(status.contains("Nenhum repositório ligado"), "{status}");
+    let show = e.run(&["show", "sitee"]);
+    assert_ne!(show.code, 0, "{}", show.stdout);
+    // Com o nome certo, o mesmo comando cria o projeto.
+    gh.answer(OPEN_SITE, &open_site_both());
+    assert_eq!(e.gh(&gh, &["github", "import", "acme/site"]).code, 0);
+}
+
+#[test]
+fn link_says_check_the_name_only_for_the_repo_just_typed() {
+    let e = Env::new();
+    let gh = Gh::new();
+    gh.answer(OPEN_SITE, &open_site_both());
+    assert_eq!(e.gh(&gh, &["github", "link", "notas", "acme/site"]).code, 0);
+    gh.fail(OPEN_SITE, "gh: Not Found (HTTP 404)");
+    gh.answer(OPEN_API, "[]");
+    let o = e.gh(&gh, &["github", "link", "notas", "acme/api-de-notas"]);
+    assert_eq!(o.code, 1);
+    assert_eq!(
+        o.stderr.trim(),
+        "Não consegui ler acme/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo."
     );
 }
 

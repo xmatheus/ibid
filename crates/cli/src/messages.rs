@@ -465,10 +465,13 @@ fn host_problem(e: &HostError) -> String {
 /// O comando que levou à leitura, e o projeto quando ele é conhecido.
 #[derive(Clone, Copy)]
 pub enum Asked<'a> {
-    /// Acabou de criar o projeto com este nome.
-    Import(&'a str),
-    /// Acabou de ligar o repositório a este projeto.
-    Link(&'a str),
+    /// `ibid github import`, antes de criar o projeto.
+    Import,
+    /// Acabou de ligar `typed` a este projeto (ou de criar o projeto por ele).
+    Link {
+        project: &'a str,
+        typed: &'a RepoRef,
+    },
     /// `ibid github read`, com ou sem projeto.
     Read(Option<&'a str>),
 }
@@ -478,20 +481,21 @@ pub fn read_failed(repo: &RepoRef, e: &HostError, asked: Asked) -> String {
         (HostError::NotFound, _) => {
             let next = match asked {
                 // Logo depois de digitar o nome, o suspeito é o nome.
-                Asked::Import(p) => {
-                    format!(" Confira o nome. O projeto «{p}» foi criado mesmo assim.")
-                }
-                Asked::Link(_) => " Confira o nome.".into(),
-                Asked::Read(_) => {
-                    " Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo.".into()
+                Asked::Import => " Confira o nome.",
+                Asked::Link { typed, .. } if typed == repo => " Confira o nome.",
+                Asked::Link { .. } | Asked::Read(_) => {
+                    " Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo."
                 }
             };
             format!("Não consegui ler {repo}: {}{next}", host_problem(e))
         }
+        (HostError::Renamed { now }, Asked::Import) => format!(
+            "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Importe pelo nome novo com `ibid github import {now}`."
+        ),
         (HostError::Renamed { now }, _) => {
             let p = match asked {
-                Asked::Import(p) | Asked::Link(p) | Asked::Read(Some(p)) => p,
-                Asked::Read(None) => "<projeto>",
+                Asked::Link { project: p, .. } | Asked::Read(Some(p)) => p,
+                Asked::Import | Asked::Read(None) => "<projeto>",
             };
             format!(
                 "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink {p} {repo}` e ligue o novo com `ibid github link {p} {now}`."

@@ -1154,15 +1154,36 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
             let Some(repo) = repo_arg(&repo) else {
                 return Ok(2);
             };
+            let taken = || messages::import_taken(repo.name(), &repo);
+            if s.entity_by_name(EntityKind::Project, repo.name())
+                .await
+                .map_err(store_err)?
+                .is_some()
+            {
+                return Err(taken());
+            }
             let gh = need_gh(gh)?;
+            // Lê antes de criar: um nome errado não deixa projeto para trás.
+            if let Err(e) = gh.open_items(&repo).await {
+                eprintln!(
+                    "{}",
+                    messages::read_failed(&repo, &e, messages::Asked::Import)
+                );
+                return Ok(1);
+            }
             let id = usecases::import_repo(s, &SystemClock, &repo)
                 .await
                 .map_err(|e| match e {
-                    RepoError::NameTaken => messages::import_taken(repo.name(), &repo),
+                    RepoError::NameTaken => taken(),
                     e => repo_err(e),
                 })?;
             say!("{}", messages::imported(repo.name(), &repo));
-            read_and_report(s, &gh, Some(id), messages::Asked::Import(repo.name())).await
+            // Segunda leitura: read_host grava o cache e a data, e acha o que fechou.
+            let asked = messages::Asked::Link {
+                project: repo.name(),
+                typed: &repo,
+            };
+            read_and_report(s, &gh, Some(id), asked).await
         }
         GithubAction::Link { project, repo } => {
             let Some(repo) = repo_arg(&repo) else {
@@ -1178,7 +1199,11 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                     .map_err(repo_err)?;
                 say!("{}", messages::linked(&repo, &name));
             }
-            read_and_report(s, &need_gh(gh)?, Some(id), messages::Asked::Link(&name)).await
+            let asked = messages::Asked::Link {
+                project: &name,
+                typed: &repo,
+            };
+            read_and_report(s, &need_gh(gh)?, Some(id), asked).await
         }
         GithubAction::Unlink { project, repo } => {
             let Some(repo) = repo_arg(&repo) else {
