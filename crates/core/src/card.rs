@@ -22,8 +22,25 @@ pub struct Card {
     /// Numa mensagem desfeita, quando: a retratação em vigor mais recente dos itens dela.
     pub undone_at: Option<DateTime<Utc>>,
     /// Numa mensagem desfeita, os itens como eram (com o que substituíam), para o cartão
-    /// desfeito mostrá-los apagados; vazio nas outras.
+    /// desfeito mostrá-los apagados; vazio nas outras. Sem os itens que esperavam uma pergunta
+    /// já respondida ou descartada: esses saíram pela pergunta, não por desfazer.
     pub undone_lines: Vec<CardLine>,
+    /// Numa mensagem desfeita, os itens que ela substituía ou concluía e que valem agora; quem
+    /// preenche é `card_of` (o `card` puro não sabe o estado deles no banco todo).
+    pub holds_again: Vec<Claim>,
+    /// A pessoa descartou uma pergunta desta mensagem.
+    pub dismissed: bool,
+}
+
+/// Retratado porque esperava uma pergunta já resolvida (respondida ou descartada): some do
+/// cartão sem que a mensagem tenha sido desfeita.
+pub fn left_with_its_question(c: &Claim, retracted: bool, questions: &[AskedQuestion]) -> bool {
+    retracted
+        && c.pending_on.is_some_and(|q| {
+            questions
+                .iter()
+                .any(|a| a.question.id == q && a.resolution.is_some())
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,19 +139,22 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
             _ => None,
         })
         .collect();
-    let undone = !parts.claims.is_empty()
-        && parts
-            .claims
-            .iter()
-            .all(|c| st[&c.id] == Standing::Retracted);
+    let own: Vec<&Claim> = parts
+        .claims
+        .iter()
+        .filter(|c| !left_with_its_question(c, st[&c.id] == Standing::Retracted, &parts.questions))
+        .collect();
+    let undone = !own.is_empty() && own.iter().all(|c| st[&c.id] == Standing::Retracted);
+    let dismissed = parts
+        .questions
+        .iter()
+        .any(|a| a.resolution == Some(Resolution::Dismissed));
     let undone_at = undone
         .then(|| {
             active_retractions(&parts.retractions)
                 .into_iter()
                 .filter(|r| {
-                    parts
-                        .claims
-                        .iter()
+                    own.iter()
                         .any(|c| r.target == RetractionTarget::Claim(c.id))
                 })
                 .map(|r| r.at)
@@ -142,7 +162,7 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
         })
         .flatten();
     let undone_lines = if undone {
-        parts.claims.iter().map(line).collect()
+        own.iter().map(|c| line(c)).collect()
     } else {
         Vec::new()
     };
@@ -155,6 +175,8 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
         undone,
         undone_at,
         undone_lines,
+        holds_again: Vec::new(),
+        dismissed,
     }
 }
 
@@ -321,6 +343,53 @@ mod tests {
         });
         assert!(c.undone);
         assert!(c.lines.is_empty());
+    }
+
+    #[test]
+    fn a_dismissed_question_is_not_an_undo() {
+        let m = message();
+        let q = question(&m, "Vale para notas também?");
+        let mut pending = claim(&m, ClaimKind::Decision, "Auth via device flow", vec![]);
+        pending.pending_on = Some(q.id);
+        let kept = claim(&m, ClaimKind::Fact, "O login voltou", vec![]);
+        let retract = |c: &Claim| Retraction {
+            id: RetractionId::new(t()),
+            target: RetractionTarget::Claim(c.id),
+            at: t(),
+            author: Author::User,
+        };
+        let dismissed = || AskedQuestion {
+            question: q.clone(),
+            resolution: Some(Resolution::Dismissed),
+        };
+        let c = build(CardParts {
+            claims: vec![pending.clone()],
+            retractions: vec![retract(&pending)],
+            questions: vec![dismissed()],
+            ..Default::default()
+        });
+        assert!(!c.undone && c.dismissed, "descartada, não desfeita");
+        assert!(c.lines.is_empty() && c.undone_lines.is_empty());
+        assert_eq!(c.undone_at, None);
+        // Desfeita depois de descartar: só o item que não esperava a pergunta volta, apagado.
+        let c = build(CardParts {
+            claims: vec![pending.clone(), kept.clone()],
+            retractions: vec![retract(&pending), retract(&kept)],
+            questions: vec![dismissed()],
+            ..Default::default()
+        });
+        assert!(c.undone && c.dismissed);
+        let undone: Vec<_> = c
+            .undone_lines
+            .iter()
+            .map(|l| l.claim.text.as_str())
+            .collect();
+        assert_eq!(undone, ["O login voltou"]);
+        let live = build(CardParts {
+            claims: vec![kept],
+            ..Default::default()
+        });
+        assert!(!live.dismissed);
     }
 
     #[test]

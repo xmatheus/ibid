@@ -197,7 +197,25 @@ fn a_message_with_every_claim_retracted_previews_nothing_coming_back() {
     clock.advance(60);
     block_on(undo_message(&store, &clock, b)).unwrap();
     let p = block_on(purge_preview(&store, b)).unwrap();
-    assert_eq!((p.items, p.comes_back), (0, vec![]));
+    // O item desfeito aparece apagado no cartão e sai do banco junto: conta.
+    assert_eq!((p.items, p.comes_back), (1, vec![]));
+}
+
+#[test]
+fn an_undone_card_lists_only_what_holds_again_now() {
+    let (store, clock) = setup();
+    let [(_, x), _] = two_old_claims(&store, &clock);
+    let b = send(&store, &clock, "Banco do #notas: SQLite");
+    supersede(&store, &clock, b, "Banco: SQLite", x);
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, b)).unwrap();
+    let card = block_on(card_of(&store, b)).unwrap().unwrap();
+    assert_eq!(texts(&card.holds_again), ["Banco: Postgres"]);
+    // Outra nota trocou o mesmo item depois: ele não voltou a valer.
+    let c = send(&store, &clock, "Banco do #notas: DuckDB");
+    supersede(&store, &clock, c, "Banco: DuckDB", x);
+    let card = block_on(card_of(&store, b)).unwrap().unwrap();
+    assert!(card.holds_again.is_empty());
 }
 
 #[test]

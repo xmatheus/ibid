@@ -71,12 +71,28 @@ async fn build<S: Store>(
         sources,
         questions,
     };
-    Ok(card(message, state, parts))
+    let mut c = card(message, state, parts);
+    if c.undone {
+        let back: Vec<Claim> = c
+            .undone_lines
+            .iter()
+            .flat_map(|l| l.replaces.iter().chain(&l.concludes))
+            .cloned()
+            .collect();
+        let now = standings(store, &back).await?;
+        c.holds_again = back
+            .into_iter()
+            .filter(|b| now.get(&b.id) == Some(&Standing::Current))
+            .collect();
+    }
+    Ok(c)
 }
 
 /// O que apagar de vez uma mensagem leva e devolve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurgePreview {
+    /// Os itens que o cartão mostra, os desfeitos (apagados) também; sem os que saíram com a
+    /// pergunta que esperavam.
     pub items: usize,
     pub images: usize,
     /// Itens de outras mensagens que voltam a valer (substituídos ou concluídos só por itens desta).
@@ -89,14 +105,16 @@ pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePr
     let retractions = store.retractions().await?;
     let ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
     let own_ids: HashSet<ClaimId> = ids.iter().copied().collect();
-    // O que o cartão mostra: sem os itens retratados (uma retratação desfeita não conta).
+    // O que o cartão mostra (uma retratação desfeita não conta).
     let active = crate::state::active_retractions(&retractions);
-    let shown = ids
+    let questions = store.questions_of_message(id).await?;
+    let shown = own
         .iter()
         .filter(|c| {
-            !active
+            let retracted = active
                 .iter()
-                .any(|r| r.target == RetractionTarget::Claim(**c))
+                .any(|r| r.target == RetractionTarget::Claim(c.id));
+            !crate::card::left_with_its_question(c, retracted, &questions)
         })
         .count();
     let mut targets: Vec<Claim> = Vec::new();
