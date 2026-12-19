@@ -137,6 +137,35 @@ mod tests {
         chat
     }
 
+    /// Sem rede, o Claude Code leva uns 185 s para desistir, e o ibid espera 90: a nota termina
+    /// em "demorou demais", que o cartão diz como "sem resposta do Claude Code"; nenhuma faixa
+    /// diz uma causa que não se sabe (nem rede, nem login).
+    #[test]
+    fn a_model_that_takes_too_long_gets_no_banner_and_the_card_says_there_was_no_answer() {
+        let notes = crate::sample::Notes::new();
+        notes.project("notas");
+        let id = notes.note(
+            "migração do importador, não é só a rede",
+            Some(Err(ibid_core::ports::StructurerError::Timeout)),
+        );
+        let mut chat = notes.chat();
+        chat.health = crate::health::after_failure(
+            None,
+            ibid_core::model::StructureFailure::Timeout,
+            at("2026-12-18T17:20:00Z"),
+        )
+        .map_or(ProviderHealth::Ready, |_| {
+            unreachable!("demorar não é queda")
+        });
+        let rt = chat_rt(chat);
+        assert!(rt.find("banner").is_none(), "sem faixa");
+        assert_eq!(
+            text_of(&rt, &key("reason", id)),
+            "sem resposta do Claude Code"
+        );
+        assert!(rt.find(&key("retry", id)).is_some(), "com «Tentar de novo»");
+    }
+
     #[test]
     fn not_configured_says_so_and_shows_the_command_in_mono() {
         let rt = chat_rt(with(ProviderHealth::NotConfigured));

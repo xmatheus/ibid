@@ -1,7 +1,9 @@
 //! As peças pequenas da guia (`components.css`) que as telas repetem.
 
 use rune::tok::TextStyle;
-use rune::{El, LoopSpec, PillStyle, Pixels, SurfaceFit, TextDecoration, el, icon, row, text};
+use rune::{
+    El, LoopSpec, PillStyle, Pixels, Span, SurfaceFit, TextDecoration, el, icon, rich, row, text,
+};
 
 use crate::icons;
 use crate::theme::{Theme, radius, size, space, type_};
@@ -189,4 +191,18 @@ pub(crate) fn spinner(t: &Theme, key: &str) -> El {
         .color(t.text_muted)
         .opacity(0.7)
         .looping(LoopSpec::rotation(1.0))
+}
+
+/// Uma frase com comandos entre crases (as de `i18n`): sem as crases, os comandos em mono, e a
+/// frase inteira selecionável, para copiar; quebra a linha, nunca corta.
+pub(crate) fn with_commands(sentence: &str) -> El {
+    let mut plain = String::new();
+    let mut spans = Vec::new();
+    for (i, part) in sentence.split('`').enumerate() {
+        if i % 2 == 1 {
+            spans.push(Span::new(plain.len(), plain.len() + part.len()).mono());
+        }
+        plain.push_str(part);
+    }
+    rich(plain, spans).selectable(true)
 }

@@ -85,14 +85,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h_full()
                 .on_drop_files(crate::attach::dropped)
                 .on_drop_hover(crate::attach::hover)
-                .children((!narrow).then(|| sidebar::view(&t, &tr, chat, false)))
+                .children(
+                    (!narrow).then(|| sidebar::view(&t, &tr, chat, false, cx.window_size().1)),
+                )
                 .child(main)
         }
     };
     let mut root = col().w_full().h_full().fill(t.surface).child(screen);
     if let Screen::Chat(chat) = &s.screen {
         if chat.drawer && cx.window_width() < size::NARROW {
-            root = root.children(sidebar::drawer(&t, &tr, chat));
+            root = root.children(sidebar::drawer(&t, &tr, chat, cx.window_size().1));
         }
         if let Some(d) = &chat.purge {
             root = root.children(dialog::layers(chat, d, &t, &tr));

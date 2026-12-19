@@ -587,8 +587,7 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
                     // Fora do ar: uma nota só vai, para ver se voltou; a pessoa pede na hora, o
                     // pedido de 60 s espera 1, 2, 5 e depois 15 minutos.
                     let now = deps.clock().now();
-                    if !asked.is_empty() || health.probe_due(now) {
-                        health.probed(now);
+                    if health.try_one(!asked.is_empty(), now) {
                         let newest = stalled_ids(deps, false)?.pop();
                         back_to_queue(deps, report, newest.as_slice())?;
                     }

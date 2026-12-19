@@ -623,7 +623,37 @@ impl T {
     /// O que deu errado ao ler `repos` ("dono/nome", ou vários já juntados) e o que fazer, numa
     /// frase inteira, como a CLI diz: toda frase sobre um `HostError` vem daqui. Para o GitHub,
     /// só "ler": nada sugere que o ibid escreve lá.
-    pub fn host_sentence(&self, repos: &str, e: &HostError) -> String {
+    /// `projects`: os projetos a que o repositório está ligado, para os comandos de renomear
+    /// (sem eles, `<projeto>`).
+    pub fn host_sentence(&self, repos: &str, e: &HostError, projects: &[&str]) -> String {
+        // Os comandos de cada projeto, com o nome entre aspas se tiver espaço.
+        let commands = |verb: &str, repo: &str| {
+            let quoted = |p: &str| {
+                if p.contains(char::is_whitespace) {
+                    format!("\"{p}\"")
+                } else {
+                    p.to_owned()
+                }
+            };
+            let placeholder = [match self.0 {
+                Lang::Pt => "<projeto>",
+                Lang::En => "<project>",
+            }];
+            let names: Vec<String> = if projects.is_empty() {
+                placeholder.iter().map(|p| (*p).to_owned()).collect()
+            } else {
+                projects.iter().map(|p| quoted(p)).collect()
+            };
+            let and = match self.0 {
+                Lang::Pt => " e ",
+                Lang::En => " and ",
+            };
+            names
+                .iter()
+                .map(|p| format!("`ibid github {verb} {p} {repo}`"))
+                .collect::<Vec<_>>()
+                .join(and)
+        };
         const RETRY_PT: &str = "Tente de novo; se continuar, rode `gh auth status`.";
         const RETRY_EN: &str = "Try again; if it keeps happening, run `gh auth status`.";
         let why = match (self.0, e) {
@@ -645,7 +675,9 @@ impl T {
                     .to_owned()
             }
             (Lang::Pt, HostError::Renamed { now }) => format!(
-                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink <projeto> {repos}` e ligue o novo com `ibid github link <projeto> {now}`."
+                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com {} e ligue o novo com {}.",
+                commands("unlink", repos),
+                commands("link", now)
             ),
             (Lang::Pt, HostError::BadResponse) => "a resposta do gh não pôde ser lida. Tente de novo; se continuar, confira a versão com `gh --version`.".to_owned(),
             (Lang::Pt, HostError::Failed(t)) if t.trim().is_empty() => {
@@ -671,7 +703,9 @@ impl T {
                 "GitHub is limiting reads for now. Try again later.".to_owned()
             }
             (Lang::En, HostError::Renamed { now }) => format!(
-                "GitHub answered with another repository ({now}): it was probably renamed. Unlink the old name with `ibid github unlink <project> {repos}` and link the new one with `ibid github link <project> {now}`."
+                "GitHub answered with another repository ({now}): it was probably renamed. Unlink the old name with {} and link the new one with {}.",
+                commands("unlink", repos),
+                commands("link", now)
             ),
             (Lang::En, HostError::BadResponse) => "the answer from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
             (Lang::En, HostError::Failed(t)) if t.trim().is_empty() => {
@@ -689,7 +723,12 @@ impl T {
 
     /// As frases dos repositórios que não deram: uma por motivo, na ordem da leitura, com os
     /// repositórios daquele motivo juntos.
-    pub fn host_sentences(&self, failed: &[(RepoRef, HostError)]) -> String {
+    /// `linked`: cada repositório ligado com o nome de um projeto (`MentionSource::linked`).
+    pub fn host_sentences(
+        &self,
+        failed: &[(RepoRef, HostError)],
+        linked: &[(RepoRef, String)],
+    ) -> String {
         let mut groups: Vec<(&HostError, Vec<String>)> = Vec::new();
         for (repo, e) in failed {
             match groups.iter_mut().find(|(g, _)| *g == e) {
@@ -704,16 +743,33 @@ impl T {
         groups
             .into_iter()
             .map(|(e, mut repos)| {
+                // Só a frase de renomear usa os projetos, e ela é sempre de um repositório só.
+                let projects: Vec<&str> = linked
+                    .iter()
+                    .filter(|(r, _)| r.to_string() == repos[0])
+                    .map(|(_, p)| p.as_str())
+                    .collect();
                 let last = repos.pop().unwrap_or_default();
                 let joined = if repos.is_empty() {
                     last
                 } else {
                     format!("{}{and}{last}", repos.join(", "))
                 };
-                self.host_sentence(&joined, e)
+                self.host_sentence(&joined, e, &projects)
             })
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    /// Sob a primeira frase do rodapé, quantos outros repositórios não deram (a lista de `#`
+    /// tem todas as frases).
+    pub fn host_more(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "e mais 1 repositório".into(),
+            (Lang::Pt, _) => format!("e mais {n} repositórios"),
+            (Lang::En, 1) => "and 1 more repository".into(),
+            (Lang::En, _) => format!("and {n} more repositories"),
+        }
     }
 
     /// O rótulo curto da linha de estado, que sempre cabe na barra lateral: quantos foram lidos,
@@ -749,8 +805,13 @@ impl T {
 
     /// A nota da lista de `#` quando a última leitura não deu: as frases inteiras e, se houve,
     /// a última leitura (`when`, de `read_at`).
-    pub fn host_note(&self, failed: &[(RepoRef, HostError)], when: Option<String>) -> String {
-        let why = self.host_sentences(failed);
+    pub fn host_note(
+        &self,
+        failed: &[(RepoRef, HostError)],
+        linked: &[(RepoRef, String)],
+        when: Option<String>,
+    ) -> String {
+        let why = self.host_sentences(failed, linked);
         match (self.0, when) {
             (Lang::Pt, Some(w)) => format!("{why} Lidos pela última vez {w}."),
             (Lang::En, Some(w)) => format!("{why} Last read {w}."),
@@ -1468,9 +1529,10 @@ mod tests {
                 .flat_map(|e| {
                     let failed = [(repo.clone(), e.clone())];
                     [
-                        tr.host_sentences(&failed),
+                        tr.host_sentences(&failed, &[]),
                         tr.host_label(&failed, 1),
-                        tr.host_note(&failed, Some("às 14h18".into())),
+                        tr.host_note(&failed, &[], Some("às 14h18".into())),
+                        tr.host_more(2),
                     ]
                 })
                 .collect();
@@ -1499,11 +1561,11 @@ mod tests {
             "Issues e PRs lidos em 17/12"
         );
         assert_eq!(
-            tr.host_note(&offline, Some("às 14h18".into())),
+            tr.host_note(&offline, &[], Some("às 14h18".into())),
             "Não foi possível ler cooperativa-sul/site: o GitHub não respondeu. Confira a internet e tente de novo. Lidos pela última vez às 14h18."
         );
         assert_eq!(
-            tr.host_sentences(&[(repo.clone(), HostError::CannotRun)]),
+            tr.host_sentences(&[(repo.clone(), HostError::CannotRun)], &[]),
             "Não foi possível ler cooperativa-sul/site: o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
         );
         let other: RepoRef = "cooperativa-sul/api".parse().unwrap();
@@ -1514,10 +1576,34 @@ mod tests {
             (third, HostError::Offline),
         ];
         assert_eq!(
-            tr.host_sentences(&mixed),
+            tr.host_sentences(&mixed, &[]),
             "Não foi possível ler cooperativa-sul/site e cooperativa-sul/app: o GitHub não respondeu. Confira a internet e tente de novo. Não foi possível ler cooperativa-sul/api: o gh está sem login. Rode `gh auth login` e tente de novo."
         );
         assert_eq!(tr.host_label(&mixed, 3), "Issues e PRs não lidos");
+        assert_eq!(tr.host_more(2), "e mais 2 repositórios");
+        assert_eq!(tr.host_more(1), "e mais 1 repositório");
+        assert_eq!(T(Lang::En).host_more(2), "and 2 more repositories");
+        assert_eq!(T(Lang::En).host_more(1), "and 1 more repository");
+        // O nome antigo ligado a dois projetos: os comandos com o nome de cada um, nunca
+        // `<projeto>`.
+        let renamed = [(
+            repo.clone(),
+            HostError::Renamed {
+                now: "cooperativa-sul/site-novo".into(),
+            },
+        )];
+        let linked = [
+            (repo.clone(), "notas".to_owned()),
+            (
+                "cooperativa-sul/outro".parse().unwrap(),
+                "migração".to_owned(),
+            ),
+            (repo.clone(), "água viva".to_owned()),
+        ];
+        assert_eq!(
+            tr.host_sentences(&renamed, &linked),
+            "Não foi possível ler cooperativa-sul/site: o GitHub respondeu com outro repositório (cooperativa-sul/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink notas cooperativa-sul/site` e `ibid github unlink \"água viva\" cooperativa-sul/site` e ligue o novo com `ibid github link notas cooperativa-sul/site-novo` e `ibid github link \"água viva\" cooperativa-sul/site-novo`."
+        );
         assert_eq!(
             tr.host_label(&[(other, HostError::RateLimited)], 3),
             "2 de 3 repositórios lidos"

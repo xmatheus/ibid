@@ -4,7 +4,7 @@
 
 use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
-use super::parts::{link, spinner, strong};
+use super::parts::{link, spinner, strong, with_commands};
 use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
@@ -115,7 +115,7 @@ pub(crate) fn topbar(t: &Theme, tr: &T) -> El {
 /// Na janela estreita, a barra lateral aberta por cima do chat (board 10): o véu e a barra, com
 /// o foco em Chat. Esc, um clique fora, o botão ao lado do nome ou escolher Chat fecham, e o
 /// Rune devolve o foco ao botão que a abriu; alargar a janela também fecha.
-pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat) -> Vec<El> {
+pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat, h: f32) -> Vec<El> {
     vec![
         el().key("drawer-scrim")
             .absolute(0.0, 0.0)
@@ -123,7 +123,7 @@ pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat) -> Vec<El> {
             .h_full()
             .fill(t.overlay)
             .a11y_hidden(),
-        view(t, tr, chat, true)
+        view(t, tr, chat, true, h)
             .absolute(0.0, 0.0)
             .role("dialog")
             .label(tr.sidebar())
@@ -133,7 +133,8 @@ pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat) -> Vec<El> {
     ]
 }
 
-pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool) -> El {
+/// `h`: a altura da janela, que é a da barra lateral.
+pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool, h: f32) -> El {
     let logo = el()
         .size(size::BRAND, size::BRAND)
         .child(icon(&icons::BRAND, size::BRAND).color(t.text))
@@ -223,12 +224,12 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool) -> El {
         ))
         .child(head)
         .child(projects)
-        .child(status(t, tr, chat))
+        .child(status(t, tr, chat, h))
 }
 
 /// `.sidebar .status`, no pé, abaixo de um traço: a leitura do GitHub. Vazia sem `gh` ou sem
 /// repositório ligado.
-fn status(t: &Theme, tr: &T, chat: &Chat) -> El {
+fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
     let foot = col().key("sidebar-status");
     let line = || {
         row()
@@ -260,9 +261,10 @@ fn status(t: &Theme, tr: &T, chat: &Chat) -> El {
             }))
         }
     };
-    // O rótulo curto cabe sempre; a frase inteira (o que houve, com qual repositório, e o que
-    // fazer) vai embaixo, quebrando a linha, nunca cortada.
-    let problem = |label: String, helps: bool, detail: String| {
+    // O rótulo curto cabe sempre; embaixo, a frase inteira do primeiro que não deu (o que houve,
+    // com qual repositório, e o que fazer), quebrando a linha, nunca cortada, e quantos mais
+    // não deram: a lista de `#` tem todas. No máximo um terço da barra; passando disso, rola.
+    let problem = |label: String, helps: bool, detail: String, more: Option<String>| {
         let mut line = line()
             .child(
                 icon(&icons::WARN, size::ICON)
@@ -273,14 +275,16 @@ fn status(t: &Theme, tr: &T, chat: &Chat) -> El {
         if let Some(r) = retry(helps) {
             line = line.child(r);
         }
-        col().child(line).child(
-            text(detail)
-                .key("host-detail")
-                .font(type_::HINT)
-                .color(t.text_muted)
-                .wrap()
-                .px(space::S8),
-        )
+        let hint = |e: El| e.font(type_::HINT).color(t.text_muted);
+        let details = col()
+            .key("host-details")
+            .max_h(h / 3.0)
+            .min_h(0.0)
+            .scroll(rune::ScrollSpec::default())
+            .px(space::S8)
+            .child(hint(with_commands(&detail).key("host-detail")))
+            .children(more.map(|m| hint(text(m).key("host-more").wrap())));
+        col().child(line).child(details)
     };
     let shown = match &chat.host {
         HostHealth::NotYet | HostHealth::NoGh | HostHealth::NoRepos => return foot,
@@ -299,9 +303,15 @@ fn status(t: &Theme, tr: &T, chat: &Chat) -> El {
         HostHealth::Failed { failed, of, .. } => problem(
             tr.host_label(failed, *of),
             failed.iter().any(|(_, e)| retry_helps(e)),
-            tr.host_sentences(failed),
+            tr.host_sentences(&failed[..1.min(failed.len())], &chat.source.linked),
+            (failed.len() > 1).then(|| tr.host_more(failed.len() - 1)),
         ),
-        HostHealth::NotRead => problem(tr.host_not_read().into(), true, tr.host_broke().into()),
+        HostHealth::NotRead => problem(
+            tr.host_not_read().into(),
+            true,
+            tr.host_broke().into(),
+            None,
+        ),
     };
     // `.sidebar .rule`: o traço acima, com 8 de cada lado.
     foot.child(el().h(size::STROKE).fill(t.divider).my(space::S8))
@@ -443,17 +453,20 @@ mod tests {
         );
     }
 
-    /// O pé da barra lateral com `host`, em `lang`, numa janela de `size`; na estreita, com a
-    /// barra aberta por cima do chat.
+    /// O pé da barra lateral com `host`, em `lang`, numa janela de `size`, sem mensagens; na
+    /// estreita, com a barra aberta por cima do chat.
     pub(crate) fn footer(
         host: HostHealth,
         lang: crate::i18n::Lang,
         size: (f32, f32),
     ) -> rune::Runtime<crate::state::State> {
-        let mut chat = board_01().chat();
-        chat.host = host;
-        chat.wall = at("2026-12-18T17:20:00Z");
-        chat.drawer = size.0 < crate::theme::size::NARROW;
+        let mut chat = crate::state::Chat {
+            host,
+            wall: at("2026-12-18T17:20:00Z"),
+            drawer: size.0 < crate::theme::size::NARROW,
+            ..Default::default()
+        };
+        chat.source.linked = vec![(crate::sample::REPO.parse().unwrap(), "notas".into())];
         crate::testing::rt_sized(
             crate::state::State {
                 lang,
@@ -464,10 +477,11 @@ mod tests {
         )
     }
 
-    #[test]
-    fn every_github_failure_is_drawn_whole_with_what_to_do_in_both_languages() {
-        use crate::i18n::{Lang, T};
+    /// Uma frase por erro, em `lang`.
+    fn every_github_failure_is_drawn_whole_with_what_to_do(lang: crate::i18n::Lang) {
+        use crate::i18n::T;
         let repo: ibid_core::host::RepoRef = crate::sample::REPO.parse().unwrap();
+        let linked = [(repo.clone(), "notas".to_owned())];
         let errors = [
             HostError::Unavailable,
             HostError::CannotRun,
@@ -482,40 +496,128 @@ mod tests {
             HostError::Failed(String::new()),
             HostError::Failed("HTTP 502: Server Error ao ler a migração".into()),
         ];
-        for lang in [Lang::Pt, Lang::En] {
+        // A barra lateral tem 240 em qualquer janela: uma largura basta; a altura é com
+        // `three_renamed_repositories_keep_the_footer_to_a_third_of_the_sidebar`.
+        {
             let tr = T(lang);
-            for size in [crate::app::SIZE, crate::theme::size::MIN_WINDOW] {
-                for e in &errors {
-                    let failed = vec![(repo.clone(), e.clone())];
-                    let rt = footer(
-                        HostHealth::Failed {
-                            failed: failed.clone(),
-                            of: 1,
-                            last: None,
-                        },
-                        lang,
-                        size,
-                    );
-                    let side = el(&rt, "sidebar").rect;
-                    for (k, want) in [
-                        ("host-status", tr.host_label(&failed, 1)),
-                        ("host-detail", tr.host_sentences(&failed)),
-                    ] {
-                        let at = el(&rt, k);
-                        assert_eq!(text_of(&rt, k), want, "{lang:?} {e:?}");
-                        assert!(!at.text_cut, "{k} cortado: {want}");
-                        assert!(
-                            at.rect[0] + at.rect[2] <= side[0] + side[2] + 0.5,
-                            "{k} dentro da barra lateral"
-                        );
-                    }
+            for e in &errors {
+                let failed = vec![(repo.clone(), e.clone())];
+                let rt = footer(
+                    HostHealth::Failed {
+                        failed: failed.clone(),
+                        of: 1,
+                        last: None,
+                    },
+                    lang,
+                    crate::app::SIZE,
+                );
+                let side = el(&rt, "sidebar").rect;
+                for (k, want) in [
+                    ("host-status", tr.host_label(&failed, 1)),
+                    // Os comandos sem as crases: em mono, dentro da frase.
+                    (
+                        "host-detail",
+                        tr.host_sentences(&failed, &linked).replace('`', ""),
+                    ),
+                ] {
+                    let at = el(&rt, k);
+                    assert_eq!(text_of(&rt, k), want, "{lang:?} {e:?}");
+                    assert!(!at.text_cut, "{k} cortado: {want}");
                     assert!(
-                        text_of(&rt, "host-detail").contains(&repo.to_string()),
-                        "diz qual repositório"
+                        at.rect[0] + at.rect[2] <= side[0] + side[2] + 0.5,
+                        "{k} dentro da barra lateral"
                     );
-                    let can_retry = !matches!(e, HostError::NotFound | HostError::Renamed { .. });
-                    assert_eq!(rt.find("host-retry").is_some(), can_retry, "{e:?}");
                 }
+                assert!(
+                    text_of(&rt, "host-detail").contains(&repo.to_string()),
+                    "diz qual repositório"
+                );
+                assert!(rt.find("host-more").is_none());
+                let can_retry = !matches!(e, HostError::NotFound | HostError::Renamed { .. });
+                assert_eq!(rt.find("host-retry").is_some(), can_retry, "{e:?}");
+            }
+        }
+    }
+
+    // Um teste por idioma: rodam em paralelo.
+    #[test]
+    fn every_github_failure_is_drawn_whole_with_what_to_do_in_portuguese() {
+        every_github_failure_is_drawn_whole_with_what_to_do(crate::i18n::Lang::Pt);
+    }
+
+    #[test]
+    fn every_github_failure_is_drawn_whole_with_what_to_do_in_english() {
+        every_github_failure_is_drawn_whole_with_what_to_do(crate::i18n::Lang::En);
+    }
+
+    #[test]
+    fn a_renamed_repository_names_its_project_in_selectable_commands() {
+        let rt = footer(
+            crate::sample::failed_read(
+                HostError::Renamed {
+                    now: "cooperativa-sul/site-novo".into(),
+                },
+                None,
+            ),
+            crate::i18n::Lang::Pt,
+            crate::app::SIZE,
+        );
+        let detail = text_of(&rt, "host-detail");
+        assert!(
+            detail.contains(&format!("ibid github unlink notas {}", crate::sample::REPO)),
+            "{detail}"
+        );
+        assert!(detail.contains("ibid github link notas cooperativa-sul/site-novo"));
+        assert!(
+            !detail.contains('`') && !detail.contains("<projeto>"),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn three_renamed_repositories_keep_the_footer_to_a_third_of_the_sidebar() {
+        let failed: Vec<_> = ["um", "dois", "tres"]
+            .iter()
+            .map(|n| {
+                (
+                    format!("cooperativa-sul/site-institucional-{n}")
+                        .parse()
+                        .unwrap(),
+                    HostError::Renamed {
+                        now: format!("cooperativa-sul/site-institucional-{n}-novo"),
+                    },
+                )
+            })
+            .collect();
+        let tr = crate::i18n::T(crate::i18n::Lang::Pt);
+        for size in [(900.0, 640.0), crate::theme::size::MIN_WINDOW] {
+            let rt = footer(
+                HostHealth::Failed {
+                    failed: failed.clone(),
+                    of: 3,
+                    last: None,
+                },
+                crate::i18n::Lang::Pt,
+                size,
+            );
+            assert!(
+                el(&rt, "projects").rect[3] > 0.0,
+                "{size:?}: a lista de projetos some"
+            );
+            assert_eq!(
+                text_of(&rt, "host-detail"),
+                tr.host_sentences(&failed[..1], &[]).replace('`', ""),
+                "só a primeira frase, inteira"
+            );
+            assert_eq!(text_of(&rt, "host-more"), "e mais 2 repositórios");
+            let shown = el(&rt, "host-details").rect;
+            assert!(shown[3] <= size.1 / 3.0 + 0.5, "{size:?}: {shown:?}");
+            for e in rt.elements() {
+                assert!(
+                    e.visible[3] <= 0.0 || e.visible[1] + e.visible[3] <= size.1 + 0.5,
+                    "{size:?}: {:?} abaixo da janela",
+                    e.key
+                );
             }
         }
     }

@@ -59,9 +59,15 @@ impl Health {
             .is_some_and(|d| now - self.probed_at.unwrap_or(d.since) >= probe_gap(self.probes))
     }
 
-    pub(super) fn probed(&mut self, now: DateTime<Utc>) {
-        self.probes += 1;
-        self.probed_at = Some(now);
+    /// Uma nota vai agora, para ver se voltou: quando a pessoa pede (`asked`) ou quando é hora
+    /// da sondagem. Só a sondagem conta no espaçamento: "Tentar agora" não adia a próxima.
+    pub(super) fn try_one(&mut self, asked: bool, now: DateTime<Utc>) -> bool {
+        if self.probe_due(now) {
+            self.probes += 1;
+            self.probed_at = Some(now);
+            return true;
+        }
+        asked
     }
 
     /// Conta à janela, se mudou.
@@ -667,5 +673,23 @@ mod tests {
         wait(&r.events, "Done", |e| {
             matches!(e, Event::Done(s) if s == asked).then_some(())
         });
+    }
+
+    #[test]
+    fn try_now_does_not_push_the_automatic_probe_back() {
+        let at = |m: i64| FixedClock::at(AT).now() + chrono::Duration::minutes(m);
+        let mut h = super::Health::default();
+        h.failed(StructureFailure::ProviderOffline, at(0));
+        // Três "Tentar agora" no primeiro minuto: cada um tenta, nenhum conta como sondagem.
+        for _ in 0..3 {
+            assert!(h.try_one(true, at(0)), "a pessoa pediu: tenta");
+        }
+        assert!(!h.try_one(false, at(0)), "ainda não deu 1 minuto");
+        assert!(
+            h.try_one(false, at(1)),
+            "a primeira sondagem continua em 1 minuto"
+        );
+        assert!(!h.try_one(false, at(2)), "a próxima espera 2 minutos");
+        assert!(h.try_one(false, at(3)));
     }
 }

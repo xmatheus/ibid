@@ -294,54 +294,60 @@ fn cut(rt: &Runtime<State>, size: (f32, f32)) -> Vec<String> {
     bad
 }
 
-/// Todas as cenas em `lang` numa janela de `size`; com `drawer`, com a barra lateral aberta por
-/// cima do chat (na janela estreita, é ela que tem a linha do GitHub).
-fn walk(lang: Lang, size: (f32, f32), drawer: bool) {
+/// Um quarto das cenas (`part` de 0 a 3, para rodarem em paralelo), cada uma nos dois idiomas, a
+/// 720×480 e a 1280; as que têm a linha do GitHub também com a barra lateral aberta por cima do
+/// chat a 720 (na janela estreita, é ela que mostra essa linha). Um só app por cena: o idioma e
+/// o tamanho mudam nele.
+fn walk(part: usize) {
+    use crate::health::HostHealth;
     let mut bad = Vec::new();
-    for (name, apply) in SCENES {
-        let mut s = State {
-            lang,
-            ..state(Screen::Chat(Box::default()))
-        };
+    for (name, apply) in SCENES.iter().skip(part).step_by(4) {
+        let mut s = state(Screen::Chat(Box::default()));
         apply(&mut s);
-        if let Screen::Chat(c) = &mut s.screen {
-            c.drawer |= drawer;
+        let host = matches!(&s.screen, Screen::Chat(c) if !matches!(c.host, HostHealth::NotYet));
+        let mut rt = rt_sized(s, MIN_WINDOW, false);
+        for lang in [Lang::Pt, Lang::En] {
+            for (size, drawer) in [(MIN_WINDOW, false), (SIZE, false), (MIN_WINDOW, true)] {
+                if drawer && !host {
+                    continue;
+                }
+                rt.update(move |s, _| {
+                    s.lang = lang;
+                    if let Screen::Chat(c) = &mut s.screen {
+                        c.drawer = drawer;
+                    }
+                });
+                rt.set_viewport(size, 1.0);
+                rt.frame(0.016);
+                let at = format!(
+                    "{name} {lang:?} {size:?}{}",
+                    if drawer { " aberta" } else { "" }
+                );
+                bad.extend(cut(&rt, size).into_iter().map(|b| format!("{at}: {b}")));
+            }
         }
-        let rt = rt_sized(s, size, false);
-        bad.extend(cut(&rt, size).into_iter().map(|b| format!("{name}: {b}")));
     }
-    assert!(bad.is_empty(), "{lang:?} {size:?}:\n{}", bad.join("\n"));
-}
-
-// Um teste por idioma, tamanho e barra: rodam em paralelo.
-#[test]
-fn no_label_is_cut_in_portuguese_at_720() {
-    walk(Lang::Pt, MIN_WINDOW, false);
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 #[test]
-fn no_label_is_cut_in_portuguese_at_720_with_the_sidebar_open() {
-    walk(Lang::Pt, MIN_WINDOW, true);
+fn no_label_is_cut_in_either_language_at_720_or_1280_first_quarter() {
+    walk(0);
 }
 
 #[test]
-fn no_label_is_cut_in_portuguese_at_1280() {
-    walk(Lang::Pt, SIZE, false);
+fn no_label_is_cut_in_either_language_at_720_or_1280_second_quarter() {
+    walk(1);
 }
 
 #[test]
-fn no_label_is_cut_in_english_at_720() {
-    walk(Lang::En, MIN_WINDOW, false);
+fn no_label_is_cut_in_either_language_at_720_or_1280_third_quarter() {
+    walk(2);
 }
 
 #[test]
-fn no_label_is_cut_in_english_at_720_with_the_sidebar_open() {
-    walk(Lang::En, MIN_WINDOW, true);
-}
-
-#[test]
-fn no_label_is_cut_in_english_at_1280() {
-    walk(Lang::En, SIZE, false);
+fn no_label_is_cut_in_either_language_at_720_or_1280_fourth_quarter() {
+    walk(3);
 }
 
 /// Do campo, o Tab passa por todas as ações do cartão mais novo e da barra lateral, e volta ao

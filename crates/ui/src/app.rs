@@ -116,6 +116,11 @@ fn com_github(s: &mut State, host: crate::health::HostHealth) {
     let mut chat = crate::sample::board_01().chat();
     chat.host = host;
     chat.wall = utc("2026-12-18T17:20:00Z");
+    // O repositório da cooperativa ligado ao projeto dele: os comandos de renomear o nomeiam.
+    chat.source.linked = vec![(
+        crate::sample::REPO.parse().expect("repositório de exemplo"),
+        crate::sample::SITE.into(),
+    )];
     s.screen = Screen::Chat(Box::new(chat));
 }
 
