@@ -10,7 +10,7 @@ crates/
   store-sqlite/   adaptador da porta Store
   providers/      adaptadores da porta Structurer: claude, opencode, cursor-agent
   github/         adaptador da porta CodeHost: lê o GitHub pelo programa gh
-  ui/             app em Rune; fala só com os casos de uso do core
+  ui/             app em Rune (`ibid-ui`); fala só com os casos de uso do core
   cli/            programa `ibid` de linha de comando; fala só com os casos de uso do core
 ```
 
@@ -25,7 +25,7 @@ crates/
 2. **Estados inválidos não compilam:** identificadores com tipo próprio para cada coisa, enums para tipo de afirmação e de relação, sem strings soltas.
 3. **Um conjunto de testes de contrato por porta:** todo adaptador de `Store`, presente ou futuro, passa pelos mesmos testes.
 4. **Respostas reais de modelos gravadas como arquivos de teste,** incluindo as malformadas, para testar a leitura do JSON sem chamar modelo.
-5. **Interface conferida pelo modo headless do Rune.**
+5. **Interface conferida pelo modo headless do Rune:** testes com `App::headless_runtime` (`crates/ui/src/testing.rs`, janela de 1280×800, cada peça achada pela `.key(..)`), sem abrir janela; imagens só com `--snap`.
 6. **Portões automáticos:** `cargo fmt`, `clippy` sem avisos e testes, rodados antes de qualquer mudança ser aceita.
 7. **Este `AGENTS.md` na raiz** com as regras acima e onde cada tipo de mudança deve ser feita.
 
@@ -65,4 +65,6 @@ cargo test --workspace
 | Leitura de issues, PRs e repositórios pelo `gh` (só leitura) | `github` |
 | Comandos `ibid github …` e a seção de issues e PRs do `show` | `cli` |
 | Telas, componentes, ligação das peças | `ui` |
+| Texto visível na janela, nos dois idiomas | `ui/src/i18n.rs` |
+| Cores, espaços e letras | `ui/src/theme.rs`, copiados de `design/guia/tokens.css` |
 | Comandos, argumentos e textos da linha de comando | `cli` |

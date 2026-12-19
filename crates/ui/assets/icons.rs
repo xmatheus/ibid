@@ -1,0 +1,68 @@
+//! Os ícones de contorno de 16 px de `design/telas/shell.js` (traço 1.5, pontas redondas), como SVG.
+//! A cor vem do elemento (`.color(..)`), como `currentColor` no HTML.
+
+use rune::Icon;
+
+/// Um elemento SVG com o traço de `.ibid svg.ic` de `components.css`.
+macro_rules! line {
+    ($open:literal) => {
+        concat!(
+            $open,
+            r#" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>"#
+        )
+    };
+}
+
+macro_rules! icon16 {
+    ($name:ident, $id:literal, $($open:literal),+) => {
+        pub static $name: Icon = Icon { name: $id, view: 16.0, body: concat!($(line!($open)),+) };
+    };
+}
+
+icon16!(
+    SEARCH,
+    "ibid-search",
+    r#"<circle cx="7" cy="7" r="4.5""#,
+    r#"<path d="M10.5 10.5 14 14""#
+);
+icon16!(
+    CHAT,
+    "ibid-chat",
+    r#"<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z""#
+);
+icon16!(
+    INBOX,
+    "ibid-inbox",
+    r#"<path d="M2.5 9.5 4.5 3.5h7l2 6v3h-11zM2.5 9.5H6l.5 1.5h3l.5-1.5h3.5""#
+);
+icon16!(PLUS, "ibid-plus", r#"<path d="M8 3.5v9M3.5 8h9""#);
+icon16!(
+    GEAR,
+    "ibid-gear",
+    r#"<circle cx="8" cy="8" r="2""#,
+    r#"<path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4""#
+);
+icon16!(
+    CLIP,
+    "ibid-clip",
+    r#"<path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.5 5""#
+);
+icon16!(
+    CHEVRON_DOWN,
+    "ibid-chevron-down",
+    r#"<path d="m4.5 6.5 3.5 3.5 3.5-3.5""#
+);
+
+/// A marca, sem o ponto: haste e anel na cor do texto.
+pub static BRAND: Icon = Icon {
+    name: "ibid-brand",
+    view: 89.0,
+    body: r#"<rect x="42" y="23" width="5" height="55" fill="currentColor"/><circle cx="44.5" cy="61" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/>"#,
+};
+
+/// O ponto da marca, desenhado por cima de `BRAND` na cor principal.
+pub static BRAND_DOT: Icon = Icon {
+    name: "ibid-brand-dot",
+    view: 89.0,
+    body: r#"<circle cx="44.5" cy="14" r="4" fill="currentColor"/>"#,
+};

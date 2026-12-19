@@ -1,0 +1,25 @@
+[package]
+name = "ibid-ui"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "ibid-ui"
+path = "src/main.rs"
+
+[dependencies]
+chrono = "0.4.46"
+dirs = "6"
+ibid-core = { version = "0.1.0", path = "../core" }
+ibid-github = { version = "0.1.0", path = "../github" }
+ibid-providers = { version = "0.1.0", path = "../providers" }
+ibid-store-sqlite = { version = "0.1.0", path = "../store-sqlite" }
+pollster.workspace = true
+rune.workspace = true
+
+[dev-dependencies]
+ibid-core = { version = "0.1.0", path = "../core", features = ["testing"] }
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

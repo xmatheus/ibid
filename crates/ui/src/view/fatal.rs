@@ -1,0 +1,262 @@
+//! Board 03: o banco não abre. Tela inteira, sem barra lateral.
+
+use std::path::{Path, PathBuf};
+
+use rune::{El, Tx, col, row, text};
+
+use super::{Button, button};
+use crate::compose::OpenError;
+use crate::i18n::T;
+use crate::state::{State, open_screen};
+use crate::theme::{Theme, radius, size, space, type_};
+
+pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
+    let (sentence, detail) = explain(e, tr);
+    let mut body = col()
+        .key("fatal")
+        .w_full()
+        .max_w(size::EMPTY)
+        .py(space::S32)
+        .child(
+            row()
+                .key("fatal-tag")
+                .self_start()
+                .px(space::S8)
+                .radius(radius::SM)
+                .fill(t.danger_bg)
+                .child(text(tr.error_tag()).font(type_::TAG).color(t.danger_text)),
+        )
+        .child(
+            text(tr.fatal_title())
+                .key("fatal-title")
+                .font(type_::TITLE)
+                .color(t.text)
+                .wrap()
+                .mt(space::S8),
+        )
+        .child(
+            text(sentence)
+                .key("fatal-body")
+                .font(type_::BODY)
+                .color(t.text_muted)
+                .wrap()
+                .mt(space::S8),
+        );
+    if let Some(path) = path_of(s, e) {
+        body = body.child(mono(t, "fatal-path", shown(&path)));
+    }
+    if let Some(detail) = detail {
+        body = body.child(mono(t, "fatal-detail", detail.to_owned()));
+    }
+    let mut actions = row()
+        .key("fatal-actions")
+        .flex_wrap()
+        .gap(space::S8)
+        .mt(space::S24)
+        .child(button(t, Button::Primary, "fatal-retry", tr.try_again()).on_press(retry));
+    if let Some(dir) = path_of(s, e).and_then(|p| p.parent().map(Path::to_path_buf)) {
+        let opener = s.open_folder;
+        actions = actions.child(
+            button(t, Button::Bordered, "fatal-folder", tr.open_folder())
+                .on_press(move |_: &mut State| opener(&dir)),
+        );
+    }
+    let report = report(s, e, tr);
+    actions = actions.child(
+        button(t, Button::Bordered, "fatal-copy", tr.copy_error())
+            .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(report.clone())),
+    );
+    col()
+        .w_full()
+        .h_full()
+        .padding(space::S24)
+        .center()
+        .child(body.child(actions))
+}
+
+fn mono(t: &Theme, key: &str, line: String) -> El {
+    text(line)
+        .key(key)
+        .font(type_::MONO)
+        .color(t.text_muted)
+        .wrap_anywhere()
+        .mt(space::S8)
+}
+
+/// A frase para a pessoa e, quando houver, a linha técnica do SQLite.
+fn explain<'a>(e: &'a OpenError, tr: &T) -> (&'static str, Option<&'a str>) {
+    match e {
+        OpenError::NoDataDir => (tr.fatal_no_data_dir(), None),
+        OpenError::Newer => (tr.fatal_newer(), None),
+        OpenError::NotADatabase { detail, .. } => (tr.fatal_not_a_database(), Some(detail)),
+        OpenError::Other { detail, .. } => (tr.fatal_other(), Some(detail)),
+    }
+}
+
+fn path_of(s: &State, e: &OpenError) -> Option<PathBuf> {
+    match e {
+        OpenError::NotADatabase { path, .. } | OpenError::Other { path, .. } => Some(path.clone()),
+        OpenError::NoDataDir | OpenError::Newer => s.db.clone(),
+    }
+}
+
+/// O caminho com `~` no lugar da pasta pessoal, como no board.
+fn shown(path: &Path) -> String {
+    match dirs::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
+        None => path.display().to_string(),
+    }
+}
+
+/// O que "Copiar o erro" põe na área de transferência: o que a tela diz, com o caminho inteiro.
+fn report(s: &State, e: &OpenError, tr: &T) -> String {
+    let (sentence, detail) = explain(e, tr);
+    let path = path_of(s, e).map(|p| p.display().to_string());
+    [
+        Some(tr.fatal_title()),
+        Some(sentence),
+        path.as_deref(),
+        detail,
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join("\n")
+}
+
+/// Abre o mesmo arquivo de novo (ou procura o caminho de novo, se nem isso se sabia).
+fn retry(s: &mut State) {
+    s.screen = open_screen(&mut s.db);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use rune::clipboard;
+
+    use crate::app::MONO;
+    use crate::compose::OpenError;
+    use crate::state::Screen;
+    use crate::testing::{click, el, rt, rt_in, state, text_of};
+    use crate::theme::theme;
+
+    fn broken_db() -> (tempfile::TempDir, std::path::PathBuf, crate::state::State) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ibid.db");
+        std::fs::write(&path, "migração: não é só texto").unwrap();
+        let mut s = state(Screen::Fatal(OpenError::NotADatabase {
+            path: path.clone(),
+            detail: "database disk image is malformed".into(),
+        }));
+        s.db = Some(path.clone());
+        (dir, path, s)
+    }
+
+    #[test]
+    fn not_a_database_shows_the_title_the_path_in_mono_the_detail_and_three_buttons() {
+        let (_dir, path, s) = broken_db();
+        let rt = rt(s);
+        assert_eq!(text_of(&rt, "fatal-tag"), "Erro");
+        assert_eq!(
+            text_of(&rt, "fatal-title"),
+            "Não foi possível abrir o banco de notas"
+        );
+        assert!(text_of(&rt, "fatal-body").starts_with("O arquivo existe, mas o SQLite"));
+        assert_eq!(text_of(&rt, "fatal-path"), path.display().to_string());
+        let family = |key| el(&rt, key).text_style.and_then(|s| s.family);
+        assert_eq!(family("fatal-path").as_deref(), Some(MONO));
+        assert_eq!(
+            text_of(&rt, "fatal-detail"),
+            "database disk image is malformed"
+        );
+        assert_eq!(family("fatal-detail").as_deref(), Some(MONO));
+        assert_eq!(text_of(&rt, "fatal-retry"), "Tentar de novo");
+        assert_eq!(text_of(&rt, "fatal-folder"), "Abrir a pasta");
+        assert_eq!(text_of(&rt, "fatal-copy"), "Copiar o erro");
+        let t = theme(false);
+        assert_eq!(
+            el(&rt, "fatal-retry").fill.hex(),
+            t.primary.hex(),
+            "só o primeiro é o principal"
+        );
+        assert_eq!(
+            el(&rt, "fatal-folder").border_color.map(|c| c.hex()),
+            Some(t.border.hex())
+        );
+        assert_eq!(
+            el(&rt, "fatal-copy").border_color.map(|c| c.hex()),
+            Some(t.border.hex())
+        );
+        assert!(
+            rt.find("sidebar").is_none(),
+            "tela inteira, sem barra lateral"
+        );
+    }
+
+    #[test]
+    fn try_again_opens_the_database_again_and_moves_to_the_chat_when_it_works() {
+        let (_dir, path, s) = broken_db();
+        let mut rt = rt(s);
+        click(&mut rt, "fatal-retry");
+        assert!(
+            matches!(
+                &rt.state.screen,
+                Screen::Fatal(OpenError::NotADatabase { .. })
+            ),
+            "o arquivo segue estragado"
+        );
+        std::fs::remove_file(&path).unwrap();
+        click(&mut rt, "fatal-retry");
+        assert!(matches!(&rt.state.screen, Screen::Chat(chat) if chat.deps.is_some()));
+        assert!(path.exists(), "o banco novo foi criado no mesmo lugar");
+        assert!(rt.find("empty-title").is_some());
+    }
+
+    thread_local! {
+        static OPENED: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[test]
+    fn open_the_folder_opens_the_database_folder_and_copy_puts_the_error_on_the_clipboard() {
+        let (dir, path, mut s) = broken_db();
+        s.open_folder = |p| OPENED.with(|o| o.borrow_mut().push(p.to_path_buf()));
+        let board = clipboard::memory();
+        let mut rt = rt(s);
+        rt.use_clipboard(&board);
+        click(&mut rt, "fatal-folder");
+        assert_eq!(
+            OPENED.with(|o| o.borrow().clone()),
+            [dir.path().to_path_buf()]
+        );
+        click(&mut rt, "fatal-copy");
+        rt.frame(0.016);
+        let copied = board.text().expect("texto copiado").to_string();
+        assert!(
+            copied.starts_with("Não foi possível abrir o banco de notas\n"),
+            "{copied}"
+        );
+        assert!(copied.contains(&path.display().to_string()), "{copied}");
+        assert!(
+            copied.ends_with("database disk image is malformed"),
+            "{copied}"
+        );
+    }
+
+    #[test]
+    fn a_newer_database_has_no_detail_line_and_follows_the_dark_system() {
+        let mut s = state(Screen::Fatal(OpenError::Newer));
+        s.lang = crate::i18n::Lang::En;
+        let rt = rt_in(s, true);
+        assert_eq!(
+            text_of(&rt, "fatal-title"),
+            "The notes database could not be opened"
+        );
+        assert!(rt.find("fatal-detail").is_none() && rt.find("fatal-path").is_none());
+        assert!(
+            rt.find("fatal-folder").is_none(),
+            "sem caminho, sem pasta para abrir"
+        );
+        assert_eq!(el(&rt, "fatal-retry").fill.hex(), theme(true).primary.hex());
+    }
+}
