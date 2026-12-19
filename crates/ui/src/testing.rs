@@ -48,6 +48,8 @@ pub fn rt_sized(state: State, size: (f32, f32), dark: bool) -> Runtime<State> {
     let mut rt =
         app(move |handle| State { handle, ..state }).headless_runtime(size, Env::new(dark, 1.0));
     rt.frame(0.0);
+    // O que se mede no primeiro quadro (a altura da frase do rodapé) volta a desenhar a vista.
+    rt.frame(0.0);
     rt
 }
 
@@ -310,4 +312,27 @@ pub fn tab_to(rt: &mut Runtime<State>, key: &str) {
         press(rt, rune::Key::Tab, rune::Mods::default());
     }
     panic!("o Tab não chega a «{key}»");
+}
+
+/// O anel de foco que o quadro desenhou em volta de `key`: um contorno de 2 na cor de foco,
+/// 2 para fora da borda (`.is-focus` de `components.css`).
+pub fn drawn_ring(rt: &rune::Runtime<crate::state::State>, key: &str) -> bool {
+    let [x, y, w, h] = rt.presented(key).unwrap().0;
+    let out = crate::theme::size::FOCUS_RING + crate::theme::size::FOCUS_OFFSET;
+    let hex = crate::theme::theme(false).focus.hex();
+    let channel =
+        |i: usize| f32::from(u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap()) / 255.0;
+    let focus = [channel(0), channel(1), channel(2), channel(3)];
+    rt.instances().iter().any(|i| {
+        let r = i.rect;
+        (r[0] - (x - out)).abs() < 1.0
+            && (r[1] - (y - out)).abs() < 1.0
+            && (r[3] - (h + 2.0 * out)).abs() < 1.0
+            && (r[2] - (w + 2.0 * out)).abs() < 1.5
+            && i.params[0] == crate::theme::size::FOCUS_RING
+            && i.border
+                .iter()
+                .zip(focus)
+                .all(|(a, b)| (a - b).abs() < 0.01)
+    })
 }

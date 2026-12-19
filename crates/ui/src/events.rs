@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use chrono::Utc;
 use ibid_core::card::Card;
-use rune::{AppHandle, QuitCleanup, QuitReason, QuitResponse, Tx};
+use ibid_core::model::MessageState;
+use rune::{AppHandle, LiveRegion, QuitCleanup, QuitReason, QuitResponse, Tx};
 
 use crate::load::PAGE;
 use crate::state::{Chat, Screen, SendError, State};
@@ -64,8 +65,17 @@ pub fn report_to(handle: AppHandle<State>) -> impl Fn(Event) + Send + Sync + 'st
 pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     // A frase de um repositório renomeado nomeia o projeto dele: as ligações de agora.
     let relink = matches!(ev, Event::Host(crate::health::HostHealth::Failed { .. }));
+    let tr = crate::i18n::T(s.lang);
     if let Screen::Chat(c) = &mut s.screen {
+        let before = Heard::of(c);
+        let finished = match &ev {
+            Event::Finished(card, _) => Some(card.clone()),
+            _ => None,
+        };
         change(c, tx, ev);
+        if let Some((text, how)) = before.news(c, finished.as_ref(), &tr) {
+            tx.announce(text, how);
+        }
     }
     if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
         ask_thumbs(c, w);
@@ -74,6 +84,78 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             let _ = w.send(Job::LoadSource(tagged));
         }
     }
+}
+
+/// O que o leitor de tela já ouviu, para dizer só o que mudou: a faixa, o erro do campo, a
+/// última recusa de anexo e o erro de apagar.
+pub(crate) struct Heard {
+    banner: Option<crate::health::Banner>,
+    send_error: Option<SendError>,
+    refused: Option<(u64, usize)>,
+    purge_failed: bool,
+}
+
+impl Heard {
+    pub(crate) fn of(c: &Chat) -> Self {
+        Heard {
+            banner: crate::health::banner(&c.health),
+            send_error: c.send_error.clone(),
+            refused: c.refused.as_ref().map(|r| (r.batch, r.count)),
+            purge_failed: purge_failed(c),
+        }
+    }
+
+    /// Uma frase só, a mais urgente: o que não foi guardado, anexado ou apagado interrompe; a
+    /// faixa nova e o resultado de uma nota esperam a pessoa parar.
+    pub(crate) fn news(
+        &self,
+        c: &Chat,
+        finished: Option<&Card>,
+        tr: &crate::i18n::T,
+    ) -> Option<(String, LiveRegion)> {
+        let joined = |what: &str, why: &str| format!("{what}: {why}");
+        if let Some(e) = &c.send_error
+            && self.send_error.as_ref() != Some(e)
+        {
+            let (what, why) = crate::view::composer::error_parts(tr, e);
+            return Some((joined(what, why), LiveRegion::Assertive));
+        }
+        if let Some(r) = &c.refused
+            && self.refused != Some((r.batch, r.count))
+        {
+            let why = tr.not_attached_why(r.name.as_deref(), r.count, (!r.mixed).then_some(r.why));
+            return Some((joined(tr.not_attached(), &why), LiveRegion::Assertive));
+        }
+        if purge_failed(c) && !self.purge_failed {
+            return Some((
+                joined(tr.not_purged(), tr.purge_no_answer()),
+                LiveRegion::Assertive,
+            ));
+        }
+        let banner = crate::health::banner(&c.health);
+        if let Some(b) = &banner
+            && self.banner.as_ref() != Some(b)
+        {
+            return Some((crate::view::banner::sentence(c, b, tr), LiveRegion::Polite));
+        }
+        let card = finished?;
+        let text = match card.state {
+            MessageState::Structured => {
+                joined(tr.organized(), &crate::view::result::what_saved(card, tr))
+            }
+            MessageState::Unstructured(why) => {
+                joined(tr.not_organized(), &tr.failure(why, c.provider.as_deref()))
+            }
+            MessageState::Waiting | MessageState::AwaitingAnswer => return None,
+        };
+        Some((text, LiveRegion::Polite))
+    }
+}
+
+fn purge_failed(c: &Chat) -> bool {
+    c.purge
+        .as_ref()
+        .is_some_and(|d| matches!(d.error, Some((Job::Purge(_), _))))
 }
 
 /// As imagens das mensagens à mostra que ainda não têm miniatura nem pedido: um pedido só.
@@ -457,6 +539,58 @@ mod tests {
             f.pills()
                 .map(|(r, id)| format!("{id}@{}", r.start))
                 .collect()
+        }
+
+        /// O leitor de tela ouve o que chega sem a pessoa olhar: resultados e faixas com calma,
+        /// o que não foi guardado na hora. Uma faixa que não mudou não é dita de novo.
+        #[test]
+        fn results_banners_and_failures_are_announced() {
+            use crate::health::ProviderHealth;
+            use rune::LiveRegion::{Assertive, Polite};
+            let notes = crate::sample::board_01();
+            let chat = notes.chat();
+            let last = chat
+                .cards
+                .iter()
+                .rev()
+                .find(|c| c.state == ibid_core::model::MessageState::Structured)
+                .unwrap()
+                .clone();
+            let mut rt = chat_rt(chat);
+            rt.take_announcements();
+            tell(
+                &mut rt,
+                Event::Finished(last, std::time::Duration::from_secs(4)),
+            );
+            let heard = rt.take_announcements();
+            assert_eq!(heard.len(), 1, "{heard:?}");
+            assert_eq!(heard[0].1, Polite);
+            assert!(heard[0].0.starts_with("Organizada: "), "{heard:?}");
+            let offline = ProviderHealth::Offline {
+                since: chrono::DateTime::parse_from_rfc3339("2026-12-18T17:20:00Z")
+                    .unwrap()
+                    .to_utc(),
+            };
+            tell(&mut rt, Event::Provider(offline.clone()));
+            assert_eq!(
+                rt.take_announcements(),
+                vec![(
+                    "Sem rede. Suas notas ficam guardadas e são organizadas quando a rede voltar."
+                        .to_owned(),
+                    Polite
+                )]
+            );
+            tell(&mut rt, Event::Provider(offline));
+            assert!(rt.take_announcements().is_empty(), "a mesma faixa");
+            tell(&mut rt, Event::Failed(Some(7), JobError::Note));
+            assert_eq!(
+                rt.take_announcements(),
+                vec![(
+                    "Não guardada: o banco de notas não respondeu. O texto continua no campo; Enter tenta de novo."
+                        .to_owned(),
+                    Assertive
+                )]
+            );
         }
 
         /// «Não guardada» só sai escrevendo ou enviando; o erro de quem organiza aparece uma vez

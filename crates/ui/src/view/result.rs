@@ -298,12 +298,9 @@ fn claim(
     }
 }
 
-/// `.result.compact`: uma linha que diz o que aconteceu e onde, e "abrir".
-pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
-    let id = card.message.id;
-    let k = |part: &str| format!("{part}-{}", id.0);
-    let days = Days::of(chat);
-    let what = match card.lines.as_slice() {
+/// O que a nota virou, em poucas palavras: "Guardada como tarefa", "Guardada como 12 itens".
+pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
+    match card.lines.as_slice() {
         _ if card.undone => tr.undone().to_owned(),
         // Board 07: descartar a pergunta não é desfazer; sem "Refazer".
         [] if card.dismissed => format!(
@@ -318,7 +315,15 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
             None => tr.saved_as(one.claim.kind),
         },
         many => tr.saved_items(many.len()),
-    };
+    }
+}
+
+/// `.result.compact`: uma linha que diz o que aconteceu e onde, e "abrir".
+pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
+    let id = card.message.id;
+    let k = |part: &str| format!("{part}-{}", id.0);
+    let days = Days::of(chat);
+    let what = what_saved(card, tr);
     let mut names: Vec<&str> = Vec::new();
     for p in card.lines.iter().flat_map(|l| &l.projects) {
         let p = project_name(tr, p);

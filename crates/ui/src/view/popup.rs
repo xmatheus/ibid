@@ -13,7 +13,7 @@ use crate::compose_text::trigger;
 use crate::health::HostHealth;
 use crate::i18n::T;
 use crate::icons;
-use crate::state::{Chat, PopupState, SendError, State};
+use crate::state::{Chat, PopupState, Screen, SendError, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 use crate::worker::{Job, Worker};
 
@@ -45,6 +45,14 @@ pub(crate) fn shown(chat: &Chat) -> Option<&PopupState> {
 const NOTE: &str = "popup-host-notes";
 
 /// A leitura do GitHub tem uma nota para a lista de `#`.
+/// O teto da nota do GitHub na lista: três linhas da lista.
+const NOTE_MAX: f32 = 3.0 * size::ROW;
+
+/// A nota do GitHub está na lista e passa do teto: Page Up e Page Down a rolam.
+pub(crate) fn note_scrolls(c: &Chat) -> bool {
+    host_note(&c.host) && c.popup_note_h > NOTE_MAX + 0.5
+}
+
 fn host_note(h: &HostHealth) -> bool {
     !matches!(
         h,
@@ -73,7 +81,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 pick(c, w, selected);
                 return true;
             }
-            Key::PageDown | Key::PageUp if p.at.sigil == '#' && host_note(&c.host) => {
+            Key::PageDown | Key::PageUp if p.at.sigil == '#' && note_scrolls(c) => {
                 tx.scroll_page(NOTE, if ev.key == Key::PageDown { 1 } else { -1 });
                 return true;
             }
@@ -166,6 +174,8 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
     let o = &p.offers;
     let mut list = col()
         .key("popup-list")
+        .role("listbox")
+        .label(tr.popup_list())
         .w_full()
         // Três linhas sempre; a nota do GitHub encolhe antes.
         .min_h((3.0 * size::ROW).min(size::ROW * all.len() as f32))
@@ -177,7 +187,10 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
         .scroll_edge_fade(space::S32);
     let mut i = 0;
     let mut add = |list: El, el: El| {
-        let el = el.key(format!("opt-{i}"));
+        let el = el
+            .key(format!("opt-{i}"))
+            .role("option")
+            .a11y_selected(i == selected);
         let el = if i == selected {
             el.fill(t.tint_selected)
         } else {
@@ -291,17 +304,23 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, t: &Theme, tr: &T, at: [f32; 4])
         list_and_note = list_and_note.child(
             col()
                 .key(NOTE)
-                .max_h(3.0 * size::ROW)
+                .max_h(NOTE_MAX)
                 .min_h(0.0)
                 .shrink()
                 .scroll(ScrollSpec::default())
+                .scroll_edge_fade(space::S16)
                 .child(
                     super::parts::with_commands(&note)
                         .key("popup-host-note")
                         .font(type_::SMALL)
                         .color(t.text_muted)
                         .wrap()
-                        .padding(space::S8),
+                        .padding(space::S8)
+                        .on_layout(|s: &mut State, r: [f32; 4]| {
+                            if let Screen::Chat(c) = &mut s.screen {
+                                c.popup_note_h = r[3];
+                            }
+                        }),
                 ),
         );
     }

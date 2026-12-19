@@ -272,8 +272,8 @@ fn hint(t: &Theme, tr: &T) -> El {
         .child(hint_text(tr.hint_newline()))
 }
 
-/// No lugar da dica, o que não foi gravado e por quê (como "Não anexado" do board 07).
-fn error(t: &Theme, tr: &T, e: &SendError) -> El {
+/// A etiqueta e o porquê de `e`: os da janela e os que o leitor de tela ouve.
+pub(crate) fn error_parts<'a>(tr: &'a T, e: &SendError) -> (&'a str, &'a str) {
     let why = |n: &NameError, taken| match n {
         NameError::Empty => tr.name_empty(),
         NameError::Reserved => tr.name_reserved(),
@@ -281,14 +281,19 @@ fn error(t: &Theme, tr: &T, e: &SendError) -> El {
         NameError::Invalid => tr.name_invalid(),
         NameError::Store(_) => tr.create_no_answer(),
     };
-    let (what, why) = match e {
+    match e {
         SendError::Note => (tr.not_saved(), tr.store_no_answer()),
         SendError::NotShown => (tr.not_shown(), tr.reload_no_answer()),
         SendError::Project(n) => (tr.project_not_created(), why(n, tr.project_taken())),
         SendError::Person(n) => (tr.person_not_created(), why(n, tr.person_taken())),
         SendError::Store => (tr.not_done(), tr.create_no_answer()),
         SendError::Internal => (tr.not_done(), tr.internal_error()),
-    };
+    }
+}
+
+/// No lugar da dica, o que não foi gravado e por quê (como "Não anexado" do board 07).
+fn error(t: &Theme, tr: &T, e: &SendError) -> El {
+    let (what, why) = error_parts(tr, e);
     row()
         .key("send-error")
         .shrink()
@@ -558,7 +563,7 @@ mod tests {
         assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
         assert_eq!(
             text_of(&rt, "send-error-why"),
-            "o arquivo de notas não respondeu. O texto continua no campo; Enter tenta de novo."
+            "o banco de notas não respondeu. O texto continua no campo; Enter tenta de novo."
         );
         assert!(
             rt.find("composer-hint").is_none(),

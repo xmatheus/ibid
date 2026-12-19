@@ -147,6 +147,8 @@ pub mod size {
     pub const THUMB_X_ICON: f32 = 12.0;
     /// `.sidebar .status { line-height: 24px }`: a linha de estado.
     pub const STATUS: f32 = 24.0;
+    /// `.banner`: altura mínima.
+    pub const BANNER: f32 = 40.0;
     /// `.diff > div { padding: 2px … }`.
     pub const DIFF_PAD: f32 = 2.0;
     /// `.topbar { height: 48px }`: a faixa de cima da janela estreita.

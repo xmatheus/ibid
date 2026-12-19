@@ -62,6 +62,8 @@ pub struct Refused {
     pub count: usize,
     /// De qual vez (`Chat::batch`) veio.
     pub batch: u64,
+    /// Nessa vez houve motivos diferentes: a frase diz só quantos.
+    pub mixed: bool,
 }
 
 /// O que se pediu para anexar: bytes colados ou um arquivo a ler.
@@ -190,13 +192,19 @@ struct Landing {
 impl Drop for Landing {
     fn drop(&mut self) {
         let (id, batch, got) = (self.id, self.batch, self.got.take());
-        self.handle.update(move |s, _| {
+        self.handle.update(move |s, tx| {
+            let tr = crate::i18n::T(s.lang);
             if let Screen::Chat(c) = &mut s.screen {
+                let before = crate::events::Heard::of(c);
                 match got {
                     Some(got) => land(c, id, batch, got),
                     None => {
                         done_reading(c, id);
                     }
+                }
+                // «Não anexado» interrompe o leitor de tela, como no campo.
+                if let Some((text, how)) = before.news(c, None, &tr) {
+                    tx.announce(text, how);
                 }
             }
         });
@@ -305,13 +313,17 @@ fn landed(c: &mut Chat, id: u64, batch: u64, got: Got) {
 /// Da mesma vez, a primeira recusa dá o nome e o motivo, e as outras só contam.
 fn refuse(c: &mut Chat, batch: u64, name: Option<String>, why: Why) {
     match &mut c.refused {
-        Some(r) if r.batch == batch => r.count += 1,
+        Some(r) if r.batch == batch => {
+            r.count += 1;
+            r.mixed |= r.why != why;
+        }
         _ => {
             c.refused = Some(Refused {
                 name,
                 why,
                 count: 1,
                 batch,
+                mixed: false,
             })
         }
     }
@@ -341,6 +353,34 @@ mod tests {
         ctrl: true,
         ..Mods::NONE
     };
+
+    #[test]
+    fn refusals_of_one_batch_with_different_reasons_are_mixed() {
+        use super::{Why, refuse};
+        use ibid_core::image::ImageError;
+        let mut c = Chat::default();
+        refuse(
+            &mut c,
+            1,
+            Some("ação.pdf".into()),
+            Why::Image(ImageError::NotAnImage),
+        );
+        refuse(
+            &mut c,
+            1,
+            Some("vídeo.pdf".into()),
+            Why::Image(ImageError::NotAnImage),
+        );
+        assert!(!c.refused.as_ref().unwrap().mixed, "o mesmo motivo");
+        refuse(
+            &mut c,
+            1,
+            Some("migração.png".into()),
+            Why::Image(ImageError::TooBig),
+        );
+        let r = c.refused.as_ref().unwrap();
+        assert!(r.mixed && r.count == 3);
+    }
 
     /// Uma leitura que trava: depois de 20 s a dica oferece cancelar; cancelada, Enviar volta a
     /// valer e o resultado que chegar depois não entra.
@@ -459,6 +499,13 @@ mod tests {
         assert_eq!(
             text_of(&rt, "attach-error-why"),
             "relatório-trimestral.pdf: só imagens por enquanto"
+        );
+        assert!(
+            rt.take_announcements().contains(&(
+                "Não anexado: relatório-trimestral.pdf: só imagens por enquanto".to_owned(),
+                rune::LiveRegion::Assertive
+            )),
+            "o leitor de tela ouve"
         );
     }
 

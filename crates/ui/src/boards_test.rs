@@ -266,7 +266,8 @@ fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
     (key.starts_with("project-") && key.ends_with("-label"))
         || (key.starts_with("popup-") && key.ends_with("-place"))
         || key.starts_with("text-")
-        || parent.starts_with("opt-")
+        // Numa opção da lista, só o nome (o filho que corta com reticências); o número e o ↵ não.
+        || (parent.starts_with("opt-") && e.truncate)
 }
 
 /// O texto cortado de `rt`: com reticências, mais largo ou mais alto que a própria caixa, fora de
@@ -325,11 +326,16 @@ fn cut(rt: &Runtime<State>, size: (f32, f32)) -> Vec<String> {
 fn walk(part: usize) {
     use crate::health::HostHealth;
     let mut bad = Vec::new();
-    for (name, apply) in SCENES.iter().skip(part).step_by(4) {
+    for ((name, apply), dark) in SCENES
+        .iter()
+        .skip(part)
+        .step_by(4)
+        .flat_map(|scene| [(scene, false), (scene, true)])
+    {
         let mut s = state(Screen::Chat(Box::default()));
         apply(&mut s);
         let host = matches!(&s.screen, Screen::Chat(c) if !matches!(c.host, HostHealth::NotYet));
-        let mut rt = rt_sized(s, MIN_WINDOW, false);
+        let mut rt = rt_sized(s, MIN_WINDOW, dark);
         for lang in [Lang::Pt, Lang::En] {
             for (size, drawer) in [(MIN_WINDOW, false), (SIZE, false), (MIN_WINDOW, true)] {
                 if drawer && !host {
@@ -344,8 +350,9 @@ fn walk(part: usize) {
                 rt.set_viewport(size, 1.0);
                 rt.frame(0.016);
                 let at = format!(
-                    "{name} {lang:?} {size:?}{}",
-                    if drawer { " aberta" } else { "" }
+                    "{name} {lang:?} {size:?}{}{}",
+                    if drawer { " aberta" } else { "" },
+                    if dark { " escuro" } else { "" }
                 );
                 bad.extend(cut(&rt, size).into_iter().map(|b| format!("{at}: {b}")));
             }
@@ -391,6 +398,17 @@ fn chat_mut(s: &mut State) -> &mut crate::state::Chat {
 }
 
 const EXTRAS: &[Extra] = &[
+    // As imagens no campo sem nada recusado: a dica "2 imagens · 1,4 MB" no lugar das teclas.
+    (
+        "campo-imagens-sem-recusa",
+        "campo-imagens",
+        |s| {
+            let c = chat_mut(s);
+            c.refused = None;
+            assert!(!c.attached.is_empty(), "a cena tem imagens");
+        },
+        &["attach-hint"],
+    ),
     (
         "apagar-falhou",
         "padrao",
@@ -570,8 +588,6 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
             );
         }
     }
-    let rt = scene("campo-imagens", Lang::En, MIN_WINDOW, false);
-    assert!(rt.find("attach-hint").is_some() || rt.find("attach-error").is_some());
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -628,6 +644,10 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         if k == "field" {
             break;
         }
+        assert!(
+            crate::testing::drawn_ring(&rt, &k),
+            "«{k}»: o quadro não desenhou o anel"
+        );
         reached.push(k);
     }
     assert_eq!(reached, wanted, "a ordem do Tab");

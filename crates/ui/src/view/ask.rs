@@ -567,14 +567,15 @@ mod tests {
         );
         assert_eq!(
             text_of(&rt, &key("card-error-why", id)),
-            "o arquivo de notas não respondeu."
+            "o banco de notas não respondeu"
         );
         assert!(chat_of(&rt).drafts.is_empty(), "nenhum campo aberto");
+        assert_eq!(el(&rt, &key("card-retry", id)).role, "button");
         click(&mut rt, &key("card-retry", id));
         fail(&mut rt, StoreError::NotFound);
         assert_eq!(
             text_of(&rt, &key("card-error-why", id)),
-            "a nota não existe mais."
+            "a nota não existe mais"
         );
         assert!(
             rt.find(&key("card-retry", id)).is_none(),
@@ -584,7 +585,7 @@ mod tests {
         fail(&mut rt, StoreError::Conflict);
         assert_eq!(
             text_of(&rt, &key("card-error-why", id)),
-            "a nota mudou; recarregue."
+            "a nota mudou; tente de novo"
         );
     }
 

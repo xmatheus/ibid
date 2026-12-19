@@ -4,7 +4,7 @@
 
 use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
-use super::parts::{link, spinner, strong, with_commands};
+use super::parts::{link, link_disabled, spinner, strong, with_commands};
 use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
@@ -130,9 +130,13 @@ pub(crate) fn topbar(t: &Theme, tr: &T, chat: &Chat) -> El {
         .gap(space::S8)
         .px(space::S16)
         .fill(t.fill_1)
-        .border_sides([0.0, 0.0, 0.0, size::STROKE], t.divider)
+        .border_sides(TOPBAR_LINE, t.divider)
         .child(open)
 }
+
+/// A linha da barra de cima, `[cima, direita, baixo, esquerda]`: só embaixo, separando do chat.
+/// O `ElementInfo` do Rune não diz o lado da borda, então o teste confere esta constante.
+const TOPBAR_LINE: [f32; 4] = [0.0, 0.0, size::STROKE, 0.0];
 
 /// Na janela estreita, a barra lateral aberta por cima do chat (board 10): o véu e a barra, com
 /// o foco em Chat. Esc, um clique fora, o botão ao lado do nome ou escolher Chat fecham, e o
@@ -270,17 +274,18 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
             .truncate()
     };
     let retry = |helps: bool| {
-        let retry = link(t, "host-retry", tr.host_try().into());
         if !helps {
             None
         } else if chat.host_asked {
-            Some(retry.disabled(true))
+            Some(link_disabled(t, "host-retry", tr.host_try().into()))
         } else {
-            Some(retry.on_press(|s: &mut State| {
-                if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
-                    crate::events::read_host(c, w);
-                }
-            }))
+            Some(
+                link(t, "host-retry", tr.host_try().into()).on_press(|s: &mut State| {
+                    if let (Screen::Chat(c), Some(w)) = (&mut s.screen, &s.worker) {
+                        crate::events::read_host(c, w);
+                    }
+                }),
+            )
         }
     };
     // O rótulo curto cabe sempre; embaixo, a frase inteira do primeiro que não deu (o que houve,
@@ -298,16 +303,30 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
             line = line.child(r);
         }
         let hint = |e: El| e.font(type_::HINT).color(t.text_muted);
-        // A caixa entra no Tab: as setas e o Page Down rolam a frase. "E mais" fica fora dela,
-        // sempre à mostra.
+        // Até três linhas inteiras (ou um terço da barra, se for menos); o resto rola, com o
+        // esmaecido da borda dizendo que há mais. Só então a caixa entra no Tab, e as setas e o
+        // Page Down rolam a frase. "E mais" fica fora dela, sempre à mostra.
+        let line_h = type_::HINT.line_height;
+        let cap = line_h * (h / 3.0 / line_h).floor().clamp(1.0, 3.0);
+        let scrolls = chat.host_detail_h > cap + 0.5;
         let details = col()
             .key("host-details")
-            .max_h(h / 3.0)
+            .role("region")
+            .label(tr.host_details())
+            .max_h(cap)
             .min_h(0.0)
             .scroll(rune::ScrollSpec::default())
-            .focusable(true)
+            .scroll_edge_fade(space::S16)
+            .focusable(scrolls)
+            .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
             .px(space::S8)
-            .child(hint(with_commands(&detail).key("host-detail")));
+            .child(hint(with_commands(&detail).key("host-detail")).on_layout(
+                |s: &mut State, r: [f32; 4]| {
+                    if let Screen::Chat(c) = &mut s.screen {
+                        c.host_detail_h = r[3];
+                    }
+                },
+            ));
         col()
             .child(line)
             .child(details)
@@ -347,6 +366,13 @@ fn status(t: &Theme, tr: &T, chat: &Chat, h: f32) -> El {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_top_bar_line_is_at_the_bottom() {
+        let [top, right, bottom, left] = super::TOPBAR_LINE;
+        assert_eq!((top, right, left), (0.0, 0.0, 0.0));
+        assert!(bottom > 0.0);
+    }
+
     use ibid_core::ports::HostError;
 
     use crate::health::HostHealth;
@@ -618,6 +644,19 @@ mod tests {
         );
     }
 
+    /// Uma frase que cabe em três linhas não rola: a caixa não entra no Tab.
+    #[test]
+    fn a_short_github_detail_is_no_tab_stop() {
+        let rt = footer(HostHealth::NotRead, crate::i18n::Lang::Pt, crate::app::SIZE);
+        let details = el(&rt, "host-details");
+        assert!(
+            details.rect[3] < 3.0 * crate::theme::type_::HINT.line_height - 0.5,
+            "a frase cabe: {:?}",
+            details.rect
+        );
+        assert!(!details.focusable, "nada a rolar, nada a focar");
+    }
+
     #[test]
     fn three_renamed_repositories_keep_the_footer_to_a_third_of_the_sidebar() {
         let failed: Vec<_> = ["um", "dois", "tres"]
@@ -656,13 +695,17 @@ mod tests {
             assert_eq!(text_of(&rt, "host-more"), "e mais 2 repositórios");
             let details = el(&rt, "host-details");
             let shown = details.rect;
-            assert!(shown[3] <= size.1 / 3.0 + 0.5, "{size:?}: {shown:?}");
+            let line = crate::theme::type_::HINT.line_height;
             assert!(
-                details.visible[3] >= 2.0 * crate::theme::type_::HINT.line_height - 0.5,
-                "{size:?}: a frase aparece, ao menos duas linhas: {:?}",
-                details.visible
+                (shown[3] - 3.0 * line).abs() < 0.5,
+                "{size:?}: três linhas inteiras, nenhuma cortada ao meio: {shown:?}"
             );
             assert!(details.focusable, "{size:?}: o teclado rola a frase");
+            assert_eq!(details.role, "region");
+            assert_eq!(
+                details.label.as_deref(),
+                Some("Por que issues e PRs não foram lidos")
+            );
             let more = el(&rt, "host-more");
             assert!(
                 more.rect[1] >= shown[1] + shown[3] - 0.5,
@@ -759,7 +802,13 @@ mod tests {
             .filter(|(_, j)| *j == crate::worker::Job::ReadHost)
             .collect();
         assert_eq!(asked.len(), 1, "um pedido só");
-        assert!(el(&rt, "host-retry").disabled, "desligado enquanto lê");
+        let off = el(&rt, "host-retry");
+        assert!(off.disabled, "desligado enquanto lê");
+        // `.link.is-disabled` do guia.
+        assert_eq!(
+            off.text_color.map(|c| c.hex()),
+            Some(crate::theme::theme(false).text_disabled.hex())
+        );
         rt.update(|s, tx| {
             crate::events::apply(s, tx, crate::worker::Event::Host(HostHealth::Reading))
         });

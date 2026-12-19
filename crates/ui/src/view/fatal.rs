@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use rune::{El, Tx, col, row, text};
 
-use super::parts::{Button, button};
+use super::parts::{Button, Tag, button, tag};
 use crate::compose::OpenError;
 use crate::i18n::T;
 use crate::state::{State, open_chat};
-use crate::theme::{Theme, radius, size, space, type_};
+use crate::theme::{Theme, size, space, type_};
 
 pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
     let (sentence, detail) = explain(e, tr);
@@ -17,15 +17,7 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         .w_full()
         .max_w(size::EMPTY)
         .py(space::S32)
-        .child(
-            row()
-                .key("fatal-tag")
-                .self_start()
-                .px(space::S8)
-                .radius(radius::SM)
-                .fill(t.danger_bg)
-                .child(text(tr.error_tag()).font(type_::TAG).color(t.danger_text)),
-        )
+        .child(tag(t, Tag::Danger, "fatal-tag", tr.error_tag().into()).self_start())
         .child(
             text(tr.fatal_title())
                 .key("fatal-title")
@@ -97,6 +89,7 @@ fn mono(t: &Theme, key: &str, line: String) -> El {
         .font(type_::MONO)
         .color(t.text_muted)
         .wrap_anywhere()
+        .selectable(true)
         .mt(space::S8)
 }
 

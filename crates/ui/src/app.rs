@@ -386,6 +386,7 @@ fn campo_imagens(s: &mut State) {
             why: Why::Image(ibid_core::image::ImageError::NotAnImage),
             count: 1,
             batch: 1,
+            mixed: false,
         });
     }
 }

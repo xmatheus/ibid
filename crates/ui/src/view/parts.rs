@@ -48,7 +48,7 @@ pub(crate) fn button(t: &Theme, kind: Button, key: &str, label: &'static str) ->
     }
 }
 
-/// `.btn.sm.bordered`: 28 de altura, texto 13; Enter e Espaço apertam.
+/// `.btn.sm.bordered`: 24 de altura, texto 13; Enter e Espaço apertam.
 pub(crate) fn button_sm(t: &Theme, key: &str, label: &str) -> El {
     row()
         .key(key)
@@ -102,6 +102,22 @@ pub(crate) fn link(t: &Theme, key: &str, label: String) -> El {
         .text_decoration(
             TextDecoration::underline(0..len)
                 .color(t.border_hover)
+                .offset(3.0),
+        )
+}
+
+/// `.link.is-disabled`: o link desligado, com a cor de texto desligado e o sublinhado da linha.
+pub(crate) fn link_disabled(t: &Theme, key: &str, label: String) -> El {
+    let len = label.len();
+    text(label)
+        .key(key)
+        .role("link")
+        .disabled(true)
+        .font(type_::SMALL)
+        .color(t.text_disabled)
+        .text_decoration(
+            TextDecoration::underline(0..len)
+                .color(t.divider)
                 .offset(3.0),
         )
 }

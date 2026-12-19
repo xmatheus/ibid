@@ -314,9 +314,13 @@ impl T {
         );
         if let Some(p) = provider.filter(|_| !read) {
             let name = provider_name(p);
-            return match self.0 {
-                Lang::Pt => format!("sem resposta do {name}"),
-                Lang::En => format!("no answer from {name}"),
+            return match (self.0, why) {
+                (Lang::Pt, StructureFailure::ProviderLoggedOut) => {
+                    format!("o {name} está deslogado")
+                }
+                (Lang::En, StructureFailure::ProviderLoggedOut) => format!("{name} is logged out"),
+                (Lang::Pt, _) => format!("sem resposta do {name}"),
+                (Lang::En, _) => format!("no response from {name}"),
             };
         }
         let plain: &str = match (self.0, why) {
@@ -326,16 +330,18 @@ impl T {
                 "a resposta do modelo não pôde ser lida"
             }
             (Lang::Pt, StructureFailure::ProviderLoggedOut) => {
-                "o programa do modelo está sem login"
+                "o programa do modelo está deslogado"
             }
             (Lang::Pt, StructureFailure::ProviderOffline) => "não houve conexão com o modelo",
             (Lang::En, StructureFailure::ProviderUnavailable) => "the model is not available",
             (Lang::En, StructureFailure::ProviderLoggedOut) => "the model's program is logged out",
             (Lang::En, StructureFailure::ProviderOffline) => "there was no connection to the model",
-            (Lang::En, StructureFailure::Timeout) => "the model took too long to answer",
-            (Lang::En, StructureFailure::InvalidResponse) => "the model's answer could not be read",
+            (Lang::En, StructureFailure::Timeout) => "the model took too long to respond",
+            (Lang::En, StructureFailure::InvalidResponse) => {
+                "the model's response could not be read"
+            }
             (Lang::Pt, StructureFailure::Internal) => "um erro do ibid interrompeu a organização",
-            (Lang::En, StructureFailure::Internal) => "an ibid error stopped the organizing",
+            (Lang::En, StructureFailure::Internal) => "an ibid error interrupted organizing",
         };
         plain.into()
     }
@@ -383,8 +389,8 @@ impl T {
         match (self.0, texts.len()) {
             (Lang::Pt, 1) => format!("{quoted} voltou a valer"),
             (Lang::Pt, _) => format!("{quoted} voltaram a valer"),
-            (Lang::En, 1) => format!("{quoted} holds again"),
-            (Lang::En, _) => format!("{quoted} hold again"),
+            (Lang::En, 1) => format!("{quoted} is back in effect"),
+            (Lang::En, _) => format!("{quoted} are back in effect"),
         }
     }
 
@@ -492,8 +498,7 @@ impl T {
         let leaves = match (pt, parts.len()) {
             (true, 1) => "sai do banco.",
             (true, _) => "saem do banco.",
-            (false, 1) => "leaves the database.",
-            (false, _) => "leave the database.",
+            (false, _) => "will be removed from the database.",
         };
         let mut out = format!("{what} {leaves}");
         match back {
@@ -510,7 +515,7 @@ impl T {
                     format!(" {kind} anterior, \"{text}\", volta a valer.")
                 } else {
                     format!(
-                        " {} previous {}, \"{text}\", holds again.",
+                        " {} previous {}, \"{text}\", is back in effect.",
                         &kind[..3],
                         &kind[4..]
                     )
@@ -522,7 +527,7 @@ impl T {
                 out.push_str(&if pt {
                     format!(" Voltam a valer: {list}.")
                 } else {
-                    format!(" Holding again: {list}.")
+                    format!(" Back in effect: {list}.")
                 });
             }
         }
@@ -602,9 +607,16 @@ impl T {
     }
 
     /// Por que não foi anexado: "relatório.pdf: só imagens por enquanto"; com vários da mesma
-    /// vez, "3 arquivos: …" com o motivo do primeiro.
-    pub fn not_attached_why(&self, name: Option<&str>, count: usize, why: Why) -> String {
+    /// vez e o mesmo motivo, "3 arquivos: …"; com motivos diferentes (`why` vazio), só quantos.
+    pub fn not_attached_why(&self, name: Option<&str>, count: usize, why: Option<Why>) -> String {
         let pt = self.0 == Lang::Pt;
+        // Motivos diferentes na mesma vez: nenhum motivo vale para todos.
+        let Some(why) = why else {
+            return match self.0 {
+                Lang::Pt => format!("{count} arquivos não entraram"),
+                Lang::En => format!("{count} files were not attached"),
+            };
+        };
         let reason = match why {
             Why::Image(ImageError::NotAnImage) if pt => "só imagens por enquanto",
             Why::Image(ImageError::NotAnImage) => "images only for now",
@@ -641,8 +653,8 @@ impl T {
         match (self.0, n) {
             (Lang::Pt, 1) => "A imagem ficou guardada; o modelo não a leu.",
             (Lang::Pt, _) => "As imagens ficaram guardadas; o modelo não as leu.",
-            (Lang::En, 1) => "The image was kept; the model did not read it.",
-            (Lang::En, _) => "The images were kept; the model did not read them.",
+            (Lang::En, 1) => "The image was saved; the model did not read it.",
+            (Lang::En, _) => "The images were saved; the model did not read them.",
         }
     }
 
@@ -720,7 +732,7 @@ impl T {
             }
             (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access. If it was renamed on GitHub, unlink the old name and link the new one.".to_owned(),
             (Lang::En, HostError::Timeout) => {
-                "gh took too long to answer. Try again in a moment.".to_owned()
+                "gh took too long to respond. Try again in a moment.".to_owned()
             }
             (Lang::En, HostError::Offline) => {
                 "GitHub did not respond. Check the internet connection and try again.".to_owned()
@@ -729,11 +741,11 @@ impl T {
                 "GitHub is limiting reads for now. Try again later.".to_owned()
             }
             (Lang::En, HostError::Renamed { now }) => format!(
-                "GitHub answered with another repository ({now}): it was probably renamed. Unlink the old name with {} and link the new one with {}.",
+                "GitHub responded with another repository ({now}): it was probably renamed. Unlink the old name with {} and link the new one with {}.",
                 commands("unlink", repos),
                 commands("link", now)
             ),
-            (Lang::En, HostError::BadResponse) => "the answer from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
+            (Lang::En, HostError::BadResponse) => "the response from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
             (Lang::En, HostError::Failed(t)) if t.trim().is_empty() => {
                 format!("gh ended with an error and gave no reason. {RETRY_EN}")
             }
@@ -868,8 +880,8 @@ impl T {
         }
     }
 
-    /// "issue 14 fechou: 2 notas possivelmente vencidas". `with_repo`: outro repositório tem o
-    /// mesmo número, e a etiqueta diz qual ("issue cooperativa-sul/api#14 fechou").
+    /// "Issue 14 foi fechada: 2 notas possivelmente vencidas". `with_repo`: outro repositório tem o
+    /// mesmo número, e a etiqueta diz qual ("Issue cooperativa-sul/api#14 foi fechada").
     pub fn stale_tag(&self, item: &HostItem, notes: usize, with_repo: bool) -> String {
         let n = if with_repo {
             item.at.to_string()
@@ -877,14 +889,16 @@ impl T {
             item.at.number.to_string()
         };
         let what = match (self.0, item.kind, item.state) {
-            (Lang::Pt, HostItemKind::PullRequest, HostState::Merged) => format!("PR {n} entrou"),
+            (Lang::Pt, HostItemKind::PullRequest, HostState::Merged) => {
+                format!("PR {n} foi mesclado")
+            }
             (Lang::Pt, HostItemKind::PullRequest, _) => format!("PR {n} foi fechado"),
-            (Lang::Pt, HostItemKind::Issue, _) => format!("issue {n} fechou"),
+            (Lang::Pt, HostItemKind::Issue, _) => format!("Issue {n} foi fechada"),
             (Lang::En, HostItemKind::PullRequest, HostState::Merged) => {
                 format!("PR {n} was merged")
             }
             (Lang::En, HostItemKind::PullRequest, _) => format!("PR {n} was closed"),
-            (Lang::En, HostItemKind::Issue, _) => format!("issue {n} closed"),
+            (Lang::En, HostItemKind::Issue, _) => format!("Issue {n} was closed"),
         };
         let count = match (self.0, notes) {
             (Lang::Pt, 1) => "1 nota possivelmente vencida".to_owned(),
@@ -907,7 +921,7 @@ impl T {
     pub fn no_answer_since(&self, t: NaiveTime) -> String {
         match self.0 {
             Lang::Pt => format!("sem resposta desde {}", self.time(t)),
-            Lang::En => format!("no answer since {}", self.time(t)),
+            Lang::En => format!("no response since {}", self.time(t)),
         }
     }
 
@@ -920,7 +934,7 @@ impl T {
             (Lang::Pt, _) => "continua sem resposta",
             (Lang::En, ProviderHealth::LoggedOut { .. }) => "still logged out",
             (Lang::En, ProviderHealth::Offline { .. }) => "still no network",
-            (Lang::En, _) => "still no answer",
+            (Lang::En, _) => "still no response",
         };
         match self.0 {
             Lang::Pt => format!("Tentado às {t}: {still}."),
@@ -936,8 +950,21 @@ impl T {
                 "O {p} não foi encontrado neste computador. Suas notas ficam guardadas, sem organizar."
             ),
             Lang::En => {
-                format!("{p} was not found on this computer. Your notes are stored, not organized.")
+                format!("{p} was not found on this computer. Your notes are saved, not organized.")
             }
+        }
+    }
+
+    /// O que fazer com o programa que falta: instalar ou trocar, antes do comando.
+    pub fn missing_hint(&self, provider: &str) -> String {
+        let p = provider_name(provider);
+        match self.0 {
+            Lang::Pt => format!(
+                "Instale o {p} ou escolha outro programa (claude, opencode ou cursor), rodando no terminal:"
+            ),
+            Lang::En => format!(
+                "Install {p} or choose another program (claude, opencode or cursor) by running in a terminal:"
+            ),
         }
     }
 
@@ -952,10 +979,10 @@ impl T {
                     .into()
             }
             (Lang::En, Some(p)) => {
-                format!("{p} is logged out. Your notes are kept, not organized.")
+                format!("{p} is logged out. Your notes are saved, not organized.")
             }
             (Lang::En, None) => {
-                "The model's program is logged out. Your notes are kept, not organized.".into()
+                "The model's program is logged out. Your notes are saved, not organized.".into()
             }
         }
     }
@@ -1022,20 +1049,21 @@ strings! {
     not_saved: "Não guardada", "Not saved";
     project_not_created: "Projeto não criado", "Project not created";
     person_not_created: "Pessoa não criada", "Person not created";
-    store_no_answer: "o arquivo de notas não respondeu. O texto continua no campo; Enter tenta de novo.", "the notes file did not respond. The text stays in the field; Enter tries again.";
-    create_no_answer: "o arquivo de notas não respondeu", "the notes file did not respond";
+    store_no_answer: "o banco de notas não respondeu. O texto continua no campo; Enter tenta de novo.", "the notes database did not respond. The text stays in the field; Enter tries again.";
+    create_no_answer: "o banco de notas não respondeu", "the notes database did not respond";
     not_shown: "Guardada, não mostrada", "Saved, not shown";
     cancel_read: "Cancelar leitura", "Cancel reading";
     closing: "Guardando a nota; a janela fecha em seguida.", "Saving the note; the window closes right after.";
     load_failed: "O banco de notas não respondeu ao ler as notas. A leitura é tentada de novo a cada minuto.", "The notes database did not respond when reading the notes. Reading is tried again every minute.";
     not_done: "Não feito", "Not done";
-    internal_error: "um erro interno interrompeu o trabalho; tente de novo", "an internal error stopped the work; try again";
-    reload_no_answer: "o arquivo de notas não respondeu ao ler de novo", "the notes file did not respond to the re-read";
+    internal_error: "um erro do ibid interrompeu o trabalho; tente de novo", "an ibid error interrupted the work; try again";
+    reload_no_answer: "o banco de notas não respondeu ao ler de novo", "the notes database did not respond when reading again";
     name_empty: "O nome não pode ficar vazio.", "The name cannot be empty.";
     name_reserved: "Esse nome é reservado.", "That name is reserved.";
     project_taken: "Já existe um projeto com esse nome.", "A project with that name already exists.";
     person_taken: "Já existe uma pessoa com esse nome.", "A person with that name already exists.";
     name_invalid: "O nome não pode ter aspas nem quebra de linha.", "The name cannot have quotes or line breaks.";
+    popup_list: "Sugestões para marcar", "Suggestions to tag";
     // lista de # e @: "Issues em notas", com o nome como está gravado depois
     issues_in: "Issues em", "Issues in";
     pulls_in: "PRs em", "PRs in";
@@ -1043,7 +1071,7 @@ strings! {
     empty_title: "Escreva como você escreveria no Slack", "Write the way you would in Slack";
     empty_body:
         "O ibid guarda a mensagem e organiza o que ela diz em decisões, tarefas, dúvidas e fatos. Quando uma nota contradiz outra, ele mostra o que mudou.",
-        "ibid keeps the message and organizes what it says into decisions, tasks, questions and facts. When a note contradicts another, it shows what changed.";
+        "ibid saves the message and organizes what it says into decisions, tasks, questions and facts. When a note contradicts another, it shows what changed.";
     example_before: "mudamos pra sqlite, o ", "we moved to sqlite, ";
     example_person: "@João", "@João";
     example_middle: " revê até sexta ", " reviews it by Friday ";
@@ -1064,7 +1092,7 @@ strings! {
         "The database was created by a newer version of ibid. Install that version to open it. ibid did not change anything.";
     fatal_no_data_dir:
         "O ibid não encontrou onde guardar o banco de notas neste computador. Defina a variável de ambiente IBID_DB com o caminho de um arquivo e abra o ibid de novo.",
-        "ibid found no place to keep the notes database on this computer. Set the IBID_DB environment variable to the path of a file and open ibid again.";
+        "ibid found no place to save the notes database on this computer. Set the IBID_DB environment variable to the path of a file and open ibid again.";
     try_again: "Tentar de novo", "Try again";
     open_folder: "Abrir a pasta", "Open the folder";
     copy_error: "Copiar o erro", "Copy the error";
@@ -1072,10 +1100,11 @@ strings! {
     today: "Hoje", "Today";
     yesterday: "Ontem", "Yesterday";
     not_organized: "Não organizada", "Not organized";
+    organized: "Organizada", "Organized";
     organizing: "Organizando", "Organizing";
     queued: "Na fila", "Queued";
     question_tag: "Pergunta", "Question";
-    answer_in_text: "Responder com texto", "Answer in text";
+    answer_in_text: "Responder com texto", "Answer with text";
     open_result: "abrir", "open";
     open_new: "ver a nova", "see the new one";
     undone: "Desfeita", "Undone";
@@ -1091,38 +1120,40 @@ strings! {
     undo_not_done: "Não desfeita", "Not undone";
     see_note: "Ver a nota", "See the note";
     answer_not_saved: "Resposta não guardada", "Answer not saved";
-    answer_no_answer: "o arquivo de notas não respondeu. A resposta continua no campo; Enter tenta de novo.", "the notes file did not respond. The answer stays in the field; Enter tries again.";
+    answer_no_answer: "o banco de notas não respondeu. A resposta continua no campo; Enter tenta de novo.", "the notes database did not respond. The answer stays in the field; Enter tries again.";
     nothing_to_undo: "não há o que desfazer", "there is nothing to undo";
     nothing_to_redo: "não há o que refazer", "there is nothing to redo";
     redo_not_done: "Não refeita", "Not redone";
     note_gone: "a nota não existe mais", "the note no longer exists";
-    note_changed: "a nota mudou; recarregue", "the note changed; reload";
+    note_changed: "a nota mudou; tente de novo", "the note changed; try again";
     question_dismissed: "pergunta descartada", "question dismissed";
-    preview_failed: "Não foi possível contar o que sai junto.", "Could not count what leaves with it.";
+    preview_failed: "Não foi possível contar o que sai junto.", "Could not check what would be deleted with it.";
     more_actions: "Mais ações", "More actions";
     purge_menu: "Apagar para sempre…", "Delete for good…";
     purge_title: "Apagar esta mensagem para sempre?", "Delete this message for good?";
-    purge_reading: "Contando o que sai junto com a mensagem.", "Counting what leaves with the message.";
+    purge_reading: "Contando o que sai junto com a mensagem.", "Checking what will be deleted with it.";
     cancel: "Cancelar", "Cancel";
     purge_confirm: "Apagar para sempre", "Delete for good";
     not_purged: "Não apagada", "Not deleted";
-    purge_no_answer: "o arquivo de notas não respondeu. A mensagem continua.", "the notes file did not respond. The message stays.";
+    purge_no_answer: "o banco de notas não respondeu. A mensagem continua.", "the notes database did not respond. The message stays.";
     saved_no_items: "Guardada sem itens", "Saved with no items";
     jump_latest: "Ir para a última", "Jump to the latest";
     // GitHub (o ibid só lê) e as faixas do app inteiro
     host_reading: "Lendo issues e PRs do GitHub", "Reading GitHub issues and PRs";
-    host_try: "Tentar", "Try";
+    host_try: "Tentar", "Retry";
     host_not_read: "Issues e PRs não lidos", "Issues and PRs not read";
-    host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error stopped the reading. Try again.";
+    host_details: "Por que issues e PRs não foram lidos", "Why issues and PRs were not read";
+    host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error interrupted the read. Try again.";
     no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
     no_repos_items: "Sem issues e PRs: nenhum repositório ligado a um projeto.", "No issues or PRs: no repository is linked to a project.";
-    banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are kept, not organized.";
+    banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are saved, not organized.";
     configure_hint: "Para configurar, rode no terminal:", "To set one up, run in a terminal:";
     configure_command: "ibid config provider claude", "ibid config provider claude";
-    banner_no_answer: "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not answer. Your notes are stored and get organized when it answers again.";
+    missing_command: "ibid config provider <programa>", "ibid config provider <program>";
+    banner_no_answer: "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not respond. Your notes are saved and get organized when it responds again.";
     login_hint: "Para entrar, rode no terminal", "To log in, run in a terminal";
     login_then: "e, dentro dele,", "and, inside it,";
-    banner_offline: "Sem rede. Suas notas ficam guardadas e são organizadas quando a rede voltar.", "No network. Your notes are kept and organized when the network comes back.";
+    banner_offline: "Sem rede. Suas notas ficam guardadas e são organizadas quando a rede voltar.", "No network. Your notes are saved and get organized when the network comes back.";
     try_now: "Tentar agora", "Try now";
     meta_sep: " · ", " · ";
     list_sep: ", ", ", ";
@@ -1160,6 +1191,9 @@ mod tests {
         "estrutur",
         "caixa de entrada",
     ];
+
+    /// O mesmo em inglês: o GitHub só é lido, nada sugere que o ibid escreve lá.
+    const FORBIDDEN_EN: &[&str] = &["sync", "refresh", "updat", "upload", "push"];
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let vars: Vec<(String, String)> = vars
@@ -1292,7 +1326,7 @@ mod tests {
         );
         assert_eq!(
             en.failure(StructureFailure::Timeout, Some("claude")),
-            "no answer from Claude Code"
+            "no response from Claude Code"
         );
         assert_eq!(pt.failure(gone, None), "o modelo não está disponível");
         assert_eq!(
@@ -1333,27 +1367,36 @@ mod tests {
         let pdf = Some("relatorio-final-v3.pdf");
         let not_image = Why::Image(ImageError::NotAnImage);
         assert_eq!(
-            pt.not_attached_why(pdf, 1, not_image),
+            pt.not_attached_why(pdf, 1, Some(not_image)),
             "relatorio-final-v3.pdf: só imagens por enquanto"
         );
         assert_eq!(
-            en.not_attached_why(pdf, 1, not_image),
+            en.not_attached_why(pdf, 1, Some(not_image)),
             "relatorio-final-v3.pdf: images only for now"
         );
         assert_eq!(
-            pt.not_attached_why(pdf, 3, not_image),
+            pt.not_attached_why(pdf, 3, Some(not_image)),
             "3 arquivos: só imagens por enquanto"
         );
+        assert_eq!(pt.not_attached_why(pdf, 3, None), "3 arquivos não entraram");
         assert_eq!(
-            pt.not_attached_why(Some("foto.heic"), 1, Why::Image(ImageError::Unsupported)),
+            en.not_attached_why(pdf, 3, None),
+            "3 files were not attached"
+        );
+        assert_eq!(
+            pt.not_attached_why(
+                Some("foto.heic"),
+                1,
+                Some(Why::Image(ImageError::Unsupported))
+            ),
             "foto.heic: só png, jpg, gif ou webp por enquanto"
         );
         assert_eq!(
-            pt.not_attached_why(Some("ação 11.png"), 1, Why::TooMany),
+            pt.not_attached_why(Some("ação 11.png"), 1, Some(Why::TooMany)),
             "ação 11.png: no máximo 10 imagens por nota"
         );
         assert_eq!(
-            pt.not_attached_why(None, 1, Why::Image(ImageError::TooBig)),
+            pt.not_attached_why(None, 1, Some(Why::Image(ImageError::TooBig))),
             "A imagem colada: passa de 20 MB, o limite de cada imagem"
         );
         assert_eq!(
@@ -1371,11 +1414,11 @@ mod tests {
         let why = Why::Image(ImageError::NotAnImage);
         let pt = T(Lang::Pt);
         assert_eq!(
-            pt.not_attached_why(Some("nota\nfalsa\u{202e}fdp.exe"), 1, why),
+            pt.not_attached_why(Some("nota\nfalsa\u{202e}fdp.exe"), 1, Some(why)),
             "nota\u{fffd}falsa\u{fffd}fdp.exe: só imagens por enquanto"
         );
         let long = "relatório-trimestral-da-cooperativa-de-água-viva-2027-final-v3.pdf";
-        let shown = pt.not_attached_why(Some(long), 1, why);
+        let shown = pt.not_attached_why(Some(long), 1, Some(why));
         let name = shown.split(": ").next().unwrap();
         assert_eq!(name.chars().count(), 40);
         assert!(name.starts_with("relatório-trimestr") && name.ends_with("2027-final-v3.pdf"));
@@ -1456,10 +1499,81 @@ mod tests {
             Why::Unreadable,
             Why::NoDialog,
         ] {
-            add("not_attached_why", &|t| t.not_attached_why(None, 1, why));
             add("not_attached_why", &|t| {
-                t.not_attached_why(Some("ação.pdf"), 3, why)
+                t.not_attached_why(None, 1, Some(why))
             });
+            add("not_attached_why", &|t| t.not_attached_why(None, 3, None));
+            add("not_attached_why", &|t| {
+                t.not_attached_why(Some("ação.pdf"), 3, Some(why))
+            });
+        }
+        {
+            use crate::health::ProviderHealth;
+            use ibid_core::ports::HostError;
+            let since = chrono::DateTime::parse_from_rfc3339("2026-12-18T17:20:00Z")
+                .unwrap()
+                .to_utc();
+            let at = NaiveTime::from_hms_opt(14, 35, 0).unwrap();
+            let back = [
+                (ClaimKind::Task, "revisar a migração".to_owned()),
+                (ClaimKind::Decision, "não é só a rede".to_owned()),
+            ];
+            for (items, images, n) in [(0, 0, 0), (1, 1, 1), (3, 2, 2)] {
+                add("purge_body", &|t| t.purge_body(items, images, &back[..n]));
+            }
+            add("purge_body", &|t| t.purge_body(1, 0, &back[1..]));
+            for p in ["claude", "opencode", "cursor"] {
+                add("banner_missing", &|t| t.banner_missing(p));
+                add("missing_hint", &|t| t.missing_hint(p));
+                add("banner_logged_out", &|t| t.banner_logged_out(Some(p)));
+            }
+            add("banner_logged_out", &|t| t.banner_logged_out(None));
+            for h in [
+                ProviderHealth::Offline { since },
+                ProviderHealth::LoggedOut { since },
+                ProviderHealth::NoAnswer { since },
+            ] {
+                add("retried", &|t| t.retried(at, &h));
+            }
+            add("offline_since", &|t| t.offline_since(at));
+            add("no_answer_since", &|t| t.no_answer_since(at));
+            for k in [ClaimKind::Decision, ClaimKind::Task, ClaimKind::Fact] {
+                add("undo_blocked", &|t| t.undo_blocked(k, false));
+                add("undo_blocked", &|t| t.undo_blocked(k, true));
+            }
+            add("undo_blocked_any", &|t| t.undo_blocked_any().into());
+            add("redo_blocked", &|t| t.redo_blocked(false).into());
+            add("redo_blocked", &|t| t.redo_blocked(true).into());
+            add("undo_awaits_answer", &|t| t.undo_awaits_answer().into());
+            add("holds_again", &|t| t.holds_again(&["migração"]));
+            add("holds_again", &|t| t.holds_again(&["migração", "ação"]));
+            let repo: RepoRef = "cooperativa-sul/site".parse().unwrap();
+            let errors = [
+                HostError::Unavailable,
+                HostError::CannotRun,
+                HostError::NotFound,
+                HostError::Timeout,
+                HostError::Offline,
+                HostError::RateLimited,
+                HostError::Renamed {
+                    now: "cooperativa-sul/site-novo".into(),
+                },
+                HostError::BadResponse,
+                HostError::Failed(String::new()),
+                HostError::Failed("não deu".into()),
+            ];
+            for e in &errors {
+                add("host_sentence", &|t| {
+                    t.host_sentence("cooperativa-sul/site", e, &["notas"])
+                });
+                let failed = [(repo.clone(), e.clone())];
+                add("host_label", &|t| t.host_label(&failed, 2));
+                add("host_note", &|t| t.host_note(&failed, &[], None));
+            }
+            add("host_more", &|t| t.host_more(2));
+            for m in [0, 5, 90, 3000] {
+                add("host_read", &|t| t.host_read(m, "ontem"));
+            }
         }
         let fixed = ALL
             .iter()
@@ -1468,6 +1582,10 @@ mod tests {
             let lower = pt.to_lowercase();
             for word in FORBIDDEN {
                 assert!(!lower.contains(word), "{name}: «{pt}» usa «{word}»");
+            }
+            let lower = en.to_lowercase();
+            for word in FORBIDDEN_EN {
+                assert!(!lower.contains(word), "{name}: «{en}» uses «{word}»");
             }
             for text in [&pt, &en] {
                 assert!(!text.contains('!'), "{name}: sem exclamação: «{text}»");
@@ -1509,13 +1627,13 @@ mod tests {
         let at = NaiveTime::from_hms_opt(14, 35, 0).unwrap();
         assert_eq!(
             en.banner_no_answer(),
-            "The model did not answer. Your notes are stored and get organized when it answers again."
+            "The model did not respond. Your notes are saved and get organized when it responds again."
         );
         assert_eq!(
             en.banner_missing("claude"),
-            "Claude Code was not found on this computer. Your notes are stored, not organized."
+            "Claude Code was not found on this computer. Your notes are saved, not organized."
         );
-        assert_eq!(en.no_answer_since(at), "no answer since 14:35");
+        assert_eq!(en.no_answer_since(at), "no response since 14:35");
         for (h, p, e) in [
             (
                 ProviderHealth::Offline { since },
@@ -1530,7 +1648,7 @@ mod tests {
             (
                 ProviderHealth::NoAnswer { since },
                 "Tentado às 14h35: continua sem resposta.",
-                "Tried at 14:35: still no answer.",
+                "Tried at 14:35: still no response.",
             ),
         ] {
             assert_eq!(pt.retried(at, &h), p);
@@ -1660,11 +1778,11 @@ mod tests {
         );
         assert_eq!(
             tr.stale_tag(&item, 2, false),
-            "issue 14 fechou: 2 notas possivelmente vencidas"
+            "Issue 14 foi fechada: 2 notas possivelmente vencidas"
         );
         assert_eq!(
             tr.stale_tag(&item, 1, false),
-            "issue 14 fechou: 1 nota possivelmente vencida"
+            "Issue 14 foi fechada: 1 nota possivelmente vencida"
         );
     }
 }

@@ -6,7 +6,7 @@ use rune::{Align, El, Side, Tx, col, el, icon, row, text};
 
 use super::actions::{busy, store_why};
 use super::message::{act, with_chat};
-use super::parts::{Button, Tag, button, link, strong, tag};
+use super::parts::{Button, Tag, button, button_sm, strong, tag};
 use crate::i18n::T;
 use crate::icons;
 use crate::state::{Chat, PurgeDialog, State};
@@ -49,7 +49,7 @@ pub(crate) fn menu(chat: &Chat, t: &Theme, tr: &T, id: MessageId) -> El {
         .role("menuitem")
         .h(size::ROW)
         .px(space::S8)
-        .radius(radius::SM)
+        .radius(radius::MD)
         .items_center();
     let item = if busy(chat, id) {
         item.disabled(true).child(
@@ -177,7 +177,7 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> Vec<El>
         .focus_return(more_key(id))
         .w(size::PANEL)
         .max_w_frac(1.0)
-        .padding(space::S16)
+        .padding(space::S24)
         .fill(t.surface)
         .radius(radius::LG)
         .border(size::STROKE, t.shadow_ring)
@@ -216,7 +216,7 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> Vec<El>
                             .wrap(),
                     )
                     .child(
-                        link(t, "purge-retry", tr.try_again().into())
+                        button_sm(t, "purge-retry", tr.try_again())
                             .on_press(move |s: &mut State| read_again(s, id)),
                     ),
             );
@@ -251,7 +251,7 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> Vec<El>
     }
     panel = panel.child(
         row()
-            .mt(space::S16)
+            .mt(space::S24)
             .justify_end()
             .gap(space::S8)
             .child(
@@ -329,7 +329,7 @@ mod tests {
         );
         assert_eq!(
             T(Lang::En).purge_body(2, 1, &back),
-            "The message, the attached image and the 2 items that came from it leave the database. The previous decision, \"Banco: Postgres\", holds again. This cannot be undone."
+            "The message, the attached image and the 2 items that came from it will be removed from the database. The previous decision, \"Banco: Postgres\", is back in effect. This cannot be undone."
         );
     }
 
@@ -344,6 +344,10 @@ mod tests {
             "o menu abre no item"
         );
         assert_eq!(text_of(&rt, &key("menu-purge", new)), "Apagar para sempre…");
+        assert_eq!(
+            el(&rt, &key("menu-purge", new)).radius,
+            crate::theme::radius::MD
+        );
         press(&mut rt, Key::Enter, Mods::default());
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
@@ -566,6 +570,19 @@ mod tests {
             "nada de \"Não apagada\": nada foi tentado"
         );
         assert!(el(&rt, "purge-confirm").disabled);
+        assert_eq!(
+            el(&rt, "purge-retry").role,
+            "button",
+            "sem quadro: botão, não link"
+        );
+        // O guia (`.dialog`): 24 de margem dentro do painel e acima das ações.
+        let panel = el(&rt, "purge-dialog").rect;
+        let title = el(&rt, "purge-title").rect;
+        assert_eq!(title[0] - panel[0], 24.0);
+        assert_eq!(title[1] - panel[1], 24.0);
+        let body = el(&rt, "purge-error-row").rect;
+        let cancel = el(&rt, "purge-cancel").rect;
+        assert_eq!(cancel[1] - (body[1] + body[3]), 24.0);
         click(&mut rt, "purge-retry");
         let previews = |inbox: &std::sync::mpsc::Receiver<(crate::worker::Seq, Job)>| {
             inbox
@@ -605,7 +622,7 @@ mod tests {
         assert_eq!(text_of(&rt, &key("blocked", new)), "Não refeita");
         assert_eq!(
             text_of(&rt, &key("blocked-why", new)),
-            "a nota mudou; recarregue"
+            "a nota mudou; tente de novo"
         );
     }
 

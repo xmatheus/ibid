@@ -10,7 +10,7 @@ use ibid_core::usecases::UndoError;
 use rune::{El, KeyEvent, Tx, el, text};
 
 use super::message::{act, with_chat};
-use super::parts::{Tag, link, tag};
+use super::parts::{Tag, button_sm, link, tag};
 use crate::i18n::T;
 use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, type_};
@@ -160,11 +160,11 @@ pub(crate) fn error_parts(
         ),
         (Job::Answer(..), JobError::Store(e)) => {
             retry = matches!(e, StoreError::Backend(_));
-            let why = format!("{}.", store_why(tr, e));
-            (false, tr.answer_not_saved(), why)
+            (false, tr.answer_not_saved(), store_why(tr, e).to_owned())
         }
         (_, JobError::Store(e)) => (false, tr.not_done(), store_why(tr, e).to_owned()),
-        _ => (false, tr.not_done(), tr.create_no_answer().to_owned()),
+        // Um pedido de cartão não devolve outro erro; se devolver, foi do ibid.
+        _ => (false, tr.not_done(), tr.internal_error().to_owned()),
     };
     let (tag_key, why_key) = if undo {
         (k("blocked"), k("blocked-why"))
@@ -191,7 +191,7 @@ pub(crate) fn error_parts(
     }
     if retry {
         let again = job.clone();
-        parts.push(link(t, &k("card-retry"), tr.try_again().into()).on_press(
+        parts.push(button_sm(t, &k("card-retry"), tr.try_again()).on_press(
             move |s: &mut State| {
                 act(s, id, again.clone());
             },

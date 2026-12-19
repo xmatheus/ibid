@@ -141,7 +141,7 @@ fn refused(t: &Theme, tr: &T, r: &Refused) -> El {
             tr.not_attached().into(),
         ))
         .child(
-            text(tr.not_attached_why(r.name.as_deref(), r.count, r.why))
+            text(tr.not_attached_why(r.name.as_deref(), r.count, (!r.mixed).then_some(r.why)))
                 .key("attach-error-why")
                 .font(type_::HINT)
                 .color(t.text_muted)

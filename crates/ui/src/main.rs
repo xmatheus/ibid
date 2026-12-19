@@ -56,10 +56,18 @@ fn check_args(args: &[String]) -> Result<Mode, String> {
     }
 }
 
+/// Os argumentos como texto; o primeiro que não é UTF-8 é o erro, como `check_args` diz.
+fn utf8_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Vec<String>, String> {
+    args.map(|a| {
+        a.into_string()
+            .map_err(|a| a.to_string_lossy().into_owned())
+    })
+    .collect()
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let env = |k: &str| std::env::var(k).ok();
-    let mode = match check_args(&args) {
+    let mode = match utf8_args(std::env::args_os().skip(1)).and_then(|a| check_args(&a)) {
         Ok(m) => m,
         Err(bad) => {
             eprintln!("{}", T(lang_from_env(env)).bad_args(&bad));
@@ -84,7 +92,23 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mode, check_args};
+    use super::{Mode, check_args, utf8_args};
+
+    /// Um argumento que não é UTF-8 é recusado como qualquer outro, sem pânico: o erro mostra o
+    /// argumento com � no lugar dos bytes que não deram.
+    #[cfg(unix)]
+    #[test]
+    fn an_argument_that_is_not_utf8_is_refused_without_a_panic() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(b"migra\xe7\xe3o.png".to_vec());
+        let got = utf8_args(vec![OsString::from("--snap"), bad].into_iter());
+        assert_eq!(got, Err("migra\u{FFFD}\u{FFFD}o.png".to_owned()));
+        assert_eq!(
+            utf8_args(vec![OsString::from("--snap"), OsString::from("ação.png")].into_iter()),
+            Ok(vec!["--snap".to_owned(), "ação.png".to_owned()])
+        );
+    }
 
     fn args(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()

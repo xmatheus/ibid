@@ -120,6 +120,11 @@ pub struct Chat {
     /// Uma leitura foi pedida e ainda não terminou: o pedido de 15 minutos espera e "Tentar" fica
     /// desligado.
     pub host_asked: bool,
+    /// A altura da frase do rodapé do GitHub, medida na última vez que foi desenhada: passando
+    /// de três linhas, a caixa rola e entra no Tab.
+    pub host_detail_h: f32,
+    /// A altura da nota do GitHub na lista de `#`: passando do teto, Page Up e Page Down a rolam.
+    pub popup_note_h: f32,
     /// Itens que fecharam nas leituras desta sessão e as mensagens que talvez tenham vencido.
     pub stale: Vec<(HostItem, Vec<MessageId>)>,
     /// "Tentar agora" pedido e ainda sem resposta: o botão fica desligado.
@@ -179,7 +184,7 @@ pub enum SendError {
     Project(NameError),
     /// "Criar a pessoa" não criou.
     Person(NameError),
-    /// Outro trabalho não foi feito: o arquivo de notas não respondeu.
+    /// Outro trabalho não foi feito: o banco de notas não respondeu.
     Store,
     /// Um erro do próprio ibid interrompeu o trabalho.
     Internal,
@@ -236,6 +241,8 @@ impl Default for Chat {
             health: ProviderHealth::Ready,
             host: HostHealth::NotYet,
             host_asked: false,
+            host_detail_h: 0.0,
+            popup_note_h: 0.0,
             stale: Vec::new(),
             retrying: None,
             retried_at: None,

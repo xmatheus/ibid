@@ -210,9 +210,10 @@ pub(crate) fn act(s: &mut State, id: MessageId, job: Job) -> bool {
 fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool) {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
-    // `.msg .status`: 13/20, cinza, com espaço de 8 entre as peças.
+    // `.msg .status`: 13/20, cinza, 24 de altura mínima, com espaço de 8 entre as peças.
     let status = || {
         row()
+            .min_h(size::STATUS)
             .mt(space::S8)
             .gap(space::S8)
             .items_center()

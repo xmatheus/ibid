@@ -11,8 +11,16 @@ use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, size, space, type_};
 use crate::worker::Job;
 
-/// `.banner { min-height: 40px }`.
-const MIN_H: f32 = 40.0;
+/// A frase da faixa `which`: a da janela e a que o leitor de tela ouve.
+pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
+    match which {
+        Banner::NotConfigured => tr.banner_not_configured().to_owned(),
+        Banner::Missing { provider } => tr.banner_missing(provider),
+        Banner::LoggedOut => tr.banner_logged_out(chat.provider.as_deref()),
+        Banner::Offline => tr.banner_offline().to_owned(),
+        Banner::NoAnswer => tr.banner_no_answer().to_owned(),
+    }
+}
 
 /// A faixa que o estado de quem organiza pede, se pede.
 pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
@@ -23,13 +31,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
             (&icons::WARN, t.warn_text)
         }
     };
-    let sentence = match &which {
-        Banner::NotConfigured => tr.banner_not_configured().to_owned(),
-        Banner::Missing { provider } => tr.banner_missing(provider),
-        Banner::LoggedOut => tr.banner_logged_out(chat.provider.as_deref()),
-        Banner::Offline => tr.banner_offline().to_owned(),
-        Banner::NoAnswer => tr.banner_no_answer().to_owned(),
-    };
+    let sentence = sentence(chat, &which, tr);
     let mut body = col().grow(1.0).min_w(0.0).child(
         text(sentence)
             .key("banner-text")
@@ -60,6 +62,15 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
                     .child(mono("banner-command", tr.configure_command())),
             );
         }
+        // O programa é procurado de novo a cada volta de organizar (uma nota nova ou o pedido de
+        // um minuto): instalar ou trocar vale sem reabrir a janela.
+        Banner::Missing { provider } => {
+            body = body.child(
+                line()
+                    .child(small("banner-hint", &tr.missing_hint(provider)))
+                    .child(mono("banner-command", tr.missing_command())),
+            );
+        }
         // Como a CLI diz: `claude` e, dentro dele, `/login`. Só o do Claude Code é conhecido.
         Banner::LoggedOut if chat.provider.as_deref() == Some("claude") => {
             body = body.child(
@@ -75,7 +86,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
     let mut bar = row()
         .key("banner")
         .w_full()
-        .min_h(MIN_H)
+        .min_h(size::BANNER)
         .py(space::S4)
         .pl(space::S24)
         .pr(space::S16)
@@ -255,6 +266,15 @@ mod tests {
         assert!(
             rt.find("banner-retry").is_none(),
             "tentar não acha o programa"
+        );
+        // O que fazer: instalar ou trocar de programa, com o comando para copiar.
+        assert_eq!(
+            text_of(&rt, "banner-hint"),
+            "Instale o Claude Code ou escolha outro programa (claude, opencode ou cursor), rodando no terminal:"
+        );
+        assert_eq!(
+            text_of(&rt, "banner-command"),
+            "ibid config provider <programa>"
         );
         let rt = chat_rt(with(ProviderHealth::Missing {
             provider: "opencode".into(),
@@ -483,7 +503,7 @@ mod tests {
             let k = key("stale-0", id);
             assert_eq!(
                 text_of(&rt, &k),
-                "issue 14 fechou: 2 notas possivelmente vencidas"
+                "Issue 14 foi fechada: 2 notas possivelmente vencidas"
             );
             assert_eq!(el(&rt, &k).fill.hex(), warn);
         }
@@ -499,13 +519,13 @@ mod tests {
         assert_eq!(
             text_of(&rt, &key("stale-0", a)),
             format!(
-                "issue {}#14 fechou: 2 notas possivelmente vencidas",
+                "Issue {}#14 foi fechada: 2 notas possivelmente vencidas",
                 crate::sample::REPO
             )
         );
         assert_eq!(
             text_of(&rt, &key("stale-1", b)),
-            "issue cooperativa-sul/api-de-notas#14 fechou: 1 nota possivelmente vencida"
+            "Issue cooperativa-sul/api-de-notas#14 foi fechada: 1 nota possivelmente vencida"
         );
     }
 
@@ -565,7 +585,11 @@ mod tests {
                 assert!(popup[1] + popup[3] <= field[1] + 0.5, "{at}: sobre o campo");
                 assert!(popup[1] >= -0.5, "{at}: acima da janela");
                 let note = el(&rt, "popup-host-notes");
-                assert!(note.visible[3] > 0.0, "{at}: a nota some");
+                assert!(
+                    note.visible[3] >= 3.0 * crate::theme::type_::SMALL.line_height - 0.5,
+                    "{at}: três linhas da nota à mostra: {:?}",
+                    note.visible
+                );
                 assert!(
                     note.rect[3] <= 3.0 * size::ROW + 0.5,
                     "{at}: a nota tem teto"
@@ -584,6 +608,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Page Up e Page Down só ficam com a nota quando ela passa do teto e rola; uma nota curta
+    /// os deixa para o campo. (No headless o campo não mostra o que faz com eles, então o teste
+    /// confere a decisão.)
+    #[test]
+    fn page_keys_go_to_the_github_note_only_when_it_scrolls() {
+        let rt = popup_on("rever o #", HostHealth::NoGh);
+        assert!(rt.find("popup-host-note").is_some(), "a nota curta está lá");
+        assert!(!crate::view::popup::note_scrolls(crate::testing::chat_of(
+            &rt
+        )));
+        let (host, linked) = crate::sample::renamed(3);
+        let rt = popup_sized("rever o #", host, linked, crate::theme::size::MIN_WINDOW);
+        assert!(crate::view::popup::note_scrolls(crate::testing::chat_of(
+            &rt
+        )));
+    }
+
+    /// O leitor de tela ouve uma lista de opções e qual está escolhida.
+    #[test]
+    fn the_hash_list_is_a_listbox_with_one_selected_option() {
+        let rt = popup_with("rever o #");
+        assert_eq!(el(&rt, "popup-list").role, "listbox");
+        assert_eq!(el(&rt, "opt-0").role, "option");
+        let tree = rt.accessibility_tree();
+        let options: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| format!("{:?}", n.role()) == "ListBoxOption")
+            .collect();
+        assert!(options.len() > 1, "{}", options.len());
+        let chosen: Vec<_> = options
+            .iter()
+            .filter(|(_, n)| n.is_selected() == Some(true))
+            .collect();
+        assert_eq!(chosen.len(), 1, "uma escolhida");
     }
 
     #[test]

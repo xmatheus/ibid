@@ -737,7 +737,16 @@ mod tests {
         let done = r.finished();
         assert_eq!(done.message.id, short);
         assert_eq!(done.state, MessageState::Structured);
-        assert_eq!(calls(&r), 3);
+        // De volta: as que demoraram voltam à fila, com as tentativas que já gastaram.
+        let next = loop {
+            match r.next() {
+                Event::Started(id) => break id,
+                // Os cartões das que voltam à fila mudam de estado antes.
+                Event::Changed(_) => {}
+                ev => panic!("esperava Started, veio {}", crate::worker::tests::name(&ev)),
+            }
+        };
+        assert_ne!(next, short, "depois da sondagem, uma das que demoraram");
     }
 
     /// Indisponível: o modelo é procurado de novo; desinstalado, a faixa diz que falta o programa.
