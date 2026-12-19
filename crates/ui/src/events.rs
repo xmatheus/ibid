@@ -157,8 +157,10 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         }
         Event::Done(seq) if c.retrying == Some(seq) => {
             c.retrying = None;
-            // Ainda sem rede: a faixa diz que tentou e quando.
-            c.retried_at = Some(c.wall);
+            // Ainda fora do ar: a faixa diz que tentou e quando. Se voltou, não há o que dizer.
+            if c.health.down_since().is_some() {
+                c.retried_at = Some(c.wall);
+            }
         }
         Event::Done(seq) => match c.acting.remove(&seq) {
             // Um pedido de cartão: o erro dele sai; só a resposta guardada leva o rascunho dela.
@@ -173,7 +175,8 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         },
         Event::Failed(seq, e) => failed(c, seq, e),
         Event::Provider(h) => {
-            if !matches!(h, crate::health::ProviderHealth::Offline { .. }) {
+            // Uma tentativa vale para a queda em que foi feita: outra queda (ou a volta) a esquece.
+            if h.down_since().is_none() || h.down_since() != c.health.down_since() {
                 c.retried_at = None;
             }
             c.health = h;

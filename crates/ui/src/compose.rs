@@ -131,12 +131,15 @@ impl Backend for AppBackend {
     fn find_model(&self) -> Option<Model> {
         load_model(&*self.deps.store, &self.vars)
     }
-    fn provider_configured(&self) -> bool {
+    fn configured_provider(&self) -> Option<String> {
         let vars = &self.vars;
-        vars.fake_error.is_some() || vars.fake_response.is_some() || {
-            let setting = block_on(self.deps.store.setting("provider")).ok().flatten();
-            setting.is_some_and(|p| kind_named(&p).is_some())
-        }
+        let setting = block_on(self.deps.store.setting("provider")).ok().flatten();
+        let kind = setting
+            .and_then(|p| kind_named(&p))
+            .map(|k| k.name().to_owned());
+        // O modelo de mentira (depuração) sempre é achado: o nome não aparece.
+        let fake = vars.fake_error.is_some() || vars.fake_response.is_some();
+        kind.or_else(|| fake.then(|| "fake".into()))
     }
     /// O `gh` do `PATH` que a janela recebeu (não o do processo), procurado a cada leitura: instalar
     /// com a janela aberta vale na próxima.

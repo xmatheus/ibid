@@ -18,13 +18,17 @@ const MIN_H: f32 = 40.0;
 pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
     let which = banner(&chat.health, &chat.host)?;
     let (ic, ink) = match which {
-        Banner::Offline { .. } => (&icons::OFFLINE, t.text_muted),
-        Banner::NotConfigured | Banner::LoggedOut => (&icons::WARN, t.warn_text),
+        Banner::Offline | Banner::NoAnswer => (&icons::OFFLINE, t.text_muted),
+        Banner::NotConfigured | Banner::Missing { .. } | Banner::LoggedOut => {
+            (&icons::WARN, t.warn_text)
+        }
     };
-    let sentence = match which {
+    let sentence = match &which {
         Banner::NotConfigured => tr.banner_not_configured().to_owned(),
+        Banner::Missing { provider } => tr.banner_missing(provider),
         Banner::LoggedOut => tr.banner_logged_out(chat.provider.as_deref()),
-        Banner::Offline { .. } => tr.banner_offline().to_owned(),
+        Banner::Offline => tr.banner_offline().to_owned(),
+        Banner::NoAnswer => tr.banner_no_answer().to_owned(),
     };
     let mut body = col().grow(1.0).min_w(0.0).child(
         text(sentence)
@@ -33,27 +37,40 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
             .color(t.text)
             .wrap(),
     );
-    // Ainda não há tela de ajustes: o comando que configura, para copiar.
-    if which == Banner::NotConfigured {
-        body = body.child(
-            row()
-                .gap(space::S8)
-                .items_baseline()
-                .flex_wrap()
-                .child(
-                    text(tr.configure_hint())
-                        .key("banner-hint")
-                        .font(type_::SMALL)
-                        .color(t.text_muted),
-                )
-                .child(
-                    text(tr.configure_command())
-                        .key("banner-command")
-                        .font(type_::MONO)
-                        .color(t.text)
-                        .selectable(true),
-                ),
-        );
+    let small = |key: &str, s: &str| {
+        text(s.to_owned())
+            .key(key)
+            .font(type_::SMALL)
+            .color(t.text_muted)
+    };
+    let mono = |key: &str, s: &str| {
+        text(s.to_owned())
+            .key(key)
+            .font(type_::MONO)
+            .color(t.text)
+            .selectable(true)
+    };
+    let line = || row().gap(space::S8).items_baseline().flex_wrap();
+    // Ainda não há tela de ajustes: o comando que resolve, para copiar.
+    match &which {
+        Banner::NotConfigured => {
+            body = body.child(
+                line()
+                    .child(small("banner-hint", tr.configure_hint()))
+                    .child(mono("banner-command", tr.configure_command())),
+            );
+        }
+        // Como a CLI diz: `claude` e, dentro dele, `/login`. Só o do Claude Code é conhecido.
+        Banner::LoggedOut if chat.provider.as_deref() == Some("claude") => {
+            body = body.child(
+                line()
+                    .child(small("banner-hint", &format!("{}:", tr.login_hint())))
+                    .child(mono("banner-command", "claude"))
+                    .child(small("banner-then", tr.login_then()))
+                    .child(mono("banner-login", "/login")),
+            );
+        }
+        _ => {}
     }
     let mut bar = row()
         .key("banner")
@@ -68,10 +85,10 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
         .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider)
         .child(icon(ic, size::ICON).color(ink))
         .child(body);
-    if let Banner::Offline { .. } = which {
+    if chat.health.down_since().is_some() {
         if let Some(at) = chat.retried_at {
             bar = bar.child(
-                text(tr.retried(at.with_timezone(&chat.tz).time()))
+                text(tr.retried(at.with_timezone(&chat.tz).time(), &chat.health))
                     .key("banner-retried")
                     .font(type_::SMALL)
                     .color(t.text_muted),
@@ -138,13 +155,76 @@ mod tests {
     }
 
     #[test]
-    fn logged_out_names_the_program() {
-        let rt = chat_rt(with(ProviderHealth::LoggedOut));
+    fn logged_out_names_the_program_and_shows_how_to_log_in_in_mono() {
+        let mut chat = with(ProviderHealth::LoggedOut {
+            since: at("2026-12-18T17:20:00Z"),
+        });
+        chat.provider = Some("claude".into());
+        let rt = chat_rt(chat);
         assert_eq!(
             text_of(&rt, "banner-text"),
             "O Claude Code está deslogado. Suas notas ficam guardadas, sem organizar."
         );
-        assert!(rt.find("banner-retry").is_none());
+        assert_eq!(
+            text_of(&rt, "banner-hint"),
+            "Para entrar, rode no terminal:"
+        );
+        assert_eq!(text_of(&rt, "banner-command"), "claude");
+        assert_eq!(text_of(&rt, "banner-then"), "e, dentro dele,");
+        assert_eq!(text_of(&rt, "banner-login"), "/login");
+        let body = el(&rt, "banner-text").text_style.unwrap().family;
+        for k in ["banner-command", "banner-login"] {
+            assert_ne!(el(&rt, k).text_style.unwrap().family, body, "{k} em mono");
+        }
+        assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
+    }
+
+    #[test]
+    fn a_missing_program_is_named_by_the_provider_setting() {
+        let rt = chat_rt(with(ProviderHealth::Missing {
+            provider: "claude".into(),
+        }));
+        assert_eq!(
+            text_of(&rt, "banner-text"),
+            "O Claude Code não foi encontrado neste computador. Suas notas ficam guardadas, sem organizar."
+        );
+        assert!(
+            rt.find("banner-retry").is_none(),
+            "tentar não acha o programa"
+        );
+        let rt = chat_rt(with(ProviderHealth::Missing {
+            provider: "opencode".into(),
+        }));
+        assert!(text_of(&rt, "banner-text").starts_with("O OpenCode não foi encontrado"));
+    }
+
+    #[test]
+    fn no_answer_without_a_known_cause_never_says_no_network() {
+        let mut chat = crate::sample::offline();
+        chat.health = ProviderHealth::NoAnswer {
+            since: at("2026-12-18T17:20:00Z"),
+        };
+        let waiting: Vec<_> = chat
+            .cards
+            .iter()
+            .filter(|c| c.state != ibid_core::model::MessageState::Structured)
+            .map(|c| c.message.id)
+            .collect();
+        let rt = chat_rt(chat);
+        assert_eq!(
+            text_of(&rt, "banner-text"),
+            "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder."
+        );
+        assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
+        for id in waiting {
+            assert_eq!(text_of(&rt, &key("queued", id)), "Na fila");
+            assert_eq!(
+                text_of(&rt, &key("offline-since", id)),
+                "sem resposta desde 14h20"
+            );
+        }
+        let all: String = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(!all.contains("rede"), "{all}");
     }
 
     #[test]
@@ -168,15 +248,13 @@ mod tests {
     }
 
     #[test]
-    fn no_banner_when_ready_missing_or_only_github_fails() {
-        for h in [ProviderHealth::Ready, ProviderHealth::Missing] {
-            let mut chat = with(h);
-            chat.host = HostHealth::Failed {
-                why: ibid_core::ports::HostError::Offline,
-                last: None,
-            };
-            assert!(chat_rt(chat).find("banner").is_none());
-        }
+    fn no_banner_when_ready_and_only_github_fails() {
+        let mut chat = with(ProviderHealth::Ready);
+        chat.host = HostHealth::Failed {
+            why: ibid_core::ports::HostError::Offline,
+            last: None,
+        };
+        assert!(chat_rt(chat).find("banner").is_none());
     }
 
     #[test]
@@ -212,6 +290,99 @@ mod tests {
         rt.update(|s, tx| crate::events::apply(s, tx, Event::Provider(ProviderHealth::Ready)));
         rt.frame(0.016);
         assert!(rt.find("banner").is_none());
+    }
+
+    #[test]
+    fn a_retry_that_ended_the_outage_says_nothing_about_the_next_one() {
+        let (worker, inbox) = Worker::idle();
+        let mut chat = with(ProviderHealth::Offline {
+            since: at("2026-12-18T17:20:00Z"),
+        });
+        chat.wall = at("2026-12-18T17:35:00Z");
+        let mut rt = crate::testing::rt(crate::state::State {
+            worker: Some(worker),
+            ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+        });
+        click(&mut rt, "banner-retry");
+        let seq = inbox
+            .try_iter()
+            .find(|(_, j)| *j == Job::RetryNow)
+            .map(|(s, _)| s)
+            .expect("o pedido");
+        let tell = |rt: &mut rune::Runtime<crate::state::State>, ev: Event| {
+            rt.update(move |s, tx| crate::events::apply(s, tx, ev));
+            rt.frame(0.016);
+        };
+        // A tentativa deu certo: o modelo respondeu antes de o pedido terminar.
+        tell(&mut rt, Event::Provider(ProviderHealth::Ready));
+        tell(&mut rt, Event::Done(seq));
+        assert_eq!(
+            crate::testing::chat_of(&rt).retried_at,
+            None,
+            "voltou: nada a dizer"
+        );
+        // Outra queda, mais tarde: a faixa nova não fala de uma tentativa que não houve.
+        tell(
+            &mut rt,
+            Event::Provider(ProviderHealth::Offline {
+                since: at("2026-12-18T18:10:00Z"),
+            }),
+        );
+        assert!(rt.find("banner").is_some());
+        assert!(rt.find("banner-retried").is_none());
+    }
+
+    #[test]
+    fn a_new_outage_forgets_the_try_made_in_the_last_one() {
+        let (worker, inbox) = Worker::idle();
+        let mut chat = with(ProviderHealth::Offline {
+            since: at("2026-12-18T17:20:00Z"),
+        });
+        chat.wall = at("2026-12-18T17:35:00Z");
+        let mut rt = crate::testing::rt(crate::state::State {
+            worker: Some(worker),
+            ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+        });
+        click(&mut rt, "banner-retry");
+        let seq = inbox
+            .try_iter()
+            .find(|(_, j)| *j == Job::RetryNow)
+            .map(|(s, _)| s)
+            .expect("o pedido");
+        rt.update(move |s, tx| crate::events::apply(s, tx, Event::Done(seq)));
+        rt.frame(0.016);
+        assert!(rt.find("banner-retried").is_some(), "ainda sem rede");
+        // Sem passar por "pronto" (nenhuma nota organizada entre as duas): outra queda.
+        rt.update(|s, tx| {
+            crate::events::apply(
+                s,
+                tx,
+                Event::Provider(ProviderHealth::LoggedOut {
+                    since: at("2026-12-18T18:10:00Z"),
+                }),
+            )
+        });
+        rt.frame(0.016);
+        assert!(rt.find("banner-retried").is_none());
+    }
+
+    #[test]
+    fn a_note_that_failed_for_its_own_reason_keeps_not_organized_and_try_again_under_the_banner() {
+        let n = crate::sample::Notes::new();
+        n.project("api");
+        let id = n.note(
+            "cliente pediu export em csv #api",
+            Some(Ok("isso não é json".into())),
+        );
+        let mut chat = n.chat();
+        chat.health = ProviderHealth::Offline {
+            since: at("2026-12-18T17:20:00Z"),
+        };
+        let rt = chat_rt(chat);
+        assert!(rt.find("banner").is_some());
+        assert_eq!(text_of(&rt, &key("failed", id)), "Não organizada");
+        assert!(rt.find(&key("retry", id)).is_some(), "Tentar de novo");
+        assert!(rt.find(&key("queued", id)).is_none());
     }
 
     #[test]

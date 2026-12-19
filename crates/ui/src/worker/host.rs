@@ -3,34 +3,67 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::Receiver;
 
+use chrono::{DateTime, Utc};
+
 use ibid_core::host::{HostItem, stale};
 use ibid_core::ids::MessageId;
+use ibid_core::model::StructureFailure;
 use ibid_core::ports::{Clock, Repos, Store, StoreError};
 use ibid_core::state::Standing;
 use ibid_core::usecases::{card_of, read_host};
 use pollster::block_on;
 
 use super::{Backend, Event, Job, Report, Seq};
-use crate::health::{Failure, HostHealth, ProviderHealth, provider_health};
+use crate::health::{Down, HostHealth, ProviderHealth, after_failure, probe_gap, provider_health};
 
-/// O que a thread de organizar sabe de quem organiza: as falhas desde a última organizada.
+/// O que a thread de organizar sabe de quem organiza: a queda em curso (se há) e as tentativas
+/// feitas nela. Não guarda uma lista: o tamanho não cresce com o tempo fora do ar.
+#[derive(Default)]
 pub(super) struct Health {
-    pub(super) fails: Vec<Failure>,
-    pub(super) configured: bool,
-    pub(super) told: Option<ProviderHealth>,
+    down: Option<Down>,
+    probes: u32,
+    probed_at: Option<DateTime<Utc>>,
+    /// O provedor nas configurações (o do modelo achado, quando há).
+    pub(super) configured: Option<String>,
+    told: Option<ProviderHealth>,
 }
 
 impl Health {
     fn now(&self, found: bool) -> ProviderHealth {
-        provider_health(&self.fails, self.configured, found)
+        provider_health(self.down, self.configured.as_deref(), found)
     }
 
-    /// Sem resposta do modelo agora (sem rede ou sem login).
+    /// Sem resposta do modelo agora (sem login, sem rede ou sem causa conhecida).
     pub(super) fn down(&self) -> bool {
-        matches!(
-            self.now(true),
-            ProviderHealth::Offline { .. } | ProviderHealth::LoggedOut
-        )
+        self.down.is_some()
+    }
+
+    /// Uma falha de organizar em `at`.
+    pub(super) fn failed(&mut self, why: StructureFailure, at: DateTime<Utc>) {
+        let was = self.down.is_some();
+        self.down = after_failure(self.down, why, at);
+        if !was || self.down.is_none() {
+            self.probes = 0;
+            self.probed_at = None;
+        }
+    }
+
+    /// O modelo respondeu, ou não há mais nota que mostre que ele não responde.
+    pub(super) fn answered(&mut self) {
+        self.down = None;
+        self.probes = 0;
+        self.probed_at = None;
+    }
+
+    /// Fora do ar há tempo bastante desde a última tentativa (ou desde o começo da queda).
+    pub(super) fn probe_due(&self, now: DateTime<Utc>) -> bool {
+        self.down
+            .is_some_and(|d| now - self.probed_at.unwrap_or(d.since) >= probe_gap(self.probes))
+    }
+
+    pub(super) fn probed(&mut self, now: DateTime<Utc>) {
+        self.probes += 1;
+        self.probed_at = Some(now);
     }
 
     /// Conta à janela, se mudou.
@@ -381,71 +414,98 @@ mod tests {
         assert_eq!(stale, [(closed, vec![id])]);
     }
 
-    #[test]
-    fn a_missing_answer_from_the_model_is_offline_and_the_next_organized_note_ends_it() {
-        let r = rig();
-        r.send("cliente pediu export em csv #api");
-        r.captured();
-        r.started();
-        r.answer(Reply::Err(StructurerError::Unavailable));
-        r.finished();
-        let provider = |r: &Rig| {
-            wait(&r.events, "Provider", |e| match e {
-                Event::Provider(p) => Some(p),
-                _ => None,
-            })
-        };
-        // O primeiro é o de quando o modelo foi achado.
-        let mut seen = provider(&r);
-        if seen == ProviderHealth::Ready {
-            seen = provider(&r);
-        }
-        assert_eq!(
-            seen,
-            ProviderHealth::Offline {
-                since: AT.parse().unwrap()
-            }
-        );
-        r.send("o healthcheck da Fly tava com timeout");
-        r.captured();
-        // A primeira volta para a fila logo que outra é organizada; a nova vem antes.
-        r.started();
-        r.answer(task("Subir o timeout do healthcheck"));
-        r.finished();
-        assert_eq!(provider(&r), ProviderHealth::Ready);
+    /// O próximo estado de quem organiza.
+    fn provider(r: &Rig) -> ProviderHealth {
+        wait(&r.events, "Provider", |e| match e {
+            Event::Provider(p) => Some(p),
+            _ => None,
+        })
     }
 
     #[test]
-    fn with_no_network_one_note_past_its_tries_still_goes_back_on_each_tick() {
+    fn a_missing_answer_takes_its_cause_and_the_next_organized_note_ends_it() {
+        let since = AT.parse().unwrap();
+        for (err, want) in [
+            (StructurerError::Offline, ProviderHealth::Offline { since }),
+            (
+                StructurerError::LoggedOut,
+                ProviderHealth::LoggedOut { since },
+            ),
+            (
+                StructurerError::Unavailable,
+                ProviderHealth::NoAnswer { since },
+            ),
+        ] {
+            let r = rig();
+            r.send("cliente pediu export em csv #api");
+            r.captured();
+            r.started();
+            r.answer(Reply::Err(err.clone()));
+            r.finished();
+            // O primeiro é o de quando o modelo foi achado.
+            let mut seen = provider(&r);
+            if seen == ProviderHealth::Ready {
+                seen = provider(&r);
+            }
+            assert_eq!(seen, want, "{err:?}");
+            r.send("o healthcheck da Fly tava com timeout");
+            r.captured();
+            r.started();
+            r.answer(task("Subir o timeout do healthcheck"));
+            r.finished();
+            assert_eq!(provider(&r), ProviderHealth::Ready);
+        }
+    }
+
+    #[test]
+    fn without_an_answer_one_note_goes_back_after_one_two_five_then_fifteen_minutes() {
         let store = store();
         let clock = FixedClock::at(AT);
-        let unavailable = MessageState::Unstructured(StructureFailure::ProviderUnavailable);
+        let unavailable = MessageState::Unstructured(StructureFailure::ProviderOffline);
         let old = block_on(capture(&*store, &clock, "sem rede: primeira", vec![])).unwrap();
-        clock.advance(60);
+        clock.advance(1);
         let new = block_on(capture(&*store, &clock, "sem rede: segunda", vec![])).unwrap();
         for id in [old, new] {
             block_on(store.set_message_state(id, unavailable, clock.now())).unwrap();
         }
         let r = rig_on(store);
-        for round in 0..5 {
-            if round > 0 {
-                r.worker.send(Job::RetryStalled).unwrap();
-            }
-            for _ in 0..2 {
-                r.changed();
-            }
-            for _ in 0..2 {
-                r.started();
-                r.answer(Reply::Err(StructurerError::Unavailable));
-                r.finished();
-            }
+        // Ao abrir ainda não se sabe da queda: as duas tentam, e a queda começa às 14h02.
+        for _ in 0..2 {
+            r.changed();
         }
-        r.worker.send(Job::RetryStalled).unwrap();
-        assert_eq!(
-            r.changed().message.id,
-            new,
-            "só a mais recente, para ver se a rede voltou"
-        );
+        for _ in 0..2 {
+            r.started();
+            r.answer(Reply::Err(StructurerError::Offline));
+            r.finished();
+        }
+        let calls = |r: &Rig| r.calls.load(std::sync::atomic::Ordering::SeqCst);
+        let tick = |r: &Rig, secs: i64| {
+            r.clock.advance(secs);
+            r.worker.send(Job::RetryStalled).unwrap();
+        };
+        // A cada pedido de 60 s; tentativa só aos 1, 3 (1 + 2), 8 (+ 5) e 23 (+ 15) minutos.
+        let mut minute = 0;
+        for probe_at in [1, 3, 8, 23] {
+            while minute + 1 < probe_at {
+                tick(&r, 60);
+                minute += 1;
+                let before = calls(&r);
+                r.quiet(80);
+                assert_eq!(calls(&r), before, "aos {minute} min, nada");
+            }
+            tick(&r, 60);
+            minute += 1;
+            assert_eq!(
+                r.changed().message.id,
+                new,
+                "aos {minute} min, só a mais nova"
+            );
+            assert_eq!(r.started(), new);
+            r.answer(Reply::Err(StructurerError::Offline));
+            r.finished();
+        }
+        tick(&r, 15 * 60);
+        assert_eq!(r.changed().message.id, new);
         assert_eq!(r.started(), new);
         r.answer(task("Segunda"));
         r.finished();
@@ -454,6 +514,23 @@ mod tests {
         assert_eq!(r.started(), old);
         r.answer(task("Primeira"));
         assert_eq!(r.finished().state, MessageState::Structured);
+    }
+
+    #[test]
+    fn the_outage_ends_when_its_only_note_is_purged() {
+        let r = rig();
+        r.send("cliente pediu export em csv #api");
+        let id = r.captured().message.id;
+        r.started();
+        r.answer(Reply::Err(StructurerError::Offline));
+        r.finished();
+        let mut seen = provider(&r);
+        if seen == ProviderHealth::Ready {
+            seen = provider(&r);
+        }
+        assert!(matches!(seen, ProviderHealth::Offline { .. }));
+        r.worker.send(Job::Purge(id)).unwrap();
+        assert_eq!(provider(&r), ProviderHealth::Ready, "nada mais a mostrar");
     }
 
     #[test]
@@ -470,23 +547,18 @@ mod tests {
     }
 
     #[test]
-    fn try_now_retries_the_notes_that_gave_up_and_answers_when_done() {
+    fn try_now_retries_at_once_without_waiting_for_the_next_probe() {
         let store = store();
         let clock = FixedClock::at(AT);
         let id = block_on(capture(&*store, &clock, "sem rede: ação", vec![])).unwrap();
         let unavailable = MessageState::Unstructured(StructureFailure::ProviderUnavailable);
         block_on(store.set_message_state(id, unavailable, clock.now())).unwrap();
         let r = rig_on(store);
-        // Cinco tentativas sozinhas: a de começar e quatro pedidos de 60 s.
-        for round in 0..5 {
-            if round > 0 {
-                r.worker.send(Job::RetryStalled).unwrap();
-            }
-            assert_eq!(r.changed().message.id, id);
-            r.started();
-            r.answer(Reply::Err(StructurerError::Unavailable));
-            r.finished();
-        }
+        assert_eq!(r.changed().message.id, id);
+        r.started();
+        r.answer(Reply::Err(StructurerError::Unavailable));
+        r.finished();
+        // Fora do ar há menos de um minuto: o pedido de 60 s não tentaria; a pessoa pede.
         let asked = r.worker.send(Job::RetryNow).unwrap();
         assert_eq!(r.changed().message.id, id, "a pessoa pediu: tenta de novo");
         r.started();

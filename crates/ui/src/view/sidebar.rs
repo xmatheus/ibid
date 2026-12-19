@@ -373,4 +373,42 @@ mod tests {
         rt.frame(0.016);
         assert_eq!(text_of(&rt, "host-status"), "Issues e PRs lidos agora");
     }
+
+    #[test]
+    fn after_a_failed_reading_try_works_again() {
+        let (worker, inbox) = crate::worker::Worker::idle();
+        let mut chat = board_01().chat();
+        chat.host = HostHealth::Failed {
+            why: HostError::Timeout,
+            last: None,
+        };
+        let mut rt = crate::testing::rt(crate::state::State {
+            worker: Some(worker),
+            host_at: Some(1.0e9),
+            ..crate::testing::state(crate::state::Screen::Chat(Box::new(chat)))
+        });
+        let reads =
+            |inbox: &std::sync::mpsc::Receiver<(crate::worker::Seq, crate::worker::Job)>| {
+                inbox
+                    .try_iter()
+                    .filter(|(_, j)| *j == crate::worker::Job::ReadHost)
+                    .count()
+            };
+        click(&mut rt, "host-retry");
+        assert_eq!(reads(&inbox), 1);
+        rt.update(|s, tx| {
+            crate::events::apply(
+                s,
+                tx,
+                crate::worker::Event::Host(HostHealth::Failed {
+                    why: HostError::Timeout,
+                    last: None,
+                }),
+            )
+        });
+        rt.frame(0.016);
+        assert!(!el(&rt, "host-retry").disabled, "a leitura acabou");
+        click(&mut rt, "host-retry");
+        assert_eq!(reads(&inbox), 1, "pediu de novo");
+    }
 }

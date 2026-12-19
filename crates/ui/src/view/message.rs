@@ -231,17 +231,17 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
                 | StructureFailure::Timeout,
             ),
             _,
-        ) if matches!(
-            chat.health,
-            ProviderHealth::Offline { .. } | ProviderHealth::LoggedOut
-        ) =>
-        {
+        ) if chat.health.down_since().is_some() => {
             let mut line = status().child(tag(t, Tag::Neutral, &k("queued"), tr.queued().into()));
-            if let ProviderHealth::Offline { since } = chat.health {
-                line = line.child(small(
-                    k("offline-since"),
-                    tr.offline_since(since.with_timezone(&chat.tz).time()),
-                ));
+            let local = |since: chrono::DateTime<chrono::Utc>| since.with_timezone(&chat.tz).time();
+            match chat.health {
+                ProviderHealth::Offline { since } => {
+                    line = line.child(small(k("offline-since"), tr.offline_since(local(since))));
+                }
+                ProviderHealth::NoAnswer { since } => {
+                    line = line.child(small(k("offline-since"), tr.no_answer_since(local(since))));
+                }
+                _ => {}
             }
             line
         }

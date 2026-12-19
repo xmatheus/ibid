@@ -172,8 +172,9 @@ pub trait Backend: Send + Sync + 'static {
     /// Procura o modelo configurado (pode rodar `--version`); só a thread de organizar chama.
     /// `None`: as notas ficam guardadas, "Na fila", e a próxima procura lê tudo de novo.
     fn find_model(&self) -> Option<Self::Model>;
-    /// Há provedor nas configurações: sem modelo achado, diz se falta configurar ou instalar.
-    fn provider_configured(&self) -> bool;
+    /// O provedor nas configurações (`claude`): sem modelo achado, diz se falta configurar ou
+    /// instalar, e qual.
+    fn configured_provider(&self) -> Option<String>;
     /// O `gh` (só a thread de ler chama); `None` sem ele.
     fn find_host(&self) -> Option<Self::Host>;
 }
@@ -433,6 +434,8 @@ impl<D: Backend> Quick<'_, D> {
                     .collect();
                 block_on(purge(store, clock, id)).map_err(JobError::Store)?;
                 report(Event::Removed(id));
+                // Era a nota que mostrava o modelo fora do ar? Quem organiza confere.
+                self.organize(Poke::Organize);
                 pointing.extend(back.comes_back.iter().map(|c| c.message));
                 self.redraw(pointing, id)?;
                 sidebar_now()
@@ -528,11 +531,7 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
     let mut model: Option<D::Model> = None;
     let mut told: Option<Option<String>> = None;
     let mut tries: HashMap<MessageId, u32> = HashMap::new();
-    let mut health = Health {
-        fails: Vec::new(),
-        configured: true,
-        told: None,
-    };
+    let mut health = Health::default();
     while let Ok(first) = woken.recv() {
         // Vários avisos juntos valem um.
         let mut stalled = false;
@@ -557,28 +556,44 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
             let provider = model.as_ref().map(|m| m.identity().0);
             if told.as_ref() != Some(&provider) {
                 report(Event::Model(provider.clone()));
-                told = Some(provider);
+                told = Some(provider.clone());
             }
-            health.configured = model.is_some()
-                || catch_unwind(AssertUnwindSafe(|| deps.provider_configured())).unwrap_or(true);
+            health.configured = provider.or_else(|| {
+                catch_unwind(AssertUnwindSafe(|| deps.configured_provider()))
+                    .ok()
+                    .flatten()
+            });
         }
         health.tell(report, model.is_some());
         if let Some(model) = &model {
             let round = catch_unwind(AssertUnwindSafe(|| -> Result<(), StoreError> {
-                if stalled {
-                    // Sem rede e todas já tentadas: uma por volta ainda vai, para ver se voltou.
-                    let probe = health.down();
-                    retry_stalled(deps, report, &mut tries, probe)?;
+                // Nenhuma nota parada por falta de resposta (apagadas): a faixa não teria o que
+                // mostrar.
+                if health.down() && stalled_ids(deps, true)?.is_empty() {
+                    health.answered();
+                    health.tell(report, true);
+                }
+                if stalled && health.down() {
+                    // Fora do ar: uma nota só vai, para ver se voltou; a pessoa pede na hora, o
+                    // pedido de 60 s espera 1, 2, 5 e depois 15 minutos.
+                    let now = deps.clock().now();
+                    if !asked.is_empty() || health.probe_due(now) {
+                        health.probed(now);
+                        let newest = stalled_ids(deps, false)?.pop();
+                        back_to_queue(deps, report, newest.as_slice())?;
+                    }
+                } else if stalled {
+                    retry_stalled(deps, report, &mut tries)?;
                 }
                 loop {
                     let was_down = health.down();
                     while organize_one(deps, model, report, turn, &mut health)? {}
-                    // A rede voltou: as que desistiram são organizadas agora, sem esperar.
+                    // Voltou: as que desistiram são organizadas agora, sem esperar.
                     if !(was_down && !health.down()) {
                         break;
                     }
                     tries.clear();
-                    if retry_stalled(deps, report, &mut tries, false)? == 0 {
+                    if retry_stalled(deps, report, &mut tries)? == 0 {
                         break;
                     }
                 }
@@ -596,47 +611,60 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
     }
 }
 
-/// As recentes que ficaram sem resposta do modelo voltam para a fila, até `MAX_RETRIES` vezes;
-/// com `probe` e nenhuma voltando, a mais recente volta mesmo assim. Quantas voltaram.
-fn retry_stalled<D: Backend>(
+/// As recentes que ficaram sem resposta do modelo (com `only_down`, sem as que demoraram), da
+/// mais antiga para a mais nova.
+fn stalled_ids<D: Backend>(deps: &D, only_down: bool) -> Result<Vec<MessageId>, StoreError> {
+    let store = deps.store();
+    let mut out = Vec::new();
+    for m in block_on(store.messages_before(None, RETRY_SCAN))? {
+        let MessageState::Unstructured(why) = block_on(store.message_state(m.id))? else {
+            continue;
+        };
+        let stalled = match why {
+            StructureFailure::ProviderUnavailable
+            | StructureFailure::ProviderLoggedOut
+            | StructureFailure::ProviderOffline => true,
+            StructureFailure::Timeout => !only_down,
+            StructureFailure::InvalidResponse | StructureFailure::Internal => false,
+        };
+        if stalled {
+            out.push(m.id);
+        }
+    }
+    Ok(out)
+}
+
+/// Estas voltam para a fila, e os cartões delas dizem isso.
+fn back_to_queue<D: Backend>(
     deps: &D,
     report: &Report,
-    tries: &mut HashMap<MessageId, u32>,
-    probe: bool,
-) -> Result<usize, StoreError> {
+    ids: &[MessageId],
+) -> Result<(), StoreError> {
     let (store, clock) = (deps.store(), deps.clock());
-    let mut back = Vec::new();
-    let mut capped = None;
-    for m in block_on(store.messages_before(None, RETRY_SCAN))? {
-        let stalled = matches!(
-            block_on(store.message_state(m.id))?,
-            MessageState::Unstructured(
-                StructureFailure::ProviderUnavailable
-                    | StructureFailure::ProviderLoggedOut
-                    | StructureFailure::ProviderOffline
-                    | StructureFailure::Timeout
-            )
-        );
-        if !stalled {
-            continue;
-        }
-        let tries = tries.entry(m.id).or_default();
-        if *tries >= MAX_RETRIES {
-            capped = Some(m.id);
-            continue;
-        }
-        *tries += 1;
-        back.push(m.id);
-    }
-    if back.is_empty() && probe {
-        back.extend(capped);
-    }
-    for &id in &back {
+    for &id in ids {
         block_on(retry(store, clock, id))?;
         if let Some(card) = block_on(card_of(store, id))? {
             report(Event::Changed(card));
         }
     }
+    Ok(())
+}
+
+/// As recentes paradas voltam para a fila, cada uma até `MAX_RETRIES` vezes. Quantas voltaram.
+fn retry_stalled<D: Backend>(
+    deps: &D,
+    report: &Report,
+    tries: &mut HashMap<MessageId, u32>,
+) -> Result<usize, StoreError> {
+    let mut back = Vec::new();
+    for id in stalled_ids(deps, false)? {
+        let tries = tries.entry(id).or_default();
+        if *tries < MAX_RETRIES {
+            *tries += 1;
+            back.push(id);
+        }
+    }
+    back_to_queue(deps, report, &back)?;
     Ok(back.len())
 }
 
@@ -678,10 +706,8 @@ fn organize_one<D: Backend>(
             return Ok(true);
         }
         Ok(outcome) => match outcome? {
-            StructureOutcome::Failed { why, detail, .. } => {
-                health.fails.push((why, detail, clock.now()));
-            }
-            StructureOutcome::Stored { .. } => health.fails.clear(),
+            StructureOutcome::Failed { why, .. } => health.failed(why, clock.now()),
+            StructureOutcome::Stored { .. } => health.answered(),
             StructureOutcome::Nothing => {}
         },
         Err(_) => {
@@ -724,8 +750,10 @@ mod tests {
         pub(super) worker: Worker,
         pub(super) events: Receiver<Event>,
         model: Sender<Reply>,
-        calls: Arc<std::sync::atomic::AtomicUsize>,
+        pub(super) calls: Arc<std::sync::atomic::AtomicUsize>,
         store: Arc<MemStore>,
+        /// O relógio do trabalhador: o teste anda com ele.
+        pub(super) clock: Arc<FixedClock>,
     }
 
     /// Um trabalhador sobre `store` com o modelo de mentira, contando o que acontece num canal.
@@ -733,6 +761,7 @@ mod tests {
         let (model, replies, calls) = Scripted::new();
         let (tx, events) = channel();
         let backend = TestBackend::new(store.clone(), FixedClock::at(AT), Some(model));
+        let clock = backend.clock.clone();
         let (worker, events) = spawned(backend, tx, events);
         Rig {
             worker,
@@ -740,6 +769,7 @@ mod tests {
             model: replies,
             calls,
             store,
+            clock,
         }
     }
 
@@ -774,7 +804,7 @@ mod tests {
             next(&self.events)
         }
 
-        fn quiet(&self, ms: u64) {
+        pub(super) fn quiet(&self, ms: u64) {
             quiet(&self.events, ms)
         }
 

@@ -8,6 +8,7 @@ use ibid_core::model::{ClaimKind, StructureFailure};
 use ibid_core::ports::HostError;
 
 use crate::attach::Why;
+use crate::health::ProviderHealth;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lang {
@@ -724,11 +725,41 @@ impl T {
         }
     }
 
-    /// Depois de "Tentar agora", se a rede continuou fora.
-    pub fn retried(&self, t: NaiveTime) -> String {
+    /// "sem resposta desde 14h20", ao lado do "Na fila", quando não se sabe a causa.
+    pub fn no_answer_since(&self, t: NaiveTime) -> String {
         match self.0 {
-            Lang::Pt => format!("Tentado às {}: continua sem rede.", self.time(t)),
-            Lang::En => format!("Tried at {}: still no network.", self.time(t)),
+            Lang::Pt => format!("sem resposta desde {}", self.time(t)),
+            Lang::En => format!("no answer since {}", self.time(t)),
+        }
+    }
+
+    /// Depois de "Tentar agora", se o modelo continuou sem responder, pela causa de agora.
+    pub fn retried(&self, t: NaiveTime, h: &ProviderHealth) -> String {
+        let t = self.time(t);
+        let still = match (self.0, h) {
+            (Lang::Pt, ProviderHealth::LoggedOut { .. }) => "continua deslogado",
+            (Lang::Pt, ProviderHealth::Offline { .. }) => "continua sem rede",
+            (Lang::Pt, _) => "continua sem resposta",
+            (Lang::En, ProviderHealth::LoggedOut { .. }) => "still logged out",
+            (Lang::En, ProviderHealth::Offline { .. }) => "still no network",
+            (Lang::En, _) => "still no answer",
+        };
+        match self.0 {
+            Lang::Pt => format!("Tentado às {t}: {still}."),
+            Lang::En => format!("Tried at {t}: {still}."),
+        }
+    }
+
+    /// A faixa do programa configurado que não está neste computador.
+    pub fn banner_missing(&self, provider: &str) -> String {
+        let p = provider_name(provider);
+        match self.0 {
+            Lang::Pt => format!(
+                "O {p} não foi encontrado neste computador. Suas notas ficam guardadas, sem organizar."
+            ),
+            Lang::En => {
+                format!("{p} was not found on this computer. Your notes are stored, not organized.")
+            }
         }
     }
 
@@ -890,6 +921,9 @@ strings! {
     banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are kept, not organized.";
     configure_hint: "Para configurar, rode no terminal:", "To set one up, run in a terminal:";
     configure_command: "ibid config provider claude", "ibid config provider claude";
+    banner_no_answer: "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not answer. Your notes are stored and get organized when it answers again.";
+    login_hint: "Para entrar, rode no terminal", "To log in, run in a terminal";
+    login_then: "e, dentro dele,", "and, inside it,";
     banner_offline: "Sem rede. Suas notas ficam guardadas e são organizadas quando a rede voltar.", "No network. Your notes are kept and organized when the network comes back.";
     try_now: "Tentar agora", "Try now";
     meta_sep: " · ", " · ";
@@ -1264,6 +1298,46 @@ mod tests {
             }
         }
         assert!(seen > 3, "leu os arquivos de src: {seen}");
+    }
+
+    #[test]
+    fn provider_sentences_in_english_follow_the_cause() {
+        use crate::health::ProviderHealth;
+        let en = T(Lang::En);
+        let pt = T(Lang::Pt);
+        let since = chrono::DateTime::parse_from_rfc3339("2026-12-18T17:20:00Z")
+            .unwrap()
+            .to_utc();
+        let at = NaiveTime::from_hms_opt(14, 35, 0).unwrap();
+        assert_eq!(
+            en.banner_no_answer(),
+            "The model did not answer. Your notes are stored and get organized when it answers again."
+        );
+        assert_eq!(
+            en.banner_missing("claude"),
+            "Claude Code was not found on this computer. Your notes are stored, not organized."
+        );
+        assert_eq!(en.no_answer_since(at), "no answer since 14:35");
+        for (h, p, e) in [
+            (
+                ProviderHealth::Offline { since },
+                "Tentado às 14h35: continua sem rede.",
+                "Tried at 14:35: still no network.",
+            ),
+            (
+                ProviderHealth::LoggedOut { since },
+                "Tentado às 14h35: continua deslogado.",
+                "Tried at 14:35: still logged out.",
+            ),
+            (
+                ProviderHealth::NoAnswer { since },
+                "Tentado às 14h35: continua sem resposta.",
+                "Tried at 14:35: still no answer.",
+            ),
+        ] {
+            assert_eq!(pt.retried(at, &h), p);
+            assert_eq!(en.retried(at, &h), e);
+        }
     }
 
     #[test]

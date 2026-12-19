@@ -65,6 +65,10 @@ const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("deslogado", deslogado),
     #[cfg(any(test, feature = "scenes"))]
+    ("sem-resposta", sem_resposta),
+    #[cfg(any(test, feature = "scenes"))]
+    ("sem-programa", sem_programa),
+    #[cfg(any(test, feature = "scenes"))]
     ("sem-rede", sem_rede),
     #[cfg(any(test, feature = "scenes"))]
     ("vencida", vencida),
@@ -126,7 +130,31 @@ fn sem_modelo(s: &mut State) {
 /// Board 07, faixa: o Claude Code deslogado.
 fn deslogado(s: &mut State) {
     let mut chat = crate::sample::board_01().chat();
-    chat.health = crate::health::ProviderHealth::LoggedOut;
+    chat.health = crate::health::ProviderHealth::LoggedOut {
+        since: utc("2026-12-18T17:20:00Z"),
+    };
+    chat.provider = Some("claude".into());
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A faixa de quando o modelo não responde e não se sabe por quê: duas notas na fila.
+fn sem_resposta(s: &mut State) {
+    let mut chat = crate::sample::offline();
+    chat.health = crate::health::ProviderHealth::NoAnswer {
+        since: utc("2026-12-18T17:20:00Z"),
+    };
+    s.screen = Screen::Chat(Box::new(chat));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A faixa do Claude Code configurado e fora deste computador.
+fn sem_programa(s: &mut State) {
+    let mut chat = crate::sample::board_01().chat();
+    chat.health = crate::health::ProviderHealth::Missing {
+        provider: "claude".into(),
+    };
+    chat.queued = true;
     s.screen = Screen::Chat(Box::new(chat));
 }
 
@@ -489,6 +517,8 @@ mod tests {
                 "github-falhou",
                 "sem-modelo",
                 "deslogado",
+                "sem-resposta",
+                "sem-programa",
                 "sem-rede",
                 "vencida",
                 "campo-github-fora"

@@ -150,7 +150,8 @@ impl Structurer for Scripted {
 /// o modelo de mentira.
 pub struct TestBackend<S> {
     pub store: Arc<S>,
-    pub clock: FixedClock,
+    /// Compartilhado: o teste anda com o relógio do trabalhador.
+    pub clock: Arc<FixedClock>,
     /// Achado na primeira procura depois de posto aqui; até lá, cada procura diz que não há
     /// modelo. O teste guarda um clone para "configurar" o modelo com o app aberto.
     pub model: Arc<Mutex<Option<Scripted>>>,
@@ -199,7 +200,7 @@ impl<S> TestBackend<S> {
     pub fn new(store: Arc<S>, clock: FixedClock, model: Option<Scripted>) -> Self {
         Self {
             store,
-            clock,
+            clock: Arc::new(clock),
             model: Arc::new(Mutex::new(model)),
             gate: None,
             configured: true,
@@ -225,8 +226,8 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         }
         self.model.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
-    fn provider_configured(&self) -> bool {
-        self.configured
+    fn configured_provider(&self) -> Option<String> {
+        self.configured.then(|| "claude".into())
     }
     fn find_host(&self) -> Option<TestHost> {
         self.host.clone()
