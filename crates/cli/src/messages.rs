@@ -284,8 +284,21 @@ pub fn name(e: &NameError, given: &str) -> String {
 pub fn reserved_name(given: &str) -> String {
     format!("O nome «{given}» é reservado para as notas sem projeto. Escolha outro nome.")
 }
+/// Um nome de projeto como argumento de um comando sugerido: entre aspas quando o shell o
+/// partiria ou estranharia (espaço, acento, outro símbolo que não `-`, `_` ou `.`).
+pub fn quoted(name: &str) -> String {
+    if name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        name.to_owned()
+    } else {
+        format!("\"{name}\"")
+    }
+}
 pub fn unknown_project(name: &str) -> String {
-    format!("Não existe o projeto «{name}». Crie com `ibid project add {name}`.")
+    let arg = quoted(name);
+    format!("Não existe o projeto «{name}». Crie com `ibid project add {arg}`.")
 }
 pub fn code_too_short(given: &str) -> String {
     format!(
@@ -378,7 +391,8 @@ pub fn linked_line(repo: &RepoRef, project: &str, last_read: Option<&str>) -> St
     match last_read {
         Some(when) => format!("  {repo} · projeto «{project}» · lido em {when}"),
         None => format!(
-            "  {repo} · projeto «{project}» · ainda não lido (rode `ibid github read {project}`)"
+            "  {repo} · projeto «{project}» · ainda não lido (rode `ibid github read {}`)",
+            quoted(project)
         ),
     }
 }
@@ -405,12 +419,14 @@ pub fn imported(project: &str, repo: &RepoRef) -> String {
 }
 pub fn import_taken(name: &str, repo: &RepoRef) -> String {
     format!(
-        "Já existe um projeto «{name}», então não criei outro. Para ligar {repo} a ele, rode `ibid github link {name} {repo}`."
+        "Já existe um projeto «{name}», então não criei outro. Para ligar {repo} a ele, rode `ibid github link {} {repo}`.",
+        quoted(name)
     )
 }
 pub fn project_without_repos(name: &str) -> String {
     format!(
-        "O projeto «{name}» não tem repositórios ligados. Para ligar um, rode `ibid github link {name} dono/repo`."
+        "O projeto «{name}» não tem repositórios ligados. Para ligar um, rode `ibid github link {} dono/repo`.",
+        quoted(name)
     )
 }
 fn how_many(n: usize, one: &str, many: &str) -> String {
@@ -494,8 +510,8 @@ pub fn read_failed(repo: &RepoRef, e: &HostError, asked: Asked) -> String {
         ),
         (HostError::Renamed { now }, _) => {
             let p = match asked {
-                Asked::Link { project: p, .. } | Asked::Read(Some(p)) => p,
-                Asked::Import | Asked::Read(None) => "<projeto>",
+                Asked::Link { project: p, .. } | Asked::Read(Some(p)) => quoted(p),
+                Asked::Import | Asked::Read(None) => "<projeto>".into(),
             };
             format!(
                 "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink {p} {repo}` e ligue o novo com `ibid github link {p} {now}`."
@@ -522,7 +538,10 @@ pub fn host_kind(k: HostItemKind) -> &'static str {
     }
 }
 pub fn never_read(repo: &RepoRef, project: &str) -> String {
-    format!("{repo} ainda não foi lido. Rode `ibid github read {project}`.")
+    format!(
+        "{repo} ainda não foi lido. Rode `ibid github read {}`.",
+        quoted(project)
+    )
 }
 /// `possivelmente vencido: acme/site#12 fechou, acme/site#15 foi fechado`.
 pub fn stale_tags(items: &[&HostItem]) -> String {
@@ -538,4 +557,50 @@ pub fn stale_tags(items: &[&HostItem]) -> String {
         })
         .collect();
     format!("possivelmente vencido: {}", each.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_names_in_suggested_commands_can_be_pasted() {
+        assert_eq!(quoted("notas"), "notas");
+        assert_eq!(quoted("api-de_notas.v2"), "api-de_notas.v2");
+        assert_eq!(quoted("água viva"), "\"água viva\"");
+        assert_eq!(quoted("migração"), "\"migração\"");
+        let repo: RepoRef = "acme/site".parse().unwrap();
+        let p = "água viva";
+        assert_eq!(
+            unknown_project(p),
+            "Não existe o projeto «água viva». Crie com `ibid project add \"água viva\"`."
+        );
+        assert_eq!(
+            linked_line(&repo, p, None),
+            "  acme/site · projeto «água viva» · ainda não lido (rode `ibid github read \"água viva\"`)"
+        );
+        assert_eq!(
+            import_taken(p, &repo),
+            "Já existe um projeto «água viva», então não criei outro. Para ligar acme/site a ele, rode `ibid github link \"água viva\" acme/site`."
+        );
+        assert_eq!(
+            project_without_repos(p),
+            "O projeto «água viva» não tem repositórios ligados. Para ligar um, rode `ibid github link \"água viva\" dono/repo`."
+        );
+        assert_eq!(
+            never_read(&repo, p),
+            "acme/site ainda não foi lido. Rode `ibid github read \"água viva\"`."
+        );
+        let renamed = HostError::Renamed {
+            now: "acme/site-novo".into(),
+        };
+        assert_eq!(
+            read_failed(&repo, &renamed, Asked::Read(Some(p))),
+            "Não consegui ler acme/site: o GitHub respondeu com outro repositório (acme/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink \"água viva\" acme/site` e ligue o novo com `ibid github link \"água viva\" acme/site-novo`."
+        );
+        assert!(
+            read_failed(&repo, &renamed, Asked::Read(None))
+                .contains("`ibid github unlink <projeto> acme/site`")
+        );
+    }
 }
