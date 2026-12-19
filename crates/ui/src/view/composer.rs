@@ -585,6 +585,31 @@ mod tests {
     }
 
     #[test]
+    fn a_press_on_a_section_title_or_the_list_padding_keeps_the_field_and_the_list() {
+        let mut rt = offline();
+        typ(&mut rt, "ver #");
+        mouse(&mut rt, "popup-projects");
+        assert!(
+            chat_of(&rt).field.focused,
+            "o título não tira o foco do campo"
+        );
+        assert!(rt.find("popup").is_some(), "nem fecha a lista");
+        let [x, y, ..] = rt.presented("popup").unwrap().0;
+        rt.pointer_down(x + 2.0, y + 2.0);
+        rt.frame(0.016);
+        rt.pointer_up(x + 2.0, y + 2.0);
+        rt.frame(0.016);
+        rt.frame(0.016);
+        assert!(
+            chat_of(&rt).field.focused,
+            "a borda da lista não tira o foco"
+        );
+        assert!(rt.find("popup").is_some(), "nem fecha a lista");
+        typ(&mut rt, "no");
+        assert_eq!(text(&rt), "ver #no", "a escrita continua");
+    }
+
+    #[test]
     fn a_locked_database_keeps_the_note_and_its_pills_in_the_field() {
         let (dir, mut rt) = with_db();
         let db = dir.path().join("ibid de teste.db");
