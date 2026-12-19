@@ -12,3 +12,5 @@ all = "deny"
 # Todas as linhas do Rune com o mesmo url e o mesmo rev.
 rune = { git = "https://github.com/anomalyco/rune", rev = "45ab7129ed9d948b3f8c39add9f078e71dc27c25" }
 pollster = "1.0.3"
+chrono = "0.4.46"
+tempfile = "3.27.0"

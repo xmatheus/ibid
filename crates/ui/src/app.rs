@@ -26,7 +26,8 @@ fn vazio(s: &mut State) {
 }
 
 fn banco_nao_abre(s: &mut State) {
-    let path = dirs::home_dir()
+    let path = (s.env)("HOME")
+        .map(std::path::PathBuf::from)
         .unwrap_or_default()
         .join(".local/share/ibid/ibid.db");
     s.db = Some(path.clone());
@@ -47,4 +48,15 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
     .srgb_blend(true);
     let handle = app.handle();
     app.init(move || init(Some(handle)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SCENES;
+
+    #[test]
+    fn the_snapshot_scenes_exist() {
+        let names: Vec<_> = SCENES.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, ["vazio", "banco-nao-abre"]);
+    }
 }

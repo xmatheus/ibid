@@ -15,12 +15,30 @@ pub fn lang_from_env(get: impl Fn(&str) -> Option<String>) -> Lang {
         .filter_map(&get)
         .find(|v| !v.is_empty());
     match locale {
-        Some(v) if v.starts_with("pt") => Lang::Pt,
+        Some(v) if is_pt(&v) => Lang::Pt,
         _ => Lang::En,
     }
 }
 
+/// `pt` seguido do fim ou de `_`, `-`, `.` ou `@`, sem olhar maiúsculas: `ptx` não é português.
+fn is_pt(locale: &str) -> bool {
+    locale
+        .to_ascii_lowercase()
+        .strip_prefix("pt")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['_', '-', '.', '@']))
+}
+
 pub struct T(pub Lang);
+
+impl T {
+    /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
+    pub fn folder_not_opened(&self, dir: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Não foi possível abrir a pasta. Ela fica em {dir}"),
+            Lang::En => format!("The folder could not be opened. It is at {dir}"),
+        }
+    }
+}
 
 macro_rules! strings {
     ($($name:ident: $pt:literal, $en:literal;)*) => {
@@ -38,14 +56,10 @@ macro_rules! strings {
 strings! {
     // barra lateral
     brand: "ibid", "ibid";
-    find: "Buscar ou ir para", "Search or go to";
-    find_kbd: "Ctrl K", "Ctrl K";
     chat: "Chat", "Chat";
     inbox: "Notas sem projeto", "Notes without a project";
     projects: "Projetos", "Projects";
     open_count: "abertas", "open";
-    new_project: "Novo projeto", "New project";
-    settings: "Ajustes", "Settings";
     // campo de escrever
     placeholder: "Escreva uma nota", "Write a note";
     attach: "Anexar", "Attach";
@@ -79,10 +93,10 @@ strings! {
         "SQLite could not open the file. Check that the folder exists and that it can be written to.";
     fatal_newer:
         "O banco foi criado por uma versão mais nova do ibid. Instale essa versão para abri-lo. O ibid não alterou nada.",
-        "The database was made by a newer version of ibid. Install that version to open it. ibid did not change anything.";
+        "The database was created by a newer version of ibid. Install that version to open it. ibid did not change anything.";
     fatal_no_data_dir:
-        "Este computador não tem uma pasta de dados. Defina IBID_DB com o caminho de um arquivo.",
-        "This computer has no data folder. Set IBID_DB to the path of a file.";
+        "O ibid não encontrou onde guardar o banco de notas neste computador. Defina a variável de ambiente IBID_DB com o caminho de um arquivo e abra o ibid de novo.",
+        "ibid found no place to keep the notes database on this computer. Set the IBID_DB environment variable to the path of a file and open ibid again.";
     try_again: "Tentar de novo", "Try again";
     open_folder: "Abrir a pasta", "Open the folder";
     copy_error: "Copiar o erro", "Copy the error";
@@ -95,7 +109,6 @@ mod tests {
     /// Textos iguais nos dois idiomas de propósito: nomes, teclas e símbolos.
     const SAME: &[&str] = &[
         "brand",
-        "find_kbd",
         "chat",
         "hash",
         "at",
@@ -130,6 +143,10 @@ mod tests {
         assert_eq!(lang_from_env(env(&[("LANG", "pt_BR.UTF-8")])), Lang::Pt);
         assert_eq!(lang_from_env(env(&[("LANG", "en_US.UTF-8")])), Lang::En);
         assert_eq!(lang_from_env(env(&[])), Lang::En);
+        assert_eq!(lang_from_env(env(&[("LANG", "ptx")])), Lang::En);
+        assert_eq!(lang_from_env(env(&[("LANG", "PT_BR.UTF-8")])), Lang::Pt);
+        assert_eq!(lang_from_env(env(&[("LANG", "pt")])), Lang::Pt);
+        assert_eq!(lang_from_env(env(&[("LANG", "pt@euro")])), Lang::Pt);
         assert_eq!(lang_from_env(env(&[("LANG", "C")])), Lang::En);
         assert_eq!(
             lang_from_env(env(&[("LC_ALL", "en_US.UTF-8"), ("LANG", "pt_BR.UTF-8")])),
@@ -161,6 +178,11 @@ mod tests {
             );
             assert_eq!(pt == en, SAME.contains(name), "{name}: «{pt}» / «{en}»");
         }
+        let (pt, en) = (
+            T(Lang::Pt).folder_not_opened("/tmp/ação"),
+            T(Lang::En).folder_not_opened("/tmp/ação"),
+        );
+        assert!(pt.ends_with("/tmp/ação") && en.ends_with("/tmp/ação") && pt != en);
         for name in SAME {
             assert!(
                 ALL.iter().any(|(n, _, _)| n == name),

@@ -1,4 +1,5 @@
-//! Ajudas dos testes de tela: o app sem janela, a 1280×800.
+//! Ajudas dos testes de tela: o app sem janela, a 1280×800. O ambiente é vazio: nenhum teste
+//! chega ao banco real.
 
 use rune::{ElementInfo, Env, Runtime};
 
@@ -11,7 +12,9 @@ pub fn state(screen: Screen) -> State {
         screen,
         lang: Lang::Pt,
         db: None,
-        open_folder: |_| {},
+        open_folder: |_| true,
+        folder_failed: false,
+        env: Box::new(|_| None),
         handle: None,
     }
 }
@@ -21,7 +24,11 @@ pub fn rt(state: State) -> Runtime<State> {
 }
 
 pub fn rt_in(state: State, dark: bool) -> Runtime<State> {
-    let mut rt = app(move |_| state).headless_runtime(SIZE, Env::new(dark, 1.0));
+    rt_sized(state, SIZE, dark)
+}
+
+pub fn rt_sized(state: State, size: (f32, f32), dark: bool) -> Runtime<State> {
+    let mut rt = app(move |_| state).headless_runtime(size, Env::new(dark, 1.0));
     rt.frame(0.0);
     rt
 }

@@ -77,15 +77,35 @@ pub mod radius {
     pub const FULL: f32 = 999.0;
 }
 
-/// Medidas de `tokens.css`.
+/// Medidas de `tokens.css`, e abaixo as que não são tokens (ditas de onde vêm).
 pub mod size {
     pub const CONTROL: f32 = 32.0;
+    pub const ROW: f32 = 32.0;
     pub const SIDEBAR: f32 = 240.0;
     pub const CONTENT: f32 = 640.0;
+    pub const PANEL: f32 = 384.0;
     pub const STROKE: f32 = 1.0;
+    pub const FOCUS_RING: f32 = 2.0;
+    // Não são tokens:
+    /// `.is-focus { outline-offset: 2px }` de `components.css`.
+    pub const FOCUS_OFFSET: f32 = 2.0;
+    /// `.ibid svg.ic` de `components.css`.
     pub const ICON: f32 = 16.0;
+    /// `.sidebar .brand svg` de `components.css`.
+    pub const BRAND: f32 = 24.0;
+    /// `.nav-item { margin-bottom: 2px }` de `components.css`.
+    pub const NAV_GAP: f32 = 2.0;
+    /// `.composer .input { min-height: 48px }` de `components.css`.
+    pub const INPUT_MIN: f32 = 48.0;
     /// `.empty { max-width: 56ch }` medido na Atkinson a 15 px.
     pub const EMPTY: f32 = 544.0;
+}
+
+/// `--motion-*`, em milissegundos (o runtime zera com "reduzir movimento").
+pub mod motion {
+    pub const QUICK: f32 = 89.0;
+    pub const FAST: f32 = 144.0;
+    pub const MEDIUM: f32 = 233.0;
 }
 
 /// Tamanho/entrelinha; pesos só 400 e 600.
@@ -107,14 +127,16 @@ pub mod type_ {
     pub const HINT: TextStyle = TextStyle::new(12.0, REGULAR).lh(16.0);
     /// `.nav-group`: 11/16, caixa alta, espaçamento .04em.
     pub const GROUP: TextStyle = TextStyle::new(11.0, REGULAR).lh(16.0);
+    /// `.nav-group` em caixa alta: `letter-spacing: .04em` de 11 px.
+    pub const GROUP_UPPER: TextStyle = GROUP.tracking(11.0 * 0.04);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// `--color-x-y: #hex;` de um bloco de `tokens.css`, como (`x_y`, `#hex`).
-    fn colors(block: &str) -> Vec<(String, String)> {
+    /// Cada `--nome: valor;` de um trecho de `tokens.css`, sem comentários.
+    fn decls(block: &str) -> Vec<(String, String)> {
         let mut plain = String::new();
         let mut rest = block;
         while let Some(open) = rest.find("/*") {
@@ -127,10 +149,104 @@ mod tests {
             .filter_map(|decl| {
                 let (name, value) = decl.rsplit_once(':')?;
                 let name = name.trim().rsplit(|c: char| c.is_whitespace()).next()?;
-                let role = name.strip_prefix("--color-")?;
-                Some((role.replace('-', "_"), value.trim().to_owned()))
+                Some((name.strip_prefix("--")?.to_owned(), value.trim().to_owned()))
             })
             .collect()
+    }
+
+    /// `--color-x-y: #hex;` de um bloco, como (`x_y`, `#hex`).
+    fn colors(block: &str) -> Vec<(String, String)> {
+        decls(block)
+            .into_iter()
+            .filter_map(|(n, v)| Some((n.strip_prefix("color-")?.replace('-', "_"), v)))
+            .collect()
+    }
+
+    #[test]
+    fn spacing_radius_measures_and_motion_match_tokens_css() {
+        let ours: &[(&str, f32)] = &[
+            ("space-1", space::S4),
+            ("space-2", space::S8),
+            ("space-3", space::S16),
+            ("space-4", space::S24),
+            ("space-5", space::S32),
+            ("space-6", space::S48),
+            ("space-7", space::S64),
+            ("radius-sm", radius::SM),
+            ("radius-md", radius::MD),
+            ("radius-lg", radius::LG),
+            ("radius-full", radius::FULL),
+            ("control-height", size::CONTROL),
+            ("row-height", size::ROW),
+            ("width-sidebar", size::SIDEBAR),
+            ("width-content", size::CONTENT),
+            ("width-panel", size::PANEL),
+            ("stroke", size::STROKE),
+            ("focus-ring", size::FOCUS_RING),
+            ("motion-quick", motion::QUICK),
+            ("motion-fast", motion::FAST),
+            ("motion-medium", motion::MEDIUM),
+        ];
+        let prefixes = [
+            "space-",
+            "radius-",
+            "control-",
+            "row-",
+            "width-",
+            "stroke",
+            "focus-ring",
+            "motion-",
+        ];
+        let mut css: Vec<(String, f32)> = Vec::new();
+        for (name, value) in decls(include_str!("../../../design/guia/tokens.css")) {
+            // A primeira vez vale: a segunda é o bloco de "reduzir movimento".
+            if prefixes.iter().any(|p| name.starts_with(p)) && !css.iter().any(|(n, _)| *n == name)
+            {
+                let number = value.trim_end_matches("px").trim_end_matches("ms");
+                css.push((
+                    name,
+                    number
+                        .parse()
+                        .unwrap_or_else(|_| panic!("número em {value}")),
+                ));
+            }
+        }
+        assert_eq!(css.len(), ours.len(), "tokens no CSS: {css:?}");
+        for (name, value) in &css {
+            let mine = ours
+                .iter()
+                .find(|(n, _)| n == name)
+                .unwrap_or_else(|| panic!("sem constante para --{name}"));
+            assert_eq!(mine.1, *value, "--{name}");
+        }
+    }
+
+    #[test]
+    fn no_colour_is_written_outside_theme_rs() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![src];
+        let mut seen = 0;
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if name.ends_with(".rs") && name != "theme.rs" && name != "testing.rs" {
+                    seen += 1;
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+                    for pattern in ["hex(", "rgb(", "rgba(", "Color {", "Color::", "oklch"] {
+                        assert!(
+                            !code.contains(pattern),
+                            "{} escreve uma cor ({pattern})",
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+        assert!(seen > 3, "leu os arquivos de src: {seen}");
     }
 
     #[test]

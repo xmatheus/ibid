@@ -43,7 +43,7 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
                 .mt(space::S8),
         );
     if let Some(path) = path_of(s, e) {
-        body = body.child(mono(t, "fatal-path", shown(&path)));
+        body = body.child(mono(t, "fatal-path", shown(&path, s)));
     }
     if let Some(detail) = detail {
         body = body.child(mono(t, "fatal-detail", detail.to_owned()));
@@ -52,13 +52,18 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         .key("fatal-actions")
         .flex_wrap()
         .gap(space::S8)
-        .mt(space::S24)
-        .child(button(t, Button::Primary, "fatal-retry", tr.try_again()).on_press(retry));
-    if let Some(dir) = path_of(s, e).and_then(|p| p.parent().map(Path::to_path_buf)) {
+        .mt(space::S24);
+    // Sem pasta de dados, tentar de novo nunca dá certo: a tela fica sem botão principal.
+    if *e != OpenError::NoDataDir {
+        actions = actions
+            .child(button(t, Button::Primary, "fatal-retry", tr.try_again()).on_press(retry));
+    }
+    let folder = path_of(s, e).and_then(|p| p.parent().map(Path::to_path_buf));
+    if let Some(dir) = folder.clone() {
         let opener = s.open_folder;
         actions = actions.child(
             button(t, Button::Bordered, "fatal-folder", tr.open_folder())
-                .on_press(move |_: &mut State| opener(&dir)),
+                .on_press(move |s: &mut State| s.folder_failed = !opener(&dir)),
         );
     }
     let report = report(s, e, tr);
@@ -66,12 +71,24 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         button(t, Button::Bordered, "fatal-copy", tr.copy_error())
             .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(report.clone())),
     );
+    body = body.child(actions);
+    if let (true, Some(dir)) = (s.folder_failed, folder) {
+        body = body.child(
+            text(tr.folder_not_opened(&dir.display().to_string()))
+                .key("fatal-folder-error")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .wrap_anywhere()
+                .selectable(true)
+                .mt(space::S8),
+        );
+    }
     col()
         .w_full()
         .h_full()
         .padding(space::S24)
         .center()
-        .child(body.child(actions))
+        .child(body)
 }
 
 fn mono(t: &Theme, key: &str, line: String) -> El {
@@ -85,12 +102,15 @@ fn mono(t: &Theme, key: &str, line: String) -> El {
 
 /// A frase para a pessoa e, quando houver, a linha técnica do SQLite.
 fn explain<'a>(e: &'a OpenError, tr: &T) -> (&'static str, Option<&'a str>) {
-    match e {
+    let (sentence, detail) = match e {
         OpenError::NoDataDir => (tr.fatal_no_data_dir(), None),
         OpenError::Newer => (tr.fatal_newer(), None),
-        OpenError::NotADatabase { detail, .. } => (tr.fatal_not_a_database(), Some(detail)),
-        OpenError::Other { detail, .. } => (tr.fatal_other(), Some(detail)),
-    }
+        OpenError::NotADatabase { detail, .. } => {
+            (tr.fatal_not_a_database(), Some(detail.as_str()))
+        }
+        OpenError::Other { detail, .. } => (tr.fatal_other(), Some(detail.as_str())),
+    };
+    (sentence, detail.filter(|d| !d.is_empty()))
 }
 
 fn path_of(s: &State, e: &OpenError) -> Option<PathBuf> {
@@ -101,8 +121,11 @@ fn path_of(s: &State, e: &OpenError) -> Option<PathBuf> {
 }
 
 /// O caminho com `~` no lugar da pasta pessoal, como no board.
-fn shown(path: &Path) -> String {
-    match dirs::home_dir().and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
+fn shown(path: &Path, s: &State) -> String {
+    let home = (s.env)("HOME")
+        .map(PathBuf::from)
+        .filter(|h| h.is_absolute());
+    match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
         Some(rest) => Path::new("~").join(rest).display().to_string(),
         None => path.display().to_string(),
     }
@@ -126,12 +149,15 @@ fn report(s: &State, e: &OpenError, tr: &T) -> String {
 
 /// Abre o mesmo arquivo de novo (ou procura o caminho de novo, se nem isso se sabia).
 fn retry(s: &mut State) {
-    s.screen = open_screen(&mut s.db);
+    s.screen = open_screen(&mut s.db, &*s.env);
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use rune::{Key, KeyEvent, Mods};
 
     use rune::clipboard;
 
@@ -213,6 +239,84 @@ mod tests {
         assert!(rt.find("empty-title").is_some());
     }
 
+    #[test]
+    fn enter_presses_the_focused_button() {
+        let (_dir, path, s) = broken_db();
+        let mut rt = rt(s);
+        std::fs::remove_file(&path).unwrap();
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
+        rt.frame(0.016);
+        assert!(
+            el(&rt, "fatal-retry").focused,
+            "Tab chega em «Tentar de novo»"
+        );
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(0.016);
+        assert!(
+            matches!(&rt.state.screen, Screen::Chat(_)),
+            "Enter tentou de novo"
+        );
+    }
+
+    #[test]
+    fn try_again_reads_only_the_injected_environment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("ação.db");
+        let asked = Rc::new(RefCell::new(Vec::<String>::new()));
+        let mut s = state(Screen::Fatal(OpenError::Newer));
+        let (a, d) = (asked.clone(), db.clone());
+        s.env = Box::new(move |k| {
+            a.borrow_mut().push(k.to_owned());
+            (k == "IBID_DB").then(|| d.clone().into())
+        });
+        let mut rt = rt(s);
+        click(&mut rt, "fatal-retry");
+        assert!(
+            asked.borrow().contains(&"IBID_DB".to_owned()),
+            "{:?}",
+            asked.borrow()
+        );
+        assert!(matches!(&rt.state.screen, Screen::Chat(_)));
+        assert!(db.exists(), "abriu o banco do ambiente de teste");
+        assert_eq!(rt.state.db.as_deref(), Some(db.as_path()));
+    }
+
+    #[test]
+    fn no_data_folder_offers_no_try_again() {
+        let rt = rt(state(Screen::Fatal(OpenError::NoDataDir)));
+        assert!(
+            rt.find("fatal-retry").is_none(),
+            "sem pasta de dados, tentar de novo nunca funciona"
+        );
+        assert!(rt.find("fatal-copy").is_some());
+    }
+
+    #[test]
+    fn a_foreign_file_has_no_detail_line_and_a_folder_that_will_not_open_shows_where_it_is() {
+        let (dir, path, mut s) = broken_db();
+        s.screen = Screen::Fatal(OpenError::NotADatabase {
+            path,
+            detail: String::new(),
+        });
+        s.open_folder = |_| false;
+        let mut rt = rt(s);
+        assert!(rt.find("fatal-detail").is_none());
+        assert!(rt.find("fatal-folder-error").is_none());
+        click(&mut rt, "fatal-folder");
+        let line = text_of(&rt, "fatal-folder-error");
+        assert!(
+            line.starts_with("Não foi possível abrir a pasta."),
+            "{line}"
+        );
+        assert!(line.ends_with(&dir.path().display().to_string()), "{line}");
+    }
+
     thread_local! {
         static OPENED: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
     }
@@ -220,7 +324,10 @@ mod tests {
     #[test]
     fn open_the_folder_opens_the_database_folder_and_copy_puts_the_error_on_the_clipboard() {
         let (dir, path, mut s) = broken_db();
-        s.open_folder = |p| OPENED.with(|o| o.borrow_mut().push(p.to_path_buf()));
+        s.open_folder = |p| {
+            OPENED.with(|o| o.borrow_mut().push(p.to_path_buf()));
+            true
+        };
         let board = clipboard::memory();
         let mut rt = rt(s);
         rt.use_clipboard(&board);

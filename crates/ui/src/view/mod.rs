@@ -33,7 +33,7 @@ pub(crate) enum Button {
     Bordered,
 }
 
-/// `.btn`: 32 de altura, texto 13, anel de foco só pelo teclado.
+/// `.btn`: 32 de altura, texto 13, anel de foco só pelo teclado; Enter e Espaço apertam.
 pub(crate) fn button(t: &Theme, kind: Button, key: &str, label: &'static str) -> El {
     let base = row()
         .key(key)
@@ -44,7 +44,8 @@ pub(crate) fn button(t: &Theme, kind: Button, key: &str, label: &'static str) ->
         .px(space::S16)
         .radius(radius::MD)
         .items_center()
-        .focus_ring(2.0, 2.0, t.focus);
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus);
     match kind {
         Button::Primary => base
             .fill(t.primary)
@@ -92,26 +93,23 @@ pub(crate) fn kbd_pill(t: &Theme) -> PillStyle {
 fn nav_item(
     t: &Theme,
     key: &str,
-    ic: Option<&'static rune::Icon>,
+    ic: &'static rune::Icon,
     label: &'static str,
     selected: bool,
 ) -> El {
     let ink = if selected { t.text } else { t.text_muted };
     let mut item = row()
         .key(key)
-        .h(size::CONTROL)
+        .h(size::ROW)
         .px(space::S8)
         .radius(radius::MD)
         .items_center()
         .gap(space::S8)
-        .mb(2.0);
+        .mb(size::NAV_GAP);
     if selected {
         item = item.fill(t.tint_selected);
     }
-    if let Some(ic) = ic {
-        item = item.child(icon(ic, size::ICON).color(ink));
-    }
-    item.child(
+    item.child(icon(ic, size::ICON).color(ink)).child(
         text(label)
             .font(type_::SMALL)
             .color(ink)
@@ -124,20 +122,20 @@ fn nav_item(
 fn nav_group(t: &Theme, label: &'static str, upper: bool) -> El {
     let el = text(label).font(type_::GROUP).color(t.text_muted);
     if upper {
-        el.text_case(TextCase::Uppercase)
-            .font(type_::GROUP.tracking(0.44))
+        el.text_case(TextCase::Uppercase).font(type_::GROUP_UPPER)
     } else {
         el
     }
 }
 
-/// A barra lateral sem projetos e sem linha de estado (board 02). Nada nela age ainda.
+/// A barra lateral sem projetos (board 02), só com o que já funciona ou vai funcionar neste plano:
+/// a busca, "Novo projeto" e "Ajustes" voltam quando suas telas existirem.
 pub(crate) fn sidebar(t: &Theme, tr: &T) -> El {
     let logo = el()
-        .size(24.0, 24.0)
-        .child(icon(&icons::BRAND, 24.0).color(t.text))
+        .size(size::BRAND, size::BRAND)
+        .child(icon(&icons::BRAND, size::BRAND).color(t.text))
         .child(
-            icon(&icons::BRAND_DOT, 24.0)
+            icon(&icons::BRAND_DOT, size::BRAND)
                 .color(t.primary)
                 .absolute(0.0, 0.0),
         );
@@ -149,23 +147,6 @@ pub(crate) fn sidebar(t: &Theme, tr: &T) -> El {
         .pb(space::S16)
         .child(logo)
         .child(text(tr.brand()).font(strong(type_::BODY)).color(t.text));
-    let find = row()
-        .key("find")
-        .h(size::CONTROL)
-        .border(size::STROKE, t.border)
-        .radius(radius::MD)
-        .fill(t.surface)
-        .items_center()
-        .gap(space::S8)
-        .px(space::S8)
-        .child(icon(&icons::SEARCH, size::ICON).color(t.text_placeholder))
-        .child(
-            text(tr.find())
-                .font(type_::SMALL)
-                .color(t.text_placeholder)
-                .grow(1.0),
-        )
-        .child(kbd(t, tr.find_kbd()));
     let head = row()
         .key("projects-head")
         .justify_between()
@@ -184,31 +165,73 @@ pub(crate) fn sidebar(t: &Theme, tr: &T) -> El {
         .px(space::S8)
         .py(space::S16)
         .child(brand)
-        .child(find)
-        .child(el().h(space::S16))
-        .child(nav_item(t, "nav-chat", Some(&icons::CHAT), tr.chat(), true))
-        .child(nav_item(
-            t,
-            "nav-inbox",
-            Some(&icons::INBOX),
-            tr.inbox(),
-            false,
-        ))
+        .child(nav_item(t, "nav-chat", &icons::CHAT, tr.chat(), true))
+        .child(nav_item(t, "nav-inbox", &icons::INBOX, tr.inbox(), false))
         .child(head)
-        .child(nav_item(
-            t,
-            "nav-new-project",
-            Some(&icons::PLUS),
-            tr.new_project(),
-            false,
-        ))
-        .child(el().grow(1.0))
-        .child(el().h(size::STROKE).fill(t.divider).my(space::S8))
-        .child(nav_item(
-            t,
-            "nav-settings",
-            Some(&icons::GEAR),
-            tr.settings(),
-            false,
-        ))
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Key, KeyEvent, Mods};
+
+    use crate::compose::OpenError;
+    use crate::state::{Chat, Screen};
+    use crate::testing::{el, rt, state};
+
+    #[test]
+    fn a_button_shows_the_focus_ring_after_tab_and_not_after_a_pointer_press() {
+        let mut keyboard = rt(state(Screen::Fatal(OpenError::Newer)));
+        keyboard.key(KeyEvent {
+            key: Key::Tab,
+            mods: Mods::default(),
+        });
+        keyboard.frame(0.016);
+        let retry = el(&keyboard, "fatal-retry");
+        assert!(retry.focused && retry.focus_visible, "anel depois do Tab");
+
+        let mut pointer = rt(state(Screen::Fatal(OpenError::Newer)));
+        let (x, y) = pointer.find("fatal-copy").unwrap();
+        pointer.pointer_down(x, y);
+        pointer.pointer_up(x, y);
+        pointer.frame(0.016);
+        assert!(
+            !el(&pointer, "fatal-copy").focus_visible,
+            "sem anel depois do clique"
+        );
+    }
+
+    #[test]
+    fn the_selected_sidebar_item_differs_only_by_its_fill() {
+        let rt = rt(state(Screen::Chat(Chat::default())));
+        let all = rt.elements();
+        let parts = |key: &str| {
+            let item = el(&rt, key);
+            let inside: Vec<_> = all
+                .iter()
+                .filter(|e| e.path.starts_with(&format!("{}/", item.path)))
+                .cloned()
+                .collect();
+            (item, inside)
+        };
+        let ((chat, chat_in), (inbox, inbox_in)) = (parts("nav-chat"), parts("nav-inbox"));
+        assert_ne!(chat.fill.hex(), inbox.fill.hex(), "a selecionada tem fundo");
+        assert_eq!(
+            chat_in.len(),
+            inbox_in.len(),
+            "nenhuma peça a mais, nem barra ao lado"
+        );
+        assert_eq!(chat.border_color, None);
+        assert_eq!(inbox.border_color, None);
+        assert_eq!(chat.rect[0], inbox.rect[0]);
+        assert_eq!(chat.rect[2], inbox.rect[2]);
+        let weight = |v: &[rune::ElementInfo]| {
+            v.iter()
+                .find_map(|e| e.text_style.as_ref().map(|s| s.weight))
+                .unwrap()
+        };
+        assert_eq!(weight(&chat_in), weight(&inbox_in), "o peso não muda");
+        for e in chat_in.iter().chain(&inbox_in) {
+            assert_eq!(e.border_color, None, "sem borda em nenhuma peça");
+        }
+    }
 }

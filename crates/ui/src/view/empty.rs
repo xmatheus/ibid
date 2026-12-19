@@ -99,7 +99,7 @@ fn composer(t: &Theme, tr: &T) -> El {
         .px(space::S16)
         .pt(space::S16)
         .pb(space::S4)
-        .min_h(48.0)
+        .min_h(size::INPUT_MIN)
         .child(
             text(tr.placeholder())
                 .font(type_::BODY)
@@ -113,7 +113,12 @@ fn composer(t: &Theme, tr: &T) -> El {
         .child(icon(&icons::CLIP, size::ICON).color(t.text))
         .child(text(tr.attach()).font(type_::SMALL).color(t.text));
     let hint_text = |s: &'static str| text(s).font(type_::HINT).color(t.text_muted);
+    // `.hint { overflow: hidden }`: numa janela estreita é ela que encolhe, não o botão de enviar.
     let hint = row()
+        .key("composer-hint")
+        .shrink()
+        .min_w(0.0)
+        .clip_x()
         .items_center()
         .gap(space::S8)
         .child(kbd(t, tr.hash()))
@@ -164,7 +169,7 @@ mod tests {
     use crate::app::SANS;
     use crate::i18n::Lang;
     use crate::state::{Chat, Screen};
-    use crate::testing::{el, rt, state, text_of};
+    use crate::testing::{el, rt, rt_sized, state, text_of};
     use crate::theme::theme;
 
     #[test]
@@ -193,15 +198,18 @@ mod tests {
         for key in [
             "sidebar",
             "brand",
-            "find",
             "nav-chat",
             "nav-inbox",
             "projects-head",
-            "nav-new-project",
-            "nav-settings",
             "composer",
         ] {
             assert!(rt.find(key).is_some(), "falta «{key}»");
+        }
+        for key in ["find", "nav-new-project", "nav-settings"] {
+            assert!(
+                rt.find(key).is_none(),
+                "«{key}» ainda não funciona e não aparece"
+            );
         }
         assert_eq!(
             el(&rt, "nav-chat").fill.hex(),
@@ -218,6 +226,22 @@ mod tests {
         assert!(
             composer[1] + composer[3] <= 800.0 - 16.0 + 0.5,
             "o campo fica no fim da janela: {composer:?}"
+        );
+    }
+
+    #[test]
+    fn in_a_narrow_window_the_hint_shrinks_and_the_send_button_stays_inside_the_field() {
+        let rt = rt_sized(state(Screen::Chat(Chat::default())), (720.0, 480.0), false);
+        let composer = rt.presented("composer").unwrap().0;
+        let send = rt.presented("send").unwrap().0;
+        let hint = rt.presented("composer-hint").unwrap().0;
+        assert!(
+            send[0] + send[2] <= composer[0] + composer[2],
+            "enviar dentro da borda: {send:?} {composer:?}"
+        );
+        assert!(
+            hint[0] + hint[2] <= send[0],
+            "a dica não passa por baixo do botão: {hint:?} {send:?}"
         );
     }
 
