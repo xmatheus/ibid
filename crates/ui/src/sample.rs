@@ -1,0 +1,414 @@
+//! Notas de exemplo, gravadas pelos casos de uso do core sobre o `MemStore` com um modelo de
+//! mentira: as cenas de `--snap` e os testes de tela leem os mesmos dados. Nada aqui toca disco.
+
+use chrono::{DateTime, FixedOffset};
+use ibid_core::ids::{DeviceId, MessageId};
+use ibid_core::ports::{Clock, Structurer, StructurerError};
+use ibid_core::testing::{FakeStructurer, FixedClock, MemStore};
+use ibid_core::usecases::{capture, create_project, structure_next, undo_message};
+use pollster::block_on;
+
+use crate::load::{PAGE, load_chat};
+use crate::state::Chat;
+
+/// O fuso das notas de exemplo: Brasília, 3 h a oeste.
+const TZ_SECS: i32 = -3 * 3600;
+
+/// Um banco em memória com um relógio que só anda para a frente.
+pub struct Notes {
+    store: MemStore,
+    clock: FixedClock,
+}
+
+/// Um item da resposta do modelo de mentira.
+pub struct Item<'a> {
+    pub kind: &'a str,
+    pub text: &'a str,
+    pub projects: &'a [&'a str],
+    pub people: &'a [&'a str],
+    pub due: Option<&'a str>,
+    /// Espera a resposta da pergunta.
+    pub pending: bool,
+}
+
+pub const fn item<'a>(kind: &'a str, text: &'a str, projects: &'a [&'a str]) -> Item<'a> {
+    Item {
+        kind,
+        text,
+        projects,
+        people: &[],
+        due: None,
+        pending: false,
+    }
+}
+
+fn quoted(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// A resposta do modelo em JSON: itens, relações (`(tipo, índice do item, "k1")`) e pergunta.
+pub fn reply(
+    items: &[Item],
+    relations: &[(&str, usize, &str)],
+    question: Option<(&str, &[&str])>,
+) -> String {
+    let claims: Vec<String> = items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| {
+            let entities: Vec<String> = it
+                .projects
+                .iter()
+                .map(|p| format!(r#"{{"kind":"project","name":{}}}"#, quoted(p)))
+                .chain(
+                    it.people
+                        .iter()
+                        .map(|p| format!(r#"{{"kind":"person","name":{}}}"#, quoted(p))),
+                )
+                .collect();
+            format!(
+                r#"{{"label":"c{}","kind":"{}","text":{},"entities":[{}],"due":{},"needs_answer":{}}}"#,
+                i + 1,
+                it.kind,
+                quoted(it.text),
+                entities.join(","),
+                it.due.map_or("null".into(), quoted),
+                it.pending
+            )
+        })
+        .collect();
+    let relations: Vec<String> = relations
+        .iter()
+        .map(|(kind, from, to)| {
+            format!(r#"{{"kind":"{kind}","from":"c{}","to":"{to}"}}"#, from + 1)
+        })
+        .collect();
+    let question = question.map_or("null".into(), |(text, options)| {
+        let options: Vec<String> = options.iter().map(|o| quoted(o)).collect();
+        format!(
+            r#"{{"text":{},"options":[{}]}}"#,
+            quoted(text),
+            options.join(",")
+        )
+    });
+    format!(
+        r#"{{"claims":[{}],"relations":[{}],"question":{question}}}"#,
+        claims.join(","),
+        relations.join(",")
+    )
+}
+
+/// O modelo de mentira com o nome de um de verdade, para o rodapé do cartão ler como no board.
+struct AsClaude(FakeStructurer);
+
+impl Structurer for AsClaude {
+    async fn complete(&self, prompt: &str, images: &[Vec<u8>]) -> Result<String, StructurerError> {
+        self.0.complete(prompt, images).await
+    }
+    fn identity(&self) -> (String, String) {
+        ("claude".into(), "sonnet".into())
+    }
+    fn accepts_images(&self) -> bool {
+        false
+    }
+}
+
+impl Notes {
+    /// Um banco vazio em 20/11/2026.
+    pub fn new() -> Self {
+        let clock = FixedClock::at("2026-11-20T12:00:00Z").with_offset(TZ_SECS);
+        Self {
+            store: MemStore::new(DeviceId::new(clock.now())),
+            clock,
+        }
+    }
+
+    pub fn store(&self) -> &MemStore {
+        &self.store
+    }
+
+    pub fn project(&self, name: &str) {
+        block_on(create_project(&self.store, &self.clock, name)).expect("projeto de exemplo");
+    }
+
+    /// Anda o relógio até `rfc3339` (nunca para trás).
+    pub fn at(&self, rfc3339: &str) {
+        let to = DateTime::parse_from_rfc3339(rfc3339)
+            .expect("data de exemplo")
+            .to_utc();
+        let secs = (to - self.clock.now()).num_seconds();
+        assert!(secs >= 0, "o relógio das notas só anda para a frente");
+        self.clock.advance(secs);
+    }
+
+    /// Grava a nota um segundo depois da anterior e, com `reply`, organiza com essa resposta.
+    pub fn note(&self, text: &str, reply: Option<Result<String, StructurerError>>) -> MessageId {
+        self.clock.advance(1);
+        let id =
+            block_on(capture(&self.store, &self.clock, text, vec![])).expect("nota de exemplo");
+        if let Some(r) = reply {
+            let model = AsClaude(FakeStructurer::replying(vec![
+                r.as_deref().map_err(Clone::clone),
+            ]));
+            block_on(structure_next(&self.store, &model, &self.clock)).expect("organizar exemplo");
+        }
+        id
+    }
+
+    pub fn undo(&self, id: MessageId) {
+        self.clock.advance(1);
+        block_on(undo_message(&self.store, &self.clock, id)).expect("desfazer exemplo");
+    }
+
+    /// O chat como a janela o carrega, com o relógio e o fuso das notas.
+    pub fn chat(&self) -> Chat {
+        let mut chat = load_chat(&self.store, PAGE).expect("carregar exemplo");
+        chat.now = self.clock.now();
+        chat.tz = FixedOffset::east_opt(TZ_SECS).expect("fuso");
+        chat
+    }
+}
+
+impl Default for Notes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub const SITE: &str = "site-institucional-da-cooperativa-2027";
+pub const MARIA: &str = "Maria Fernanda de Albuquerque Santos";
+
+/// A ata com 12 itens, de 02/12.
+pub fn meeting(n: &Notes) -> MessageId {
+    let maria = &[MARIA][..];
+    let joao = &[MARIA, "João"][..];
+    let site = &[SITE][..];
+    let items = [
+        item("decision", "Lançamento do site passa para março", site),
+        Item {
+            people: maria,
+            due: Some("2027-01-15"),
+            ..item(
+                "task",
+                "Fechar o texto da página de adesão com o jurídico",
+                site,
+            )
+        },
+        item(
+            "question",
+            "O formulário antigo continua no ar durante a troca?",
+            site,
+        ),
+        item(
+            "decision",
+            "Hospedagem fica na mesma cooperativa de TI",
+            site,
+        ),
+        Item {
+            people: joao,
+            due: Some("2027-01-08"),
+            ..item(
+                "task",
+                "Migrar as notícias antigas para o novo modelo",
+                site,
+            )
+        },
+        item("fact", "O domínio atual vence em fevereiro", site),
+        Item {
+            people: maria,
+            ..item("task", "Pedir ao conselho a aprovação das cores", site)
+        },
+        item(
+            "idea",
+            "Uma página só para as assembleias, com as atas em PDF",
+            site,
+        ),
+        item("question", "Quem cuida das fotos dos associados?", site),
+        Item {
+            due: Some("2027-02-01"),
+            ..item("task", "Testar o formulário de adesão no celular", site)
+        },
+        item("decision", "Sem carrossel na página inicial", site),
+        Item {
+            people: maria,
+            ..item("task", "Revisar a acessibilidade do menu", site)
+        },
+    ];
+    n.note(
+        &format!("ata da reunião de planejamento do trimestre #{SITE}\n- lançamento em março\n- página de adesão com o jurídico\n- formulário antigo: não é só desligar"),
+        Some(Ok(reply(&items, &[], None))),
+    )
+}
+
+/// As 412 linhas de um log colado.
+pub fn long_log() -> String {
+    let mut text = String::from("log do deploy que falhou #infra");
+    for i in 1..412 {
+        text.push_str(&format!(
+            "\n    at migração passo {i}: conexão recusada pelo healthcheck"
+        ));
+    }
+    text
+}
+
+/// O board 01: mensagens antigas, uma falha, uma pergunta, a mais nova organizada com o cartão
+/// aberto e uma esperando. Mais o que o board não mostra: uma decisão substituída, uma tarefa
+/// concluída, uma ideia desfeita, uma nota sem projeto, a ata de 12 itens e um log de 412 linhas.
+pub fn board_01() -> Notes {
+    let n = Notes::new();
+    for p in ["notas", "api", SITE, "infra"] {
+        n.project(p);
+    }
+    let ok = |items: &[Item], rel: &[(&str, usize, &str)]| Some(Ok(reply(items, rel, None)));
+
+    n.at("2026-12-01T13:15:00Z");
+    n.note(
+        "#notas e #api: autenticação via gh CLI nos dois",
+        ok(
+            &[item(
+                "decision",
+                "Autenticação via gh CLI",
+                &["notas", "api"],
+            )],
+            &[],
+        ),
+    );
+    n.at("2026-12-02T12:30:00Z");
+    n.note(
+        "banco vai ser postgres #notas",
+        ok(&[item("decision", "Banco: Postgres", &["notas"])], &[]),
+    );
+    n.at("2026-12-02T14:00:00Z");
+    n.note(
+        "#api o login quebra quando o token do gh expira no meio da sessão",
+        ok(
+            &[item(
+                "task",
+                "Corrigir o login quando o token do gh expira",
+                &["api"],
+            )],
+            &[],
+        ),
+    );
+    n.at("2026-12-02T19:20:00Z");
+    meeting(&n);
+
+    n.at("2026-12-17T21:05:00Z");
+    let idea = n.note(
+        "ideia: tema escuro seguindo o sistema #notas",
+        ok(
+            &[item("idea", "Tema escuro seguindo o sistema", &["notas"])],
+            &[],
+        ),
+    );
+    n.undo(idea);
+    n.at("2026-12-17T21:40:00Z");
+    n.note(
+        "lembrar de renovar o domínio",
+        ok(&[item("task", "Renovar o domínio", &[])], &[]),
+    );
+    n.at("2026-12-17T22:10:00Z");
+    n.note(
+        &long_log(),
+        ok(
+            &[item(
+                "fact",
+                "O deploy na Fly falha no healthcheck",
+                &["infra"],
+            )],
+            &[],
+        ),
+    );
+
+    n.at("2026-12-18T16:40:00Z");
+    n.note(
+        "o login voltou, pr 19 resolveu #api",
+        ok(
+            &[item("fact", "O login voltou a funcionar", &["api"])],
+            &[("concludes", 0, "k1")],
+        ),
+    );
+    n.at("2026-12-18T16:52:00Z");
+    n.note(
+        "print do erro do deploy na Fly, @Maria acha que é o healthcheck",
+        Some(Err(StructurerError::Unavailable)),
+    );
+    n.at("2026-12-18T16:58:00Z");
+    n.note(
+        "no #api vamos trocar a auth pra oauth device flow",
+        Some(Ok(reply(
+            &[Item { pending: true, ..item("decision", "Autenticação via OAuth device flow", &["api"]) }],
+            &[],
+            Some((
+                "A decisão antiga, \"Autenticação via gh CLI\", vale para notas e api. Em notas ela continua?",
+                &["Muda só em api", "Muda nos dois"],
+            )),
+        ))),
+    );
+    n.at("2026-12-18T17:02:00Z");
+    n.note(
+        "mudamos pra sqlite, postgres era exagero. o @João revê a migração até sexta #notas",
+        ok(
+            &[
+                item(
+                    "decision",
+                    "Banco: SQLite (Postgres era exagero)",
+                    &["notas"],
+                ),
+                Item {
+                    people: &["João"],
+                    due: Some("2026-12-25"),
+                    ..item("task", "Rever a migração para SQLite", &["notas"])
+                },
+            ],
+            &[("supersedes", 0, "k1")],
+        ),
+    );
+    n.at("2026-12-18T17:03:00Z");
+    n.note("busca por texto pronta, falta só a semântica", None);
+    n.at("2026-12-18T17:03:03Z");
+    n
+}
+
+/// Parte da folha de estados (board 07): uma decisão substituída depois, um log de 412 linhas
+/// cortado e a ata de 12 itens, a mais nova, aberta com 3.
+pub fn sheet_07() -> Notes {
+    let n = Notes::new();
+    for p in ["notas", "infra", SITE] {
+        n.project(p);
+    }
+    let ok = |items: &[Item], rel: &[(&str, usize, &str)]| Some(Ok(reply(items, rel, None)));
+    n.at("2026-12-02T12:30:00Z");
+    n.note(
+        "banco vai ser postgres #notas",
+        ok(&[item("decision", "Banco: Postgres", &["notas"])], &[]),
+    );
+    n.at("2026-12-03T12:30:00Z");
+    n.note(
+        "mudamos pra sqlite, postgres era exagero #notas",
+        ok(
+            &[item(
+                "decision",
+                "Banco: SQLite (Postgres era exagero)",
+                &["notas"],
+            )],
+            &[("supersedes", 0, "k1")],
+        ),
+    );
+    n.at("2026-12-17T22:10:00Z");
+    n.note(
+        &long_log(),
+        ok(
+            &[item(
+                "fact",
+                "O deploy na Fly falha no healthcheck",
+                &["infra"],
+            )],
+            &[],
+        ),
+    );
+    n.at("2026-12-18T13:40:00Z");
+    meeting(&n);
+    n.at("2026-12-18T13:41:00Z");
+    n
+}

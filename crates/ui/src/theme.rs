@@ -6,15 +6,19 @@ use rune::tok::TextStyle;
 
 macro_rules! roles {
     ($($field:ident = $light:literal, $dark:literal;)*) => {
-        /// Um campo por papel `--color-*` de `tokens.css`, com o mesmo nome.
+        /// Um campo por papel `--color-*` de `tokens.css`, com o mesmo nome, e a cor da sombra.
         #[derive(Clone, Copy, Debug)]
-        pub struct Theme { $(pub $field: Color,)* }
+        pub struct Theme {
+            $(pub $field: Color,)*
+            /// A cor da primeira camada de `--shadow`; o anel de 1 px fica com a borda.
+            pub shadow: Color,
+        }
 
         pub fn theme(dark: bool) -> Theme {
             let c = |light: &str, dark_hex: &str| {
                 rune::hex(if dark { dark_hex } else { light }).expect("cor válida em tokens")
             };
-            Theme { $($field: c($light, $dark),)* }
+            Theme { $($field: c($light, $dark),)* shadow: c(SHADOW.0, SHADOW.1) }
         }
 
         /// (campo, claro, escuro), para o teste comparar com `tokens.css`.
@@ -59,6 +63,15 @@ roles! {
     added_bg = "#e4f3ea", "#13291e";
 }
 
+/// `--shadow: 0 4px 8px <cor>, …` de `tokens.css`, claro e escuro.
+const SHADOW: (&str, &str) = ("#1b1c1d1f", "#00000066");
+
+/// `--shadow`: deslocamento e desfoque da primeira camada.
+pub mod shadow {
+    pub const Y: f32 = 4.0;
+    pub const BLUR: f32 = 8.0;
+}
+
 /// `--space-1` a `--space-7`.
 pub mod space {
     pub const S4: f32 = 4.0;
@@ -99,6 +112,16 @@ pub mod size {
     pub const INPUT_MIN: f32 = 48.0;
     /// `.empty { max-width: 56ch }` medido na Atkinson a 15 px.
     pub const EMPTY: f32 = 544.0;
+    /// `.btn.sm { height: 24px }` de `components.css`.
+    pub const CONTROL_SM: f32 = 24.0;
+    /// `.msg { grid-template-columns: 48px … }`: a coluna da hora.
+    pub const TIME: f32 = 48.0;
+    /// `.nav-item .count { width: 32px }`.
+    pub const COUNT: f32 = 32.0;
+    /// `.spin { width: 12px }`.
+    pub const SPIN: f32 = 12.0;
+    /// `.diff > div { padding: 2px … }`.
+    pub const DIFF_PAD: f32 = 2.0;
 }
 
 /// `--motion-*`, em milissegundos (o runtime zera com "reduzir movimento").
@@ -123,8 +146,10 @@ pub mod type_ {
     pub const KBD: TextStyle = TextStyle::new(11.0, REGULAR).mono().lh(16.0);
     /// `.tag`: 12/20.
     pub const TAG: TextStyle = TextStyle::new(12.0, REGULAR).lh(20.0);
-    /// `.hint`: 12/16.
+    /// `.hint`, `.day`: 12/16.
     pub const HINT: TextStyle = TextStyle::new(12.0, REGULAR).lh(16.0);
+    /// `.msg .time`: 12/24 mono.
+    pub const TIME: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(24.0);
     /// `.nav-group`: 11/16, caixa alta, espaçamento .04em.
     pub const GROUP: TextStyle = TextStyle::new(11.0, REGULAR).lh(16.0);
     /// `.nav-group` em caixa alta: `letter-spacing: .04em` de 11 px.
@@ -272,6 +297,24 @@ mod tests {
                 .unwrap_or_else(|| panic!("sem campo para --color-{role}"));
             assert_eq!(field.2, hex, "escuro: {role}");
         }
+    }
+
+    #[test]
+    fn the_shadow_matches_tokens_css() {
+        let css = include_str!("../../../design/guia/tokens.css");
+        let first = |from: usize| {
+            let at = from + css[from..].find("--shadow:").unwrap();
+            css[at..]
+                .split_whitespace()
+                .nth(4)
+                .unwrap()
+                .trim_end_matches(',')
+                .to_owned()
+        };
+        let dark_at = css.find("[data-theme=\"dark\"]").unwrap();
+        assert_eq!(first(0), SHADOW.0);
+        assert_eq!(first(dark_at), SHADOW.1);
+        assert!(css.contains(&format!("--shadow: 0 {}px {}px", shadow::Y, shadow::BLUR)));
     }
 
     #[test]

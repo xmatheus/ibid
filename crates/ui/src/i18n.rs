@@ -1,6 +1,9 @@
 //! Todo texto visível na janela, em português do Brasil e em inglês. Nenhum outro arquivo do
 //! crate escreve texto para a pessoa.
 
+use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
+use ibid_core::model::{ClaimKind, StructureFailure};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
     Pt,
@@ -30,7 +33,233 @@ fn is_pt(locale: &str) -> bool {
 
 pub struct T(pub Lang);
 
+/// O tipo de item como aparece na cabeça de uma linha do cartão.
+pub fn kind_name(lang: Lang, k: ClaimKind) -> &'static str {
+    match (lang, k) {
+        (Lang::Pt, ClaimKind::Decision) => "Decisão",
+        (Lang::Pt, ClaimKind::Task) => "Tarefa",
+        (Lang::Pt, ClaimKind::Question) => "Dúvida",
+        (Lang::Pt, ClaimKind::Fact) => "Fato",
+        (Lang::Pt, ClaimKind::Idea) => "Ideia",
+        (Lang::En, ClaimKind::Decision) => "Decision",
+        (Lang::En, ClaimKind::Task) => "Task",
+        (Lang::En, ClaimKind::Question) => "Question",
+        (Lang::En, ClaimKind::Fact) => "Fact",
+        (Lang::En, ClaimKind::Idea) => "Idea",
+    }
+}
+
+/// O tipo em minúsculas, com o artigo: "a decisão", "o fato" / "the decision".
+fn kind_the(lang: Lang, k: ClaimKind) -> String {
+    let lower = kind_name(lang, k).to_lowercase();
+    match (lang, k) {
+        (Lang::Pt, ClaimKind::Fact) => format!("o {lower}"),
+        (Lang::Pt, _) => format!("a {lower}"),
+        (Lang::En, _) => format!("the {lower}"),
+    }
+}
+
+/// O tipo em minúsculas, com artigo indefinido: "uma tarefa", "um fato" / "a task", "an idea".
+fn kind_a(lang: Lang, k: ClaimKind) -> String {
+    let lower = kind_name(lang, k).to_lowercase();
+    match (lang, k) {
+        (Lang::Pt, ClaimKind::Fact) => format!("um {lower}"),
+        (Lang::Pt, _) => format!("uma {lower}"),
+        (Lang::En, ClaimKind::Idea) => format!("an {lower}"),
+        (Lang::En, _) => format!("a {lower}"),
+    }
+}
+
+const WEEKDAYS_PT: [&str; 7] = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const WEEKDAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTHS_EN: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
 impl T {
+    fn weekday(&self, d: NaiveDate) -> &'static str {
+        let i = d.weekday().num_days_from_monday() as usize;
+        match self.0 {
+            Lang::Pt => WEEKDAYS_PT[i],
+            Lang::En => WEEKDAYS_EN[i],
+        }
+    }
+
+    /// `18/12` e `Dec 18`; com o ano quando não é o de `today`.
+    pub fn date(&self, d: NaiveDate, today: NaiveDate) -> String {
+        let other_year = d.year() != today.year();
+        match (self.0, other_year) {
+            (Lang::Pt, false) => format!("{:02}/{:02}", d.day(), d.month()),
+            (Lang::Pt, true) => format!("{:02}/{:02}/{}", d.day(), d.month(), d.year()),
+            (Lang::En, false) => format!("{} {}", MONTHS_EN[d.month0() as usize], d.day()),
+            (Lang::En, true) => format!(
+                "{} {}, {}",
+                MONTHS_EN[d.month0() as usize],
+                d.day(),
+                d.year()
+            ),
+        }
+    }
+
+    /// O divisor de dia: "Hoje · 18/12", "Ontem · 17/12", "Ter · 02/12".
+    pub fn day(&self, d: NaiveDate, today: NaiveDate) -> String {
+        let name = if d == today {
+            self.today()
+        } else if today.pred_opt() == Some(d) {
+            self.yesterday()
+        } else {
+            self.weekday(d)
+        };
+        format!("{name} · {}", self.date(d, today))
+    }
+
+    /// A hora na margem, 24 h nos dois idiomas: `14h02` e `14:02`.
+    pub fn time(&self, t: NaiveTime) -> String {
+        match self.0 {
+            Lang::Pt => format!("{:02}h{:02}", t.hour(), t.minute()),
+            Lang::En => format!("{:02}:{:02}", t.hour(), t.minute()),
+        }
+    }
+
+    /// "até sex 25/12" / "due Fri, Dec 25".
+    pub fn due(&self, d: NaiveDate, today: NaiveDate) -> String {
+        match self.0 {
+            Lang::Pt => format!(
+                "até {} {}",
+                self.weekday(d).to_lowercase(),
+                self.date(d, today)
+            ),
+            Lang::En => format!("due {}, {}", self.weekday(d), self.date(d, today)),
+        }
+    }
+
+    /// "em notas, api" / "in notas, api".
+    pub fn in_projects(&self, names: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("em {names}"),
+            Lang::En => format!("in {names}"),
+        }
+    }
+
+    /// " em " / " in ", entre o que aconteceu e os projetos da linha compacta.
+    pub fn in_word(&self) -> &'static str {
+        match self.0 {
+            Lang::Pt => " em ",
+            Lang::En => " in ",
+        }
+    }
+
+    /// "substitui a decisão de 02/12"; com mais de um, "substitui 2 itens".
+    pub fn replaces(&self, old: &[(ClaimKind, NaiveDate)], today: NaiveDate) -> String {
+        match (self.0, old) {
+            (Lang::Pt, [(k, d)]) => format!(
+                "substitui {} de {}",
+                kind_the(self.0, *k),
+                self.date(*d, today)
+            ),
+            (Lang::En, [(k, d)]) => format!(
+                "replaces {} from {}",
+                kind_the(self.0, *k),
+                self.date(*d, today)
+            ),
+            (Lang::Pt, _) => format!("substitui {} itens", old.len()),
+            (Lang::En, _) => format!("replaces {} items", old.len()),
+        }
+    }
+
+    /// "conclui a tarefa de 02/12"; com mais de um, "conclui 2 itens".
+    pub fn concludes(&self, old: &[(ClaimKind, NaiveDate)], today: NaiveDate) -> String {
+        match (self.0, old) {
+            (Lang::Pt, [(k, d)]) => format!(
+                "conclui {} de {}",
+                kind_the(self.0, *k),
+                self.date(*d, today)
+            ),
+            (Lang::En, [(k, d)]) => format!(
+                "completes {} from {}",
+                kind_the(self.0, *k),
+                self.date(*d, today)
+            ),
+            (Lang::Pt, _) => format!("conclui {} itens", old.len()),
+            (Lang::En, _) => format!("completes {} items", old.len()),
+        }
+    }
+
+    /// A linha compacta de uma mensagem com um item: "Guardada como decisão".
+    pub fn saved_as(&self, k: ClaimKind) -> String {
+        match self.0 {
+            Lang::Pt => format!("Guardada como {}", kind_name(self.0, k).to_lowercase()),
+            Lang::En => format!("Saved as {}", kind_a(self.0, k)),
+        }
+    }
+
+    /// A linha compacta de uma mensagem com vários itens: "Guardada como 12 itens".
+    pub fn saved_items(&self, n: usize) -> String {
+        match self.0 {
+            Lang::Pt => format!("Guardada como {n} itens"),
+            Lang::En => format!("Saved as {n} items"),
+        }
+    }
+
+    /// A linha compacta de uma mensagem cujo item concluiu outro: "Concluiu uma tarefa".
+    pub fn concluded(&self, k: ClaimKind) -> String {
+        match self.0 {
+            Lang::Pt => format!("Concluiu {}", kind_a(self.0, k)),
+            Lang::En => format!("Completed {}", kind_a(self.0, k)),
+        }
+    }
+
+    /// "Substituída em 18/12" / "Replaced on Dec 18".
+    pub fn superseded_on(&self, d: NaiveDate, today: NaiveDate) -> String {
+        match self.0 {
+            Lang::Pt => format!("Substituída em {}", self.date(d, today)),
+            Lang::En => format!("Replaced on {}", self.date(d, today)),
+        }
+    }
+
+    /// "Mostrar mais 9 itens" / "Show 9 more items".
+    pub fn show_more(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Mostrar mais 1 item".into(),
+            (Lang::Pt, _) => format!("Mostrar mais {n} itens"),
+            (Lang::En, 1) => "Show 1 more item".into(),
+            (Lang::En, _) => format!("Show {n} more items"),
+        }
+    }
+
+    /// "Mostrar tudo (412 linhas)" / "Show all (412 lines)".
+    pub fn show_all(&self, lines: usize) -> String {
+        match self.0 {
+            Lang::Pt => format!("Mostrar tudo ({lines} linhas)"),
+            Lang::En => format!("Show all ({lines} lines)"),
+        }
+    }
+
+    /// Por que a mensagem não foi organizada, depois da etiqueta "Não organizada".
+    pub fn failure(&self, why: StructureFailure) -> &'static str {
+        match (self.0, why) {
+            (Lang::Pt, StructureFailure::ProviderUnavailable) => "o modelo não está disponível",
+            (Lang::Pt, StructureFailure::Timeout) => "o modelo demorou demais para responder",
+            (Lang::Pt, StructureFailure::InvalidResponse) => {
+                "a resposta do modelo não pôde ser lida"
+            }
+            (Lang::En, StructureFailure::ProviderUnavailable) => "the model is not available",
+            (Lang::En, StructureFailure::Timeout) => "the model took too long to answer",
+            (Lang::En, StructureFailure::InvalidResponse) => "the model's answer could not be read",
+        }
+    }
+
+    /// O rodapé do cartão: "sonnet via Claude Code". Nomes de produto, iguais nos dois idiomas.
+    pub fn via(&self, provider: &str, model: &str) -> String {
+        let provider = match provider {
+            "claude" => "Claude Code",
+            "opencode" => "OpenCode",
+            "cursor" => "Cursor",
+            other => other,
+        };
+        format!("{model} via {provider}")
+    }
+
     /// A pasta não abriu no gerenciador de arquivos: onde ela fica, para copiar.
     pub fn folder_not_opened(&self, dir: &str) -> String {
         match self.0 {
@@ -100,6 +329,21 @@ strings! {
     try_again: "Tentar de novo", "Try again";
     open_folder: "Abrir a pasta", "Open the folder";
     copy_error: "Copiar o erro", "Copy the error";
+    // fluxo de mensagens
+    today: "Hoje", "Today";
+    yesterday: "Ontem", "Yesterday";
+    not_organized: "Não organizada", "Not organized";
+    organizing: "Organizando", "Organizing";
+    question_tag: "Pergunta", "Question";
+    answer_in_text: "Responder com texto", "Answer in text";
+    open_result: "abrir", "open";
+    undone: "Desfeita", "Undone";
+    saved_no_items: "Guardada sem itens", "Saved with no items";
+    jump_latest: "Ir para a última", "Jump to the latest";
+    meta_sep: " · ", " · ";
+    list_sep: ", ", ", ";
+    removed_sign: "−", "−";
+    added_sign: "+", "+";
 }
 
 #[cfg(test)]
@@ -116,6 +360,10 @@ mod tests {
         "enter",
         "example_person",
         "example_project",
+        "meta_sep",
+        "list_sep",
+        "removed_sign",
+        "added_sign",
     ];
 
     const FORBIDDEN: &[&str] = &[
@@ -188,6 +436,49 @@ mod tests {
                 ALL.iter().any(|(n, _, _)| n == name),
                 "SAME cita {name}, que não existe"
             );
+        }
+    }
+
+    #[test]
+    fn days_times_and_dates_read_as_in_the_boards() {
+        use chrono::{NaiveDate, NaiveTime};
+        let d = |m, day| NaiveDate::from_ymd_opt(2026, m, day).unwrap();
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        let today = d(12, 18);
+        assert_eq!(pt.day(today, today), "Hoje · 18/12");
+        assert_eq!(pt.day(d(12, 17), today), "Ontem · 17/12");
+        assert_eq!(pt.day(d(12, 2), today), "Qua · 02/12");
+        assert_eq!(en.day(today, today), "Today · Dec 18");
+        assert_eq!(en.day(d(12, 2), today), "Wed · Dec 2");
+        assert_eq!(
+            pt.day(NaiveDate::from_ymd_opt(2025, 12, 30).unwrap(), today),
+            "Ter · 30/12/2025"
+        );
+        let t = NaiveTime::from_hms_opt(14, 2, 0).unwrap();
+        assert_eq!((pt.time(t), en.time(t)), ("14h02".into(), "14:02".into()));
+        assert_eq!(pt.due(d(12, 25), today), "até sex 25/12");
+        assert_eq!(en.due(d(12, 25), today), "due Fri, Dec 25");
+        let old = [(ClaimKind::Decision, d(12, 2))];
+        assert_eq!(pt.replaces(&old, today), "substitui a decisão de 02/12");
+        assert_eq!(en.replaces(&old, today), "replaces the decision from Dec 2");
+        assert_eq!(
+            pt.concludes(&[(ClaimKind::Fact, d(12, 2))], today),
+            "conclui o fato de 02/12"
+        );
+        assert_eq!(pt.replaces(&[old[0], old[0]], today), "substitui 2 itens");
+        assert_eq!(pt.saved_as(ClaimKind::Fact), "Guardada como fato");
+        assert_eq!(en.saved_as(ClaimKind::Idea), "Saved as an idea");
+        assert_eq!(pt.concluded(ClaimKind::Task), "Concluiu uma tarefa");
+        assert_eq!(pt.show_more(9), "Mostrar mais 9 itens");
+        assert_eq!(pt.show_more(1), "Mostrar mais 1 item");
+        assert_eq!(pt.show_all(412), "Mostrar tudo (412 linhas)");
+        assert_eq!(pt.via("claude", "sonnet"), "sonnet via Claude Code");
+        for f in [
+            StructureFailure::ProviderUnavailable,
+            StructureFailure::Timeout,
+            StructureFailure::InvalidResponse,
+        ] {
+            assert_ne!(pt.failure(f), en.failure(f));
         }
     }
 

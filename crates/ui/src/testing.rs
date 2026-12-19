@@ -60,3 +60,21 @@ pub fn click(rt: &mut Runtime<State>, key: &str) {
     rt.click(key);
     rt.frame(0.016);
 }
+
+/// A chave de uma peça de uma mensagem: `msg-<uuid>`.
+pub fn key(prefix: &str, id: ibid_core::ids::MessageId) -> String {
+    format!("{prefix}-{}", id.0)
+}
+
+/// O chat de `chat` numa janela de 1280×800, tema claro.
+pub fn chat_rt(chat: crate::state::Chat) -> Runtime<State> {
+    rt(state(Screen::Chat(chat)))
+}
+
+/// O chat dentro do estado.
+pub fn chat_of(rt: &Runtime<State>) -> &crate::state::Chat {
+    match &rt.state.screen {
+        Screen::Chat(c) => c,
+        Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
+    }
+}

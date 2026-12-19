@@ -1,5 +1,10 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, FixedOffset, Utc};
+use ibid_core::card::Card;
+use ibid_core::ids::MessageId;
+use ibid_core::usecases::SidebarRow;
 use rune::AppHandle;
 
 use crate::compose::{DataDir, Deps, Env, OpenError, db_path, open};
@@ -11,11 +16,50 @@ pub enum Screen {
     Chat(Chat),
 }
 
-/// O chat. Vazio nesta etapa; mensagens e projetos chegam com a barra lateral e o fluxo.
-#[derive(Default)]
+/// O chat: as mensagens carregadas, a barra lateral e o que a pessoa abriu.
 pub struct Chat {
     /// O banco aberto; `None` em telas montadas sem banco (testes e cenas).
     pub deps: Option<Deps>,
+    /// Do mais antigo para o mais novo.
+    pub cards: Vec<Card>,
+    /// Há mensagens mais antigas que `cards[0]` no banco.
+    pub more_above: bool,
+    /// Tarefas e perguntas abertas em "Notas sem projeto".
+    pub inbox_open: usize,
+    pub projects: Vec<SidebarRow>,
+    /// Cartões antigos abertos com um clique na linha compacta.
+    pub expanded: HashSet<MessageId>,
+    /// Mensagens longas mostradas inteiras ("Mostrar tudo").
+    pub full_text: HashSet<MessageId>,
+    /// Cartões com todos os itens à mostra ("Mostrar mais").
+    pub all_items: HashSet<MessageId>,
+    /// Quando o chat foi carregado: decide "Hoje" e "Ontem".
+    pub now: DateTime<Utc>,
+    /// O fuso da pessoa: horas e dias do fluxo.
+    pub tz: FixedOffset,
+    /// O fluxo está longe do fim: aparece "Ir para a última".
+    pub far_from_bottom: bool,
+    /// Chegou ao topo e pediu as mensagens anteriores; quem as busca é o trabalhador (etapa 6).
+    pub loading_older: bool,
+}
+
+impl Default for Chat {
+    fn default() -> Self {
+        Self {
+            deps: None,
+            cards: Vec::new(),
+            more_above: false,
+            inbox_open: 0,
+            projects: Vec::new(),
+            expanded: HashSet::new(),
+            full_text: HashSet::new(),
+            all_items: HashSet::new(),
+            now: DateTime::UNIX_EPOCH,
+            tz: FixedOffset::east_opt(0).expect("UTC"),
+            far_from_bottom: false,
+            loading_older: false,
+        }
+    }
 }
 
 pub struct State {
@@ -87,7 +131,10 @@ pub fn open_screen(db: &mut Option<PathBuf>, env: &Env, data_dir: DataDir) -> Sc
         opened
     });
     match opened {
-        Ok(deps) => Screen::Chat(Chat { deps: Some(deps) }),
+        Ok(deps) => Screen::Chat(Chat {
+            deps: Some(deps),
+            ..Chat::default()
+        }),
         Err(e) => Screen::Fatal(e),
     }
 }

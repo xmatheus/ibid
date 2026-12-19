@@ -5,6 +5,8 @@ pub mod compose;
 pub mod i18n;
 #[path = "../assets/icons.rs"]
 pub mod icons;
+pub mod load;
+pub mod sample;
 pub mod state;
 #[cfg(test)]
 mod testing;

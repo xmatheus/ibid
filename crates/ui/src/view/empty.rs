@@ -2,35 +2,21 @@
 
 use rune::{El, col, el, icon, row, text};
 
-use super::{chip, kbd, kbd_pill, sidebar, strong};
+use super::parts::{chip, kbd, kbd_pill, strong};
 use crate::i18n::T;
 use crate::icons;
 use crate::theme::{Theme, radius, size, space, type_};
 
-pub fn view(t: &Theme, tr: &T) -> El {
-    let main = col()
+/// O lugar do fluxo quando ainda não há mensagens: a orientação, no fim.
+pub(crate) fn stream(t: &Theme, tr: &T) -> El {
+    col()
+        .key("stream")
         .grow(1.0)
-        .h_full()
-        .min_w(0.0)
-        .child(
-            col()
-                .key("stream")
-                .grow(1.0)
-                .min_h(0.0)
-                .justify_end()
-                .items_center()
-                .px(space::S24)
-                .child(guide(t, tr)),
-        )
-        .child(
-            col()
-                .items_center()
-                .px(space::S24)
-                .pt(space::S8)
-                .pb(space::S16)
-                .child(composer(t, tr)),
-        );
-    row().w_full().h_full().child(sidebar(t, tr)).child(main)
+        .min_h(0.0)
+        .justify_end()
+        .items_center()
+        .px(space::S24)
+        .child(guide(t, tr))
 }
 
 /// A orientação: título, o que o ibid faz, uma nota de exemplo e como marcar.
@@ -94,7 +80,7 @@ fn guide(t: &Theme, tr: &T) -> El {
 }
 
 /// O campo de escrever como o board mostra, ainda parado: a escrita de verdade vem depois.
-fn composer(t: &Theme, tr: &T) -> El {
+pub(crate) fn composer(t: &Theme, tr: &T) -> El {
     let input = row()
         .px(space::S16)
         .pt(space::S16)

@@ -19,10 +19,25 @@ pub const MONO: &str = "Atkinson Hyperlegible Mono";
 
 /// Estados com nome para `--snap --scene`, aplicados sobre o estado inicial.
 type Scene = (&'static str, fn(&mut State));
-const SCENES: &[Scene] = &[("vazio", vazio), ("banco-nao-abre", banco_nao_abre)];
+const SCENES: &[Scene] = &[
+    ("vazio", vazio),
+    ("banco-nao-abre", banco_nao_abre),
+    ("padrao", padrao),
+    ("estados", estados),
+];
+
+/// Parte do board 07: substituída, texto longo cortado e 12 itens.
+fn estados(s: &mut State) {
+    s.screen = Screen::Chat(crate::sample::sheet_07().chat());
+}
 
 fn vazio(s: &mut State) {
     s.screen = Screen::Chat(Chat::default());
+}
+
+/// Board 01, das notas de exemplo em memória.
+fn padrao(s: &mut State) {
+    s.screen = Screen::Chat(crate::sample::board_01().chat());
 }
 
 fn banco_nao_abre(s: &mut State) {
@@ -57,6 +72,6 @@ mod tests {
     #[test]
     fn the_snapshot_scenes_exist() {
         let names: Vec<_> = SCENES.iter().map(|(n, _)| *n).collect();
-        assert_eq!(names, ["vazio", "banco-nao-abre"]);
+        assert_eq!(names, ["vazio", "banco-nao-abre", "padrao", "estados"]);
     }
 }

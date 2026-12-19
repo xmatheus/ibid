@@ -52,6 +52,18 @@ icon16!(
     "ibid-chevron-down",
     r#"<path d="m4.5 6.5 3.5 3.5 3.5-3.5""#
 );
+icon16!(
+    ARROW_DOWN,
+    "ibid-arrow-down",
+    r#"<path d="M8 3v10M4 9l4 4 4-4""#
+);
+
+/// `.spin` de `components.css`: anel de 12 com traço 2 e um quarto aberto, girado pela tela.
+pub static SPIN: Icon = Icon {
+    name: "ibid-spin",
+    view: 12.0,
+    body: r#"<path d="M6 1a5 5 0 1 0 5 5" fill="none" stroke="currentColor" stroke-width="2"/>"#,
+};
 
 /// A marca, sem o ponto: haste e anel na cor do texto.
 pub static BRAND: Icon = Icon {

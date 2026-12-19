@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use rune::{El, Tx, col, row, text};
 
-use super::{Button, button};
+use super::parts::{Button, button};
 use crate::compose::OpenError;
 use crate::i18n::T;
 use crate::state::{State, open_screen};
