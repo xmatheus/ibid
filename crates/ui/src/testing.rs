@@ -28,6 +28,7 @@ pub fn state(screen: Screen) -> State {
         handle: None,
         worker: None,
         retry_at: None,
+        now: None,
     }
 }
 
@@ -148,7 +149,22 @@ impl Structurer for Scripted {
 pub struct TestBackend<S> {
     pub store: Arc<S>,
     pub clock: FixedClock,
-    pub model: Option<Scripted>,
+    /// Achado na primeira procura depois de posto aqui; até lá, cada procura diz que não há
+    /// modelo. O teste guarda um clone para "configurar" o modelo com o app aberto.
+    pub model: Arc<Mutex<Option<Scripted>>>,
+    /// A procura do modelo espera um sinal aqui antes de responder: um `--version` demorado.
+    pub gate: Option<Mutex<Receiver<()>>>,
+}
+
+impl<S> TestBackend<S> {
+    pub fn new(store: Arc<S>, clock: FixedClock, model: Option<Scripted>) -> Self {
+        Self {
+            store,
+            clock,
+            model: Arc::new(Mutex::new(model)),
+            gate: None,
+        }
+    }
 }
 
 impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
@@ -161,8 +177,11 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
     fn clock(&self) -> &FixedClock {
         &self.clock
     }
-    fn model(&self) -> Option<&Scripted> {
-        self.model.as_ref()
+    fn find_model(&self) -> Option<Scripted> {
+        if let Some(gate) = &self.gate {
+            let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        }
+        self.model.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 }
 
@@ -170,7 +189,8 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
 pub fn worker_rt<B: Backend>(chat: crate::state::Chat, backend: B) -> Runtime<State> {
     let mut rt = app(move |handle| {
         let handle = handle.expect("a alça do app");
-        let worker = Worker::spawn(backend, crate::state::report_to(handle.clone()));
+        let worker = Worker::spawn(backend, crate::state::report_to(handle.clone()))
+            .expect("as threads do trabalhador");
         State {
             handle: Some(handle),
             worker: Some(worker),

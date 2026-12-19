@@ -1,12 +1,15 @@
 //! O trabalhador: a nota é guardada na hora e organizada em segundo plano, fora da thread da
 //! janela. Duas threads: uma faz, na ordem em que chegam, os trabalhos curtos (guardar, criar,
-//! ler); a outra só organiza, uma mensagem por vez, e é a única que chama o modelo. Assim uma
-//! nota enviada enquanto o modelo pensa é guardada na hora, e as organizações saem em ordem.
+//! ler); a outra procura o modelo e organiza, uma mensagem por vez, e é a única que o chama.
+//! Assim uma nota enviada enquanto o modelo pensa (ou enquanto ele é procurado) é guardada na
+//! hora, e as organizações saem em ordem.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ibid_core::card::Card;
@@ -15,9 +18,8 @@ use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::model::{MessageState, StructureFailure};
 use ibid_core::ports::{Clock, Repos, Store, StoreError, Structurer};
 use ibid_core::usecases::{
-    NameError, SidebarRow, StructureOutcome, UndoError, answer, capture, card_of, create_person,
-    create_project, dismiss, mention_source, purge, redo_message, retry, sidebar, structure_next,
-    undo_message,
+    NameError, SidebarRow, UndoError, answer, capture, card_of, create_person, create_project,
+    dismiss, mention_source, purge, redo_message, retry, sidebar, structure_message, undo_message,
 };
 use pollster::block_on;
 
@@ -45,21 +47,32 @@ pub enum Job {
     LoadOlder(MessageId),
     /// O que a lista de `#` e `@` oferece, com os projetos já marcados no campo.
     LoadSource(Vec<String>),
-    /// Tenta de novo as que ficaram sem resposta do modelo (indisponível ou demorou demais), no
-    /// máximo `MAX_RETRIES` vezes cada uma por sessão. Roda ao começar; a janela pede a cada 60 s.
+    /// Procura o modelo, se ainda não achou, e tenta de novo as que ficaram sem resposta dele
+    /// (indisponível ou demorou demais), no máximo `MAX_RETRIES` vezes cada uma por sessão. Roda
+    /// ao começar; a janela pede a cada 60 s. Feito pela thread de organizar.
     RetryStalled,
-    /// O chat inteiro: mensagens, barra lateral, lista de `#` e `@` e quem organiza.
+    /// O chat inteiro: mensagens, barra lateral e lista de `#` e `@`. Procura o modelo de novo,
+    /// se ainda não achou.
     Reload,
 }
+
+/// O número que a janela recebe ao pedir um trabalho; as respostas dizem a qual pedido respondem.
+pub type Seq = u64;
+
+/// O trabalhador já parou (o app está fechando): o pedido não foi feito.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gone;
 
 /// O que o trabalhador conta à janela.
 pub enum Event {
     Loaded(Box<Chat>),
-    /// A nota foi guardada; vem antes de qualquer chamada ao modelo.
-    Captured(Card),
+    /// Quem organiza: o programa (`claude`…) ou nenhum, e então as notas ficam "Na fila".
+    Model(Option<String>),
+    /// A nota do pedido foi guardada; vem antes de qualquer chamada ao modelo.
+    Captured(Seq, Card),
     /// O modelo começou a organizar esta mensagem.
     Started(MessageId),
-    /// Terminou (organizada ou não), e quanto o modelo levou.
+    /// Terminou (organizada ou não), e quanto levou.
     Finished(Card, Duration),
     /// A mensagem mudou por outro motivo (tentar de novo, resposta, desfazer).
     Changed(Card),
@@ -70,13 +83,16 @@ pub enum Event {
     Source(MentionSource),
     /// O projeto ou a pessoa de "Criar" existe agora.
     Created(Offer),
-    Failed(JobError),
+    /// O pedido terminou bem.
+    Done(Seq),
+    /// O pedido não deu; `None` quando não veio de um pedido (quem organiza parou).
+    Failed(Option<Seq>, JobError),
 }
 
 /// Por que um trabalho não deu. O texto para a pessoa fica em `i18n`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobError {
-    /// A nota não foi guardada: o texto continua no campo.
+    /// A nota não foi guardada (também se o trabalho quebrou antes): o texto volta ao campo.
     Note,
     /// Guardada, mas a leitura dela falhou.
     NotShown,
@@ -105,8 +121,9 @@ pub trait Backend: Send + Sync + 'static {
     type Clock: Clock;
     fn store(&self) -> &Self::Store;
     fn clock(&self) -> &Self::Clock;
-    /// O modelo configurado e encontrado. `None`: as notas ficam guardadas, "Na fila".
-    fn model(&self) -> Option<&Self::Model>;
+    /// Procura o modelo configurado (pode rodar `--version`); só a thread de organizar chama.
+    /// `None`: as notas ficam guardadas, "Na fila", e a próxima procura lê tudo de novo.
+    fn find_model(&self) -> Option<Self::Model>;
 }
 
 type Report = Arc<dyn Fn(Event) + Send + Sync>;
@@ -119,50 +136,103 @@ fn take(turn: &Mutex<()>) -> std::sync::MutexGuard<'_, ()> {
     turn.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// O que acorda a thread de organizar.
+enum Poke {
+    /// Há o que organizar (ou o modelo a procurar de novo).
+    Organize,
+    /// Também tentar de novo as que ficaram sem resposta do modelo.
+    Stalled,
+}
+
 pub struct Worker {
-    jobs: Sender<Job>,
+    jobs: Sender<(Seq, Job)>,
+    next: AtomicU64,
+    /// A thread de guardar: ao fechar, espera ela gravar as notas já pedidas.
+    quick: Option<JoinHandle<()>>,
+    /// Fechando: a thread de guardar só grava as notas, sem os outros trabalhos.
+    closing: Arc<AtomicBool>,
 }
 
 impl Worker {
-    /// Começa as duas threads. Ao começar, organiza o que ficou na fila de uma execução anterior
-    /// e tenta de novo, uma vez, as que ficaram sem resposta do modelo.
-    pub fn spawn<D: Backend>(deps: D, report: impl Fn(Event) + Send + Sync + 'static) -> Worker {
+    /// Começa as duas threads. Ao começar, quem organiza procura o modelo, tenta de novo as que
+    /// ficaram sem resposta dele e organiza o que ficou na fila de uma execução anterior.
+    pub fn spawn<D: Backend>(
+        deps: D,
+        report: impl Fn(Event) + Send + Sync + 'static,
+    ) -> std::io::Result<Worker> {
         let deps = Arc::new(deps);
         let report: Report = Arc::new(report);
-        let (wake, woken) = channel::<()>();
-        let (jobs, inbox) = channel::<Job>();
+        let (wake, woken) = channel::<Poke>();
+        let (jobs, inbox) = channel::<(Seq, Job)>();
         let turn: Turn = Arc::default();
+        let closing = Arc::new(AtomicBool::new(false));
+        let _ = wake.send(Poke::Stalled);
         {
             let (deps, report, turn) = (deps.clone(), report.clone(), turn.clone());
             std::thread::Builder::new()
                 .name("ibid-organizar".into())
-                .spawn(move || organizer(&*deps, &report, &turn, woken))
-                .expect("thread de organizar");
+                .spawn(move || organizer(&*deps, &report, &turn, woken))?;
         }
-        std::thread::Builder::new()
+        let shut = closing.clone();
+        // Se esta não começar, `wake` cai junto e a de organizar termina.
+        let quick = std::thread::Builder::new()
             .name("ibid-guardar".into())
             .spawn(move || {
-                let mut quick = Quick {
+                let quick = Quick {
                     deps: &*deps,
                     report: &report,
                     turn: &turn,
                     wake,
-                    tries: HashMap::new(),
+                    closing: &shut,
                 };
-                quick.run(Job::RetryStalled);
-                // A fila de antes, mesmo sem nada para tentar de novo.
-                let _ = quick.wake.send(());
-                for job in inbox {
-                    quick.run(job);
+                for (seq, job) in inbox {
+                    quick.run(seq, job);
                 }
-            })
-            .expect("thread de guardar");
-        Worker { jobs }
+            })?;
+        Ok(Worker {
+            jobs,
+            next: AtomicU64::new(1),
+            quick: Some(quick),
+            closing,
+        })
     }
 
-    pub fn send(&self, job: Job) {
-        // Sem a thread (o app está fechando), não há a quem contar.
-        let _ = self.jobs.send(job);
+    /// Pede o trabalho; devolve o número que as respostas a ele trazem.
+    pub fn send(&self, job: Job) -> Result<Seq, Gone> {
+        let seq = self.next.fetch_add(1, Ordering::Relaxed);
+        self.jobs.send((seq, job)).map(|_| seq).map_err(|_| Gone)
+    }
+
+    /// Ao fechar o app: não aceita mais pedidos, grava as notas já pedidas e espera a thread de
+    /// guardar terminar. Quem organiza não é esperado: o que ficou na fila é organizado na
+    /// próxima vez que o app abrir.
+    pub fn close(self) {
+        let Worker {
+            jobs,
+            quick,
+            closing,
+            ..
+        } = self;
+        closing.store(true, Ordering::SeqCst);
+        drop(jobs);
+        if let Some(quick) = quick {
+            let _ = quick.join();
+        }
+    }
+}
+
+#[cfg(test)]
+impl Worker {
+    /// Sem threads: os pedidos ficam no canal devolvido, para o teste ler.
+    pub fn idle() -> (Worker, Receiver<(Seq, Job)>) {
+        let (jobs, inbox) = channel();
+        let w = Worker {
+            jobs,
+            next: AtomicU64::new(1),
+            quick: None,
+            closing: Arc::default(),
+        };
+        (w, inbox)
     }
 }
 
@@ -172,25 +242,32 @@ struct Quick<'a, D: Backend> {
     report: &'a Report,
     turn: &'a Mutex<()>,
     /// Acorda a thread de organizar.
-    wake: Sender<()>,
-    /// Quantas vezes `RetryStalled` tentou cada mensagem nesta sessão.
-    tries: HashMap<MessageId, u32>,
+    wake: Sender<Poke>,
+    closing: &'a AtomicBool,
 }
 
 impl<D: Backend> Quick<'_, D> {
-    fn run(&mut self, job: Job) {
-        let report = self.report.clone();
-        let turn = self.turn;
-        let _turn = take(turn);
-        let done = catch_unwind(AssertUnwindSafe(|| self.serve(job)));
-        match done {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => report(Event::Failed(e)),
-            Err(_) => report(Event::Failed(JobError::Panicked)),
+    fn run(&self, seq: Seq, job: Job) {
+        let send = matches!(job, Job::Send { .. });
+        if self.closing.load(Ordering::SeqCst) && !send {
+            return;
+        }
+        // Quebrou no meio: a nota não foi guardada, as anteriores não vieram.
+        let broke = match &job {
+            Job::Send { .. } => JobError::Note,
+            Job::LoadOlder(_) => JobError::Older,
+            _ => JobError::Panicked,
+        };
+        let report = self.report;
+        let _turn = take(self.turn);
+        match catch_unwind(AssertUnwindSafe(|| self.serve(seq, job))) {
+            Ok(Ok(())) => report(Event::Done(seq)),
+            Ok(Err(e)) => report(Event::Failed(Some(seq), e)),
+            Err(_) => report(Event::Failed(Some(seq), broke)),
         }
     }
 
-    fn serve(&mut self, job: Job) -> Result<(), JobError> {
+    fn serve(&self, seq: Seq, job: Job) -> Result<(), JobError> {
         let (store, clock) = (self.deps.store(), self.deps.clock());
         let report = self.report;
         let card = |id| -> Result<Card, JobError> {
@@ -207,17 +284,21 @@ impl<D: Backend> Quick<'_, D> {
             Job::Send { text, images } => {
                 let id =
                     block_on(capture(store, clock, &text, images)).map_err(|_| JobError::Note)?;
-                let shown = card(id).map_err(|_| JobError::NotShown);
-                if let Ok(c) = &shown {
-                    report(Event::Captured(c.clone()));
+                // Guardada: daqui em diante, nada volta ao campo.
+                let shown = catch_unwind(AssertUnwindSafe(|| card(id)))
+                    .ok()
+                    .and_then(Result::ok);
+                let done = shown.is_some();
+                if let Some(c) = shown {
+                    report(Event::Captured(seq, c));
                 }
-                self.organize();
-                shown.map(drop)
+                self.organize(Poke::Organize);
+                done.then_some(()).ok_or(JobError::NotShown)
             }
             Job::Retry(id) => {
                 block_on(retry(store, clock, id)).map_err(JobError::Store)?;
                 report(Event::Changed(card(id)?));
-                self.organize();
+                self.organize(Poke::Organize);
                 Ok(())
             }
             Job::Answer(q, text) => {
@@ -226,7 +307,7 @@ impl<D: Backend> Quick<'_, D> {
                     .message;
                 block_on(answer(store, clock, q, &text)).map_err(JobError::Store)?;
                 report(Event::Changed(card(message)?));
-                self.organize();
+                self.organize(Poke::Organize);
                 Ok(())
             }
             Job::Dismiss(q) => {
@@ -274,83 +355,95 @@ impl<D: Backend> Quick<'_, D> {
                 }
                 Ok(())
             }
-            Job::RetryStalled => self.retry_stalled(),
+            Job::RetryStalled => {
+                self.organize(Poke::Stalled);
+                Ok(())
+            }
             Job::Reload => {
                 let mut chat = load_chat(store, clock, PAGE).map_err(JobError::Store)?;
                 chat.source = block_on(mention_source(store, &[])).unwrap_or_default();
-                let model = self.deps.model();
-                chat.provider = model.map(|m| m.identity().0);
-                chat.queued = model.is_none();
                 report(Event::Loaded(Box::new(chat)));
+                self.organize(Poke::Organize);
                 Ok(())
             }
         }
     }
 
-    /// As recentes que ficaram sem resposta do modelo voltam para a fila, até `MAX_RETRIES` vezes.
-    fn retry_stalled(&mut self) -> Result<(), JobError> {
-        if self.deps.model().is_none() {
-            return Ok(());
-        }
-        let (store, clock) = (self.deps.store(), self.deps.clock());
-        let recent = block_on(store.messages_before(None, RETRY_SCAN)).map_err(JobError::Store)?;
-        let mut any = false;
-        for m in recent {
-            let stalled = matches!(
-                block_on(store.message_state(m.id)).map_err(JobError::Store)?,
-                MessageState::Unstructured(
-                    StructureFailure::ProviderUnavailable | StructureFailure::Timeout
-                )
-            );
-            let tries = self.tries.entry(m.id).or_default();
-            if !stalled || *tries >= MAX_RETRIES {
-                continue;
-            }
-            *tries += 1;
-            block_on(retry(store, clock, m.id)).map_err(JobError::Store)?;
-            if let Some(card) = block_on(card_of(store, m.id)).map_err(JobError::Store)? {
-                (self.report)(Event::Changed(card));
-            }
-            any = true;
-        }
-        if any {
-            self.organize();
-        }
-        Ok(())
-    }
-
-    fn organize(&self) {
-        let _ = self.wake.send(());
+    fn organize(&self, why: Poke) {
+        let _ = self.wake.send(why);
     }
 }
 
-/// A thread de organizar: a cada aviso, organiza até não haver mais nada esperando.
-fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Receiver<()>) {
-    while woken.recv().is_ok() {
+/// A thread de organizar: a cada aviso, procura o modelo se ainda não achou, tenta de novo as
+/// paradas se pediram e organiza até não haver mais nada esperando. Um erro do banco para a
+/// volta; o próximo aviso (um trabalho ou o pedido de 60 s) começa outra.
+fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Receiver<Poke>) {
+    let mut model: Option<D::Model> = None;
+    let mut told: Option<Option<String>> = None;
+    let mut tries: HashMap<MessageId, u32> = HashMap::new();
+    while let Ok(first) = woken.recv() {
         // Vários avisos juntos valem um.
-        while woken.try_recv().is_ok() {}
-        let Some(model) = deps.model() else {
+        let mut stalled = matches!(first, Poke::Stalled);
+        while let Ok(p) = woken.try_recv() {
+            stalled |= matches!(p, Poke::Stalled);
+        }
+        if model.is_none() {
+            model = catch_unwind(AssertUnwindSafe(|| deps.find_model()))
+                .ok()
+                .flatten();
+            let provider = model.as_ref().map(|m| m.identity().0);
+            if told.as_ref() != Some(&provider) {
+                report(Event::Model(provider.clone()));
+                told = Some(provider);
+            }
+        }
+        let Some(model) = &model else {
             continue;
         };
-        loop {
-            let step = catch_unwind(AssertUnwindSafe(|| organize_one(deps, model, report, turn)));
-            match step {
-                Ok(Ok(true)) => {}
-                Ok(Ok(false)) => break,
-                Ok(Err(e)) => {
-                    report(Event::Failed(JobError::Store(e)));
-                    break;
-                }
-                Err(_) => {
-                    report(Event::Failed(JobError::Panicked));
-                    break;
-                }
+        let round = catch_unwind(AssertUnwindSafe(|| -> Result<(), StoreError> {
+            if stalled {
+                retry_stalled(deps, report, &mut tries)?;
             }
+            while organize_one(deps, model, report, turn)? {}
+            Ok(())
+        }));
+        match round {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => report(Event::Failed(None, JobError::Store(e))),
+            Err(_) => report(Event::Failed(None, JobError::Panicked)),
         }
     }
 }
 
-/// Organiza a mais antiga na fila; `false` se não havia nenhuma.
+/// As recentes que ficaram sem resposta do modelo voltam para a fila, até `MAX_RETRIES` vezes.
+fn retry_stalled<D: Backend>(
+    deps: &D,
+    report: &Report,
+    tries: &mut HashMap<MessageId, u32>,
+) -> Result<(), StoreError> {
+    let (store, clock) = (deps.store(), deps.clock());
+    for m in block_on(store.messages_before(None, RETRY_SCAN))? {
+        let stalled = matches!(
+            block_on(store.message_state(m.id))?,
+            MessageState::Unstructured(
+                StructureFailure::ProviderUnavailable | StructureFailure::Timeout
+            )
+        );
+        let tries = tries.entry(m.id).or_default();
+        if !stalled || *tries >= MAX_RETRIES {
+            continue;
+        }
+        *tries += 1;
+        block_on(retry(store, clock, m.id))?;
+        if let Some(card) = block_on(card_of(store, m.id))? {
+            report(Event::Changed(card));
+        }
+    }
+    Ok(())
+}
+
+/// Organiza a mais antiga na fila; `false` se não havia nenhuma. Se a organização quebra, a
+/// mensagem fica "Não organizada" por um erro do ibid e sai da fila.
 fn organize_one<D: Backend>(
     deps: &D,
     model: &D::Model,
@@ -369,15 +462,19 @@ fn organize_one<D: Backend>(
     let Some(next) = next else {
         return Ok(false);
     };
+    let id = next.id;
     let began = Instant::now();
-    let outcome = block_on(structure_next(store, model, clock))?;
+    let done = catch_unwind(AssertUnwindSafe(|| {
+        block_on(structure_message(store, model, clock, next))
+    }));
     let took = began.elapsed();
-    let id = match outcome {
-        StructureOutcome::Stored { message, .. } | StructureOutcome::Failed { message, .. } => {
-            message
+    match done {
+        Ok(outcome) => drop(outcome?),
+        Err(_) => {
+            let broke = MessageState::Unstructured(StructureFailure::Internal);
+            block_on(store.set_message_state(id, broke, clock.now()))?;
         }
-        StructureOutcome::Nothing => next.id,
-    };
+    }
     if let Some(card) = block_on(card_of(store, id))? {
         report(Event::Finished(card, took));
     }
@@ -402,7 +499,7 @@ mod tests {
     use ibid_core::usecases::{NameError, capture};
     use pollster::block_on;
 
-    use super::{Event, Job, JobError, MAX_RETRIES, Worker};
+    use super::{Event, Job, JobError, Worker};
     use crate::sample::{item, reply};
     use crate::testing::{Reply, Scripted, TestBackend};
 
@@ -420,15 +517,8 @@ mod tests {
     fn rig_on(store: Arc<MemStore>) -> Rig {
         let (model, replies, calls) = Scripted::new();
         let (tx, events) = channel();
-        let backend = TestBackend {
-            store: store.clone(),
-            clock: FixedClock::at(AT),
-            model: Some(model),
-        };
-        let tx = std::sync::Mutex::new(tx);
-        let worker = Worker::spawn(backend, move |ev| {
-            let _ = tx.lock().unwrap().send(ev);
-        });
+        let backend = TestBackend::new(store.clone(), FixedClock::at(AT), Some(model));
+        let (worker, events) = spawned(backend, tx, events);
         Rig {
             worker,
             events,
@@ -436,6 +526,20 @@ mod tests {
             calls,
             store,
         }
+    }
+
+    /// O trabalhador sobre `backend`, contando o que acontece no canal `tx`.
+    fn spawned(
+        backend: TestBackend<MemStore>,
+        tx: Sender<Event>,
+        events: Receiver<Event>,
+    ) -> (Worker, Receiver<Event>) {
+        let tx = std::sync::Mutex::new(tx);
+        let worker = Worker::spawn(backend, move |ev| {
+            let _ = tx.lock().unwrap().send(ev);
+        })
+        .expect("as threads do trabalhador");
+        (worker, events)
     }
 
     fn store() -> Arc<MemStore> {
@@ -448,38 +552,20 @@ mod tests {
 
     impl Rig {
         fn send(&self, text: &str) {
-            self.worker.send(Job::Send {
-                text: text.into(),
-                images: vec![],
-            });
+            send(&self.worker, text);
         }
 
-        /// O próximo evento que não seja da barra lateral nem da lista de `#` e `@`.
         fn next(&self) -> Event {
-            loop {
-                match self.events.recv_timeout(Duration::from_secs(5)) {
-                    Ok(Event::Sidebar(..) | Event::Source(_)) => {}
-                    Ok(ev) => return ev,
-                    Err(_) => panic!("nenhum evento em 5 s"),
-                }
-            }
+            next(&self.events)
         }
 
-        /// Nada além da barra lateral nesse tempo.
         fn quiet(&self, ms: u64) {
-            let until = std::time::Instant::now() + Duration::from_millis(ms);
-            while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
-                match self.events.recv_timeout(left) {
-                    Ok(Event::Sidebar(..) | Event::Source(_)) => {}
-                    Ok(ev) => panic!("evento inesperado: {}", name(&ev)),
-                    Err(_) => return,
-                }
-            }
+            quiet(&self.events, ms)
         }
 
         fn captured(&self) -> Card {
             match self.next() {
-                Event::Captured(c) => c,
+                Event::Captured(_, c) => c,
                 ev => panic!("esperava Captured, veio {}", name(&ev)),
             }
         }
@@ -514,10 +600,45 @@ mod tests {
         }
     }
 
+    fn send(worker: &Worker, text: &str) {
+        worker
+            .send(Job::Send {
+                text: text.into(),
+                images: vec![],
+            })
+            .unwrap();
+    }
+
+    /// O próximo evento que não seja da barra lateral, da lista de `#` e `@`, de quem organiza
+    /// nem um "terminou bem".
+    fn next(events: &Receiver<Event>) -> Event {
+        loop {
+            match events.recv_timeout(Duration::from_secs(5)) {
+                Ok(Event::Sidebar(..) | Event::Source(_) | Event::Model(_) | Event::Done(_)) => {}
+                Ok(ev) => return ev,
+                Err(_) => panic!("nenhum evento em 5 s"),
+            }
+        }
+    }
+
+    /// Nada além disso nesse tempo.
+    fn quiet(events: &Receiver<Event>, ms: u64) {
+        let until = std::time::Instant::now() + Duration::from_millis(ms);
+        while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+            match events.recv_timeout(left) {
+                Ok(Event::Sidebar(..) | Event::Source(_) | Event::Model(_) | Event::Done(_)) => {}
+                Ok(ev) => panic!("evento inesperado: {}", name(&ev)),
+                Err(_) => return,
+            }
+        }
+    }
+
     fn name(ev: &Event) -> &'static str {
         match ev {
             Event::Loaded(_) => "Loaded",
-            Event::Captured(_) => "Captured",
+            Event::Model(_) => "Model",
+            Event::Captured(..) => "Captured",
+            Event::Done(_) => "Done",
             Event::Started(_) => "Started",
             Event::Finished(..) => "Finished",
             Event::Changed(_) => "Changed",
@@ -526,7 +647,7 @@ mod tests {
             Event::Sidebar(..) => "Sidebar",
             Event::Source(_) => "Source",
             Event::Created(_) => "Created",
-            Event::Failed(_) => "Failed",
+            Event::Failed(..) => "Failed",
         }
     }
 
@@ -599,29 +720,44 @@ mod tests {
     }
 
     #[test]
-    fn a_job_that_panics_reports_failed_and_the_next_one_runs() {
+    fn a_note_whose_organizing_panics_is_left_not_organized_and_the_next_one_is_organized() {
         let r = rig();
         r.send("nota que quebra o modelo");
         let a = r.captured().message.id;
-        r.started();
+        assert_eq!(r.started(), a);
+        r.send("nota depois do pânico: migração");
+        let b = r.captured().message.id;
         r.answer(Reply::Panic);
-        assert!(matches!(r.next(), Event::Failed(JobError::Panicked)));
-        r.send("nota depois do pânico");
-        // A que ficou na fila é organizada de novo, antes; a nova é guardada na hora.
-        let mut b = None;
-        let mut again = false;
-        while b.is_none() || !again {
-            match r.next() {
-                Event::Captured(c) => b = Some(c.message.id),
-                Event::Started(id) => again = id == a,
-                ev => panic!("evento inesperado: {}", name(&ev)),
-            }
-        }
-        let b = b.unwrap();
-        r.answer(task("Primeira"));
-        assert_eq!(r.finished().message.id, a);
+        let done = r.finished();
+        assert_eq!(done.message.id, a);
+        let internal = MessageState::Unstructured(StructureFailure::Internal);
+        assert_eq!(done.state, internal, "sai da fila: Não organizada");
         assert_eq!(r.started(), b);
-        r.answer(task("Segunda"));
+        r.answer(task("Migração"));
+        let done = r.finished();
+        assert_eq!(done.message.id, b);
+        assert_eq!(done.state, MessageState::Structured);
+        // Um erro do ibid não é tentado de novo sozinho.
+        r.worker.send(Job::RetryStalled).unwrap();
+        r.quiet(150);
+        assert_eq!(r.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(r.state(a), internal);
+    }
+
+    #[test]
+    fn a_store_error_stops_organizing_until_the_next_tick() {
+        let store = store();
+        let clock = FixedClock::at(AT);
+        let id = block_on(capture(&*store, &clock, "ficou na fila: ação", vec![])).unwrap();
+        store.fail_queue(1);
+        let r = rig_on(store);
+        assert!(matches!(r.next(), Event::Failed(None, JobError::Store(_))));
+        r.quiet(150);
+        assert_eq!(r.state(id), MessageState::Waiting);
+        // O pedido de 60 s acorda quem organiza.
+        r.worker.send(Job::RetryStalled).unwrap();
+        assert_eq!(r.started(), id);
+        r.answer(task("Ação"));
         assert_eq!(r.finished().state, MessageState::Structured);
     }
 
@@ -633,7 +769,7 @@ mod tests {
         r.started();
         r.answer(Reply::Err(StructurerError::Timeout));
         r.finished();
-        r.worker.send(Job::Retry(a));
+        r.worker.send(Job::Retry(a)).unwrap();
         assert_eq!(r.changed().state, MessageState::Waiting);
         assert_eq!(r.started(), a);
         r.answer(task("Limpar o cache do build"));
@@ -662,18 +798,22 @@ mod tests {
         let bad = MessageState::Unstructured(StructureFailure::InvalidResponse);
         block_on(store.set_message_state(unreadable, bad, clock.now())).unwrap();
         let r = rig_on(store);
-        for round in 0..MAX_RETRIES {
+        for round in 0..5 {
             if round > 0 {
-                r.worker.send(Job::RetryStalled);
+                r.worker.send(Job::RetryStalled).unwrap();
             }
             assert_eq!(r.changed().message.id, stalled, "rodada {round}");
             assert_eq!(r.started(), stalled);
             r.answer(Reply::Err(StructurerError::Unavailable));
             assert_eq!(r.finished().state, unavailable);
         }
-        r.worker.send(Job::RetryStalled);
+        r.worker.send(Job::RetryStalled).unwrap();
         r.quiet(150);
-        assert_eq!(r.calls.load(Ordering::SeqCst), MAX_RETRIES as usize);
+        assert_eq!(
+            r.calls.load(Ordering::SeqCst),
+            5,
+            "cinco tentativas, nenhuma sexta"
+        );
         assert_eq!(
             r.state(unreadable),
             bad,
@@ -684,46 +824,132 @@ mod tests {
     #[test]
     fn without_a_model_notes_are_stored_and_wait_queued() {
         let (tx, events) = channel();
-        let tx = std::sync::Mutex::new(tx);
-        let worker = Worker::spawn(
-            TestBackend::<MemStore> {
-                store: store(),
-                clock: FixedClock::at(AT),
-                model: None,
-            },
-            move |ev| {
-                let _ = tx.lock().unwrap().send(ev);
-            },
-        );
-        worker.send(Job::Send {
-            text: "sem modelo: ação".into(),
-            images: vec![],
-        });
-        worker.send(Job::Reload);
+        let backend = TestBackend::new(store(), FixedClock::at(AT), None);
+        let (worker, events) = spawned(backend, tx, events);
+        send(&worker, "sem modelo: ação");
+        worker.send(Job::Reload).unwrap();
         let mut got = Vec::new();
         while let Ok(ev) = events.recv_timeout(Duration::from_millis(300)) {
             got.push(ev);
         }
-        assert!(matches!(&got[0], Event::Captured(c) if c.state == MessageState::Waiting));
-        let Some(Event::Loaded(chat)) = got.iter().find(|e| matches!(e, Event::Loaded(_))) else {
-            panic!("sem Loaded");
-        };
-        assert!(chat.queued);
-        assert_eq!(chat.provider, None);
+        assert!(
+            got.iter()
+                .any(|e| matches!(e, Event::Captured(_, c) if c.state == MessageState::Waiting))
+        );
+        assert!(got.iter().any(|e| matches!(e, Event::Loaded(_))));
+        assert!(got.iter().any(|e| matches!(e, Event::Model(None))));
         assert!(!got.iter().any(|e| matches!(e, Event::Started(_))));
     }
 
     #[test]
-    fn reload_names_the_provider() {
-        let r = rig();
-        r.worker.send(Job::Reload);
-        match r.next() {
-            Event::Loaded(chat) => {
-                assert_eq!(chat.provider.as_deref(), Some("claude"));
-                assert!(!chat.queued);
+    fn a_model_configured_with_the_window_open_is_found_on_the_tick_and_on_reload() {
+        for job in [Job::RetryStalled, Job::Reload] {
+            // Na fila de antes: nenhum trabalho acorda quem organiza além do pedido testado.
+            let store = store();
+            let clock = FixedClock::at(AT);
+            block_on(capture(
+                &*store,
+                &clock,
+                "na fila até haver modelo: ação",
+                vec![],
+            ))
+            .unwrap();
+            let (tx, events) = channel();
+            let backend = TestBackend::new(store, clock, None);
+            let slot = backend.model.clone();
+            let (worker, events) = spawned(backend, tx, events);
+            loop {
+                match events.recv_timeout(Duration::from_secs(5)) {
+                    Ok(Event::Model(None)) => break,
+                    Ok(_) => {}
+                    Err(_) => panic!("sem Model(None)"),
+                }
             }
-            ev => panic!("esperava Loaded, veio {}", name(&ev)),
+            let (model, replies, _) = Scripted::new();
+            *slot.lock().unwrap() = Some(model);
+            let what = format!("{job:?}");
+            worker.send(job).unwrap();
+            let found = loop {
+                match events.recv_timeout(Duration::from_secs(5)) {
+                    Ok(Event::Model(p)) => break p,
+                    Ok(_) => {}
+                    Err(_) => panic!("{what}: sem Model"),
+                }
+            };
+            assert_eq!(found.as_deref(), Some("claude"), "{what}");
+            let ev = next(&events);
+            assert!(matches!(ev, Event::Started(_)), "{what}: {}", name(&ev));
+            replies.send(task("Ação")).unwrap();
+            assert!(matches!(next(&events), Event::Finished(..)), "{what}");
         }
+    }
+
+    #[test]
+    fn the_model_found_is_reported_by_its_own_event() {
+        let r = rig();
+        loop {
+            match r.events.recv_timeout(Duration::from_secs(5)) {
+                Ok(Event::Model(p)) => {
+                    assert_eq!(p.as_deref(), Some("claude"));
+                    break;
+                }
+                Ok(_) => {}
+                Err(_) => panic!("sem Model"),
+            }
+        }
+    }
+
+    /// Um trabalhador cuja procura do modelo (um `--version` demorado) espera o sinal `release`.
+    fn slow_detection() -> (
+        Worker,
+        Receiver<Event>,
+        Sender<()>,
+        Sender<Reply>,
+        Arc<MemStore>,
+    ) {
+        let (model, replies, _) = Scripted::new();
+        let (release, gate) = channel();
+        let store = store();
+        let mut backend = TestBackend::new(store.clone(), FixedClock::at(AT), Some(model));
+        backend.gate = Some(std::sync::Mutex::new(gate));
+        let (tx, events) = channel();
+        let (worker, events) = spawned(backend, tx, events);
+        (worker, events, release, replies, store)
+    }
+
+    #[test]
+    fn loading_and_storing_do_not_wait_for_the_model_to_be_found() {
+        let (worker, events, release, replies, _store) = slow_detection();
+        worker.send(Job::Reload).unwrap();
+        assert!(matches!(next(&events), Event::Loaded(_)), "o chat primeiro");
+        send(&worker, "guardada antes de achar o modelo: ação");
+        let a = match next(&events) {
+            Event::Captured(_, c) => c.message.id,
+            ev => panic!("esperava Captured, veio {}", name(&ev)),
+        };
+        release.send(()).unwrap();
+        assert!(matches!(next(&events), Event::Started(id) if id == a));
+        replies.send(task("Ação")).unwrap();
+        assert!(matches!(next(&events), Event::Finished(..)));
+    }
+
+    #[test]
+    fn closing_writes_the_queued_notes_in_order() {
+        let (worker, _events, release, _replies, store) = slow_detection();
+        for text in ["primeira: ação", "segunda: migração", "terceira: água viva"] {
+            send(&worker, text);
+        }
+        worker.close();
+        let stored: Vec<String> = block_on(store.messages_before(None, 10))
+            .unwrap()
+            .into_iter()
+            .map(|m| m.text)
+            .collect();
+        assert_eq!(
+            stored,
+            ["primeira: ação", "segunda: migração", "terceira: água viva"]
+        );
+        drop(release);
     }
 
     #[test]
@@ -740,20 +966,25 @@ mod tests {
         let asked = r.finished();
         assert_eq!(asked.state, MessageState::AwaitingAnswer);
         let q = asked.question.unwrap().id;
-        r.worker.send(Job::Answer(q, "muda só em api".into()));
+        r.worker
+            .send(Job::Answer(q, "muda só em api".into()))
+            .unwrap();
         assert_eq!(r.changed().state, MessageState::Waiting);
         r.started();
         r.answer(task("Auth via device flow em api"));
         assert_eq!(r.finished().state, MessageState::Structured);
 
-        r.worker.send(Job::Undo(a));
+        r.worker.send(Job::Undo(a)).unwrap();
         assert!(r.changed().undone);
-        r.worker.send(Job::Redo(a));
+        r.worker.send(Job::Redo(a)).unwrap();
         assert!(!r.changed().undone);
-        r.worker.send(Job::Undo(a));
+        r.worker.send(Job::Undo(a)).unwrap();
         r.changed();
-        r.worker.send(Job::Undo(a));
-        assert!(matches!(r.next(), Event::Failed(JobError::Undo(_))));
+        r.worker.send(Job::Undo(a)).unwrap();
+        assert!(matches!(
+            r.next(),
+            Event::Failed(Some(_), JobError::Undo(_))
+        ));
 
         r.send("outra pergunta");
         let b = r.captured().message.id;
@@ -764,10 +995,10 @@ mod tests {
             Some(("Em que projeto?", &["notas", "api"])),
         )));
         let q = r.finished().question.unwrap().id;
-        r.worker.send(Job::Dismiss(q));
+        r.worker.send(Job::Dismiss(q)).unwrap();
         assert_eq!(r.changed().state, MessageState::Structured);
 
-        r.worker.send(Job::Purge(b));
+        r.worker.send(Job::Purge(b)).unwrap();
         assert!(matches!(r.next(), Event::Removed(id) if id == b));
         assert!(block_on(r.store.message(b)).is_err());
     }
@@ -775,19 +1006,24 @@ mod tests {
     #[test]
     fn create_project_and_person_report_created_or_why_not() {
         let r = rig();
-        r.worker.send(Job::CreateProject("água viva".into()));
+        r.worker
+            .send(Job::CreateProject("água viva".into()))
+            .unwrap();
         assert!(matches!(r.next(), Event::Created(Offer::CreateProject(n)) if n == "água viva"));
-        r.worker.send(Job::CreateProject("Água Viva".into()));
+        let taken = r
+            .worker
+            .send(Job::CreateProject("Água Viva".into()))
+            .unwrap();
         assert!(matches!(
             r.next(),
-            Event::Failed(JobError::Project(NameError::Taken))
+            Event::Failed(Some(seq), JobError::Project(NameError::Taken)) if seq == taken
         ));
-        r.worker.send(Job::CreatePerson("João".into()));
+        r.worker.send(Job::CreatePerson("João".into())).unwrap();
         assert!(matches!(r.next(), Event::Created(Offer::CreatePerson(n)) if n == "João"));
-        r.worker.send(Job::CreatePerson(" ".into()));
+        r.worker.send(Job::CreatePerson(" ".into())).unwrap();
         assert!(matches!(
             r.next(),
-            Event::Failed(JobError::Person(NameError::Empty))
+            Event::Failed(Some(_), JobError::Person(NameError::Empty))
         ));
     }
 
@@ -806,7 +1042,7 @@ mod tests {
             block_on(store.set_message_state(*id, MessageState::Structured, clock.now())).unwrap();
         }
         let r = rig_on(store);
-        r.worker.send(Job::LoadOlder(ids[10]));
+        r.worker.send(Job::LoadOlder(ids[10])).unwrap();
         match r.next() {
             Event::Older(cards) => {
                 let got: Vec<_> = cards.iter().map(|c| c.message.id).collect();

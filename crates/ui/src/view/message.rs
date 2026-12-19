@@ -138,7 +138,7 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> El {
             .child(
                 button_sm(t, &k("retry"), tr.try_again()).on_press(move |s: &mut State| {
                     if let Some(w) = &s.worker {
-                        w.send(Job::Retry(id));
+                        let _ = w.send(Job::Retry(id));
                     }
                 }),
             ),

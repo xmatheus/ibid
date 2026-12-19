@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use ibid_core::ports::{Clock, Store, StoreError};
@@ -90,7 +90,6 @@ pub fn open(path: &Path) -> Result<Deps, OpenError> {
 pub struct AppBackend {
     deps: Deps,
     vars: ModelVars,
-    model: OnceLock<Option<Model>>,
 }
 
 /// O que do ambiente a escolha do modelo lê, copiado na thread da janela (o `Env` não sai dela).
@@ -111,7 +110,6 @@ impl AppBackend {
                 fake_response: debug("IBID_FAKE_RESPONSE"),
                 fake_error: debug("IBID_FAKE_ERROR"),
             },
-            model: OnceLock::new(),
         }
     }
 }
@@ -126,12 +124,10 @@ impl Backend for AppBackend {
     fn clock(&self) -> &SystemClock {
         &self.deps.clock
     }
-    /// Lido na primeira vez que um trabalho pede, fora da thread da janela: procurar o programa
-    /// roda `--version`.
-    fn model(&self) -> Option<&Model> {
-        self.model
-            .get_or_init(|| load_model(&*self.deps.store, &self.vars))
-            .as_ref()
+    /// Fora da thread da janela: procurar o programa roda `--version`. Lê a configuração de
+    /// novo a cada procura.
+    fn find_model(&self) -> Option<Model> {
+        load_model(&*self.deps.store, &self.vars)
     }
 }
 
@@ -217,7 +213,7 @@ mod tests {
             block_on(deps.store.set_setting("provider", p, SystemClock.now())).unwrap();
         }
         let backend = AppBackend::new(deps, env);
-        backend.model().map(|m| m.identity())
+        backend.find_model().map(|m| m.identity())
     }
 
     #[test]
@@ -247,6 +243,33 @@ mod tests {
             model_with(&env, None),
             None,
             "sem provedor configurado, nenhum"
+        );
+    }
+
+    #[test]
+    fn each_search_reads_the_provider_setting_again() {
+        let bin = tempfile::tempdir().unwrap();
+        let fake = bin.path().join("claude");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\necho '9.9.9 (teste, não é o de verdade)'\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path: OsString = bin.path().into();
+        let env = move |k: &str| (k == "PATH").then(|| path.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let deps = open(&dir.path().join("ibid de migração.db")).unwrap();
+        let store = deps.store.clone();
+        let backend = AppBackend::new(deps, &env);
+        assert!(backend.find_model().is_none(), "sem provedor configurado");
+        block_on(store.set_setting("provider", "claude", SystemClock.now())).unwrap();
+        use ibid_core::ports::Structurer;
+        assert_eq!(
+            backend.find_model().map(|m| m.identity()),
+            Some(("claude".into(), DEFAULT_MODEL.into())),
+            "configurado com o app aberto, achado sem reabrir"
         );
     }
 

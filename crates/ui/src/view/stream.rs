@@ -52,8 +52,10 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> El {
                 c.loading_older |= ask;
                 c.cards.first().map(|f| f.message.id).filter(|_| ask)
             });
-            if let (Some(Some(first)), Some(w)) = (first, &s.worker) {
-                w.send(Job::LoadOlder(first));
+            if let (Some(Some(first)), Some(w)) = (first, &s.worker)
+                && w.send(Job::LoadOlder(first)).is_err()
+            {
+                with_chat(s, |c| c.loading_older = false);
             }
         })
         .on_far_from_bottom(0.0, |s: &mut State, far| {

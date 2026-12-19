@@ -166,7 +166,9 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
         ..AppSpec::without_init("ibid", SIZE, view)
     })
     // As cores de tokens.css têm alfa pensado como no CSS.
-    .srgb_blend(true);
+    .srgb_blend(true)
+    // Ao fechar, as notas já enviadas são gravadas antes de o processo sair.
+    .on_quit_cleanup(crate::state::QUIT_WAIT, crate::state::close_worker);
     let handle = app.handle();
     app.init(move || init(Some(handle)))
 }

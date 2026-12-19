@@ -68,7 +68,7 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
         && let Some(w) = worker
     {
         // Uma leitura por `#` ou `@` escrito, não por tecla.
-        w.send(Job::LoadSource(tagged_projects(&note_of(chat))));
+        let _ = w.send(Job::LoadSource(tagged_projects(&note_of(chat))));
     }
     let (selected, closed_at) = match same {
         Some(p) if p.at.query == at.query => (p.selected, p.closed_at),
@@ -90,24 +90,61 @@ pub(crate) fn sync_popup(chat: &mut Chat, worker: Option<&Worker>) {
     });
 }
 
+/// Uma nota que não foi guardada volta ao campo, com as marcações: depois das que já voltaram e
+/// antes do que se escreveu desde então, separada por uma quebra de linha.
+// shortcut: `restored` é um tamanho em bytes; se a pessoa edita as notas que voltaram antes de a
+// próxima voltar, ela entra no ponto antigo (ajustado ao texto). Marcar o trecho no campo resolveria.
+pub(crate) fn put_back(c: &mut Chat, note: &TextEdit) {
+    let f = &mut c.field;
+    let caret = f.focus;
+    let mut at = c.restored.min(f.text.len());
+    while !f.text.is_char_boundary(at) {
+        at -= 1;
+    }
+    let after = f.text.len() - at;
+    f.set_caret(at);
+    if at > 0 {
+        f.insert("\n");
+    }
+    let mut from = 0;
+    for (r, id) in note.pills() {
+        f.insert(&note.text[from..r.start]);
+        f.insert_pill(id, &note.text[r.clone()]);
+        from = r.end;
+    }
+    f.insert(&note.text[from..]);
+    let end = f.focus;
+    if at == 0 && after > 0 {
+        f.insert("\n");
+    }
+    c.restored = end;
+    let grew = f.text.len() - at - after;
+    f.set_caret(if caret >= at { caret + grew } else { caret });
+}
+
 /// Enter ou "Enviar": a nota vai para o trabalhador e o campo limpa na hora; se ela não for
-/// guardada, o texto volta ao campo. Campo vazio não faz nada; sem banco, o texto fica.
+/// guardada, o texto volta ao campo. Campo vazio não faz nada; sem banco ou sem trabalhador, o
+/// texto fica.
 pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
     let sent = with_field(s, |c, w| {
         let note = note_of(c);
         if note.trim().is_empty() {
             return false;
         }
-        let Some(w) = w else {
+        let sent = w.and_then(|w| {
+            w.send(Job::Send {
+                text: note,
+                images: vec![],
+            })
+            .ok()
+        });
+        let Some(seq) = sent else {
             c.send_error = Some(SendError::Note);
             return false;
         };
-        w.send(Job::Send {
-            text: note,
-            images: vec![],
-        });
-        c.sending.push(c.field.clone());
+        c.sending.push((seq, c.field.clone()));
         c.field.clear();
+        c.restored = 0;
         c.popup = None;
         c.send_error = None;
         true
@@ -323,11 +360,11 @@ mod tests {
 
     /// O chat com um trabalhador sobre `db`, sem modelo, e o campo em foco.
     fn on(db: &Db) -> Runtime<State> {
-        let backend = TestBackend {
-            store: db.store.clone(),
-            clock: FixedClock::at(&db.clock.now().to_rfc3339()),
-            model: None,
-        };
+        let backend = TestBackend::new(
+            db.store.clone(),
+            FixedClock::at(&db.clock.now().to_rfc3339()),
+            None,
+        );
         let chat = crate::load::load_chat(&*db.store, &db.clock, crate::load::PAGE).unwrap();
         let mut rt = worker_rt(chat, backend);
         let (x, y) = rt.find("field").unwrap();

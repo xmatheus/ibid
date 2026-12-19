@@ -92,10 +92,14 @@ pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
                 Offer::CreatePerson(n) => (false, n),
                 _ => return,
             };
-            match w {
-                Some(w) if project => w.send(Job::CreateProject(name)),
-                Some(w) => w.send(Job::CreatePerson(name)),
-                None => {
+            let job = if project {
+                Job::CreateProject(name)
+            } else {
+                Job::CreatePerson(name)
+            };
+            match w.map(|w| w.send(job)) {
+                Some(Ok(_)) => {}
+                _ => {
                     let gone = NameError::Store(StoreError::Backend("sem arquivo".into()));
                     c.send_error = Some(if project {
                         SendError::Project(gone)
