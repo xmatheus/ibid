@@ -23,28 +23,40 @@ pub struct SidebarRow {
 /// Lê todos os projetos (um `load_project` cada): carregue uma vez por atualização da tela, não
 /// a cada tecla.
 pub async fn sidebar<S: Store + Repos>(store: &S) -> Result<(usize, Vec<SidebarRow>), StoreError> {
+    let (inbox, rows, _) = projects_and_repos(store).await?;
+    Ok((inbox, rows))
+}
+
+/// O que `sidebar` devolve e, de cada projeto (o inbox também), os repositórios ligados: uma
+/// leitura de `repos_of_project` por projeto.
+async fn projects_and_repos<S: Store + Repos>(
+    store: &S,
+) -> Result<(usize, Vec<SidebarRow>, Vec<(RepoRef, String)>), StoreError> {
     let inbox_id = store
         .entity_by_name(EntityKind::Project, INBOX_NAME)
         .await?
         .map(|e| e.id);
     let mut inbox = 0;
     let mut rows = Vec::new();
+    let mut linked = Vec::new();
     for e in store.entities(EntityKind::Project).await? {
         let view = load_project(store, e.id).await?;
         let open = view.open_tasks.len() + view.open_questions.len();
+        let repos = store.repos_of_project(e.id).await?;
         if Some(e.id) == inbox_id {
             inbox = open;
         } else {
             rows.push(SidebarRow {
                 id: e.id,
-                from_host: !store.repos_of_project(e.id).await?.is_empty(),
-                name: e.name,
+                from_host: !repos.is_empty(),
+                name: e.name.clone(),
                 open,
             });
         }
+        linked.extend(repos.into_iter().map(|r| (r, e.name.clone())));
     }
     rows.sort_by_cached_key(|r| fold(&r.name));
-    Ok((inbox, rows))
+    Ok((inbox, rows, linked))
 }
 
 /// Fonte das ofertas: projetos (como `sidebar`), pessoas por nome sem caixa e sem acento, de
@@ -58,9 +70,8 @@ pub async fn mention_source<S: Store + Repos>(
     store: &S,
     tagged: &[String],
 ) -> Result<MentionSource, StoreError> {
-    let projects = sidebar(store)
-        .await?
-        .1
+    let (_, rows, linked) = projects_and_repos(store).await?;
+    let projects = rows
         .into_iter()
         .map(|r| (r.name, r.open, r.from_host))
         .collect();
@@ -97,12 +108,6 @@ pub async fn mention_source<S: Store + Repos>(
         .map(|e| e.name)
         .collect();
     people.sort_by_cached_key(|n| fold(n));
-    let mut linked = Vec::new();
-    for e in store.entities(EntityKind::Project).await? {
-        for r in store.repos_of_project(e.id).await? {
-            linked.push((r, e.name.clone()));
-        }
-    }
     Ok(MentionSource {
         projects,
         items,
