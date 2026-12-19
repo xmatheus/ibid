@@ -163,6 +163,10 @@ pub mod size {
     pub const AREA: f32 = 192.0;
     /// `.page-head h1 .ic`: o ícone ao lado do nome do projeto.
     pub const PAGE_ICON: f32 = 20.0;
+    /// `.item .meta { max-width: 40% }`: o fim de uma linha de item.
+    pub const ITEM_META: f32 = 0.4;
+    /// A coluna do tipo sob uma issue aberta (`.item .kindw`, 56 no board `projeto/02`).
+    pub const KIND_COL: f32 = 56.0;
 }
 
 /// `--motion-*`, em milissegundos (o runtime zera com "reduzir movimento").
@@ -199,6 +203,12 @@ pub mod type_ {
     pub const GROUP: TextStyle = TextStyle::new(11.0, REGULAR).lh(16.0);
     /// `.nav-group` em caixa alta: `letter-spacing: .04em` de 11 px.
     pub const GROUP_UPPER: TextStyle = GROUP.tracking(11.0 * 0.04);
+    /// `.item .meta`, `.item .kindw`: 13 na linha de 24 do texto ao lado.
+    pub const ITEM_META: TextStyle = TextStyle::new(13.0, REGULAR).lh(24.0);
+    /// `.item .num`: 12/24 mono.
+    pub const ITEM_NUM: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(24.0);
+    /// `.group-head .count`: 12/20 mono.
+    pub const COUNT: TextStyle = TextStyle::new(12.0, REGULAR).mono().lh(20.0);
 }
 
 #[cfg(test)]

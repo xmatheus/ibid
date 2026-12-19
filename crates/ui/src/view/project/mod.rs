@@ -1,21 +1,28 @@
-//! A página de um projeto (board `projeto/01`): o cabeçalho com o nome, quando foi criado e os
-//! repositórios ligados, e o que há embaixo. As seções por tipo chegam na etapa 6.
+//! A página de um projeto (boards `projeto/01` e `projeto/02`, opção A): o cabeçalho com o nome,
+//! quando foi criado, os repositórios e o que vale; a nota que ficou sem organizar; as seções por
+//! tipo e, por último, as issues e PRs abertos.
 
-use rune::{El, ScrollSpec, col, icon, row, text};
+mod host;
+pub(crate) mod row;
+mod sections;
+pub(crate) mod sent;
 
-use super::parts::{Button, chip, error_row, link};
+use ibid_core::project_page::ProjectPage;
+use rune::{El, ScrollSpec, Tx, col, icon, row, text};
+
+use super::parts::{Button, Tag, chip, error_row, key_hints, link, outside_tab, tag};
 use crate::i18n::T;
 use crate::icons;
-use crate::screens::project::{ProjectScreen, refresh};
+use crate::screens::project::{ProjectScreen, RowKey, refresh, rows};
 use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
 
-pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> El {
+pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     let mut column = col()
         .key("page-col")
         .w_full()
         .max_w(size::CONTENT)
-        .child(head(s, p, t, tr));
+        .child(head(s, p, t, tr, narrow));
     if p.failed {
         column = column.child(
             error_row(
@@ -55,8 +62,9 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> El {
         }),
         None => p.inbox() && p.answered && p.asked.is_none() && !p.failed,
     };
-    // Com o erro, o vazio da página de antes não aparece junto.
-    if no_items && !p.failed {
+    if let Some(page) = &p.page {
+        column = column.child(list(s, p, page, t, tr, no_items && !p.failed));
+    } else if no_items && !p.failed {
         column = column.child(empty(p, t, tr));
     }
     // `.page`: 24 dos lados, a coluna de 640 no meio; rola e esmaece na borda de onde rola.
@@ -66,12 +74,126 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .scroll_edge_fade(space::S32)
-        .child(col().w_full().px(space::S24).items_center().child(column))
+        .child(
+            col()
+                .w_full()
+                .px(space::S24)
+                .pb(space::S24)
+                .items_center()
+                .child(column),
+        )
+}
+
+/// A lista da página: a linha das notas sem organizar, as seções e as issues e PRs. É uma parada
+/// só do Tab, na linha escolhida (ou na primeira); as setas andam pelas linhas (`on_key`), e o
+/// Tab sai pelos controles da linha escolhida e pelos links fora das linhas.
+fn list(
+    s: &State,
+    p: &ProjectScreen,
+    page: &ProjectPage,
+    t: &Theme,
+    tr: &T,
+    empty_too: bool,
+) -> El {
+    let all = rows(p);
+    let active = p
+        .selected
+        .as_ref()
+        .filter(|r| all.contains(r))
+        .or(all.first())
+        .cloned();
+    let mut list = col()
+        .key("page-rows")
+        .role("list")
+        .label(tr.page_rows())
+        .focus_group();
+    if let Some(a) = &active {
+        list = list.focus_group_active(a.key());
+    }
+    if empty_too {
+        list = list.child(empty(p, t, tr));
+    }
+    if !page.unorganized.is_empty() {
+        let off = active.as_ref() != Some(&RowKey::Unorganized);
+        list = list.child(outside_tab(off, || unorganized(p, page, t, tr)));
+    }
+    for sec in &page.sections {
+        list = list.children(sections::section(s, p, page, sec, t, tr, active.as_ref()));
+    }
+    list.children(host::section(s, p, page, t, tr, active.as_ref()))
+}
+
+/// A nota (ou as notas) marcada com o projeto que não foi organizada: a etiqueta, o começo dela
+/// e «ver no chat», na mais nova.
+fn unorganized(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T) -> El {
+    let at = RowKey::Unorganized;
+    let says = match page.unorganized.as_slice() {
+        [one] => tr.left_unorganized(&row::start_of(&one.text, 60)),
+        many => tr.left_unorganized_n(many.len()),
+    };
+    let newest = page.unorganized.first().map(|m| m.id);
+    let mut line = row()
+        .key(at.key())
+        .mt(space::S16)
+        .min_h(size::ROW)
+        .py(space::S4)
+        .px(space::S8)
+        .mx(-space::S8)
+        .radius(crate::theme::radius::MD)
+        .items_center()
+        .gap(space::S8)
+        .child(tag(
+            t,
+            Tag::Danger,
+            "unorganized-tag",
+            tr.not_organized().into(),
+        ))
+        .child(
+            text(says)
+                .key("unorganized-says")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap(),
+        );
+    if let Some(m) = newest {
+        line = line.child(
+            link(t, "unorganized-see", tr.see_in_chat_lc().into(), false).on_press(
+                move |s: &mut State, tx: &mut Tx| {
+                    crate::nav::go(s, tx, crate::nav::Dest::ChatAt(m))
+                },
+            ),
+        );
+    }
+    line = if p.selected.as_ref() == Some(&at) {
+        line.fill(t.tint_selected)
+    } else {
+        line.hover_fill(t.tint_hover)
+    };
+    let label = tr.not_organized().to_owned();
+    sections::focusable(line, at, label)
+}
+
+/// A dica de teclas do campo quando a página tem linhas e o foco não está no campo: andar e
+/// abrir, ou, numa issue ou PR, os itens que a citam e abrir no navegador.
+pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El> {
+    if s.chat.composer.field.focused || rows(p).is_empty() {
+        return None;
+    }
+    let pairs: &[(&str, &str)] = match p.selected {
+        Some(RowKey::Host(_)) => &[
+            (tr.enter(), tr.hint_citing()),
+            (tr.ctrl_enter(), tr.hint_browser()),
+        ],
+        _ => &[(tr.up_down(), tr.hint_walk()), (tr.enter(), tr.hint_open())],
+    };
+    Some(key_hints(t, "page-hint", pairs))
 }
 
 /// `.page-head`: o ícone (livro com repositório ligado, pasta sem) e o nome, em até duas linhas;
 /// embaixo, quando foi criado e cada repositório, que abre a página dele no navegador.
-fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> El {
+fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     let inbox = p.inbox();
     let repos = p.page.as_ref().map_or(&[][..], |page| &page.repos[..]);
     let (ic, which) = if repos.is_empty() {
@@ -137,9 +259,58 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> El {
                     },
                 )
             }));
-        head = head.child(meta);
+        // Na janela estreita, só a segunda linha.
+        if !narrow {
+            head = head.child(meta);
+        }
+        head = head.child(standing(s, page, t, tr));
     }
     head
+}
+
+/// A segunda linha do cabeçalho: quantos itens valem, as issues e PRs abertos (leva à seção) e
+/// quando foram lidos.
+fn standing(s: &State, page: &ProjectPage, t: &Theme, tr: &T) -> El {
+    let current: usize = page.sections.iter().map(|s| s.current.len()).sum();
+    let issues = page
+        .host_items
+        .iter()
+        .filter(|h| h.item.kind == ibid_core::host::HostItemKind::Issue)
+        .count();
+    let prs = page.host_items.len() - issues;
+    let mut line = row()
+        .key("page-standing")
+        .mt(space::S4)
+        .flex_wrap()
+        .items_center()
+        .gap(space::S16)
+        .child(
+            text(tr.in_effect(current))
+                .key("page-in-effect")
+                .font(type_::SMALL)
+                .color(t.text_muted),
+        );
+    if !page.repos.is_empty() {
+        if issues + prs > 0 {
+            line = line.child(
+                link(t, "page-open-on-host", tr.open_on_host(issues, prs), false)
+                    .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_into_view("section-host")),
+            );
+        }
+        let r = host::Reading::of(s, page);
+        let said = if r.busy {
+            tr.reading_host().to_owned()
+        } else {
+            r.said(s, tr)
+        };
+        line = line.child(
+            text(said)
+                .key("page-read")
+                .font(type_::SMALL)
+                .color(t.text_muted),
+        );
+    }
+    line
 }
 
 /// `.empty`: o projeto sem item, e onde escrever para ele ter.

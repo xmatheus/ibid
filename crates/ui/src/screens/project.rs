@@ -1,14 +1,42 @@
 //! A página de um projeto (e a de "Notas sem projeto"): o que o trabalhador leu, o pedido em
-//! andamento e a nota escrita nela.
+//! andamento, a nota escrita nela, o que a pessoa abriu e a linha escolhida pelo teclado.
 
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
+
+use ibid_core::card::CardLine;
 use ibid_core::fold::fold;
-use ibid_core::ids::{EntityId, MessageId};
-use ibid_core::project_page::ProjectPage;
+use ibid_core::host::ItemRef;
+use ibid_core::ids::{ClaimId, EntityId, MessageId};
+use ibid_core::model::ClaimKind;
+use ibid_core::project_page::{ProjectPage, SECTION_FIRST, SECTION_STEP, Section};
 use ibid_core::usecases::valid_name;
+use rune::{Key, KeyEvent, Tx};
 
 use crate::compose_text::note_text;
 use crate::state::{Screen, State};
 use crate::worker::{Job, Seq};
+
+/// Uma linha da página que as setas percorrem.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum RowKey {
+    /// A linha das notas marcadas com o projeto que ficaram sem organizar.
+    Unorganized,
+    Item(ClaimId),
+    /// Uma issue ou PR, aberto ou fechado nesta semana.
+    Host(ItemRef),
+}
+
+impl RowKey {
+    /// A chave da linha na árvore da janela.
+    pub fn key(&self) -> String {
+        match self {
+            RowKey::Unorganized => "unorganized".into(),
+            RowKey::Item(id) => format!("row-{}", id.0),
+            RowKey::Host(at) => format!("issue-{at}"),
+        }
+    }
+}
 
 pub struct ProjectScreen {
     /// O projeto; `None` é "Notas sem projeto", que pode ainda não existir no banco.
@@ -28,6 +56,16 @@ pub struct ProjectScreen {
     pub sending: Option<Seq>,
     /// A última nota escrita nesta página e guardada: o `Ctrl Z` daqui só age nela.
     pub sent_here: Option<MessageId>,
+    /// A linha escolhida pelo teclado (ou pelo clique): o fundo de escolhida.
+    pub selected: Option<RowKey>,
+    /// Quantas linhas cada seção mostra além das `SECTION_FIRST`.
+    pub shown: HashMap<ClaimKind, usize>,
+    /// As seções com o que não vale mais aberto.
+    pub past_open: HashSet<ClaimKind>,
+    /// A issue ou PR aberto com os itens que o citam embaixo.
+    pub host_open: Option<ItemRef>,
+    /// «2 fecharam nesta semana» aberto.
+    pub closed_open: bool,
 }
 
 impl ProjectScreen {
@@ -42,7 +80,17 @@ impl ProjectScreen {
             answered: false,
             sending: None,
             sent_here: None,
+            selected: None,
+            shown: HashMap::new(),
+            past_open: HashSet::new(),
+            host_open: None,
+            closed_open: false,
         }
+    }
+
+    /// Quantas linhas da seção `kind`, de `total`, estão à mostra.
+    pub fn visible(&self, kind: ClaimKind, total: usize) -> usize {
+        (SECTION_FIRST + self.shown.get(&kind).copied().unwrap_or(0)).min(total)
     }
 
     /// É a página de "Notas sem projeto".
@@ -86,6 +134,187 @@ impl ProjectScreen {
             " "
         };
         format!("{note}{sep}{tag}")
+    }
+}
+
+/// O que a seção lista: o que vale e o que espera uma resposta, juntos e na ordem da seção (as
+/// tarefas por prazo, as outras da mais nova para a mais antiga).
+pub fn listed(s: &Section) -> Vec<&CardLine> {
+    let mut v: Vec<&CardLine> = s.current.iter().chain(&s.pending).collect();
+    if s.kind == ClaimKind::Task {
+        v.sort_by_key(|l| l.claim.created_at);
+        v.sort_by_key(|l| (l.claim.due.is_none(), l.claim.due));
+    } else {
+        v.sort_by_key(|l| Reverse(l.claim.created_at));
+    }
+    v
+}
+
+/// O que não vale mais na seção: substituídos, concluídos e desfeitos, nessa ordem.
+pub fn past(s: &Section) -> impl Iterator<Item = &CardLine> {
+    s.replaced.iter().chain(&s.concluded).chain(&s.undone)
+}
+
+/// Quantas linhas «Mostrar mais» acrescenta, com `hidden` escondidas: todas até 50, senão 50.
+pub fn more_step(hidden: usize) -> usize {
+    hidden.min(SECTION_STEP)
+}
+
+/// Toda linha à mostra, de cima para baixo: o que ↑ e ↓ percorrem.
+pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
+    let Some(page) = &p.page else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if !page.unorganized.is_empty() {
+        out.push(RowKey::Unorganized);
+    }
+    for s in &page.sections {
+        let l = listed(s);
+        let n = p.visible(s.kind, l.len());
+        out.extend(l[..n].iter().map(|l| RowKey::Item(l.claim.id)));
+        if p.past_open.contains(&s.kind) {
+            out.extend(past(s).map(|l| RowKey::Item(l.claim.id)));
+        }
+    }
+    if !page.repos.is_empty() {
+        out.extend(
+            page.host_items
+                .iter()
+                .map(|h| RowKey::Host(h.item.at.clone())),
+        );
+        if p.closed_open {
+            out.extend(
+                page.recently_closed
+                    .iter()
+                    .map(|i| RowKey::Host(i.at.clone())),
+            );
+        }
+    }
+    out
+}
+
+/// A linha depois (`down`) ou antes de `from` em `rows`; sem `from`, a primeira (ou a última).
+/// Nas pontas, fica.
+pub fn step(rows: &[RowKey], from: Option<&RowKey>, down: bool) -> Option<RowKey> {
+    let last = rows.len().checked_sub(1)?;
+    let at = from.and_then(|f| rows.iter().position(|r| r == f));
+    let i = match (at, down) {
+        (None, true) => 0,
+        (None, false) => last,
+        (Some(i), true) => (i + 1).min(last),
+        (Some(i), false) => i.saturating_sub(1),
+    };
+    Some(rows[i].clone())
+}
+
+/// Escolhe a linha `row`: o fundo de escolhida, o foco nela e à vista.
+pub fn choose(p: &mut ProjectScreen, tx: &mut Tx, row: RowKey) {
+    let key = row.key();
+    p.selected = Some(row);
+    tx.focus(key.clone(), true);
+    tx.scroll_into_view(key);
+}
+
+/// Escolhe o item `id` e mostra a seção dele até ele, se estiver escondido.
+pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
+    let Some(page) = &p.page else {
+        return;
+    };
+    for s in &page.sections {
+        if let Some(i) = listed(s).iter().position(|l| l.claim.id == id) {
+            let extra = (i + 1).saturating_sub(SECTION_FIRST);
+            let shown = p.shown.entry(s.kind).or_default();
+            *shown = (*shown).max(extra);
+        }
+    }
+    choose(p, tx, RowKey::Item(id));
+}
+
+/// O que a linha `row` faz com Enter (`ctrl`: Ctrl Enter): o item fica escolhido (o painel do
+/// item vem depois); a issue ou PR mostra os itens que a citam, ou, com Ctrl, abre no navegador;
+/// a linha das notas sem organizar leva ao chat, na mais nova.
+pub fn enter(s: &mut State, tx: &mut Tx, row: RowKey, ctrl: bool) {
+    let Screen::Project(p) = &mut s.screen else {
+        return;
+    };
+    match row {
+        RowKey::Item(_) if !ctrl => p.selected = Some(row),
+        RowKey::Host(at) if ctrl => {
+            let url = p.page.as_ref().and_then(|page| {
+                page.host_items
+                    .iter()
+                    .map(|h| &h.item)
+                    .chain(&page.recently_closed)
+                    .find(|i| i.at == at)
+                    .map(|i| i.url.clone())
+            });
+            if let Some(url) = url.filter(|u| !u.is_empty()) {
+                (s.open_url)(&url);
+            }
+        }
+        RowKey::Host(at) => {
+            p.host_open = if p.host_open.as_ref() == Some(&at) {
+                None
+            } else {
+                Some(at.clone())
+            };
+            p.selected = Some(RowKey::Host(at));
+        }
+        RowKey::Unorganized if !ctrl => {
+            let newest = p.page.as_ref().and_then(|page| page.unorganized.first());
+            if let Some(m) = newest.map(|m| m.id) {
+                crate::nav::go(s, tx, crate::nav::Dest::ChatAt(m));
+            }
+        }
+        RowKey::Item(_) | RowKey::Unorganized => {}
+    }
+}
+
+/// ↑ ↓ e Enter na página, com o foco nela e não num campo: as setas andam por `rows()` (de
+/// seção em seção) e põem a linha à vista; Enter (e Ctrl Enter) age na linha com o foco.
+pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let c = &s.chat;
+    let covered = c.shell.drawer
+        || c.stream.menu.is_some()
+        || c.stream.purge.is_some()
+        || s.settings.model_menu.is_some();
+    let Screen::Project(p) = &mut s.screen else {
+        return false;
+    };
+    if covered || tx.text_focused() || ev.mods.alt || ev.mods.shift {
+        return false;
+    }
+    let all = rows(p);
+    let focused = tx.focused().map(str::to_owned);
+    let on_row = focused
+        .as_deref()
+        .and_then(|k| all.iter().find(|r| r.key() == k))
+        .cloned();
+    let ctrl = ev.mods.ctrl || ev.mods.cmd;
+    match ev.key {
+        Key::Up | Key::Down if !ctrl => {
+            // O foco num controle da página (um link), não numa linha: a tecla segue para ele.
+            if focused.is_some() && on_row.is_none() {
+                return false;
+            }
+            let from = on_row.or_else(|| p.selected.clone());
+            match step(&all, from.as_ref(), ev.key == Key::Down) {
+                Some(next) => {
+                    choose(p, tx, next);
+                    true
+                }
+                None => false,
+            }
+        }
+        Key::Enter => match on_row {
+            Some(row) => {
+                enter(s, tx, row, ctrl);
+                true
+            }
+            None => false,
+        },
+        _ => false,
     }
 }
 

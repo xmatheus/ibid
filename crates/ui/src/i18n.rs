@@ -841,12 +841,34 @@ impl T {
     /// "Issue 14 foi fechada: 2 notas possivelmente vencidas". `with_repo`: outro repositório tem o
     /// mesmo número, e a etiqueta diz qual ("Issue cooperativa-sul/api#14 foi fechada").
     pub fn stale_tag(&self, item: &HostItem, notes: usize, with_repo: bool) -> String {
+        let what = self.closed_what(item, with_repo);
+        let count = match (self.0, notes) {
+            (Lang::Pt, 1) => "1 nota possivelmente vencida".to_owned(),
+            (Lang::Pt, _) => format!("{notes} notas possivelmente vencidas"),
+            (Lang::En, 1) => "1 note possibly out of date".to_owned(),
+            (Lang::En, _) => format!("{notes} notes possibly out of date"),
+        };
+        format!("{what}: {count}")
+    }
+
+    /// A etiqueta de um item que cita `item`, fechado depois dele: "PR 43 foi mesclado:
+    /// possivelmente vencido".
+    pub fn stale_item(&self, item: &HostItem, with_repo: bool) -> String {
+        let what = self.closed_what(item, with_repo);
+        match self.0 {
+            Lang::Pt => format!("{what}: possivelmente vencido"),
+            Lang::En => format!("{what}: possibly out of date"),
+        }
+    }
+
+    /// "Issue 14 foi fechada", "PR 43 foi mesclado"; com `with_repo`, o repositório junto.
+    pub fn closed_what(&self, item: &HostItem, with_repo: bool) -> String {
         let n = if with_repo {
             item.at.to_string()
         } else {
             item.at.number.to_string()
         };
-        let what = match (self.0, item.kind, item.state) {
+        match (self.0, item.kind, item.state) {
             (Lang::Pt, HostItemKind::PullRequest, HostState::Merged) => {
                 format!("PR {n} foi mesclado")
             }
@@ -857,14 +879,7 @@ impl T {
             }
             (Lang::En, HostItemKind::PullRequest, _) => format!("PR {n} was closed"),
             (Lang::En, HostItemKind::Issue, _) => format!("Issue {n} was closed"),
-        };
-        let count = match (self.0, notes) {
-            (Lang::Pt, 1) => "1 nota possivelmente vencida".to_owned(),
-            (Lang::Pt, _) => format!("{notes} notas possivelmente vencidas"),
-            (Lang::En, 1) => "1 note possibly out of date".to_owned(),
-            (Lang::En, _) => format!("{notes} notes possibly out of date"),
-        };
-        format!("{what}: {count}")
+        }
     }
 
     /// "sem rede desde 14h20", ao lado do "Na fila".
@@ -1139,6 +1154,8 @@ mod tests {
         "added_sign",
         "section_github",
         "ctrl_s",
+        "up_down",
+        "ctrl_enter",
     ];
 
     const FORBIDDEN: &[&str] = &[

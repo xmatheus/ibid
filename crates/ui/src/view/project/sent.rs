@@ -1,0 +1,143 @@
+//! `.quiet` acima do campo: o que aconteceu com a nota escrita nesta página — organizando, o que
+//! ela virou (com «ver» e «Desfazer») ou que não foi organizada. Sai quando outra nota é enviada
+//! ou a página fica para trás.
+
+use ibid_core::model::MessageState;
+use rune::{El, Tx, row, text};
+
+use crate::i18n::T;
+use crate::screens::project::{ProjectScreen, reveal};
+use crate::state::{STILL_AFTER, Screen, State};
+use crate::theme::{Theme, size, space, type_};
+use crate::view::actions::{undo_key_acts, undo_target};
+use crate::view::message::act;
+use crate::view::parts::{Button, Tag, link, spinner, tag};
+use crate::worker::Job;
+
+/// A linha, se uma nota foi escrita nesta página.
+pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El> {
+    let chat = &s.chat;
+    let quiet = || {
+        row()
+            .key("sent")
+            .w_full()
+            .min_h(size::STATUS)
+            .mb(space::S16)
+            .flex_wrap()
+            .items_center()
+            .gap(space::S8)
+    };
+    let small = |key: &str, says: String| {
+        text(says)
+            .key(key.to_owned())
+            .font(type_::SMALL)
+            .color(t.text_muted)
+            .min_w(0.0)
+            .wrap()
+    };
+    let organizing = |label: String| {
+        quiet()
+            .child(spinner(t, "sent-spin"))
+            .child(small("sent-says", label))
+    };
+    if p.sending.is_some() {
+        return Some(organizing(tr.organizing().into()));
+    }
+    let id = p.sent_here?;
+    let card = chat.stream.cards.iter().find(|c| c.message.id == id)?;
+    let down = chat.shell.health.down_since().is_some();
+    Some(match &card.state {
+        MessageState::Waiting
+            if (chat.shell.queued || down) && !chat.stream.started.contains_key(&id) =>
+        {
+            quiet().child(tag(t, Tag::Neutral, "sent-queued", tr.queued().into()))
+        }
+        MessageState::Waiting => {
+            let label = match chat.stream.started.get(&id) {
+                Some(at) => {
+                    let secs = (chat.shell.clock - at).max(0.0);
+                    tr.organizing_for(secs as u64, secs >= STILL_AFTER)
+                }
+                None => tr.organizing().into(),
+            };
+            organizing(label)
+        }
+        MessageState::Unstructured(why) => quiet()
+            .child(tag(
+                t,
+                Tag::Danger,
+                "sent-failed",
+                tr.not_organized().into(),
+            ))
+            .child(small(
+                "sent-says",
+                format!(
+                    "{}; {}",
+                    tr.failure(*why, chat.shell.provider.as_deref()),
+                    tr.note_is_saved()
+                ),
+            ))
+            .child(
+                Button::new("sent-retry", tr.try_again())
+                    .on_press(move |s: &mut State| {
+                        if let Some(w) = &s.worker {
+                            let _ = w.send(Job::Retry(id));
+                        }
+                    })
+                    .el(t),
+            ),
+        MessageState::AwaitingAnswer => quiet()
+            .child(tag(
+                t,
+                Tag::Neutral,
+                "sent-question",
+                tr.question_tag().into(),
+            ))
+            .child(
+                link(t, "sent-answer", tr.answer_in_chat().into(), false).on_press(
+                    move |s: &mut State, tx: &mut Tx| {
+                        crate::nav::go(s, tx, crate::nav::Dest::ChatAt(id));
+                    },
+                ),
+            ),
+        MessageState::Structured => {
+            let (says, pills) = crate::view::result::summary(card, t, tr);
+            let mut line = quiet().child(
+                text(says)
+                    .key("sent-says")
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .min_w(0.0)
+                    .wrap()
+                    .pills(pills),
+            );
+            // O item novo desta página (o primeiro, se a nota virou vários).
+            let name = p.stored_name();
+            let mine = card
+                .lines
+                .iter()
+                .find(|l| l.projects.iter().any(|n| n == name))
+                .map(|l| l.claim.id);
+            if let (Some(claim), false) = (mine, card.undone) {
+                line = line.child(link(t, "sent-see", tr.see().into(), false).on_press(
+                    move |s: &mut State, tx: &mut Tx| {
+                        if let Screen::Project(p) = &mut s.screen {
+                            reveal(p, tx, claim);
+                        }
+                    },
+                ));
+            }
+            if !card.undone && !card.lines.is_empty() {
+                let mut undo =
+                    Button::new("sent-undo", tr.undo()).on_press(move |s: &mut State| {
+                        act(s, id, Job::Undo(id));
+                    });
+                if undo_key_acts(chat) && undo_target(chat).is_some_and(|c| c.message.id == id) {
+                    undo = undo.cap(tr.ctrl_z());
+                }
+                line = line.child(undo.el(t));
+            }
+            line
+        }
+    })
+}

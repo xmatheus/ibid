@@ -33,6 +33,15 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         }
         _ => (tr.placeholder().to_owned(), tr.placeholder().to_owned()),
     };
+    // Numa página de projeto: o resultado da nota escrita nela e, com o foco fora do campo, as
+    // teclas das linhas no lugar das de marcar.
+    let (sent, hints) = match &s.screen {
+        Screen::Project(p) => (
+            super::project::sent::line(s, p, t, tr),
+            super::project::hints(s, p, t, tr),
+        ),
+        _ => (None, None),
+    };
     let column = col()
         .grow(1.0)
         .h_full()
@@ -46,12 +55,13 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                 .px(space::S24)
                 .pt(space::S8)
                 .pb(space::S16)
+                .children(sent.map(|l| col().w_full().max_w(size::CONTENT).child(l)))
                 .child(composer::view(
                     chat,
                     t,
                     tr,
                     cx,
-                    (&label, &placeholder),
+                    (&label, &placeholder, hints),
                     super::model_menu::button(s, t, tr),
                     s.settings.copied.as_ref().map(|(k, _)| k.as_str()),
                 )),

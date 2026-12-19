@@ -41,7 +41,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             shell::frame(s, &t, &tr, cx, main)
         }
         Screen::Project(p) => {
-            let main = project::view(s, p, &t, &tr);
+            let main = project::view(s, p, &t, &tr, narrow);
             shell::frame(s, &t, &tr, cx, main)
         }
         Screen::Settings(p) => {

@@ -167,20 +167,23 @@ pub(crate) fn submit(s: &mut State, tx: &mut Tx) {
         Some(seq)
     });
     if let Some(seq) = sent.flatten() {
+        // A linha do resultado da nota anterior sai: a desta toma o lugar.
         if let Screen::Project(p) = &mut s.screen {
             p.sending = Some(seq);
+            p.sent_here = None;
         }
         tx.scroll_to_bottom("stream");
     }
 }
 
-/// `label`: o nome do campo para o leitor de tela; `placeholder`: o que o campo vazio diz.
+/// `label`: o nome do campo para o leitor de tela; `placeholder`: o que o campo vazio diz;
+/// `hints`: as teclas de outra coisa que a tela mostra, no lugar das de marcar.
 pub(crate) fn view(
     chat: &Chat,
     t: &Theme,
     tr: &T,
     cx: &mut Cx<State>,
-    (label, placeholder): (&str, &str),
+    (label, placeholder, hints): (&str, &str, Option<El>),
     model: Option<El>,
     copied: Option<&str>,
 ) -> El {
@@ -226,7 +229,9 @@ pub(crate) fn view(
             .min_w(0.0)
             .shrink()
             .wrap(),
-        None => attach::status(chat, t, tr).unwrap_or_else(|| hint(t, tr)),
+        None => attach::status(chat, t, tr)
+            .or(hints)
+            .unwrap_or_else(|| hint(t, tr)),
     };
     let ready = chat.composer.reading == 0
         && (!note_of(chat).trim().is_empty() || !chat.composer.attached.is_empty());

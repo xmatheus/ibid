@@ -111,9 +111,12 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 /// As teclas da janela inteira (`App::on_key_capture`): `Ctrl Z` e `Ctrl Shift Z`, `Ctrl S` nos
-/// ajustes, depois `Esc`.
+/// ajustes, ↑ ↓ e Enter na página de um projeto, depois `Esc`.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if crate::view::actions::undo_key(s, ev, tx) || crate::screens::settings::on_key(s, ev, tx) {
+    if crate::view::actions::undo_key(s, ev, tx)
+        || crate::screens::settings::on_key(s, ev, tx)
+        || project::on_key(s, ev, tx)
+    {
         return true;
     }
     if !ev.mods.is_empty() {

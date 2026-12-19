@@ -1,11 +1,13 @@
 //! O que o modelo fez com a mensagem: o cartão aberto (`.result`) ou a linha compacta
 //! (`.result.compact`) das mensagens antigas.
 
+use std::ops::Range;
+
 use chrono::NaiveDate;
 use ibid_core::card::{Card, CardLine};
 use ibid_core::model::{Author, Claim, INBOX_NAME};
 use ibid_core::state::Standing;
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, PillStyle, Tx, col, el, row, text};
 
 use super::actions::{card_error, undo_key_acts, undo_target};
 use super::message::{act, with_chat};
@@ -322,11 +324,9 @@ pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
     }
 }
 
-/// `.result.compact`: uma linha que diz o que aconteceu e onde, e "abrir".
-pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
-    let id = card.message.id;
-    let k = |part: &str| format!("{part}-{}", id.0);
-    let days = Days::of(chat);
+/// A frase da linha compacta: o que aconteceu, onde (os projetos como chips) e o que a pessoa
+/// respondeu. "Guardada como tarefa em notas".
+pub(crate) fn summary(card: &Card, t: &Theme, tr: &T) -> (String, Vec<(Range<usize>, PillStyle)>) {
     let what = what_saved(card, tr);
     let mut names: Vec<&str> = Vec::new();
     for p in card.lines.iter().flat_map(|l| &l.projects) {
@@ -351,6 +351,15 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
     if let (false, Some((_, said))) = (card.undone, card.answered.last()) {
         summary.push_str(&tr.you_answered(said));
     }
+    (summary, pills)
+}
+
+/// `.result.compact`: uma linha que diz o que aconteceu e onde, e "abrir".
+pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
+    let id = card.message.id;
+    let k = |part: &str| format!("{part}-{}", id.0);
+    let days = Days::of(chat);
+    let (summary, pills) = summary(card, t, tr);
     let mut line = row()
         .key(k("compact"))
         .mt(space::S4)
