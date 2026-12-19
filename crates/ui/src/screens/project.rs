@@ -284,7 +284,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let covered = c.shell.drawer
         || c.stream.menu.is_some()
         || c.stream.purge.is_some()
-        || s.settings.model_menu.is_some();
+        || s.settings.model_menu.is_some()
+        || crate::screens::color::is_open(s);
     let Screen::Project(p) = &mut s.screen else {
         return false;
     };

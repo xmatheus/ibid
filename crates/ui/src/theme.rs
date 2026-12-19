@@ -66,6 +66,34 @@ roles! {
     removed_bg = "#fbe6e3", "#351a17";
     added_text = "#145c3a", "#86d5ab";
     added_bg = "#e4f3ea", "#13291e";
+    // `--color-project-default` is `var(--color-text-muted)`.
+    project_default = "#5a5f64", "#a3a8ad";
+    project_amber = "#9f6700", "#c68b39";
+    project_olive = "#857501", "#aa9935";
+    project_moss = "#5d822f", "#7fa754";
+    project_green = "#1f8959", "#4dae7b";
+    project_teal = "#028779", "#0eb09e";
+    project_indigo = "#686bb9", "#8a8fe1";
+    project_violet = "#8a5fa9", "#af82d0";
+    project_plum = "#a2568a", "#c97aaf";
+}
+
+impl Theme {
+    /// The stroke of a project's icon in the colour the person chose.
+    pub fn project(&self, c: ibid_core::model::ProjectColor) -> Color {
+        use ibid_core::model::ProjectColor::*;
+        match c {
+            Default => self.project_default,
+            Amber => self.project_amber,
+            Olive => self.project_olive,
+            Moss => self.project_moss,
+            Green => self.project_green,
+            Teal => self.project_teal,
+            Indigo => self.project_indigo,
+            Violet => self.project_violet,
+            Plum => self.project_plum,
+        }
+    }
 }
 
 /// `--shadow: 0 4px 8px <colour>, …` from `tokens.css`, light and dark.
@@ -267,6 +295,29 @@ mod tests {
             .collect()
     }
 
+    /// A role written as `var(--color-x)` takes the value of `x` in the same block.
+    fn resolved(roles: Vec<(String, String)>) -> Vec<(String, String)> {
+        roles
+            .iter()
+            .map(|(n, v)| {
+                let target = v
+                    .strip_prefix("var(--color-")
+                    .and_then(|r| r.strip_suffix(')'))
+                    .map(|r| r.replace('-', "_"));
+                let v = match target {
+                    Some(t) => roles
+                        .iter()
+                        .find(|(m, _)| *m == t)
+                        .unwrap_or_else(|| panic!("--color-{n} points to a missing role"))
+                        .1
+                        .clone(),
+                    None => v.clone(),
+                };
+                (n.clone(), v)
+            })
+            .collect()
+    }
+
     #[test]
     fn spacing_radius_measures_and_motion_match_tokens_css() {
         let ours: &[(&str, f32)] = &[
@@ -327,11 +378,13 @@ mod tests {
     }
 
     /// The colour pattern the code writes, if it writes one. `from_rgba(` and
-    /// `raster_rgba_contain(` are image bytes, not colour: they are removed before searching.
+    /// `raster_rgba_contain(` are image bytes, not colour, and `ProjectColor` is the core's name
+    /// of a choice (its colour comes from `Theme::project`): they are removed before searching.
     fn writes_colour(code: &str) -> Option<&'static str> {
         let code = code
             .replace("from_rgba(", "")
-            .replace("raster_rgba_contain(", "");
+            .replace("raster_rgba_contain(", "")
+            .replace("ProjectColor", "");
         [
             "hex(", "rgb(", "rgba(", "Color {", "Color::", "oklch", "Color as", "hex as",
         ]
@@ -356,6 +409,7 @@ mod tests {
         for code in [
             "Pixels::from_rgba(w, h, rgba)",
             "raster_rgba_contain(bytes, 256, 256, limites)",
+            "t.project(ProjectColor::Teal)",
         ] {
             assert_eq!(writes_colour(code), None, "{code}");
         }
@@ -391,7 +445,7 @@ mod tests {
         let dark_at = css.find("[data-theme=\"dark\"]").expect("dark block");
         let (light, dark) = css.split_at(dark_at);
         let dark = &dark[..dark.find('}').unwrap()];
-        let (light, dark) = (colors(light), colors(dark));
+        let (light, dark) = (resolved(colors(light)), resolved(colors(dark)));
         assert_eq!(light.len(), ROLES.len(), "roles in light: {light:?}");
         assert_eq!(dark.len(), ROLES.len(), "roles in dark: {dark:?}");
         for (role, hex) in &light {

@@ -5,6 +5,7 @@ pub(crate) mod ask;
 pub(crate) mod attach;
 pub(crate) mod banner;
 pub(crate) mod button;
+pub(crate) mod color;
 pub(crate) mod composer;
 pub(crate) mod dialog;
 pub mod empty;
@@ -64,6 +65,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         if let Some(from) = s.settings.model_menu {
             root = root.child(model_menu::menu(s, from, &t, &tr));
+        }
+        // From a sidebar row: only while the sidebar is in view.
+        let row_hidden = narrow && !chat.shell.drawer;
+        if let Some(p) = s
+            .colors
+            .open
+            .as_ref()
+            .filter(|p| !(row_hidden && p.from == crate::screens::color::ColorFrom::Row))
+        {
+            root = root.children(color::popover(s, p, &t, &tr));
         }
         if let (Some(p), true) = (&s.panel, narrow) {
             root = root.child(item::view(s, p, &t, &tr, true));

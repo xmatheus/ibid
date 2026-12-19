@@ -152,6 +152,12 @@ pub static BRAND_DOT: Icon = Icon {
 };
 // O ok de «Guardado agora» e o «atual» dos menus.
 icon16!(CHECK, "ibid-check", r#"<path d="m3.5 8.5 3 3 6-7""#);
+/// The check of the chosen colour swatch (`.sw svg.ic`: stroke 2, drawn at 12).
+pub static CHECK_SWATCH: Icon = Icon {
+    name: "ibid-check-swatch",
+    view: 16.0,
+    body: r#"<path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 // The «Abrir ajustes» row of the model menu.
 icon16!(ARROW, "ibid-arrow", r#"<path d="M4 8h8M9 5l3 3-3 3""#);
 // «Copiar» de um bloco de comando: duas folhas.

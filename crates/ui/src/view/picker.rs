@@ -9,7 +9,7 @@ use rune::{Align, El, ScrollSpec, Side, Tx, col, icon, row, text, text_input};
 
 use super::actions::{busy, store_why};
 use super::parts::{Button, error_row, key_hints, link};
-use super::popup::option;
+use super::popup::{option, option_with};
 use crate::i18n::T;
 use crate::icons;
 use crate::screens::picker::{self, Moved, Picker, Row, Step, Took, link_key, undo_key};
@@ -177,18 +177,8 @@ fn opt(s: &State, p: &Picker, r: &Row, i: usize, selected: bool, t: &Theme, tr: 
     let o = match r {
         Row::Inbox { .. } => option(t, &icons::INBOX, muted, tr.inbox(), None, false),
         Row::Project { id, name, .. } => {
-            let from_host = s
-                .chat
-                .shell
-                .projects
-                .iter()
-                .any(|p| p.id == *id && p.from_host);
-            let ic = if from_host {
-                &icons::BOOK
-            } else {
-                &icons::FOLDER
-            };
-            option(t, ic, muted, shown(tr, name), None, false)
+            let glyph = super::color::glyph(s, t, tr, *id, size::ICON);
+            option_with(t, glyph, shown(tr, name), None, false)
         }
         Row::Create(q) => option(
             t,

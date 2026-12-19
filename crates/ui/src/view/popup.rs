@@ -217,7 +217,15 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
                     &icons::FOLDER
                 };
                 let meta = (*open > 0).then(|| tr.open_items(*open));
-                list = add(list, option(t, ic, t.text_muted, name, meta, false));
+                // The colour of its icon, from its sidebar row (names are unique).
+                let c = chat
+                    .shell
+                    .projects
+                    .iter()
+                    .find(|r| r.name == *name)
+                    .map(|r| r.color)
+                    .unwrap_or_default();
+                list = add(list, option(t, ic, t.project(c), name, meta, false));
             }
         }
     }
@@ -445,6 +453,17 @@ pub(crate) fn option(
     meta: Option<String>,
     mono: bool,
 ) -> El {
+    option_with(t, icon(ic, size::ICON).color(ink), label, meta, mono)
+}
+
+/// `option` with an icon already drawn: a project's, in its colour.
+pub(crate) fn option_with(
+    t: &Theme,
+    glyph: El,
+    label: &str,
+    meta: Option<String>,
+    mono: bool,
+) -> El {
     let mut r = row()
         .h(size::ROW)
         .px(space::S8)
@@ -452,7 +471,7 @@ pub(crate) fn option(
         .radius(radius::MD)
         .items_center()
         .gap(space::S8)
-        .child(icon(ic, size::ICON).color(ink))
+        .child(glyph)
         .child(
             text(label.to_owned())
                 .font(type_::SMALL)

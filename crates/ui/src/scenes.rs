@@ -239,6 +239,12 @@ pub(crate) const SCENES: &[Scene] = &[
     ("ligar-sumido", ligar_sumido),
     #[cfg(any(test, feature = "scenes"))]
     ("novo-projeto-mesmo-nome", novo_projeto_mesmo_nome),
+    #[cfg(any(test, feature = "scenes"))]
+    ("cores-barra", cores_barra),
+    #[cfg(any(test, feature = "scenes"))]
+    ("cor-projeto", cor_projeto),
+    #[cfg(any(test, feature = "scenes"))]
+    ("cor-projeto-estreita", cor_projeto_estreita),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1739,4 +1745,37 @@ fn novo_projeto_falhas_6(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_falhas_30(s: &mut State) {
     novo_projeto_falhas(s, 30);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/03`: the sidebar with the four projects, two with a GitHub repository and a colour,
+/// one by hand with a colour and one by hand in the default colour.
+fn cores_barra(s: &mut State) {
+    s.screen = Screen::Chat;
+    s.chat = crate::sample::colored().chat();
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/03`, 1280: the api page with «escolher cor» open from its icon, Turquesa chosen and
+/// the focus on Anil.
+fn cor_projeto(s: &mut State) {
+    use crate::screens::color::{ColorFrom, ColorPopover};
+    let notes = crate::sample::colored();
+    let api = crate::sample::project_id(&notes, "api");
+    pagina(s, &notes, Some(api));
+    s.colors.open = Some(ColorPopover {
+        project: api,
+        from: ColorFrom::Head,
+        focus: ibid_core::model::ProjectColor::Indigo,
+    });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/03`, 720: the sidebar open on top, «escolher cor» opened by Shift F10 on the api row.
+fn cor_projeto_estreita(s: &mut State) {
+    cor_projeto(s);
+    s.chat.shell.drawer = true;
+    if let Some(p) = &mut s.colors.open {
+        p.from = crate::screens::color::ColorFrom::Row;
+    }
 }

@@ -1008,6 +1008,7 @@ macro_rules! strings {
     };
 }
 
+mod color;
 mod item;
 mod new_project;
 pub use item::Reopened;
@@ -1197,6 +1198,7 @@ mod tests {
         "ctrl_k",
         "tab",
         "backspace",
+        "left_right",
     ];
 
     const FORBIDDEN: &[&str] = &[
@@ -1267,6 +1269,7 @@ mod tests {
             .chain(new_project::ALL)
             .chain(item::ALL)
             .chain(settings::ALL)
+            .chain(color::ALL)
         {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),
@@ -1288,6 +1291,7 @@ mod tests {
                     .chain(new_project::ALL)
                     .chain(item::ALL)
                     .chain(settings::ALL)
+                    .chain(color::ALL)
                     .any(|(n, _, _)| n == name),
                 "SAME cites {name}, which does not exist"
             );
@@ -1382,6 +1386,55 @@ mod tests {
         let cancelled = StructureFailure::Cancelled;
         assert_eq!(pt.failure(cancelled, Some("claude")), "você cancelou");
         assert_eq!(en.failure(cancelled, None), "you cancelled");
+    }
+
+    #[test]
+    fn the_project_colour_reads_as_on_board_projeto_03() {
+        use ibid_core::model::ProjectColor;
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        let names: Vec<_> = ProjectColor::ALL.map(|c| pt.color_name(c)).into();
+        assert_eq!(
+            names,
+            [
+                "Padrão", "Âmbar", "Oliva", "Musgo", "Verde", "Turquesa", "Anil", "Violeta",
+                "Ameixa"
+            ]
+        );
+        let names: Vec<_> = ProjectColor::ALL.map(|c| en.color_name(c)).into();
+        assert_eq!(
+            names,
+            [
+                "Default", "Amber", "Olive", "Moss", "Green", "Teal", "Indigo", "Violet", "Plum"
+            ]
+        );
+        assert_eq!(
+            pt.color_said("api", ProjectColor::Indigo),
+            "Cor de api: anil"
+        );
+        assert_eq!(
+            en.color_said("api", ProjectColor::Indigo),
+            "api colour: indigo"
+        );
+        assert_eq!(
+            pt.change_icon_color_of("api"),
+            "Trocar a cor do ícone de api"
+        );
+        assert_eq!(
+            en.change_icon_color_of("api"),
+            "Change the icon colour of api"
+        );
+        assert_eq!(pt.icon_color_of("api"), "Cor do ícone de api");
+        assert_eq!(en.icon_color_of("api"), "Icon colour of api");
+        assert_eq!(
+            (pt.project_kind(true), pt.project_kind(false)),
+            (
+                "projeto com repositório do GitHub",
+                "projeto sem repositório"
+            )
+        );
+        for c in ProjectColor::ALL {
+            assert_ne!(pt.color_name(c), en.color_name(c), "{c:?}");
+        }
     }
 
     #[test]
@@ -1551,6 +1604,14 @@ mod tests {
         }
         add("saved_items", &|t| t.saved_items(12));
         add("via", &|t| t.via("claude", "sonnet"));
+        add("change_icon_color_of", &|t| {
+            t.change_icon_color_of("migração")
+        });
+        add("icon_color_of", &|t| t.icon_color_of("migração"));
+        for c in ibid_core::model::ProjectColor::ALL {
+            add("color_name", &|t| t.color_name(c).to_owned());
+            add("color_said", &|t| t.color_said("migração", c));
+        }
         for k in [ClaimKind::Task, ClaimKind::Fact] {
             add("superseded_on", &|t| t.superseded_on(k, d, today));
         }
@@ -1876,6 +1937,7 @@ mod tests {
             .chain(new_project::ALL)
             .chain(item::ALL)
             .chain(settings::ALL)
+            .chain(color::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
             let lower = pt.to_lowercase();

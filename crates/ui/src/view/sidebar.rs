@@ -11,6 +11,7 @@ use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
 use crate::nav::{Dest, go};
+use crate::screens::color;
 use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, shadow, size, space, type_};
 
@@ -20,7 +21,7 @@ use crate::theme::{Theme, shadow, size, space, type_};
 fn nav_item(
     t: &Theme,
     key: &str,
-    ic: Option<&'static rune::Icon>,
+    ic: Option<NavIcon>,
     label: String,
     count: Option<usize>,
     (to, selected, drawer): (Dest, bool, bool),
@@ -38,8 +39,11 @@ fn nav_item(
     if selected {
         item = item.fill(t.tint_selected);
     }
-    if let Some(ic) = ic {
-        item = item.child(icon(ic, size::ICON).color(ink));
+    match ic {
+        Some(NavIcon::Plain(ic)) => item = item.child(icon(ic, size::ICON).color(ink)),
+        // A project's icon keeps its colour, selected or not: only the background marks the row.
+        Some(NavIcon::Project(glyph)) => item = item.child(glyph.key(format!("{key}-icon"))),
+        None => {}
     }
     item = item.child(
         text(label)
@@ -75,6 +79,12 @@ fn nav_item(
     }
 }
 
+/// The icon of a row: one of the window's, in the row's ink, or a project's, in its own colour.
+enum NavIcon {
+    Plain(&'static rune::Icon),
+    Project(El),
+}
+
 /// `.nav-group`: 11/16, gray; the left one in uppercase.
 fn nav_group(t: &Theme, label: &'static str, upper: bool) -> El {
     let el = text(label).font(type_::GROUP).color(t.text_muted);
@@ -94,6 +104,10 @@ pub(crate) fn panel_button(t: &Theme, key: &str, label: &'static str, open: bool
 fn set_drawer(s: &mut State, open: bool) {
     if s.screen.live() {
         s.chat.shell.drawer = open;
+    }
+    // A colour popover opened from one of its rows closes with it.
+    if !open {
+        s.colors.open.take_if(|p| p.from == color::ColorFrom::Row);
     }
 }
 
@@ -209,20 +223,31 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         .scroll(rune::ScrollSpec::default())
         .children(chat.shell.projects.iter().map(|p| {
             let selected = open_project == Some(p.id);
+            let id = p.id;
+            // Shift F10 or the Menu key (and a right click) open the colour of its icon.
             nav_item(
                 t,
-                &format!("project-{}", p.id.0),
-                None,
+                &color::row_key(id),
+                Some(NavIcon::Project(super::color::glyph(
+                    s,
+                    t,
+                    tr,
+                    id,
+                    size::ICON,
+                ))),
                 p.name.clone(),
                 Some(p.open),
-                (Dest::Project(p.id), selected, drawer),
+                (Dest::Project(id), selected, drawer),
             )
+            .on_secondary_press(move |s: &mut State, _, _: &mut Tx| {
+                color::open(s, id, color::ColorFrom::Row);
+            })
         }))
         // «Novo projeto» at the end of the list: opens the dialog on top of the screen.
         .child(nav_item(
             t,
             "nav-new-project",
-            Some(&icons::PLUS),
+            Some(NavIcon::Plain(&icons::PLUS)),
             tr.new_project().into(),
             None,
             (Dest::NewProject, false, drawer),
@@ -230,7 +255,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
     let nav_chat = nav_item(
         t,
         "nav-chat",
-        Some(&icons::CHAT),
+        Some(NavIcon::Plain(&icons::CHAT)),
         tr.chat().into(),
         None,
         (Dest::Chat, on_chat, drawer),
@@ -254,7 +279,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         .child(nav_item(
             t,
             "nav-inbox",
-            Some(&icons::INBOX),
+            Some(NavIcon::Plain(&icons::INBOX)),
             tr.inbox().into(),
             Some(chat.shell.inbox_open),
             (Dest::Inbox, on_inbox, drawer),
@@ -265,7 +290,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         .child(nav_item(
             t,
             "nav-settings",
-            Some(&icons::GEAR),
+            Some(NavIcon::Plain(&icons::GEAR)),
             tr.settings().into(),
             None,
             (Dest::Settings, on_settings, drawer),

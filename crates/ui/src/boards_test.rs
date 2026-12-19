@@ -212,8 +212,9 @@ fn projeto_01_the_empty_pages() {
         board(
             &rt,
             SIZE,
-            &[PAGE, &["page-icon-folder"], COMPOSER, SIDEBAR].concat(),
-            &["page-meta", "page-error"],
+            // «Notas sem projeto» keeps the inbox icon, which is not a button.
+            &[PAGE, &["page-icon-inbox"], COMPOSER, SIDEBAR].concat(),
+            &["page-meta", "page-error", "page-icon-button"],
         );
         let rt = scene("projeto-vazio", Lang::Pt, MIN_WINDOW, dark);
         board(
@@ -1510,5 +1511,59 @@ fn item_01_the_item_panel() {
             let rt = scene(name, Lang::Pt, SIZE, dark);
             board(&rt, SIZE, &[PANEL, keys].concat(), absent);
         }
+    }
+}
+
+/// `projeto/03`: each project's icon in the sidebar (repository or folder, in its colour), the
+/// icon button on the page with «escolher cor» open under it, and at 720 the popover over the
+/// sidebar opened on top.
+#[test]
+fn projeto_03_the_project_icon_and_its_colour() {
+    for dark in [false, true] {
+        let rt = scene("cores-barra", Lang::Pt, SIZE, dark);
+        let icons: Vec<String> = match &rt.state.screen {
+            Screen::Chat => rt
+                .state
+                .chat
+                .shell
+                .projects
+                .iter()
+                .map(|p| crate::screens::color::row_icon_key(p.id))
+                .collect(),
+            _ => panic!("the chat"),
+        };
+        assert_eq!(icons.len(), 4, "the four projects");
+        let keys: Vec<&str> = icons.iter().map(String::as_str).collect();
+        board(&rt, SIZE, &[SIDEBAR, &keys].concat(), &["colors"]);
+        let rt = scene("cor-projeto", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                "page-icon-button",
+                "page-icon-book",
+                "colors",
+                "colors-swatches",
+                "swatch-default",
+                "swatch-plum",
+                "swatch-check",
+                "colors-name",
+                "colors-hint",
+            ],
+            &[],
+        );
+        let rt = scene("cor-projeto-estreita", Lang::Pt, MIN_WINDOW, dark);
+        board(
+            &rt,
+            MIN_WINDOW,
+            &[
+                "drawer-scrim",
+                "sidebar",
+                "colors",
+                "swatch-plum",
+                "colors-hint",
+            ],
+            &[],
+        );
     }
 }

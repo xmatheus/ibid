@@ -31,6 +31,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     }
     s.picker = None;
     s.panel = None;
+    crate::screens::color::close(s);
     // The menu of the button next to «Enviar» does not stay open without the button (the
     // settings do not have it).
     s.settings
@@ -157,12 +158,15 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
         crate::screens::palette::close(s, tx);
         return true;
     }
+    // The colour popover: after the search, before the item panel.
+    let colors = crate::screens::color::is_open(s);
     let c = &mut s.chat;
     // Opened on top, with their own Esc: Rune closes them and returns the focus.
     if c.stream.menu.is_some()
         || c.stream.purge.is_some()
         || c.shell.drawer
         || s.settings.model_menu.is_some()
+        || colors
     {
         return false;
     }
@@ -357,7 +361,7 @@ mod tests {
         rt.frame(0.5);
         assert_eq!(open_project(&rt), Some(None));
         assert_eq!(text_of(&rt, "page-name"), "Notas sem projeto");
-        assert!(rt.find("page-icon-folder").is_some());
+        assert!(rt.find("page-icon-inbox").is_some());
         assert!(rt.find("page-meta").is_none(), "no repository line");
         assert!(el(&rt, "nav-inbox").effective_fill.is_some());
         assert_eq!(el(&rt, "nav-chat").effective_fill, None);

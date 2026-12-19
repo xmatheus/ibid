@@ -72,6 +72,10 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         let claim = *claim;
         crate::screens::item::move_failed(s, tx, claim, e);
     }
+    // A colour the database refused: the old one stays, and the field's line says so (below).
+    if let Event::Failed(Some(seq), _) = &ev {
+        crate::screens::color::failed(s, tx, *seq);
+    }
     // What belongs to a page: only it changes.
     let ev = match ev {
         Event::Item(seq, page) => {
@@ -82,6 +86,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         // An action of the item's panel: only the panel changes (and what it changed arrives as
         // `Changed` and `Sidebar`).
         Event::Done(seq) if crate::screens::item::done(s, tx, seq) => return,
+        Event::Done(seq) if crate::screens::color::done(s, tx, seq) => return,
         Event::Failed(Some(seq), ref e) if crate::screens::item::failed(s, tx, seq, e) => return,
         Event::Project(seq, page) => {
             s.page_asks.remove(&seq);
@@ -195,7 +200,8 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             return;
         }
         // Every change the sidebar reports can change the open page.
-        Event::Sidebar(..) => {
+        Event::Sidebar(_, ref rows) => {
+            crate::screens::color::listed(s, rows);
             crate::screens::project::refresh(s);
             crate::screens::item::ask(s);
             ev

@@ -256,19 +256,7 @@ fn opt(s: &State, p: &Palette, r: &Row, i: usize, selected: bool, (t, tr): (&The
         o.hover_fill(t.tint_hover)
     };
     let ic = |ic: &'static rune::Icon| icon(ic, size::ICON).color(t.text_muted);
-    let project_icon = |id| {
-        let from_host = s
-            .chat
-            .shell
-            .projects
-            .iter()
-            .any(|p| p.id == id && p.from_host);
-        ic(if from_host {
-            &icons::BOOK
-        } else {
-            &icons::FOLDER
-        })
-    };
+    let project_icon = |id| super::color::glyph(s, t, tr, id, size::ICON);
     let q = p.found_for.as_str();
     match r {
         Row::Go(dest, name) => {

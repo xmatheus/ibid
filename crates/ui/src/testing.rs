@@ -61,6 +61,7 @@ pub fn state(screen: Screen) -> State {
         moved: None,
         new_project: None,
         new_project_asks: Default::default(),
+        colors: Default::default(),
         panel: None,
     }
 }

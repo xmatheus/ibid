@@ -390,6 +390,8 @@ pub struct State {
     pub new_project_asks: std::collections::BTreeSet<Seq>,
     /// The panel of the item open beside the screen (or on top, on the narrow window).
     pub panel: Option<crate::screens::item::ItemPanel>,
+    /// The colour popover of a project's icon and the colours asked to be saved.
+    pub colors: crate::screens::color::Colors,
 }
 
 /// Something opened by the search: it comes back in the «Recentes» section.
@@ -446,6 +448,7 @@ pub fn start(
         moved: None,
         new_project: None,
         new_project_asks: Default::default(),
+        colors: Default::default(),
         panel: None,
     };
     if !tooling {

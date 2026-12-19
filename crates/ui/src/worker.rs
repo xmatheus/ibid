@@ -19,6 +19,7 @@ use ibid_core::host::{HostItem, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::item_page::{ItemAction, ItemPage};
 use ibid_core::mentions::{MentionSource, Offer};
+use ibid_core::model::ProjectColor;
 use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, HostError, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::ProjectPage;
@@ -132,6 +133,8 @@ pub enum Job {
     Item(ClaimId),
     /// An action of the item's panel, through its use case («Mover» goes through the project list).
     ItemAct(ClaimId, ItemAction),
+    /// Saves the colour of the project's icon (`Done` or `Failed`).
+    ProjectColor(EntityId, ProjectColor),
 }
 
 /// Where «Mover» takes the item.
@@ -579,6 +582,8 @@ impl Worker {
 mod tests;
 #[cfg(test)]
 mod tests_cancel;
+#[cfg(test)]
+mod tests_color;
 #[cfg(test)]
 mod tests_item;
 #[cfg(test)]

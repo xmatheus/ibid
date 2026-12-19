@@ -163,6 +163,9 @@ mod tests {
                 "novo-projeto-falhas-10",
                 "ligar-sumido",
                 "novo-projeto-mesmo-nome",
+                "cores-barra",
+                "cor-projeto",
+                "cor-projeto-estreita",
             ]
         );
     }

@@ -802,6 +802,37 @@ pub fn closed_issue() -> (Chat, [MessageId; 2]) {
     (chat, [a, b])
 }
 
+/// Board `projeto/03`: the four projects of board 01, api and the site linked to their
+/// repositories, in the board's colours: notas violet, api teal, the site amber, infra the default.
+pub fn colored() -> Notes {
+    use ibid_core::model::ProjectColor;
+    let n = board_01();
+    for (name, repo) in [("api", "cooperativa-sul/api"), (SITE, REPO)] {
+        let repo: ibid_core::host::RepoRef = repo.parse().expect("sample repository");
+        block_on(ibid_core::usecases::link_repo(
+            &*n.store,
+            &n.clock,
+            project_id(&n, name),
+            &repo,
+        ))
+        .expect("link the sample repository");
+    }
+    for (name, c) in [
+        ("notas", ProjectColor::Violet),
+        ("api", ProjectColor::Teal),
+        (SITE, ProjectColor::Amber),
+    ] {
+        block_on(ibid_core::usecases::set_project_color(
+            &*n.store,
+            &n.clock,
+            project_id(&n, name),
+            c,
+        ))
+        .expect("the sample colour");
+    }
+    n
+}
+
 /// The project of `projeto/01`, third screen: created just now from a repository, with no item.
 pub const PORTAL: &str = "portal-transparencia-coopsul";
 /// The project of `projeto/01`, fourth screen: created by hand on 02/12.
