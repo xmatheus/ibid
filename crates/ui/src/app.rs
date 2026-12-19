@@ -85,7 +85,18 @@ pub(crate) const SCENES: &[Scene] = &[
     ("barra-aberta-renomeados", barra_aberta_renomeados),
     #[cfg(any(test, feature = "scenes"))]
     ("campo-renomeados", campo_renomeados),
+    #[cfg(any(test, feature = "scenes"))]
+    ("fechando", fechando),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+/// A pessoa fechou a janela com uma nota ainda sendo guardada: no lugar da dica, o aviso.
+fn fechando(s: &mut State) {
+    padrao(s);
+    if let Screen::Chat(chat) = &mut s.screen {
+        chat.closing = true;
+    }
+}
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 10, primeira tela: na janela estreita, a barra lateral aberta por cima do chat, lendo o
@@ -616,6 +627,7 @@ mod tests {
                 "barra-aberta-faixa",
                 "barra-aberta-renomeados",
                 "campo-renomeados",
+                "fechando",
             ]
         );
     }
