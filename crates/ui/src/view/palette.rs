@@ -273,6 +273,7 @@ fn opt(s: &State, p: &Palette, r: &Row, i: usize, selected: bool, (t, tr): (&The
             let (glyph, count) = match dest {
                 Dest::Inbox => (&icons::INBOX, Some(s.chat.shell.inbox_open)),
                 Dest::Settings => (&icons::GEAR, None),
+                Dest::NewProject => (&icons::PLUS, None),
                 _ => (&icons::CHAT, None),
             };
             o.label(name.clone())
@@ -475,7 +476,7 @@ mod tests {
         assert_eq!(text_of(&rt, "palette-sec-5"), "Ir para");
         assert_eq!(
             labels(&rt)[5..],
-            ["Chat", "Notas sem projeto", "Ajustes"].map(String::from)
+            ["Chat", "Notas sem projeto", "Ajustes", "Novo projeto"].map(String::from)
         );
         assert_eq!(text_of(&rt, "palette-row-0-meta"), "projeto");
         assert_eq!(text_of(&rt, "palette-row-2-meta"), "pessoa");
@@ -836,7 +837,16 @@ mod tests {
     fn enter_on_go_to_rows_goes_there() {
         let mut rt = project_page();
         ctrl_k(&mut rt);
-        // Chat, Notas sem projeto, Ajustes: ↑ dá a volta até Ajustes.
+        // Chat, Notas sem projeto, Ajustes, Novo projeto: ↑ dá a volta até Novo projeto, que
+        // abre o diálogo por cima da página.
+        press(&mut rt, Key::Up, Mods::default());
+        press(&mut rt, Key::Enter, Mods::default());
+        assert!(rt.state.palette.is_none());
+        assert!(rt.state.new_project.is_some());
+        assert!(matches!(rt.state.screen, Screen::Project(_)), "a tela fica");
+        press(&mut rt, Key::Escape, Mods::default());
+        ctrl_k(&mut rt);
+        press(&mut rt, Key::Up, Mods::default());
         press(&mut rt, Key::Up, Mods::default());
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.palette.is_none());
@@ -1051,7 +1061,7 @@ mod tests {
                 MARIA,
             ]
         );
-        assert_eq!(labels(&rt).len(), 3 + 3, "a lista desenha o que sobrou");
+        assert_eq!(labels(&rt).len(), 3 + 4, "a lista desenha o que sobrou");
     }
 
     #[test]

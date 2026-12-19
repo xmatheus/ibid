@@ -681,7 +681,7 @@ impl T {
             (Lang::Pt, HostError::CannotRun) => {
                 "o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`.".to_owned()
             }
-            (Lang::Pt, HostError::NotFound) => "o repositório não existe ou a sua conta não tem acesso.".to_owned(),
+            (Lang::Pt, HostError::NotFound) => "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, ligue o novo no projeto dele, em «Ligar outro».".to_owned(),
             (Lang::Pt, HostError::Timeout) => {
                 "o gh demorou demais para responder. Tente de novo daqui a pouco.".to_owned()
             }
@@ -692,9 +692,9 @@ impl T {
                 "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde."
                     .to_owned()
             }
-            // Só o que houve: a janela ainda não liga nem desliga repositórios (etapa 10).
+            // Ligar fica no cabeçalho do projeto («Ligar outro»); desligar ainda não existe.
             (Lang::Pt, HostError::Renamed { now }) => format!(
-                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome."
+                "o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Ligue o nome novo no projeto dele, em «Ligar outro»."
             ),
             // Só ao fechar a janela; a frase não chega a ser mostrada.
             (Lang::Pt, HostError::Cancelled) => {
@@ -713,7 +713,7 @@ impl T {
             (Lang::En, HostError::CannotRun) => {
                 "gh was found but could not be run. Check the installation with `gh --version`.".to_owned()
             }
-            (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access.".to_owned(),
+            (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access. If it moved, link the new one in its project, under “Link another”.".to_owned(),
             (Lang::En, HostError::Timeout) => {
                 "gh took too long to respond. Try again in a moment.".to_owned()
             }
@@ -724,7 +724,7 @@ impl T {
                 "GitHub is limiting reads for now. Try again later.".to_owned()
             }
             (Lang::En, HostError::Renamed { now }) => format!(
-                "GitHub responded with another repository ({now}): it was probably renamed."
+                "GitHub responded with another repository ({now}): it was probably renamed. Link the new name in its project, under “Link another”."
             ),
             (Lang::En, HostError::Cancelled) => "the read was interrupted. Try again.".to_owned(),
             (Lang::En, HostError::BadResponse) => "the response from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
@@ -990,6 +990,7 @@ macro_rules! strings {
     };
 }
 
+mod new_project;
 mod palette;
 mod picker;
 mod project;
@@ -1239,6 +1240,7 @@ mod tests {
             .chain(project::ALL)
             .chain(palette::ALL)
             .chain(picker::ALL)
+            .chain(new_project::ALL)
             .chain(settings::ALL)
         {
             assert!(
@@ -1258,6 +1260,7 @@ mod tests {
                     .chain(project::ALL)
                     .chain(palette::ALL)
                     .chain(picker::ALL)
+                    .chain(new_project::ALL)
                     .chain(settings::ALL)
                     .any(|(n, _, _)| n == name),
                 "SAME cita {name}, que não existe"
@@ -1697,11 +1700,31 @@ mod tests {
         add("total", &|t| t.total(200, true));
         add("results_over", &|t| t.results_over());
         add("nothing_with", &|t| t.nothing_with("orçamento hostgator"));
+        // «Novo projeto» e «Ligar repositórios».
+        for n in [0, 1, 3] {
+            add("create_n", &|t| t.create_n(n));
+            add("link_n", &|t| t.link_n(n));
+            add("filter_repos", &|t| t.filter_repos(n));
+            add("repos_n", &|t| t.repos_n(n));
+            add("chosen", &|t| t.chosen(n));
+            add("more_repos", &|t| t.more_repos(n));
+        }
+        add("name_help_tag", &|t| t.name_help_tag("#reforma"));
+        add("project_exists", &|t| t.project_exists("api"));
+        add("go_to", &|t| t.go_to("api"));
+        add("n_of", &|t| t.n_of(2, 81));
+        add("no_repo_with", &|t| t.no_repo_with("sede-nova"));
+        add("tried_at", &|t| {
+            t.tried_at(NaiveTime::from_hms_opt(14, 20, 0).unwrap())
+        });
+        add("already_named", &|t| t.already_named("api"));
+        add("link_to", &|t| t.link_to("api"));
         let fixed = ALL
             .iter()
             .chain(project::ALL)
             .chain(palette::ALL)
             .chain(picker::ALL)
+            .chain(new_project::ALL)
             .chain(settings::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
@@ -1905,8 +1928,8 @@ mod tests {
         assert_eq!(tr.host_more(1), "e mais 1 repositório");
         assert_eq!(T(Lang::En).host_more(2), "and 2 more repositories");
         assert_eq!(T(Lang::En).host_more(1), "and 1 more repository");
-        // Renomeado e não achado: só o que houve. A janela ainda não liga nem desliga um
-        // repositório (etapa 10): nenhuma frase manda fazer isso.
+        // Renomeado e não achado: o que houve e onde ligar o novo, na janela («Ligar outro», no
+        // cabeçalho do projeto). Desligar não existe: nenhuma frase manda fazer isso.
         let renamed = [(
             repo.clone(),
             HostError::Renamed {
@@ -1915,23 +1938,29 @@ mod tests {
         )];
         assert_eq!(
             tr.host_sentences(&renamed),
-            "Não foi possível ler cooperativa-sul/site: o GitHub respondeu com outro repositório (cooperativa-sul/site-novo): ele deve ter mudado de nome."
+            "Não foi possível ler cooperativa-sul/site: o GitHub respondeu com outro repositório (cooperativa-sul/site-novo): ele deve ter mudado de nome. Ligue o nome novo no projeto dele, em «Ligar outro»."
         );
         assert_eq!(
             T(Lang::En).host_sentences(&renamed),
-            "Could not read cooperativa-sul/site: GitHub responded with another repository (cooperativa-sul/site-novo): it was probably renamed."
+            "Could not read cooperativa-sul/site: GitHub responded with another repository (cooperativa-sul/site-novo): it was probably renamed. Link the new name in its project, under “Link another”."
         );
         let missing = [(repo.clone(), HostError::NotFound)];
         assert_eq!(
             tr.host_sentences(&missing),
-            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso."
+            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, ligue o novo no projeto dele, em «Ligar outro»."
         );
         assert_eq!(
             T(Lang::En).host_sentences(&missing),
-            "Could not read cooperativa-sul/site: the repository does not exist or your account has no access."
+            "Could not read cooperativa-sul/site: the repository does not exist or your account has no access. If it moved, link the new one in its project, under “Link another”."
         );
-        assert_eq!(tr.no_repos_linked(), "Nenhum repositório ligado.");
-        assert_eq!(T(Lang::En).no_repos_linked(), "No repository linked.");
+        assert_eq!(
+            tr.no_repos_linked(),
+            "Nenhum repositório ligado. Para ligar, abra um projeto e escolha «Ligar a um repositório do GitHub»."
+        );
+        assert_eq!(
+            T(Lang::En).no_repos_linked(),
+            "No repository linked. To link one, open a project and choose “Link to a GitHub repository”."
+        );
         // Só a rede e a demora «não responderam».
         assert_eq!(
             tr.repo_failed("às 18h00", Some("às 16h48"), &HostError::NotFound),

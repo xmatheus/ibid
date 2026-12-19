@@ -1279,3 +1279,40 @@ pub fn project_300() -> (Notes, ibid_core::ids::EntityId) {
     n.at("2026-12-18T16:20:00Z");
     (n, id)
 }
+
+/// A lista de `novo-projeto/01`: 81 repositórios que a conta lê, na ordem do GitHub; dois já
+/// ligados a projetos e, com `api`, um com o nome desse projeto (o `api` das notas do board 01).
+pub fn repo_rows(api: Option<ibid_core::ids::EntityId>) -> Vec<ibid_core::usecases::RepoRow> {
+    use ibid_core::usecases::{RepoRow, Taken};
+    let named = [
+        (REPO, Some(Taken::Linked)),
+        ("cooperativa-sul/portal-transparencia-coopsul", None),
+        (TOKENS, Some(Taken::Linked)),
+        (
+            "cooperativa-sul/api",
+            api.map(|project| Taken::Name {
+                project,
+                name: "api".into(),
+            }),
+        ),
+        ("cooperativa-sul/relatorios-conselho", None),
+        ("cooperativa-sul-filiais/importador-nfe-pelotas", None),
+        ("cooperativa-sul-filiais/importador-nfe-rio-grande", None),
+        ("joaopedro-coop/dotfiles", None),
+        (
+            "joaopedro-coop/tcc-sistemas-de-informacao-2019-versao-final-de-verdade",
+            None,
+        ),
+        ("cooperativa-sul/app-associados-android", None),
+        ("cooperativa-sul/wordpress-tema-antigo", None),
+    ];
+    let named = named.into_iter().map(|(r, taken)| (r.to_owned(), taken));
+    let more = (1..=70).map(|i| (format!("cooperativa-sul/planilha-de-custos-{i:02}"), None));
+    named
+        .chain(more)
+        .map(|(r, taken)| RepoRow {
+            repo: r.parse().expect("repositório de exemplo"),
+            taken,
+        })
+        .collect()
+}

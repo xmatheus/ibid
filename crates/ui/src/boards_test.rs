@@ -405,6 +405,8 @@ fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
         || (parent.starts_with("palette-") && e.truncate)
         || key.starts_with("palette-row-") && e.truncate
         || key.starts_with("palette-sec-")
+        // Na lista de repositórios de «Novo projeto», o `dono/nome` (`.pick .opt .label`).
+        || (key.starts_with("np-row-") && key.ends_with("-name") && e.truncate)
 }
 
 /// O texto cortado de `rt`: com reticências, mais largo ou mais alto que a própria caixa, fora de
@@ -886,6 +888,7 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         .into_iter()
         .chain(rows)
         .chain([
+            "nav-new-project".to_owned(),
             "nav-settings".to_owned(),
             "host-retry".to_owned(),
             "host-details".to_owned(),
@@ -1140,4 +1143,114 @@ fn board_09_the_list_over_a_result() {
             &["picker", "move-undo"],
         );
     }
+}
+
+/// `novo-projeto/01`: o diálogo à mão e a partir de repositórios, cada estado da lista e
+/// «Ligar repositórios», nos dois temas.
+#[test]
+fn novo_projeto_01_the_dialog_and_its_states() {
+    type Board<'a> = (&'a str, &'a [&'a str], &'a [&'a str]);
+    const BY_HAND: &[&str] = &[
+        "np-scrim",
+        "np-dialog",
+        "np-title",
+        "np-ways",
+        "np-way-hand",
+        "np-way-repos",
+        "np-name-label",
+        "np-name",
+        "np-help",
+        "np-foot",
+        "np-cancel",
+        "np-create",
+    ];
+    let boards: &[Board] = &[
+        (
+            "novo-projeto",
+            BY_HAND,
+            &["np-pick", "np-go-to", "np-error"],
+        ),
+        ("novo-projeto-nome-errado", BY_HAND, &["np-go-to"]),
+        (
+            "novo-projeto-existe",
+            &["np-help", "np-go-to"],
+            &["np-pick"],
+        ),
+        (
+            "novo-projeto-github",
+            &[
+                "np-ways",
+                "np-intro",
+                "np-filter",
+                "np-count",
+                "np-list",
+                "np-row-0-on",
+                "np-row-1-on",
+                "np-row-3-meta",
+                "np-row-3-link",
+                "np-hints",
+                "np-chosen",
+                "np-create-cap",
+            ],
+            &["np-state", "np-name", "np-not-made"],
+        ),
+        (
+            "novo-projeto-escolhidos",
+            &["np-count", "np-row-0-on", "np-row-1-on", "np-chosen"],
+            &["np-row-2", "np-state"],
+        ),
+        (
+            "novo-projeto-lendo",
+            &["np-state", "np-state-spin", "np-state-text"],
+            &["np-row-0", "np-hints", "np-chosen"],
+        ),
+        (
+            "novo-projeto-sem-gh",
+            &["np-state-text", "np-login", "np-login-copy", "np-again"],
+            &["np-row-0", "np-state-spin"],
+        ),
+        (
+            "novo-projeto-sem-conta",
+            &["np-state-text", "np-login", "np-login-copy", "np-again"],
+            &["np-row-0"],
+        ),
+        (
+            "novo-projeto-falhou",
+            &["np-state-text", "np-state-when", "np-again"],
+            &["np-login", "np-row-0"],
+        ),
+        (
+            "novo-projeto-parcial",
+            &[
+                "np-not-made-0",
+                "np-not-made-0-why",
+                "np-row-1-meta",
+                "np-row-4-on",
+            ],
+            &["np-state"],
+        ),
+        (
+            "ligar-repositorios",
+            &[
+                "np-title",
+                "np-intro",
+                "np-row-1-on",
+                "np-row-4-on",
+                "np-create",
+            ],
+            &["np-ways", "np-row-3-link"],
+        ),
+    ];
+    for dark in [false, true] {
+        for (name, keys, absent) in boards {
+            let rt = scene(name, Lang::Pt, SIZE, dark);
+            board(&rt, SIZE, keys, absent);
+        }
+    }
+    let rt = scene("ligar-repositorios", Lang::Pt, SIZE, false);
+    assert_eq!(text_of(&rt, "np-title"), "Ligar repositórios");
+    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 repositório");
+    let rt = scene("novo-projeto-github", Lang::En, SIZE, false);
+    assert_eq!(text_of(&rt, "np-create"), "Create 3 projects");
+    assert_eq!(text_of(&rt, "np-chosen"), "3 chosen");
 }

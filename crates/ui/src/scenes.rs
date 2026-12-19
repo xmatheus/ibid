@@ -158,6 +158,28 @@ pub(crate) const SCENES: &[Scene] = &[
     ("movido", movido),
     #[cfg(any(test, feature = "scenes"))]
     ("nao-movido", nao_movido),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto", novo_projeto),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-nome-errado", novo_projeto_nome_errado),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-existe", novo_projeto_existe),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-github", novo_projeto_github),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-escolhidos", novo_projeto_escolhidos),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-lendo", novo_projeto_lendo),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-sem-gh", novo_projeto_sem_gh),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-sem-conta", novo_projeto_sem_conta),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-falhou", novo_projeto_falhou),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-parcial", novo_projeto_parcial),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ligar-repositorios", ligar_repositorios),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1332,4 +1354,151 @@ fn nao_movido(s: &mut State) {
     );
     s.screen = Screen::Chat;
     s.chat = chat;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `novo-projeto/01`, segunda tela: «Criar à mão» com um nome digitado, sobre o chat do board 01.
+fn novo_projeto_com(s: &mut State, name: &str) {
+    use crate::screens::new_project::{NewProject, Purpose, name_edited};
+    s.screen = Screen::Chat;
+    s.chat = crate::sample::board_01().chat();
+    let mut n = NewProject::new(Purpose::Create, None);
+    n.name = rune::TextEdit::new(name);
+    n.name.focused = true;
+    s.new_project = Some(n);
+    name_edited(s);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto(s: &mut State) {
+    novo_projeto_com(s, "orçamento da sede nova");
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto_nome_errado(s: &mut State) {
+    novo_projeto_com(s, "#sede");
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto_existe(s: &mut State) {
+    novo_projeto_com(s, "Api");
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// O diálogo no segundo jeito, com a lista em `repos`.
+fn novo_projeto_lista(s: &mut State, repos: crate::screens::new_project::Repos) {
+    use crate::screens::new_project::{NewProject, Purpose, Way};
+    s.screen = Screen::Chat;
+    s.chat = crate::sample::board_01().chat();
+    let mut n = NewProject::new(Purpose::Create, None);
+    n.way = Way::FromRepos;
+    n.filter.focused = true;
+    n.repos = Some(repos);
+    s.new_project = Some(n);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn api_id(s: &State) -> Option<ibid_core::ids::EntityId> {
+    s.chat
+        .shell
+        .projects
+        .iter()
+        .find(|p| p.name == "api")
+        .map(|p| p.id)
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `novo-projeto/01`, primeira tela: a lista de 81 com três escolhidos.
+fn novo_projeto_github(s: &mut State) {
+    use crate::screens::new_project::Repos;
+    novo_projeto_lista(s, Repos::Asking(0));
+    let rows = crate::sample::repo_rows(api_id(s));
+    let n = s.new_project.as_mut().expect("o diálogo");
+    n.marked = [1, 4, 6].iter().map(|&i| rows[i].repo.clone()).collect();
+    n.selected = 4;
+    n.repos = Some(Repos::Listed(rows));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Filtrando, com os escolhidos guardados.
+fn novo_projeto_escolhidos(s: &mut State) {
+    novo_projeto_github(s);
+    let n = s.new_project.as_mut().expect("o diálogo");
+    n.marked.push(
+        "cooperativa-sul-filiais/importador-nfe-pelotas"
+            .parse()
+            .expect("repositório"),
+    );
+    n.filter = rune::TextEdit::new("filiais");
+    n.filter.focused = true;
+    n.selected = 0;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto_lendo(s: &mut State) {
+    novo_projeto_lista(s, crate::screens::new_project::Repos::Asking(0));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto_sem_gh(s: &mut State) {
+    novo_projeto_lista(s, crate::screens::new_project::Repos::NoGh);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn novo_projeto_sem_conta(s: &mut State) {
+    novo_projeto_lista(s, crate::screens::new_project::Repos::NoAccount);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// O GitHub não respondeu às 14h20.
+fn novo_projeto_falhou(s: &mut State) {
+    novo_projeto_lista(s, crate::screens::new_project::Repos::Asking(0));
+    // 14h20 no fuso das notas.
+    let at = "2026-12-18T17:20:00Z".parse().expect("hora");
+    s.new_project.as_mut().expect("o diálogo").repos =
+        Some(crate::screens::new_project::Repos::Failed {
+            why: ibid_core::ports::HostError::Offline,
+            at,
+        });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Três escolhidos; dois viraram projeto e um não (já há projeto com o nome dele).
+fn novo_projeto_parcial(s: &mut State) {
+    use ibid_core::usecases::{ImportError, Taken};
+    novo_projeto_github(s);
+    let n = s.new_project.as_mut().expect("o diálogo");
+    let failed = n.marked[1].clone();
+    if let Some(crate::screens::new_project::Repos::Listed(rows)) = &mut n.repos {
+        for r in rows.iter_mut() {
+            if n.marked.contains(&r.repo) && r.repo != failed {
+                r.taken = Some(Taken::Linked);
+            }
+        }
+    }
+    n.marked = vec![failed.clone()];
+    n.not_made = vec![(failed, ImportError::NameTaken)];
+    n.selected = 4;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Ligar repositórios» num projeto criado à mão, com um repositório já ligado e um escolhido.
+fn ligar_repositorios(s: &mut State) {
+    use crate::screens::new_project::{NewProject, Purpose, Repos};
+    let (notes, id) = crate::sample::by_hand();
+    pagina(s, &notes, Some(id));
+    let mut rows = crate::sample::repo_rows(None);
+    rows[1].taken = Some(ibid_core::usecases::Taken::Here);
+    let mut n = NewProject::new(
+        Purpose::Link {
+            project: id,
+            name: crate::sample::RELATORIOS.into(),
+        },
+        None,
+    );
+    n.filter.focused = true;
+    n.marked = vec![rows[4].repo.clone()];
+    n.selected = 4;
+    n.repos = Some(Repos::Listed(rows));
+    s.new_project = Some(n);
 }

@@ -185,6 +185,7 @@ pub fn rows(p: &Palette, s: &State, tr: &T) -> Vec<(Option<String>, Row)> {
                 Row::Go(Dest::Chat, tr.chat().into()),
                 Row::Go(Dest::Inbox, tr.inbox().into()),
                 Row::Go(Dest::Settings, tr.settings().into()),
+                Row::Go(Dest::NewProject, tr.new_project().into()),
             ],
         );
         return out;
@@ -587,6 +588,7 @@ mod tests {
                 Row::Go(Dest::Chat, "Chat".into()),
                 Row::Go(Dest::Inbox, "Notas sem projeto".into()),
                 Row::Go(Dest::Settings, "Ajustes".into()),
+                Row::Go(Dest::NewProject, "Novo projeto".into()),
             ]
         );
     }

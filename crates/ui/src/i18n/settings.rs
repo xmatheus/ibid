@@ -63,8 +63,8 @@ strings! {
     repo_reading: "lendo", "reading";
     repo_never: "ainda não lido", "not read yet";
     no_repos_linked:
-        "Nenhum repositório ligado.",
-        "No repository linked.";
+        "Nenhum repositório ligado. Para ligar, abra um projeto e escolha «Ligar a um repositório do GitHub».",
+        "No repository linked. To link one, open a project and choose “Link to a GitHub repository”.";
     data_intro:
         "Todas as notas ficam num arquivo só, nesta máquina, com as imagens numa pasta ao lado.",
         "All notes are in a single file, on this machine, with the images in a folder beside it.";

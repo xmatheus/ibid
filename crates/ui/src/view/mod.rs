@@ -12,6 +12,7 @@ pub mod fatal;
 pub(crate) mod first_run;
 pub(crate) mod message;
 pub(crate) mod model_menu;
+pub(crate) mod new_project;
 pub(crate) mod palette;
 pub(crate) mod parts;
 pub(crate) mod picker;
@@ -68,6 +69,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         if let Some(p) = &s.picker {
             root = root.child(picker::view(s, p, &t, &tr));
+        }
+        if let Some(n) = &s.new_project {
+            root = root.child(new_project::view(s, n, &t, &tr));
         }
     }
     root

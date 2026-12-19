@@ -59,6 +59,8 @@ pub fn state(screen: Screen) -> State {
         finds: Default::default(),
         picker: None,
         moved: None,
+        new_project: None,
+        new_project_asks: Default::default(),
     }
 }
 

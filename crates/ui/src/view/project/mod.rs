@@ -264,9 +264,27 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
                     },
                 )
             }));
-        // Na janela estreita, só a segunda linha.
+        // Ligar: sem repositório, «Ligar a um repositório do GitHub»; com, «Ligar outro».
+        let to_link = p.id.map(|project| {
+            let name = p.stored_name().to_owned();
+            let (key, label) = if repos.is_empty() {
+                ("page-link-repo", tr.link_a_repo())
+            } else {
+                ("page-link-another", tr.link_another())
+            };
+            link(t, key, label.into(), false).on_press(move |s: &mut State, tx: &mut Tx| {
+                let purpose = crate::screens::new_project::Purpose::Link {
+                    project,
+                    name: name.clone(),
+                };
+                crate::screens::new_project::open(s, tx, purpose);
+            })
+        });
+        // Na janela estreita, só a segunda linha (e o link de ligar).
         if !narrow {
-            head = head.child(meta);
+            head = head.child(meta.children(to_link));
+        } else if let Some(l) = to_link {
+            head = head.child(row().mt(space::S4).child(l));
         }
         head = head.child(standing(s, page, t, tr));
     }

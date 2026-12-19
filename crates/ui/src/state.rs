@@ -371,6 +371,11 @@ pub struct State {
     pub picker: Option<crate::screens::picker::Picker>,
     /// Os 8 s depois de mover um item: o «Desfazer» no lugar do link.
     pub moved: Option<crate::screens::picker::Moved>,
+    /// «Novo projeto» ou «Ligar repositórios», aberto por cima da tela.
+    pub new_project: Option<crate::screens::new_project::NewProject>,
+    /// Os pedidos do diálogo ainda sem resposta (mesmo com ele fechado): a resposta de um deles
+    /// nunca vira erro no campo.
+    pub new_project_asks: std::collections::BTreeSet<Seq>,
 }
 
 /// Algo aberto pela busca: volta na seção «Recentes».
@@ -425,6 +430,8 @@ pub fn start(
         finds: Default::default(),
         picker: None,
         moved: None,
+        new_project: None,
+        new_project_asks: Default::default(),
     };
     if !tooling {
         open_chat(&mut s);

@@ -167,6 +167,10 @@ pub mod size {
     pub const ITEM_META: f32 = 0.4;
     /// A coluna do tipo sob uma issue aberta (`.item .kindw`, 56 no board `projeto/02`).
     pub const KIND_COL: f32 = 56.0;
+    /// `.pick .list { height: 320px }`: a lista de repositórios de «Novo projeto».
+    pub const PICK_LIST: f32 = 320.0;
+    /// `.seg { height: 40px }`: o controle dos dois jeitos de «Novo projeto».
+    pub const SEG: f32 = 40.0;
     /// `.popup.is-palette .filter { height: 48px }`: o campo da busca.
     pub const PALETTE_FILTER: f32 = 48.0;
     /// `.popup.is-palette .list.is-scroll { max-height: 416px }`.

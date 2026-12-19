@@ -72,6 +72,32 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::project::landed(s, seq, page.map(|p| *p));
             return;
         }
+        // «Novo projeto» e «Ligar repositórios»: só o diálogo muda; uma resposta de um pedido que
+        // não é mais o dele some, nunca no campo.
+        Event::Repos(seq, r) => {
+            crate::screens::new_project::listed(s, seq, r);
+            return;
+        }
+        Event::Imported {
+            seq,
+            made,
+            not_made,
+        } => {
+            crate::screens::new_project::imported(s, tx, seq, made, not_made);
+            return;
+        }
+        Event::Linked { seq, not_linked } => {
+            crate::screens::new_project::linked(s, tx, seq, not_linked);
+            return;
+        }
+        Event::Done(seq) if s.new_project_asks.contains(&seq) => {
+            crate::screens::new_project::created(s, tx, seq);
+            return;
+        }
+        Event::Failed(Some(seq), e) if s.new_project_asks.contains(&seq) => {
+            crate::screens::new_project::failed(s, seq, e);
+            return;
+        }
         Event::Found(seq, found) => {
             crate::screens::palette::landed(s, tx, seq, *found);
             return;

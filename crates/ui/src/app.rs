@@ -125,6 +125,17 @@ mod tests {
                 "mover-dois-2",
                 "movido",
                 "nao-movido",
+                "novo-projeto",
+                "novo-projeto-nome-errado",
+                "novo-projeto-existe",
+                "novo-projeto-github",
+                "novo-projeto-escolhidos",
+                "novo-projeto-lendo",
+                "novo-projeto-sem-gh",
+                "novo-projeto-sem-conta",
+                "novo-projeto-falhou",
+                "novo-projeto-parcial",
+                "ligar-repositorios",
             ]
         );
     }

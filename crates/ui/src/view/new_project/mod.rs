@@ -1,0 +1,193 @@
+//! «Novo projeto» (board `novo-projeto/01`): `.dialog.is-wide` sobre o véu, com o título, o
+//! controle dos dois jeitos, o corpo do jeito escolhido e o pé com «Cancelar» e o principal.
+//! «Ligar repositórios» é o mesmo diálogo, só com a lista.
+
+mod by_hand;
+mod repos;
+
+use rune::{El, Tx, col, el, icon, row, text};
+
+use super::button::{Button, Kind, Size};
+use super::parts::{scrim, strong};
+use crate::i18n::T;
+use crate::icons;
+use crate::screens::new_project::{self, NewProject, Purpose, WAYS, Way, close, create, switch};
+use crate::state::State;
+use crate::theme::{Theme, radius, shadow, size, space, type_};
+
+pub(crate) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
+    let title = match n.purpose {
+        Purpose::Create => tr.new_project(),
+        Purpose::Link { .. } => tr.link_title(),
+    };
+    let mut panel = col()
+        .key("np-dialog")
+        .role("dialog")
+        .label(title)
+        .modal_tx(false, |s: &mut State, tx: &mut Tx| close(s, tx))
+        // Um clique numa linha da lista não tira o foco do filtro.
+        .preserve_focus_on_press(true)
+        .w(size::CONTENT)
+        .max_w_frac(1.0)
+        .max_h_frac(1.0)
+        .min_h(0.0)
+        .padding(space::S24)
+        .fill(t.surface)
+        .radius(radius::LG)
+        .border(size::STROKE, t.shadow_ring)
+        .shadow(shadow::STRONG_Y, shadow::STRONG_BLUR, t.shadow_strong)
+        .child(
+            text(title)
+                .key("np-title")
+                .role("heading")
+                .font(strong(type_::BODY))
+                .color(t.text),
+        );
+    let body = match n.way {
+        Way::ByHand => by_hand::view(s, n, t, tr),
+        Way::FromRepos => repos::view(s, n, t, tr),
+    };
+    // `.dialog h2` (8 embaixo); `.dialog .seg` (16 em cima, 24 embaixo).
+    panel = match n.purpose {
+        Purpose::Create => panel.child(ways(n, t, tr)).child(body.mt(space::S24)),
+        Purpose::Link { .. } => panel.child(body.mt(space::S8)),
+    };
+    panel = panel.child(foot(n, t, tr));
+    scrim(t, "np-scrim", None, panel)
+}
+
+/// `.seg`: os dois jeitos, um só ponto do Tab; ← → trocam.
+fn ways(n: &NewProject, t: &Theme, tr: &T) -> El {
+    let busy = n.creating.is_some();
+    let opt = |key: &str, label: &'static str, ic: &'static rune::Icon, way: Way| {
+        let on = n.way == way;
+        let ink = if on { t.text } else { t.text_muted };
+        let o = row()
+            .key(key)
+            .role("tab")
+            .label(label)
+            .a11y_selected(on)
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .px(space::S8)
+            .gap(space::S8)
+            .center()
+            .radius(radius::SM)
+            .child(icon(ic, size::ICON).color(t.text_muted))
+            .child(
+                text(label)
+                    .font(type_::SMALL)
+                    .color(ink)
+                    .min_w(0.0)
+                    .truncate(),
+            );
+        let o = if on {
+            o.fill(t.surface).border(size::STROKE, t.border)
+        } else if busy {
+            o
+        } else {
+            o.hover_fill(t.tint_hover)
+        };
+        if busy {
+            o
+        } else {
+            o.on_press(move |s: &mut State| switch(s, way))
+        }
+    };
+    row()
+        .key(WAYS)
+        .role("tablist")
+        .label(tr.new_project())
+        .focusable(!busy)
+        .focus_ring(size::FOCUS_RING, 0.0, t.focus)
+        .h(size::SEG)
+        .mt(space::S16)
+        .padding(space::S4)
+        .gap(space::S4)
+        .fill(t.fill_1)
+        .radius(radius::MD)
+        .child(opt(
+            "np-way-hand",
+            tr.way_by_hand(),
+            &icons::FOLDER,
+            Way::ByHand,
+        ))
+        .child(opt(
+            "np-way-repos",
+            tr.way_repos(),
+            &icons::BOOK,
+            Way::FromRepos,
+        ))
+}
+
+/// `.actions`: quantos escolhidos (na lista), «Cancelar» e o principal. Enquanto cria, o
+/// principal gira e «Cancelar» espera: fechar é recusado.
+fn foot(n: &NewProject, t: &Theme, tr: &T) -> El {
+    let busy = n.creating.is_some();
+    let again = n.broke || !n.not_made.is_empty() || n.name_error.as_ref().is_some_and(store);
+    let marked = n.marked.len();
+    let (label, cap, can): (String, &'static str, bool) = match (&n.purpose, n.way) {
+        (Purpose::Create, Way::ByHand) => (
+            if again {
+                tr.try_again().into()
+            } else {
+                tr.create_one_project().into()
+            },
+            tr.enter(),
+            n.can_create_by_hand(),
+        ),
+        (purpose, _) => {
+            let label = match (again && marked > 0, marked, purpose) {
+                (true, _, _) => tr.try_again().into(),
+                (_, 0, Purpose::Create) => tr.create_projects().into(),
+                (_, 0, Purpose::Link { .. }) => tr.link_title().into(),
+                (_, m, Purpose::Create) => tr.create_n(m),
+                (_, m, Purpose::Link { .. }) => tr.link_n(m),
+            };
+            (label, tr.ctrl_enter(), marked > 0)
+        }
+    };
+    let mut primary = Button::new("np-create", &label)
+        .kind(Kind::Primary)
+        .size(Size::Md);
+    if can || busy {
+        primary = primary.cap(cap);
+    }
+    let primary = primary
+        .loading(busy)
+        .disabled(!busy && !can)
+        .on_press(create)
+        .el(t);
+    let chosen = (n.way == Way::FromRepos
+        && matches!(n.repos, Some(new_project::Repos::Listed(_))))
+    .then(|| {
+        text(tr.chosen(marked))
+            .key("np-chosen")
+            .font(type_::SMALL)
+            .color(t.text_muted)
+            .min_w(0.0)
+            .truncate()
+    });
+    row()
+        .key("np-foot")
+        .w_full()
+        .mt(space::S24)
+        .gap(space::S8)
+        .items_center()
+        .children(chosen)
+        .child(el().grow(1.0))
+        .child(
+            Button::new("np-cancel", tr.cancel())
+                .size(Size::Md)
+                .disabled(busy)
+                .on_press(|s: &mut State, tx: &mut Tx| close(s, tx))
+                .el(t),
+        )
+        .child(primary)
+}
+
+/// O banco não respondeu ao criar: o principal tenta de novo.
+fn store(e: &ibid_core::usecases::NameError) -> bool {
+    matches!(e, ibid_core::usecases::NameError::Store(_))
+}

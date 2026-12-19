@@ -370,7 +370,10 @@ fn github_section_states() {
     let (mut rt, _) = scene("ajustes");
     rt.update(|s, _| s.settings.data.as_mut().unwrap().repos.clear());
     rt.frame(0.016);
-    assert_eq!(text_of(&rt, "github-none"), "Nenhum repositório ligado.");
+    assert_eq!(
+        text_of(&rt, "github-none"),
+        "Nenhum repositório ligado. Para ligar, abra um projeto e escolha «Ligar a um repositório do GitHub»."
+    );
     // 8d: três repositórios em três estados — lendo, nunca lido e um que não deu.
     let (mut rt, _) = scene("ajustes");
     rt.update(|s, _| {

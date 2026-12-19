@@ -18,6 +18,8 @@ pub enum Dest {
     Project(EntityId),
     /// Os ajustes.
     Settings,
+    /// «Novo projeto», aberto por cima da tela atual (a tela não muda).
+    NewProject,
 }
 
 /// Vai para `to`: fecha a barra lateral aberta por cima, o menu, o diálogo e a lista de `#`,
@@ -33,6 +35,10 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     c.stream.menu = None;
     c.stream.purge = None;
     c.composer.popup = None;
+    if to == Dest::NewProject {
+        crate::screens::new_project::open(s, tx, crate::screens::new_project::Purpose::Create);
+        return;
+    }
     // A página que já está aberta fica como está (o que foi lido, a nota escrita nela): só pede
     // de novo.
     let same = match (&s.screen, to) {
@@ -63,6 +69,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
             Screen::Project(Box::new(ProjectScreen::new(Some(id), name)))
         }
         Dest::Settings => Screen::Settings(Box::default()),
+        Dest::NewProject => return,
     };
     project::refresh(s);
     if to == Dest::Settings {
@@ -92,6 +99,12 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     if s.picker.is_some() {
         return crate::screens::picker::escape(s, tx);
     }
+    // Depois, «Novo projeto»: fecha (menos enquanto cria) e devolve o foco. Os dois nunca
+    // estão abertos juntos: cada um prende as teclas e o clique enquanto está aberto.
+    if s.new_project.is_some() {
+        crate::screens::new_project::close(s, tx);
+        return true;
+    }
     // Depois, a busca: fecha e devolve o foco a quem o tinha.
     if s.palette.is_some() {
         crate::screens::palette::close(s, tx);
@@ -120,13 +133,18 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// As teclas da janela inteira (`App::on_key_capture`): `Ctrl K` e as da busca aberta; com a
+/// As teclas da janela inteira (`App::on_key_capture`): as de «Novo projeto» aberto, sozinhas;
+/// `Ctrl K` e as da busca aberta; com a
 /// busca fechada, `Ctrl Z` e `Ctrl Shift Z`, `Ctrl S` nos ajustes, ↑ ↓ e Enter na página de um
 /// projeto; depois `Esc`.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Com a lista de projetos aberta, nenhuma tecla chega à página atrás dela.
     if s.picker.is_some() {
         return crate::screens::picker::on_key(s, ev, tx);
+    }
+    // Com «Novo projeto» aberto, só as teclas dele: nenhuma chega à tela de baixo.
+    if s.new_project.is_some() {
+        return crate::screens::new_project::on_key(s, ev, tx);
     }
     // Ctrl K abre ou fecha a busca, de qualquer tela menos a de erro; o texto de um campo fica.
     if ev.is_command('k') && !ev.mods.shift && !ev.mods.alt && s.screen.live() {

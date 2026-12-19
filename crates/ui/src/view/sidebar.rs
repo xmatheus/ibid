@@ -1,6 +1,6 @@
 //! A barra lateral: marca, Chat, Notas sem projeto e os projetos com o número de abertas, cada
-//! linha um destino, e no alto «Buscar ou ir para» (`Ctrl K`). "Novo projeto" volta quando a
-//! tela dele existir.
+//! linha um destino, e no alto «Buscar ou ir para» (`Ctrl K`). «Novo projeto» fecha a lista de
+//! projetos.
 
 use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
@@ -214,7 +214,16 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
                 Some(p.open),
                 (Dest::Project(p.id), selected, drawer),
             )
-        }));
+        }))
+        // «Novo projeto» no fim da lista: abre o diálogo por cima da tela.
+        .child(nav_item(
+            t,
+            "nav-new-project",
+            Some(&icons::PLUS),
+            tr.new_project().into(),
+            None,
+            (Dest::NewProject, false, drawer),
+        ));
     let nav_chat = nav_item(
         t,
         "nav-chat",
@@ -472,12 +481,10 @@ mod tests {
             "o lugar da linha de estado"
         );
         assert_eq!(text_of(&rt, "nav-settings-label"), "Ajustes");
-        for k in ["find", "nav-new-project"] {
-            assert!(
-                rt.find(k).is_none(),
-                "«{k}» ainda não funciona e não aparece"
-            );
-        }
+        assert!(
+            rt.find("find").is_none(),
+            "«find» ainda não funciona e não aparece"
+        );
     }
 
     #[test]
@@ -688,7 +695,12 @@ mod tests {
             crate::app::SIZE,
         );
         let detail = text_of(&rt, "host-detail");
-        assert!(detail.ends_with("ele deve ter mudado de nome."), "{detail}");
+        assert!(
+            detail.ends_with(
+                "ele deve ter mudado de nome. Ligue o nome novo no projeto dele, em «Ligar outro»."
+            ),
+            "{detail}"
+        );
         assert!(!detail.contains("ibid "), "{detail}");
     }
 

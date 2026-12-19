@@ -160,12 +160,10 @@ mod tests {
             rt.find("nav-settings").is_some(),
             "«Ajustes» no pé da barra"
         );
-        for key in ["find", "nav-new-project"] {
-            assert!(
-                rt.find(key).is_none(),
-                "«{key}» ainda não funciona e não aparece"
-            );
-        }
+        assert!(
+            rt.find("find").is_none(),
+            "«find» ainda não funciona e não aparece"
+        );
         assert_eq!(
             el(&rt, "nav-chat").fill.hex(),
             theme(false).tint_selected.hex(),
