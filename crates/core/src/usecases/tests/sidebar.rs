@@ -289,3 +289,35 @@ fn mention_source_orders_items_by_recency_across_repositories() {
     let refs: Vec<_> = src.items.iter().map(|i| i.at.to_string()).collect();
     assert_eq!(refs, ["acme/blog#7", "acme/site#1"]);
 }
+
+#[test]
+fn mention_source_says_which_projects_each_repository_belongs_to() {
+    let (store, clock) = setup();
+    clock.advance(60);
+    let link = |project: &str, repo: &str| {
+        let id = match block_on(store.entity_by_name(EntityKind::Project, project)).unwrap() {
+            Some(e) => e.id,
+            None => block_on(create_project(&store, &clock, project)).unwrap(),
+        };
+        clock.advance(1);
+        block_on(link_repo(&store, &clock, id, &repo.parse().unwrap())).unwrap();
+    };
+    link("notas", "acme/notas");
+    link("site da cooperativa", "acme/site");
+    link("migração", "acme/site");
+    let src = block_on(mention_source(&store, &[])).unwrap();
+    let mut linked: Vec<(String, String)> = src
+        .linked
+        .iter()
+        .map(|(r, p)| (r.to_string(), p.clone()))
+        .collect();
+    linked.sort();
+    assert_eq!(
+        linked,
+        [
+            ("acme/notas".into(), "notas".into()),
+            ("acme/site".into(), "migração".into()),
+            ("acme/site".into(), "site da cooperativa".into()),
+        ]
+    );
+}

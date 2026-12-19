@@ -1,7 +1,7 @@
 //! O que a lista de `#` e `@` do campo de texto oferece. Regra pura: sem I/O.
 
 use crate::fold::fold;
-use crate::host::{HostItem, HostItemKind, ItemRef};
+use crate::host::{HostItem, HostItemKind, ItemRef, RepoRef};
 use crate::model::INBOX_NAME;
 
 /// Itens por seção.
@@ -38,6 +38,8 @@ pub struct MentionSource {
     pub projects: Vec<(String, usize, bool)>,
     pub items: Vec<HostItem>,
     pub people: Vec<String>,
+    /// Cada repositório ligado com o nome de um projeto a que ele pertence (um par por ligação).
+    pub linked: Vec<(RepoRef, String)>,
 }
 
 /// Ordem de uma oferta: 0 começa pela consulta, 1 contém, None não casa.
@@ -154,6 +156,7 @@ mod tests {
                 item("acme/site#9", HostItemKind::PullRequest, "Não é só cópia"),
             ],
             people: vec!["João".into(), "Maria".into(), "Jorge".into()],
+            linked: Vec::new(),
         }
     }
 

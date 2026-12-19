@@ -47,7 +47,8 @@ pub async fn sidebar<S: Store + Repos>(store: &S) -> Result<(usize, Vec<SidebarR
     Ok((inbox, rows))
 }
 
-/// Fonte das ofertas: projetos (como `sidebar`), pessoas por nome sem caixa e sem acento, e as
+/// Fonte das ofertas: projetos (como `sidebar`), pessoas por nome sem caixa e sem acento, de
+/// que projetos é cada repositório ligado (`linked`), e as
 /// issues e PRs abertos do cache, do atualizado por último para o primeiro. Os itens vêm dos
 /// repositórios ligados aos projetos marcados (`tagged`, por nome), cada repositório uma vez.
 /// Se nenhum nome marcado existe como projeto (marca pela metade, erro de digitação), vale como
@@ -96,9 +97,16 @@ pub async fn mention_source<S: Store + Repos>(
         .map(|e| e.name)
         .collect();
     people.sort_by_cached_key(|n| fold(n));
+    let mut linked = Vec::new();
+    for e in store.entities(EntityKind::Project).await? {
+        for r in store.repos_of_project(e.id).await? {
+            linked.push((r, e.name.clone()));
+        }
+    }
     Ok(MentionSource {
         projects,
         items,
         people,
+        linked,
     })
 }
