@@ -1,0 +1,224 @@
+//! A thread dos trabalhos curtos: guardar, responder, desfazer, apagar, criar e ler, na ordem
+//! em que chegam.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+use ibid_core::card::Card;
+use ibid_core::ids::MessageId;
+use ibid_core::mentions::Offer;
+use ibid_core::ports::{Store, StoreError};
+use ibid_core::project_view::stale_notes;
+use ibid_core::usecases::{
+    answer, capture, card_of, create_person, create_project, dismiss, mention_source, purge,
+    purge_preview, purge_touches, redo_message, retry, sidebar, undo_message,
+};
+use pollster::block_on;
+
+use super::{Backend, Event, Job, JobError, Poke, Report, Seq, take};
+use crate::load::{PAGE, load_chat, load_older};
+
+/// A thread dos trabalhos curtos.
+pub(super) struct Quick<'a, D: Backend> {
+    /// Compartilhado: as miniaturas leem o banco numa tarefa à parte.
+    pub(super) deps: &'a Arc<D>,
+    pub(super) report: &'a Report,
+    pub(super) turn: &'a Mutex<()>,
+    /// Acorda a thread de organizar.
+    pub(super) wake: Sender<Poke>,
+    pub(super) closing: &'a AtomicBool,
+}
+
+impl<D: Backend> Quick<'_, D> {
+    pub(super) fn run(&self, seq: Seq, job: Job) {
+        // Fechando: o que só lê não serve a mais ninguém; o que grava (a nota, a resposta,
+        // desfazer, apagar…) a pessoa pediu e é feito.
+        if self.closing.load(Ordering::SeqCst) && job.reads() {
+            return;
+        }
+        // Quebrou no meio: a nota não foi guardada, as anteriores não vieram.
+        let broke = match &job {
+            Job::Send { .. } => JobError::Note,
+            Job::LoadOlder(_) => JobError::Older,
+            _ => JobError::Panicked,
+        };
+        let report = self.report;
+        let background = job.background();
+        let _turn = take(self.turn);
+        match catch_unwind(AssertUnwindSafe(|| self.serve(seq, job))) {
+            Ok(Ok(())) if background => {}
+            Ok(Ok(())) => report(Event::Done(seq)),
+            Ok(Err(e)) => report(Event::Failed(Some(seq), e)),
+            Err(_) => report(Event::Failed(Some(seq), broke)),
+        }
+    }
+
+    fn serve(&self, seq: Seq, job: Job) -> Result<(), JobError> {
+        let (store, clock) = (self.deps.store(), self.deps.clock());
+        let report = self.report;
+        let card = |id| -> Result<Card, JobError> {
+            block_on(card_of(store, id))
+                .map_err(JobError::Store)?
+                .ok_or(JobError::Store(StoreError::NotFound))
+        };
+        let sidebar_now = || -> Result<(), JobError> {
+            let (inbox, rows) = block_on(sidebar(store)).map_err(JobError::Store)?;
+            report(Event::Sidebar(inbox, rows));
+            Ok(())
+        };
+        match job {
+            Job::Send { text, images } => {
+                // O campo ainda segura os bytes (para a nota voltar se não for guardada): a cópia
+                // para o `capture` dura só até a gravação.
+                let images = images
+                    .into_iter()
+                    .map(|p| (p.mime.to_owned(), Arc::unwrap_or_clone(p.bytes)))
+                    .collect();
+                let id =
+                    block_on(capture(store, clock, &text, images)).map_err(|_| JobError::Note)?;
+                // Guardada: daqui em diante, nada volta ao campo.
+                let shown = catch_unwind(AssertUnwindSafe(|| card(id)))
+                    .ok()
+                    .and_then(Result::ok);
+                let done = shown.is_some();
+                if let Some(c) = shown {
+                    report(Event::Captured(seq, c));
+                }
+                self.organize(Poke::Organize);
+                done.then_some(()).ok_or(JobError::NotShown)
+            }
+            Job::Retry(id) => {
+                block_on(retry(store, clock, id)).map_err(JobError::Store)?;
+                report(Event::Changed(card(id)?));
+                self.organize(Poke::Organize);
+                Ok(())
+            }
+            Job::Answer(q, text) => {
+                let message = block_on(answer(store, clock, q, &text)).map_err(JobError::Store)?;
+                report(Event::Changed(card(message)?));
+                self.organize(Poke::Organize);
+                Ok(())
+            }
+            Job::Dismiss(q) => {
+                let message = block_on(dismiss(store, clock, q)).map_err(JobError::Store)?;
+                report(Event::Changed(card(message)?));
+                sidebar_now()
+            }
+            Job::Undo(id) | Job::Redo(id) => {
+                if matches!(job, Job::Undo(_)) {
+                    block_on(undo_message(store, clock, id)).map_err(JobError::Undo)?;
+                } else {
+                    block_on(redo_message(store, clock, id)).map_err(JobError::Undo)?;
+                }
+                let changed = card(id)?;
+                // As que ela substituía ou concluía mudam junto: voltam a valer, ou deixam.
+                let touched: Vec<MessageId> = changed
+                    .lines
+                    .iter()
+                    .chain(&changed.undone_lines)
+                    .flat_map(|l| l.replaces.iter().chain(&l.concludes))
+                    .map(|c| c.message)
+                    .collect();
+                report(Event::Changed(changed));
+                self.redraw(touched, id)?;
+                self.stale_again()?;
+                sidebar_now()
+            }
+            Job::Purge(id) => {
+                // Os cartões que apontam para os itens dela (substituem ou concluem) e os que
+                // voltam a valer também mudam: sem isso, mostrariam o texto apagado até recarregar.
+                let touched = block_on(purge_touches(store, id)).map_err(JobError::Store)?;
+                block_on(purge(store, clock, id)).map_err(JobError::Store)?;
+                report(Event::Removed(id));
+                // Era a nota que mostrava o modelo fora do ar? Quem organiza confere.
+                self.organize(Poke::Organize);
+                self.redraw(touched, id)?;
+                self.stale_again()?;
+                sidebar_now()
+            }
+            Job::Preview(id) => {
+                let p = block_on(purge_preview(store, id)).map_err(JobError::Store)?;
+                report(Event::Preview(id, p));
+                Ok(())
+            }
+            Job::CreateProject(name) => {
+                block_on(create_project(store, clock, &name)).map_err(JobError::Project)?;
+                report(Event::Created(Offer::CreateProject(name)));
+                sidebar_now()
+            }
+            Job::CreatePerson(name) => {
+                block_on(create_person(store, clock, &name)).map_err(JobError::Person)?;
+                report(Event::Created(Offer::CreatePerson(name)));
+                Ok(())
+            }
+            Job::LoadOlder(before) => {
+                let older = load_older(store, before, PAGE).map_err(|_| JobError::Older)?;
+                report(Event::Older(older));
+                Ok(())
+            }
+            Job::LoadSource(tagged) => {
+                // Sem resposta, a lista fica com o que já tinha.
+                if let Ok(src) = block_on(mention_source(store, &tagged)) {
+                    report(Event::Source(src));
+                }
+                Ok(())
+            }
+            Job::RetryStalled => {
+                self.organize(Poke::Stalled);
+                Ok(())
+            }
+            Job::RetryNow => {
+                self.organize(Poke::Now(seq));
+                Ok(())
+            }
+            // Vai direto para a thread de ler (`Worker::send`); aqui não chega.
+            Job::ReadHost => Ok(()),
+            Job::Thumbs(shas) => {
+                // Ler e desenhar leva tempo: uma tarefa só lê e desenha todas, na ordem, fora
+                // desta thread que guarda as notas e sem segurar a vez da janela.
+                let (deps, report) = (self.deps.clone(), report.clone());
+                let _ = rune::task::spawn("ibid-miniaturas", move || {
+                    for sha in shas {
+                        // Sem os bytes, fica o ícone no lugar da miniatura.
+                        let bytes = block_on(deps.store().attachment(&sha)).ok();
+                        let thumb = bytes.and_then(|b| crate::attach::thumb(&b));
+                        report(Event::Thumb(sha, thumb));
+                    }
+                });
+                Ok(())
+            }
+            Job::Reload => {
+                let mut chat = load_chat(store, clock, PAGE).map_err(JobError::Store)?;
+                chat.source = block_on(mention_source(store, &[])).unwrap_or_default();
+                report(Event::Loaded(Box::new(chat)));
+                self.organize(Poke::Organize);
+                Ok(())
+            }
+        }
+    }
+
+    /// Conta de novo os cartões destas mensagens (sem repetir, e sem `except`).
+    fn redraw(&self, mut ids: Vec<MessageId>, except: MessageId) -> Result<(), JobError> {
+        ids.sort_by_key(|m| m.0);
+        ids.dedup();
+        for m in ids.into_iter().filter(|m| *m != except) {
+            if let Some(c) = block_on(card_of(self.deps.store(), m)).map_err(JobError::Store)? {
+                (self.report)(Event::Changed(c));
+            }
+        }
+        Ok(())
+    }
+
+    /// Desfazer, refazer e apagar mudam o que vale: o aviso "possivelmente vencido" é refeito.
+    fn stale_again(&self) -> Result<(), JobError> {
+        let all = block_on(stale_notes(self.deps.store())).map_err(JobError::Store)?;
+        (self.report)(Event::Stale(all));
+        Ok(())
+    }
+
+    fn organize(&self, why: Poke) {
+        let _ = self.wake.send(why);
+    }
+}
