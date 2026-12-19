@@ -624,13 +624,13 @@ impl Store for MemStore {
             .flat_map(|c| c.entities.iter().copied())
             .collect();
         db.claims.retain(|c| c.message != id);
-        // Pessoas e tópicos citados só pelos itens apagados vão junto; projetos nunca.
+        // Pessoas, tópicos, issues e PRs citados só pelos itens apagados vão junto; projetos nunca.
         let mut alone: Vec<EntityId> = db
             .entities
             .iter()
             .filter(|e| {
                 cited.contains(&e.id)
-                    && matches!(e.kind, EntityKind::Person | EntityKind::Topic)
+                    && e.kind != EntityKind::Project
                     && !db.claims.iter().any(|c| c.entities.contains(&e.id))
             })
             .map(|e| e.id)

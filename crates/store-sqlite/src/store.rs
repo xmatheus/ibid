@@ -643,7 +643,7 @@ impl Store for SqliteStore {
                  (SELECT search_rowid FROM claims WHERE message_id = ?1)",
                     [id.0],
                 )?;
-                // Pessoas e tópicos citados só pelos itens apagados vão junto (projetos nunca).
+                // Pessoas, tópicos, issues e PRs citados só pelos itens apagados vão junto (projetos nunca).
                 let cited: HashSet<Uuid> =
                     ids("SELECT DISTINCT ce.entity_id FROM claim_entities ce \
                      JOIN claims c ON c.id = ce.claim_id WHERE c.message_id = ?1")?;
@@ -651,15 +651,15 @@ impl Store for SqliteStore {
                     c.execute("DELETE FROM claim_entities WHERE claim_id = ?1", [claim])?;
                 }
                 c.execute("DELETE FROM claims WHERE message_id = ?1", [id.0])?;
-                let (person, topic) = (word(&EntityKind::Person)?, word(&EntityKind::Topic)?);
+                let project = word(&EntityKind::Project)?;
                 let mut cited: Vec<Uuid> = cited.into_iter().collect();
                 cited.sort();
                 for e in &cited {
                     let alone = exists(
                         c,
-                        "SELECT 1 FROM entities WHERE id = ?1 AND kind IN (?2, ?3) \
+                        "SELECT 1 FROM entities WHERE id = ?1 AND kind <> ?2 \
                          AND NOT EXISTS (SELECT 1 FROM claim_entities WHERE entity_id = ?1)",
-                        params![e, person, topic],
+                        params![e, project],
                     )?;
                     if alone {
                         drop_entity(c, self.device, EntityId(*e))?;

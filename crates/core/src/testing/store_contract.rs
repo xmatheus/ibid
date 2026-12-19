@@ -37,6 +37,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     add_message_needs_the_bytes_of_a_new_attachment(make());
     commit_batch_rejects_ids_repeated_in_the_batch(make());
     purge_removes_people_and_topics_only_that_message_produced(make());
+    purge_removes_issues_and_prs_only_that_message_cited(make());
     purge_re_points_merges_through_a_deleted_person(make());
     purge_promotes_the_oldest_source_of_a_deleted_root(make());
     commit_batch_rejects_a_new_entity_no_claim_cites(make());
@@ -1655,6 +1656,39 @@ fn purge_removes_people_and_topics_only_that_message_produced<S: Store>(s: S) {
         let again = Entity {
             id: EntityId::new(t("2026-12-18T15:01:00Z")),
             ..maria
+        };
+        s.add_entity(&again).await.unwrap();
+    })
+}
+
+fn purge_removes_issues_and_prs_only_that_message_cited<S: Store>(s: S) {
+    block_on(async {
+        let issue = entity(EntityKind::Issue, "acme/site#12");
+        let pr = entity(EntityKind::PullRequest, "acme/site#15");
+        let kept = entity(EntityKind::Issue, "acme/api-de-notas#3");
+        for e in [&issue, &pr, &kept] {
+            s.add_entity(e).await.unwrap();
+        }
+        let m1 = msg(&s, "migração da ação", "2026-12-18T14:02:00Z", vec![]);
+        let m2 = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![]);
+        let c1 = claim(&s, &m1, "migração da ação", vec![issue.id, pr.id, kept.id]);
+        let c2 = claim(&s, &m2, "não é só a #3", vec![kept.id]);
+        for (m, c) in [(&m1, &c1), (&m2, &c2)] {
+            s.add_message(m, &[]).await.unwrap();
+            s.commit_batch(&batch(m, vec![c.clone()])).await.unwrap();
+        }
+
+        s.purge_message(m1.id, t("2026-12-18T15:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(s.entity(issue.id).await, Ok(None));
+        assert_eq!(s.entity(pr.id).await, Ok(None));
+        assert_eq!(s.entities(EntityKind::Issue).await, Ok(vec![kept]));
+        assert_eq!(s.entities(EntityKind::PullRequest).await, Ok(vec![]));
+        // O nome liberado pode ser citado de novo.
+        let again = Entity {
+            id: EntityId::new(t("2026-12-18T15:01:00Z")),
+            ..issue
         };
         s.add_entity(&again).await.unwrap();
     })
