@@ -37,6 +37,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     chat.provider.clone(),
                     chat.now,
                     chat.tz,
+                    // O "Ctrl Z" do botão Desfazer some enquanto a pessoa escreve.
+                    actions::undo_key_acts(chat),
                     // As respostas em texto ficam no fluxo: cada tecla e o cursor delas o redesenham.
                     chat.drafts
                         .iter()

@@ -3,7 +3,7 @@
 use super::standings;
 use crate::card::{Card, CardParts, card};
 use crate::ids::{ClaimId, MessageId};
-use crate::model::{Claim, Message, Retraction, RetractionTarget};
+use crate::model::{Claim, Message, Retraction};
 use crate::ports::{Store, StoreError};
 use crate::state::{Standing, standing};
 use std::collections::HashSet;
@@ -91,8 +91,8 @@ async fn build<S: Store>(
 /// O que apagar de vez uma mensagem leva e devolve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurgePreview {
-    /// Os itens que o cartão mostra, os desfeitos (apagados) também; sem os que saíram com a
-    /// pergunta que esperavam.
+    /// Todos os itens que apagar leva do banco: os desfeitos e os que saíram com a pergunta que
+    /// esperavam também.
     pub items: usize,
     pub images: usize,
     /// Itens de outras mensagens que voltam a valer (substituídos ou concluídos só por itens desta).
@@ -105,18 +105,6 @@ pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePr
     let retractions = store.retractions().await?;
     let ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
     let own_ids: HashSet<ClaimId> = ids.iter().copied().collect();
-    // O que o cartão mostra (uma retratação desfeita não conta).
-    let active = crate::state::active_retractions(&retractions);
-    let questions = store.questions_of_message(id).await?;
-    let shown = own
-        .iter()
-        .filter(|c| {
-            let retracted = active
-                .iter()
-                .any(|r| r.target == RetractionTarget::Claim(c.id));
-            !crate::card::left_with_its_question(c, retracted, &questions)
-        })
-        .count();
     let mut targets: Vec<Claim> = Vec::new();
     for r in store.relations_touching(&ids).await? {
         if own_ids.contains(&r.from)
@@ -148,7 +136,7 @@ pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePr
         .filter(|c| now[&c.id] != Standing::Current && after[&c.id] == Standing::Current)
         .collect();
     Ok(PurgePreview {
-        items: shown,
+        items: own.len(),
         images: message.attachments.len(),
         comes_back,
     })

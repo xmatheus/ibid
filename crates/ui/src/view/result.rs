@@ -7,7 +7,7 @@ use ibid_core::model::{Author, Claim, INBOX_NAME};
 use ibid_core::state::Standing;
 use rune::{El, Tx, col, el, row, text};
 
-use super::actions::{error_parts, undo_target};
+use super::actions::{error_parts, undo_key_acts, undo_target};
 use super::message::{act, with_chat};
 use super::parts::{Tag, button_sm, chip, kbd, link, strong, tag};
 use crate::i18n::{T, kind_name};
@@ -159,8 +159,8 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
             .on_press(move |s: &mut State| {
                 act(s, id, Job::Undo(id));
             });
-    // O atalho só aparece no cartão que ele desfaz.
-    if undo_target(chat).is_some_and(|c| c.message.id == id) {
+    // O atalho só aparece no cartão que ele desfaz, e só quando a tecla age.
+    if undo_key_acts(chat) && undo_target(chat).is_some_and(|c| c.message.id == id) {
         undo = undo.child(kbd(t, tr.ctrl_z()).key(k("undo-kbd")));
     }
     (result.child(foot.child(undo)), false)
@@ -388,7 +388,7 @@ mod tests {
     use ibid_core::state::Standing;
     use rune::{Key, Mods, Runtime};
 
-    use crate::sample::{concluded, replaced, reply};
+    use crate::sample::{concluded, item, replaced, reply};
     use crate::state::State;
     use crate::testing::{CTRL, chat_of, click, el, key, press, settle, text_of, typ, with_model};
 
@@ -606,5 +606,38 @@ mod tests {
         });
         press(&mut rt, Key::Command('z'), CTRL);
         settle(&mut rt, "desfeita de novo", |rt| card(rt, new).undone);
+    }
+
+    #[test]
+    fn the_ctrl_z_cap_shows_only_when_ctrl_z_would_act() {
+        let (notes, _old, new) = replaced(false);
+        let (mut rt, model) = with_model(&notes);
+        assert!(
+            rt.find(&key("undo-kbd", new)).is_some(),
+            "nada escrito: o atalho age"
+        );
+        focus_field(&mut rt);
+        typ(&mut rt, "nota nova: revisar a migração");
+        assert!(
+            rt.find(&key("undo-kbd", new)).is_none(),
+            "escrevendo, o Ctrl Z é do campo"
+        );
+        press(&mut rt, Key::Enter, Mods::default());
+        settle(&mut rt, "guardada", |rt| chat_of(rt).cards.len() == 3);
+        model
+            .send(crate::testing::Reply::Ok(reply(
+                &[item("task", "Revisar a migração", &["notas"])],
+                &[],
+                None,
+            )))
+            .unwrap();
+        settle(&mut rt, "organizada", |rt| {
+            chat_of(rt).cards[2].state == ibid_core::model::MessageState::Structured
+        });
+        let newest = chat_of(&rt).cards[2].message.id;
+        assert!(
+            rt.find(&key("undo-kbd", newest)).is_some(),
+            "campo vazio de novo: o atalho volta, no cartão mais novo"
+        );
     }
 }

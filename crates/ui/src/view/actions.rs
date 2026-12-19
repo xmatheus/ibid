@@ -45,6 +45,12 @@ fn writing(c: &Chat) -> bool {
             .any(|d| d.open || !d.field.text.is_empty())
 }
 
+/// O `Ctrl Z` é dos cartões agora: nada escrito, nem menu nem diálogo abertos. O "Ctrl Z" no
+/// botão Desfazer aparece só com isto (e no cartão de `undo_target`).
+pub(crate) fn undo_key_acts(c: &Chat) -> bool {
+    !writing(c) && c.purge.is_none() && c.menu.is_none()
+}
+
 /// `Ctrl Z` e `Ctrl Shift Z` da janela inteira (`App::on_key_capture`). Enquanto a pessoa
 /// escreve (`writing`), são do campo; só sem nada escrito desfazem ou refazem a mensagem de
 /// `undo_target`. Com outro campo em foco, um menu ou o diálogo abertos, a tecla segue para eles.
@@ -56,7 +62,7 @@ pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let other_field = tx.text_focused() && tx.focused() != Some("field");
-    if other_field || writing(c) || c.purge.is_some() || c.menu.is_some() {
+    if other_field || !undo_key_acts(c) {
         return false;
     }
     let Some(card) = undo_target(c) else {

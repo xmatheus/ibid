@@ -614,4 +614,140 @@ mod tests {
             "Enter tenta de novo"
         );
     }
+
+    #[test]
+    fn dismissing_with_a_closed_draft_drops_it_and_ctrl_z_undoes_cards_again() {
+        let (notes, id) = asking();
+        let (mut rt, _model) = with_model(&notes);
+        click(&mut rt, &key("answer-text", id));
+        typ(&mut rt, "só em api");
+        press(&mut rt, Key::Escape, Mods::default());
+        click(&mut rt, &key("dismiss", id));
+        settle(&mut rt, "descartada", |rt| {
+            state_of(rt, id) == MessageState::Structured && chat_of(rt).acting.is_empty()
+        });
+        assert_eq!(
+            chat_of(&rt).drafts.len(),
+            0,
+            "o rascunho saiu com a pergunta"
+        );
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert!(
+            !chat_of(&rt).acting.is_empty(),
+            "o Ctrl Z volta a desfazer um cartão"
+        );
+    }
+
+    #[test]
+    fn a_card_that_comes_back_without_its_question_takes_its_draft_away() {
+        use ibid_core::ports::Store;
+        let (notes, id) = asking();
+        let q = pollster::block_on(notes.store().questions_of_message(id)).unwrap()[0]
+            .question
+            .id;
+        let with_draft = || {
+            let mut chat = notes.chat();
+            chat.drafts.insert(
+                id,
+                crate::state::Answering {
+                    field: rune::TextEdit::new("só em api"),
+                    open: false,
+                },
+            );
+            crate::testing::chat_rt(chat)
+        };
+        let mut changed = with_draft();
+        let mut loaded = with_draft();
+        notes.clock().advance(60);
+        pollster::block_on(ibid_core::usecases::dismiss(
+            notes.store(),
+            notes.clock(),
+            q,
+        ))
+        .unwrap();
+        let card = pollster::block_on(ibid_core::usecases::card_of(notes.store(), id))
+            .unwrap()
+            .unwrap();
+        let fresh = Box::new(notes.chat());
+        for (rt, ev) in [
+            (&mut changed, Event::Changed(card)),
+            (&mut loaded, Event::Loaded(fresh)),
+        ] {
+            rt.update(move |s, tx| crate::events::apply(s, tx, ev));
+            rt.frame(0.016);
+            assert!(chat_of(rt).drafts.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_quoted_answer_is_drawn_stronger_and_a_long_word_stays_in_the_card() {
+        use ibid_core::ports::Store;
+        let (notes, id) = asking();
+        let q = pollster::block_on(notes.store().questions_of_message(id)).unwrap()[0]
+            .question
+            .id;
+        let answer: String = "migraçãodoimportador".chars().cycle().take(300).collect();
+        pollster::block_on(ibid_core::usecases::answer(
+            notes.store(),
+            notes.clock(),
+            q,
+            &answer,
+        ))
+        .unwrap();
+        let rt = crate::testing::chat_rt(notes.chat());
+        let [bx, _, bw, _] = el(&rt, &key("ask", id)).rect;
+        let [sx, sy, sw, sh] = el(&rt, &key("said", id)).rect;
+        assert!(sx + sw <= bx + bw, "a resposta sem espaços fica no cartão");
+        assert!(sh > 24.0, "quebra em mais de uma linha");
+        let t = crate::theme::theme(false);
+        let rgba = |c: rune::Color| {
+            let h = c.hex();
+            let ch = |i: usize| {
+                f32::from(u8::from_str_radix(&h[1 + 2 * i..3 + 2 * i], 16).unwrap()) / 255.0
+            };
+            [ch(0), ch(1), ch(2)]
+        };
+        let near = |a: [f32; 4], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 0.02);
+        let glyphs: Vec<_> = rt
+            .instances()
+            .iter()
+            .filter(|i| {
+                let [x, y, w, h] = i.rect;
+                x >= sx - 1.0 && y >= sy - 1.0 && x + w <= sx + sw + 1.0 && y + h <= sy + sh + 1.0
+            })
+            .collect();
+        let strong: Vec<_> = glyphs
+            .iter()
+            .filter(|i| near(i.fill, rgba(t.text)))
+            .collect();
+        let muted: Vec<_> = glyphs
+            .iter()
+            .filter(|i| near(i.fill, rgba(t.text_muted)))
+            .collect();
+        assert!(
+            !strong.is_empty() && !muted.is_empty(),
+            "duas cores na linha"
+        );
+        // Nenhuma letra da resposta é desenhada fora do cartão, nem abaixo da linha dela.
+        let outside = rt
+            .instances()
+            .iter()
+            .filter(|i| near(i.fill, rgba(t.text)) && i.rect[1] >= sy - 1.0 && i.rect[1] < sy + sh)
+            .any(|i| i.rect[0] + i.rect[2] > bx + bw + 0.5);
+        assert!(!outside, "nenhuma letra fora do cartão");
+        let label_end = muted
+            .iter()
+            .filter(|i| i.rect[1] < sy + 20.0)
+            .map(|i| i.rect[0])
+            .fold(0.0, f32::max);
+        let answer_start = strong
+            .iter()
+            .filter(|i| i.rect[1] < sy + 20.0)
+            .map(|i| i.rect[0])
+            .fold(f32::MAX, f32::min);
+        assert!(
+            answer_start > label_end,
+            "o rótulo cinza vem antes da resposta na cor do texto"
+        );
+    }
 }

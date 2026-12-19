@@ -72,6 +72,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.tz = fresh.tz;
             c.source = fresh.source;
             c.stream_rev = c.stream_rev.wrapping_add(1);
+            drop_closed_drafts(c);
             sync_popup(c, None);
         }
         Event::Captured(seq, card) => {
@@ -101,6 +102,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             if let Some(k) = c.cards.iter_mut().find(|k| k.message.id == card.message.id) {
                 *k = card;
                 c.stream_rev = c.stream_rev.wrapping_add(1);
+                drop_closed_drafts(c);
             }
         }
         Event::Removed(id) => {
@@ -172,6 +174,19 @@ fn upsert(c: &mut Chat, card: Card) {
         None => c.cards.push(card),
     }
     c.stream_rev = c.stream_rev.wrapping_add(1);
+    drop_closed_drafts(c);
+}
+
+/// A resposta em texto de um cartão sem pergunta aberta (respondida, descartada) não tem mais
+/// onde ir: sai, e não segura o Ctrl Z como se a pessoa ainda escrevesse.
+fn drop_closed_drafts(c: &mut Chat) {
+    let cards = &c.cards;
+    c.drafts.retain(|id, _| {
+        cards
+            .iter()
+            .find(|k| k.message.id == *id)
+            .is_none_or(|k| k.question.is_some())
+    });
 }
 
 /// Só o pedido que falhou muda: a nota dele volta ao campo, inteira e com as marcações; o de um

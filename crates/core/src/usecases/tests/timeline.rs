@@ -240,7 +240,44 @@ fn purge_preview_counts_the_lines_the_card_shows_not_the_retracted_pending_item(
     assert_eq!(block_on(store.claims_of_message(id)).unwrap().len(), 3);
     let card = block_on(card_of(&store, id)).unwrap().unwrap();
     assert_eq!(card.lines.len(), 2);
-    assert_eq!(block_on(purge_preview(&store, id)).unwrap().items, 2);
+    // Apagar leva os três, o que saiu com a pergunta também: a prévia conta o que sai do banco.
+    assert_eq!(block_on(purge_preview(&store, id)).unwrap().items, 3);
+}
+
+#[test]
+fn purge_preview_counts_exactly_the_items_purge_removes_on_a_messy_store() {
+    let (store, clock) = setup();
+    let [(old, x), _] = two_old_claims(&store, &clock);
+    // Desfeita; desfeita e refeita; substitui um item antigo.
+    let undone = send(&store, &clock, "Banco do #notas: SQLite");
+    supersede(&store, &clock, undone, "Banco: SQLite", x);
+    let redone = send(&store, &clock, "Banco do #notas: DuckDB");
+    supersede(&store, &clock, redone, "Banco: DuckDB", x);
+    for m in [undone, redone] {
+        block_on(store.set_message_state(m, MessageState::Structured, clock.now())).unwrap();
+    }
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, undone)).unwrap();
+    block_on(undo_message(&store, &clock, redone)).unwrap();
+    block_on(crate::usecases::redo_message(&store, &clock, redone)).unwrap();
+    // Pergunta descartada e pergunta respondida (com o complemento organizado).
+    let completed = one_claim("task", "Remarcar a apresentação da migração", None);
+    let model = replying(&[Ok(QUESTION), Ok(QUESTION), Ok(&completed)]);
+    let (dismissed, q1) = asked(&store, &clock, &model);
+    block_on(crate::usecases::dismiss(&store, &clock, q1)).unwrap();
+    let (answered, q2) = asked(&store, &clock, &model);
+    clock.advance(60);
+    block_on(answer(&store, &clock, q2, "Migração do banco")).unwrap();
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    for m in [old, undone, redone, dismissed, answered] {
+        let before = block_on(store.claims_of_message(m)).unwrap().len();
+        let p = block_on(purge_preview(&store, m)).unwrap();
+        clock.advance(60);
+        block_on(crate::usecases::purge(&store, &clock, m)).unwrap();
+        let left = block_on(store.claims_of_message(m)).map_or(0, |c| c.len());
+        assert_eq!(left, 0, "{m:?}: nada fica");
+        assert_eq!(p.items, before, "{m:?}: a prévia conta o que saiu");
+    }
 }
 
 #[test]
