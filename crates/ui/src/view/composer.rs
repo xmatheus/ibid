@@ -294,7 +294,10 @@ fn error(t: &Theme, tr: &T, e: &SendError) -> El {
             text(why)
                 .key("send-error-why")
                 .font(type_::HINT)
-                .color(t.text_muted),
+                .color(t.text_muted)
+                .min_w(0.0)
+                .shrink()
+                .wrap(),
         )
 }
 

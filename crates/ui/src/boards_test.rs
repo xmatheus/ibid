@@ -170,8 +170,13 @@ fn board_05_the_narrow_window() {
 
 #[test]
 fn board_06_the_window_in_english() {
-    for size in [SIZE, MIN_WINDOW] {
-        let rt = scene("padrao", Lang::En, size, false);
+    for (size, dark) in [
+        (SIZE, false),
+        (MIN_WINDOW, false),
+        (SIZE, true),
+        (MIN_WINDOW, true),
+    ] {
+        let rt = scene("padrao", Lang::En, size, dark);
         let keys: &[&str] = if size == SIZE {
             &["nav-inbox", "msg", "undo", "dismiss", "answer-text", "send"]
         } else {
@@ -252,40 +257,59 @@ fn board_10_the_narrow_window_with_the_sidebar_open() {
     }
 }
 
-/// O texto cortado de `rt`: com reticências, mais largo que a própria caixa ou que o botão onde
-/// está, ou escondido pelos lados de quem o contém. Só quebra de linha é aceita.
+/// Os textos que podem terminar em "…" (ou ficar só nas três linhas): os nomes de projeto (na
+/// barra lateral e no título das issues da lista de `#`), o texto de uma mensagem longa, as
+/// opções da lista de `#` e `@`. Nenhum outro (o nome de uma imagem recusada quebra a linha).
+fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
+    let key = e.key.as_deref().unwrap_or("");
+    let parent = e.parent.and_then(|p| all[p].key.as_deref()).unwrap_or("");
+    (key.starts_with("project-") && key.ends_with("-label"))
+        || (key.starts_with("popup-") && key.ends_with("-place"))
+        || key.starts_with("text-")
+        || parent.starts_with("opt-")
+}
+
+/// O texto cortado de `rt`: com reticências, mais largo ou mais alto que a própria caixa, fora de
+/// quem o contém (onde quem o contém não rola), escondido pelos lados ou fora da janela. Fora
+/// de `may_truncate`, só quebra de linha é aceita.
 fn cut(rt: &Runtime<State>, size: (f32, f32)) -> Vec<String> {
     let all = rt.elements();
     let mut bad = Vec::new();
     for e in all.iter().filter(|e| e.text.is_some() && !e.exiting) {
-        let shown = e.text.clone().unwrap_or_default();
-        let Some([w, _]) = e.text_size else { continue };
-        let [x, _, rw, _] = e.rect;
+        let shown = format!(
+            "{} «{}»",
+            e.key.as_deref().unwrap_or("?"),
+            e.text.clone().unwrap_or_default()
+        );
+        let Some([w, h]) = e.text_size else { continue };
+        let [x, y, rw, rh] = e.rect;
         let [vx, _, vw, vh] = e.visible;
-        // O botão do texto: o próprio link, ou o botão de que ele é filho.
-        let control = e
-            .parent
-            .map(|p| &all[p])
-            .filter(|p| p.role == "button")
-            .or((e.role == "link").then_some(e));
-        // Nomes de projeto e textos longos de propósito com reticências; nunca num botão, fora as
-        // opções da lista de `#` e `@`, que cortam o nome do projeto ou da issue (board 07).
-        let option =
-            control.is_some_and(|c| c.key.as_deref().is_some_and(|k| k.starts_with("opt-")));
-        if e.text_cut && (!e.truncate || (control.is_some() && !option)) {
+        if may_truncate(&all, e) {
+            continue;
+        }
+        if e.text_cut {
             bad.push(format!("cortado: {shown}"));
         }
-        if !e.truncate && !e.wrap && w > rw + 0.5 {
-            bad.push(format!("maior que a caixa ({w} > {rw}): {shown}"));
+        if !e.wrap && w > rw + 0.5 {
+            bad.push(format!("mais largo que a caixa ({w} > {rw}): {shown}"));
         }
-        if vh > 0.0 && (vx > x + 0.5 || vx + vw < x + rw - 0.5) && !e.truncate {
-            bad.push(format!("escondido dos lados: {shown}"));
+        if h > rh + 0.5 {
+            bad.push(format!("mais alto que a caixa ({h} > {rh}): {shown}"));
         }
-        if let Some(c) = control {
-            let [cx, _, cw, _] = c.rect;
-            if x < cx - 0.5 || x + rw > cx + cw + 0.5 {
-                bad.push(format!("fora do botão: {shown}"));
+        if let Some(p) = e.parent.map(|p| &all[p]) {
+            let [px, py, pw, ph] = p.rect;
+            let [sx, sy] = p.scroll_axes;
+            if !sx && (x < px - 0.5 || x + rw > px + pw + 0.5) {
+                bad.push(format!("fora de quem o contém, nos lados: {shown}"));
             }
+            if !sy && (y < py - 0.5 || y + rh > py + ph + 0.5) {
+                bad.push(format!(
+                    "fora de quem o contém, em cima ou embaixo: {shown}"
+                ));
+            }
+        }
+        if vh > 0.0 && (vx > x + 0.5 || vx + vw < x + rw - 0.5) {
+            bad.push(format!("escondido dos lados: {shown}"));
         }
         if vh > 0.0 && (x < -0.5 || x + rw > size.0 + 0.5) {
             bad.push(format!("fora da janela: {shown}"));
@@ -350,8 +374,212 @@ fn no_label_is_cut_in_either_language_at_720_or_1280_fourth_quarter() {
     walk(3);
 }
 
-/// Do campo, o Tab passa por todas as ações do cartão mais novo e da barra lateral, e volta ao
-/// campo; o anel de foco só aparece depois de uma tecla.
+/// Os estados que nenhuma cena mostra, cada um sobre uma cena: o que ele muda e as chaves (ou
+/// prefixos) que têm de aparecer, para o passeio provar que passou por elas.
+type Extra = (
+    &'static str,
+    &'static str,
+    fn(&mut State),
+    &'static [&'static str],
+);
+
+fn chat_mut(s: &mut State) -> &mut crate::state::Chat {
+    match &mut s.screen {
+        Screen::Chat(c) => c,
+        Screen::Fatal(e) => panic!("tela de erro: {e:?}"),
+    }
+}
+
+const EXTRAS: &[Extra] = &[
+    (
+        "apagar-falhou",
+        "padrao",
+        |s| {
+            use crate::worker::{Job, JobError};
+            let c = chat_mut(s);
+            let id = c.cards.last().expect("cartão").message.id;
+            let full = ibid_core::ports::StoreError::Backend("disco cheio na migração".into());
+            c.purge = Some(crate::state::PurgeDialog {
+                id,
+                preview: None,
+                error: Some((Job::Purge(id), JobError::Store(full))),
+            });
+        },
+        &["purge-error", "purge-error-why"],
+    ),
+    (
+        "previa-falhou",
+        "padrao",
+        |s| {
+            use crate::worker::{Job, JobError};
+            let c = chat_mut(s);
+            let id = c.cards.last().expect("cartão").message.id;
+            let full = ibid_core::ports::StoreError::Backend("disco cheio".into());
+            c.purge = Some(crate::state::PurgeDialog {
+                id,
+                preview: None,
+                error: Some((Job::Preview(id), JobError::Store(full))),
+            });
+        },
+        &["purge-error-row", "purge-error-why"],
+    ),
+    (
+        "envio-falhou",
+        "padrao",
+        |s| chat_mut(s).send_error = Some(crate::state::SendError::Note),
+        &["send-error"],
+    ),
+    (
+        "resposta-nao-guardada",
+        "pergunta",
+        |s| {
+            use crate::worker::{Job, JobError};
+            let c = chat_mut(s);
+            for card in c.cards.clone() {
+                let q = card
+                    .question
+                    .as_ref()
+                    .map(|q| q.id)
+                    .unwrap_or(ibid_core::ids::QuestionId(card.message.id.0));
+                let full = ibid_core::ports::StoreError::Backend("disco cheio".into());
+                c.card_errors.insert(
+                    card.message.id,
+                    (Job::Answer(q, "ação".into()), JobError::Store(full)),
+                );
+            }
+        },
+        &["ask-error", "card-error", "card-retry"],
+    ),
+    (
+        "desfazer-falhou",
+        "padrao",
+        |s| {
+            use crate::worker::{Job, JobError};
+            let c = chat_mut(s);
+            for card in c.cards.clone() {
+                let id = card.message.id;
+                let nothing = ibid_core::usecases::UndoError::NothingToUndo;
+                c.card_errors
+                    .insert(id, (Job::Undo(id), JobError::Undo(nothing)));
+            }
+        },
+        &["blocked", "blocked-why"],
+    ),
+    (
+        "tentado",
+        "sem-rede",
+        |s| {
+            let c = chat_mut(s);
+            c.retried_at = Some(c.wall);
+        },
+        &["banner-retried"],
+    ),
+    (
+        "tres-renomeados",
+        "padrao",
+        |s| {
+            let c = chat_mut(s);
+            let (host, linked) = crate::sample::renamed(3);
+            c.host = host;
+            c.source.linked.extend(linked);
+        },
+        &["host-more", "host-detail"],
+    ),
+    (
+        "pasta-nao-abre",
+        "banco-nao-abre",
+        |s| s.folder_failed = true,
+        &["fatal-folder-error"],
+    ),
+    (
+        "menu",
+        "padrao",
+        |s| {
+            let c = chat_mut(s);
+            c.menu = Some(c.cards.last().expect("cartão").message.id);
+        },
+        &["menu-purge"],
+    ),
+];
+
+/// Os estados de `EXTRAS` e o botão "Ir para a última" (o fluxo rolado para cima) passam pelo
+/// mesmo `cut`, nos dois idiomas, a 720×480 e a 1280; os da linha do GitHub também na barra
+/// aberta. A dica das imagens já está na cena `campo-imagens`: a cena é conferida aqui também.
+#[test]
+fn no_label_is_cut_in_the_states_no_scene_shows() {
+    let mut bad = Vec::new();
+    for (name, base, change, keys) in EXTRAS {
+        let (_, apply) = SCENES.iter().find(|(n, _)| n == base).expect("cena");
+        let mut s = state(Screen::Chat(Box::default()));
+        apply(&mut s);
+        change(&mut s);
+        let mut rt = rt_sized(s, MIN_WINDOW, false);
+        let host = keys.contains(&"host-more");
+        for lang in [Lang::Pt, Lang::En] {
+            for (size, drawer) in [(MIN_WINDOW, false), (SIZE, false), (MIN_WINDOW, true)] {
+                if drawer && !host {
+                    continue;
+                }
+                rt.update(move |s, _| {
+                    s.lang = lang;
+                    if let Screen::Chat(c) = &mut s.screen {
+                        c.drawer = drawer;
+                    }
+                });
+                rt.set_viewport(size, 1.0);
+                rt.frame(0.016);
+                let at = format!(
+                    "{name} {lang:?} {size:?}{}",
+                    if drawer { " aberta" } else { "" }
+                );
+                // Na janela estreita e fechada, a linha do GitHub não está à mostra.
+                if !(host && size == MIN_WINDOW && !drawer) {
+                    let all = rt.elements();
+                    for k in *keys {
+                        assert!(all.iter().any(|e| matches(e, k)), "{at}: sem «{k}»");
+                    }
+                }
+                bad.extend(cut(&rt, size).into_iter().map(|b| format!("{at}: {b}")));
+            }
+        }
+    }
+    // Rolado para cima: "Ir para a última".
+    let notes = crate::sample::Notes::new();
+    for i in 0..60 {
+        notes.note(&format!("nota {i}: migração da ação"), None);
+    }
+    let mut rt = rt_sized(
+        state(Screen::Chat(Box::new(notes.chat()))),
+        MIN_WINDOW,
+        false,
+    );
+    for lang in [Lang::Pt, Lang::En] {
+        for size in [MIN_WINDOW, SIZE] {
+            rt.update(move |s, tx| {
+                s.lang = lang;
+                tx.scroll_to_instant("stream", 0.0, 400.0);
+            });
+            rt.set_viewport(size, 1.0);
+            rt.frame(0.016);
+            rt.frame(0.016);
+            assert!(rt.find("jump").is_some(), "{lang:?} {size:?}: sem «jump»");
+            bad.extend(
+                cut(&rt, size)
+                    .into_iter()
+                    .map(|b| format!("jump {lang:?} {size:?}: {b}")),
+            );
+        }
+    }
+    let rt = scene("campo-imagens", Lang::En, MIN_WINDOW, false);
+    assert!(rt.find("attach-hint").is_some() || rt.find("attach-error").is_some());
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Do campo com texto, o Tab passa, nesta ordem, por anexar, enviar, a linha do GitHub (tentar
+/// e a caixa da frase, que rola pelo teclado), as ações do cartão anterior (mais, desfazer) e as
+/// do mais novo (mais, as opções, a resposta em texto, descartar), e volta ao campo; o anel de
+/// foco só aparece depois de uma tecla, e um clique não o acende. As linhas de projeto e "Notas
+/// sem projeto" não recebem foco até o plano 4: não fazem nada.
 #[test]
 fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() {
     let mut rt = scene("pergunta", Lang::Pt, SIZE, false);
@@ -366,23 +594,26 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         !rt.elements().iter().any(|e| e.focus_visible),
         "sem anel antes de uma tecla"
     );
-    let newest = crate::testing::chat_of(&rt)
-        .cards
-        .last()
-        .map(|c| c.message.id)
-        .expect("uma mensagem");
-    let card = el(&rt, &crate::testing::key("msg", newest)).path;
-    let mut wanted: Vec<String> = rt
-        .elements()
-        .into_iter()
-        .filter(|e| e.focusable && !e.disabled && e.path.starts_with(&format!("{card}/")))
-        .filter_map(|e| e.key)
-        .collect();
-    wanted.push("host-retry".into());
-    assert!(
-        wanted.len() >= 5,
-        "opções, texto, descartar, mais: {wanted:?}"
+    crate::testing::typ(&mut rt, "ação");
+    let cards = &crate::testing::chat_of(&rt).cards;
+    let (prev, newest) = (
+        cards[cards.len() - 2].message.id.0,
+        cards[cards.len() - 1].message.id.0,
     );
+    let wanted: Vec<String> = [
+        "attach".to_owned(),
+        "send".to_owned(),
+        "host-retry".to_owned(),
+        "host-details".to_owned(),
+        format!("more-{prev}"),
+        format!("undo-{prev}"),
+        format!("more-{newest}"),
+        format!("option-{newest}-0"),
+        format!("option-{newest}-1"),
+        format!("answer-text-{newest}"),
+        format!("dismiss-{newest}"),
+    ]
+    .into();
 
     let mut reached = Vec::new();
     for _ in 0..200 {
@@ -399,7 +630,17 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         }
         reached.push(k);
     }
-    for k in &wanted {
-        assert!(reached.contains(k), "o Tab não chega a «{k}»: {reached:?}");
-    }
+    assert_eq!(reached, wanted, "a ordem do Tab");
+
+    crate::testing::click(&mut rt, "host-details");
+    let now = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .expect("algo em foco");
+    assert_eq!(now.key.as_deref(), Some("host-details"), "o clique foca");
+    assert!(
+        !rt.elements().iter().any(|e| e.focus_visible),
+        "um clique não acende o anel"
+    );
 }

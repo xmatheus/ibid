@@ -123,6 +123,9 @@ fn refused(t: &Theme, tr: &T, r: &Refused) -> El {
             text(tr.not_attached_why(r.name.as_deref(), r.count, r.why))
                 .key("attach-error-why")
                 .font(type_::HINT)
-                .color(t.text_muted),
+                .color(t.text_muted)
+                .min_w(0.0)
+                .shrink()
+                .wrap(),
         )
 }
