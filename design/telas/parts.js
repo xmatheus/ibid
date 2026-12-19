@@ -22,13 +22,20 @@ const IC = {
   out: '<path d="M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 8 8"/>',
   panel: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/>',
   clip: '<path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.5 5"/>',
+  // 19/12, madrugada: seções dos ajustes (Modelo, Orientações, Dados; GitHub usa book) e programa de modelo (neutro, não é logo de ninguém)
+  cpu: '<rect x="4" y="4" width="8" height="8" rx="1"/><path d="M6.5 1.5V4M9.5 1.5V4M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/>',
+  lines: '<path d="M2.5 4h11M2.5 8h11M2.5 12h6.5"/>',
+  database: '<ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>',
+  offline: '<path d="M2 6.5a9 9 0 0 1 12 0M4.5 9.2a5.2 5.2 0 0 1 7 0M8 12.2v.1M2.5 2.5l11 11"/>', // já existia no código (icons.rs), faltava aqui
+  terminal: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="m4.5 6 2 2-2 2M8.5 10.5h3"/>',
 };
 for (const e of document.querySelectorAll('i[data-ic]'))
-  e.outerHTML = `<svg class="ic ${e.className}" viewBox="0 0 16 16">${IC[e.dataset.ic]}</svg>`;
+  e.outerHTML = `<svg class="ic ${e.className}" viewBox="0 0 16 16"${e.getAttribute('aria-label') ? ` role="img" aria-label="${e.getAttribute('aria-label')}"` : ''}>${IC[e.dataset.ic]}</svg>`;
 for (const a of document.querySelectorAll('.app[data-add]')) {
   const plus = [...a.querySelectorAll('.sidebar .nav-item')].find(n => n.textContent.trim() === 'Novo projeto');
   for (const name of a.dataset.add.split('|')) plus?.insertAdjacentHTML('beforebegin', `<div class="nav-item"><span class="label">${name}</span><span class="count"></span></div>`);
 }
+if (typeof paintProjects === 'function') paintProjects();
 for (const a of document.querySelectorAll('.app[data-at]'))
   for (const n of a.querySelectorAll('.sidebar .nav-item')) {
     n.classList.remove('is-selected');

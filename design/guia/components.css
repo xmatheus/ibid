@@ -384,3 +384,82 @@
 
 /* linha fina do fluxo que resume uma escolha já feita */
 .quiet { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted); margin-bottom: var(--space-4) }
+
+/* ——— peças de 19/12, madrugada: ícone de projeto com cor, escolher cor, dica, ajustes com seções ao lado ——— */
+
+/* ícone de projeto: repositório (tem repositório do GitHub ligado) ou pasta (criado à mão). A cor é só do traço do ícone;
+   o nome, o fundo e a linha não mudam. Sem cor escolhida, o tom secundário. */
+.ibid svg.ic.pic { color: var(--pc, var(--color-project-default)) }
+.pc-amber { --pc: var(--color-project-amber) }   .pc-olive { --pc: var(--color-project-olive) }
+.pc-moss { --pc: var(--color-project-moss) }     .pc-green { --pc: var(--color-project-green) }
+.pc-teal { --pc: var(--color-project-teal) }     .pc-indigo { --pc: var(--color-project-indigo) }
+.pc-violet { --pc: var(--color-project-violet) } .pc-plum { --pc: var(--color-project-plum) }
+/* linha sem ação (projeto arquivado, "já é um projeto"): o ícone perde a cor, como o nome */
+.ibid .is-disabled svg.ic.pic, .ibid svg.ic.pic.is-muted { color: var(--color-text-muted) }
+.nav-item.is-disabled .label { color: var(--color-text-muted) }
+
+/* o ícone no título do projeto é um botão: 32 × 32, o ícone de 20 no meio; a margem de −6 deixa o ícone onde estava (só compensa, não é espaço) */
+.page-head h1 .pic-btn { flex: none; width: 32px; height: 32px; margin: 0 -6px; border-radius: var(--radius-md);
+                         display: inline-flex; align-items: center; justify-content: center; position: relative }
+.page-head h1 .pic-btn .ic { margin: 0 }
+.pic-btn:hover, .pic-btn.is-hover { background: var(--color-tint-hover) }
+.pic-btn.is-pressed, .pic-btn.is-open { background: var(--color-tint-pressed) }
+.pic-btn.is-focus { outline-offset: 0 }
+
+/* dica: aparece no hover e no foco do teclado, depois de 500 ms; some ao abrir o que o botão abre */
+.tip { position: absolute; z-index: 4; white-space: nowrap; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm);
+       background: var(--color-text); color: var(--color-surface); font: 12px/16px var(--font-sans); font-weight: var(--weight-regular); pointer-events: none }
+.tip .kbd { color: inherit; border-color: currentColor; opacity: .75; margin-left: var(--space-2) }
+
+/* escolher cor: nove amostras numa linha, a padrão primeiro. Alvo de 24, vão de 8. A escolhida leva anel e visto, nunca só a cor.
+   ← → andam, Enter (ou clique) aplica e fecha, Esc fecha sem mudar. Muda na hora; sem botão de guardar. */
+.popup.is-colors { width: auto; padding: var(--space-3); color: var(--color-text); font-weight: var(--weight-regular); line-height: var(--leading-small); text-transform: none; letter-spacing: 0 }
+.popup.is-colors .name { margin-top: var(--space-2); min-height: 20px; line-height: 20px; color: var(--color-text) }
+.popup.is-colors .name .muted { margin-left: var(--space-1) }
+.popup.is-colors .hint { margin: var(--space-3) calc(-1 * var(--space-3)) calc(-1 * var(--space-2)); padding: var(--space-2) var(--space-3) 0 }
+.swatches { display: flex; gap: var(--space-2) }
+.sw { width: 24px; height: 24px; flex: none; border-radius: var(--radius-full); display: flex; align-items: center; justify-content: center; position: relative; color: var(--color-surface) }
+.sw::before { content: ""; position: absolute; width: 16px; height: 16px; border-radius: var(--radius-full); background: var(--pc, var(--color-project-default)) }
+.sw svg.ic { position: relative; width: 12px; height: 12px; stroke-width: 2 }
+.sw.is-hover { background: var(--color-tint-hover) }
+.sw.is-on { box-shadow: inset 0 0 0 2px var(--color-text) }
+.sw.is-focus { outline-offset: 2px }
+
+/* ajustes: a lista das seções à esquerda e só a escolhida à direita, numa coluna de 560. A 720 a lista vira abas no alto.
+   ↑ ↓ trocam de seção na lista (a seção segue o foco); Tab entra na seção. */
+.settings-split { display: flex; gap: var(--space-6); max-width: calc(192px + var(--space-6) + 560px); margin: 0 auto; padding: var(--space-5) 0 }
+.settings-split > .sections { width: 192px; flex: none }
+.settings-split > .body { width: 560px; min-width: 0 }
+.settings-split h1, .settings-narrow h1 { font-size: var(--text-title); line-height: var(--leading-title); font-weight: var(--weight-strong); margin: 0 0 var(--space-3) }
+.settings-split .sections .nav-item { margin-bottom: 0 }
+.settings-split .sections .nav-item + .nav-item { margin-top: var(--space-1) }
+/* marca de atenção (algo não foi lido ou não respondeu): o ícone de aviso no tom de erro, sempre com nome para leitor de tela */
+.ibid svg.ic.attn { color: var(--color-danger-text) }
+.sections .keys { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); padding: 0 var(--space-2); font-size: 12px; line-height: 16px; color: var(--color-text-muted) }
+.settings-split .body > .lead, .settings-narrow .lead { margin: 0 0 var(--space-3); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.settings-split .body .line, .settings-narrow .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: var(--control-height); font-size: var(--text-small) }
+.settings-split .body .line .grow, .settings-narrow .line .grow { flex: 1 }
+.settings-split .body .line .k, .settings-narrow .line .k { width: 128px; color: var(--color-text-muted) }
+.settings-narrow { padding: var(--space-4) 0 }
+.settings-narrow .seg { margin-bottom: var(--space-3) }
+/* uma linha de programa: escolha única, ícone do programa num lugar fixo, nome; a explicação embaixo, alinhada ao nome */
+.prog > .check { margin-top: var(--space-1) }
+.prog > .ic { margin-top: var(--space-1); color: var(--color-text-muted) }
+.prog.is-past > .ic { color: var(--color-text-disabled) }
+/* o editor das orientações: a área de texto, alta */
+.field.is-area.is-tall { height: 400px }
+.settings-narrow .field.is-area.is-tall { height: 160px }
+/* campo de rótulo acima: modelo */
+.ffield { margin-top: var(--space-4) }
+.ffield .flabel { display: block; font-size: var(--text-small); line-height: var(--leading-small); margin-bottom: var(--space-1) }
+.ffield .help { margin: var(--space-1) 0 0; font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.ffield .seg { width: 320px }
+/* por que quem organiza não está pronto: ícone na primeira linha, frase e o que fazer */
+.health { display: flex; gap: var(--space-2); align-items: flex-start; margin-top: var(--space-3); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.health > .ic { margin-top: 2px; color: var(--color-warn-text) }
+.health > .ic.quiet { color: var(--color-text-muted) }
+.health .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2) }
+.health .copy { display: flex; align-items: center; gap: var(--space-2); height: var(--control-height); padding: 0 var(--space-1) 0 var(--space-3); background: var(--color-fill-1); border-radius: var(--radius-md); color: var(--color-text) }
+.health .copy .mono { flex: 1 }
+/* um comando não quebra no meio */
+.saved .mono, .health .mono { white-space: nowrap }

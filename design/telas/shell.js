@@ -28,8 +28,12 @@ for (const t of document.querySelectorAll('template[data-screen]'))
     const f = document.createElement('div'); f.className = 'frame'; f.dataset.theme = th;
     if (t.dataset.w) f.style.width = t.dataset.w + 'px';
     if (t.dataset.h) f.style.height = t.dataset.h === 'auto' ? 'auto' : t.dataset.h + 'px';
+    if (t.dataset.name) f.dataset.id = `${t.dataset.name}-${t.dataset.w === '720' ? '720' : th}`;
     f.append(t.content.cloneNode(true)); t.before(f);
   }
+// Uma tela só, para as imagens: board.html#solo=nome-dark mostra só a moldura data-name="nome" no escuro.
+const SOLO = location.hash.match(/^#solo=(.+)/);
+if (SOLO) { document.body.classList.add('solo'); document.querySelector(`.frame[data-id="${SOLO[1]}"]`)?.classList.add('x-solo') }
 for (const e of document.querySelectorAll('[data-sidebar]')) {
   let h = SIDEBAR; const d = e.dataset;
   if (d.projects === 'none') h = h.replace(/<!--p-->[^]*<!--\/p-->/, '').replace('<span class="count">2</span>', '<span class="count"></span>');
@@ -38,3 +42,25 @@ for (const e of document.querySelectorAll('[data-sidebar]')) {
   e.outerHTML = h;
 }
 for (const e of document.querySelectorAll('[data-composer]')) e.outerHTML = composer(e.dataset.composer === 'en', e.dataset.composer === 'idle');
+// Ícone de projeto (19/12, madrugada): repositório se tem repositório do GitHub ligado, pasta se foi criado à mão; a cor é a que a pessoa escolheu.
+// Pinta todo ícone seguido do nome de um projeto conhecido e põe o ícone nas linhas de projeto da barra lateral. Só para os boards.
+const PGLYPH = { book: '<path d="M3.5 12V3.5a1 1 0 0 1 1-1h8v9h-8a1 1 0 0 0 0 2h8"/>', folder: '<path d="M2 4h4l1.5 1.5H14v7H2z"/>' };
+const PROJECTS = {
+  'site-institucional-da-cooperativa-2027': ['book', 'amber'], 'api': ['book', 'teal'], 'notas': ['folder', 'violet'], 'infra': ['folder', ''],
+  'notas-fiscais-importador-legado-cooperativa-sul': ['book', ''], 'notas-fiscais-importador-legado': ['book', ''], 'portal-transparencia-coopsul': ['book', ''],
+  'relatórios trimestrais da diretoria e conselho fiscal': ['folder', ''], 'marketing-cooperativa-2027': ['folder', ''],
+};
+const pic = (kind, c, extra = '') => `<svg class="ic pic${c ? ' pc-' + c : ''}${extra}" viewBox="0 0 16 16">${PGLYPH[kind]}</svg>`;
+function paintProjects() {
+  for (const n of document.querySelectorAll('.sidebar .nav-item')) {
+    const l = n.querySelector('.label'); if (!l || n.querySelector('svg')) continue;
+    const [k, c] = PROJECTS[l.textContent.trim()] || ['folder', ''];
+    l.insertAdjacentHTML('beforebegin', pic(k, c));
+  }
+  for (const g of document.querySelectorAll('svg.ic:not(.pic)')) {
+    const p = PROJECTS[g.nextElementSibling?.textContent.trim()];
+    if (!p || !/^(M3\.5 12V3\.5|M2 4h4)/.test(g.querySelector('path')?.getAttribute('d') || '')) continue;
+    g.innerHTML = PGLYPH[p[0]]; g.classList.add('pic'); if (p[1]) g.classList.add('pc-' + p[1]);
+  }
+}
+paintProjects();

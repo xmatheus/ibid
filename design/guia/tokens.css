@@ -43,6 +43,19 @@
   /* diff: o que saiu e o que passou a valer */
   --color-removed-text: #7a4a45;  --color-removed-bg: #fbe6e3;
   --color-added-text: #145c3a;    --color-added-bg: #e4f3ea;
+
+  /* projeto: cor do ícone, escolhida pela pessoa. Só no ícone de 16, nunca no nome, em barra ou em fundo.
+     OKLCH L 0,56 e saturação 0,12 nas oito (mesma luminosidade: nenhuma grita); matizes fora do erro (≈28°) e do destaque (230°).
+     Contraste medido com medir-cores.py, no pior fundo (linha escolhida na barra lateral): 3,42 a 3,86; na página, 4,24 a 4,79. */
+  --color-project-default: var(--color-text-muted);
+  --color-project-amber: #9f6700;   /* 72° */
+  --color-project-olive: #857501;   /* 100° */
+  --color-project-moss: #5d822f;    /* 130° */
+  --color-project-green: #1f8959;   /* 158° */
+  --color-project-teal: #028779;    /* 182° */
+  --color-project-indigo: #686bb9;  /* 280° */
+  --color-project-violet: #8a5fa9;  /* 310° */
+  --color-project-plum: #a2568a;    /* 340° */
 }
 
 [data-theme="dark"] {
@@ -80,6 +93,17 @@
 
   --color-removed-text: #d9a39d;  --color-removed-bg: #351a17;
   --color-added-text: #86d5ab;    --color-added-bg: #13291e;
+
+  /* projeto: as mesmas oito, OKLCH L 0,68; linha escolhida 4,11 a 4,61; página 5,84 a 6,55 */
+  --color-project-default: var(--color-text-muted);
+  --color-project-amber: #c68b39;
+  --color-project-olive: #aa9935;
+  --color-project-moss: #7fa754;
+  --color-project-green: #4dae7b;
+  --color-project-teal: #0eb09e;
+  --color-project-indigo: #8a8fe1;
+  --color-project-violet: #af82d0;
+  --color-project-plum: #c97aaf;
 }
 
 :root {

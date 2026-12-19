@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>projeto · 03 · cor do projeto</title>
+<link rel="stylesheet" href="../../guia/tokens.css">
+<link rel="stylesheet" href="../../guia/components.css">
+<link rel="stylesheet" href="../board.css">
+<div class="note"><b>projeto · 03 · ícone e cor do projeto (proposta).</b> Cada projeto tem um ícone na barra lateral, no título da página, na busca e nas listas de escolha: <b>repositório</b> (<span class="mono">book</span>) se tem pelo menos um repositório do GitHub ligado, <b>pasta</b> (<span class="mono">folder</span>) se foi criado à mão. Ligar o primeiro repositório troca a pasta pelo repositório; desligar o último volta à pasta. «Notas sem projeto» fica com o ícone de caixa de entrada, sem cor. A pessoa escolhe a cor do ícone entre oito (mais a padrão, o tom secundário); <b>a cor fica só no traço do ícone</b>, nunca no nome, numa barra ou no fundo — a linha escolhida continua sendo só o fundo translúcido. Nomes longos cortam com reticências; o ícone fica num lugar fixo de 16 e o número de abertas, alinhado à direita.
+<br><b>Onde trocar:</b> no título do projeto o ícone é um botão (dica «Trocar a cor»); abre «escolher cor». Na barra lateral, com o foco do teclado numa linha de projeto, <span class="kbd">Shift F10</span> (ou a tecla de menu) abre o mesmo «escolher cor» preso ao ícone da linha — é a tecla que o sistema já reserva para "ações do que está com foco", não rouba nenhuma letra, e não pede um menu novo; o foco volta à linha ao fechar. Se um dia a linha ganhar um menu de contexto, «Trocar a cor» vira um item dele e a tecla continua a mesma.
+<br><b>escolher cor:</b> nove amostras numa linha, a padrão primeiro; alvo de 24, vão de 8. A escolhida leva anel e visto (não só a cor). <span class="kbd">← →</span> andam, o nome da amostra com foco aparece embaixo; <span class="kbd">↵</span> ou um clique aplica na hora e fecha (sem botão de guardar); <span class="kbd">Esc</span> fecha sem mudar. Ao aplicar, o leitor de tela ouve «Cor de api: anil». <b>Telas:</b> 1280×800 escuro e claro (título com «escolher cor» aberto; foco em Anil, Turquesa escolhida); 720×480 escuro (barra lateral aberta por cima, foco na linha api, «escolher cor» aberto por Shift F10).</div>
+
+<template data-screen data-name="cor" data-themes="dark light">
+<div class="app ibid" data-at="api">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 12 min"></aside>
+  <main class="main">
+    <div class="page"><div class="col">
+      <div class="page-head" style="position:relative">
+        <h1><span class="pic-btn is-open" role="button" aria-label="Trocar a cor do ícone de api" aria-expanded="true"><svg class="ic pic pc-teal" viewBox="0 0 16 16"><path d="M3.5 12V3.5a1 1 0 0 1 1-1h8v9h-8a1 1 0 0 0 0 2h8"/></svg></span><span>api</span></h1>
+        <div class="meta"><span>Criado a partir de 1 repositório</span><span class="link neutral">cooperativa-sul/api</span></div>
+        <div class="meta"><span>12 itens valendo</span><span class="link neutral">1 issue aberta</span><span>lida há 12 min</span></div>
+        {{POP}}
+      </div>
+      <div class="group"><div class="group-head">Decisões<span class="count">3</span></div>
+        <div class="item"><div class="tx">Paginação por cursor em todas as rotas de listagem</div><span class="meta">17/12</span></div>
+        <div class="item"><div class="tx">Tokens expiram em 15 minutos; o refresh fica no cookie</div><span class="meta">12/12</span></div>
+      </div>
+      <div class="group"><div class="group-head">Tarefas abertas<span class="count">1</span></div>
+        <div class="item"><div class="tx">Trocar o login para o device flow do GitHub</div><span class="meta">João</span></div>
+      </div>
+    </div></div>
+    <div class="dock"><div class="col"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em api</span></div><div class="bar"><span class="btn sm plain"><i data-ic="clip"></i>Anexar</span><span class="grow"></span><span class="btn sm plain muted">Sonnet<i data-ic="down"></i></span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>
+  </main>
+</div>
+</template>
+
+<template data-screen data-name="cor" data-w="720" data-h="480" data-themes="dark">
+<div class="app is-narrow ibid" data-at="api" style="position:relative">
+  <main class="main">
+    <div class="topbar"><span class="btn sm plain" aria-label="Abrir a barra lateral"><i data-ic="panel"></i></span><div class="find"><i data-ic="search"></i><span class="grow">Buscar ou ir para</span><span class="kbd">Ctrl K</span></div></div>
+    <div class="page"><div class="col"><div class="page-head"><h1><span class="pic-btn"><svg class="ic pic pc-teal" viewBox="0 0 16 16"><path d="M3.5 12V3.5a1 1 0 0 1 1-1h8v9h-8a1 1 0 0 0 0 2h8"/></svg></span><span>api</span></h1><div class="meta"><span>Criado a partir de 1 repositório</span></div></div>
+      <div class="group"><div class="group-head">Decisões<span class="count">3</span></div><div class="item"><div class="tx">Paginação por cursor em todas as rotas de listagem</div><span class="meta">17/12</span></div></div></div></div>
+  </main>
+  <div class="scrim"></div>
+  <aside data-sidebar data-foot="Issues e PRs lidos há 12 min"></aside>
+</div>
+</template>
+
+<script>
+const SW = [['', 'Padrão'], ['amber', 'Âmbar'], ['olive', 'Oliva'], ['moss', 'Musgo'], ['green', 'Verde'], ['teal', 'Turquesa'], ['indigo', 'Anil'], ['violet', 'Violeta'], ['plum', 'Ameixa']];
+const CHECK = '<svg class="ic" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></svg>';
+const pop = (on, focus, style) => `<div class="popup is-colors is-floating" role="dialog" aria-label="Cor do ícone de api" style="${style}"><div class="swatches" role="radiogroup" aria-label="Cor">${SW.map(([c, n]) =>
+  `<span class="sw${c ? ' pc-' + c : ''}${c === on ? ' is-on' : ''}${c === focus ? ' is-focus' : ''}" role="radio" aria-checked="${c === on}" aria-label="${n}">${c === on ? CHECK : ''}</span>`).join('')}</div>
+  <div class="name">${SW.find(s => s[0] === focus)[1]}${focus === on ? '<span class="muted">· escolhida</span>' : ''}</div>
+  <div class="hint"><span class="kbd">← →</span>escolher<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fecha</div></div>`;
+for (const t of document.querySelectorAll('template[data-screen]')) t.innerHTML = t.innerHTML.replace('{{POP}}', pop('teal', 'indigo', 'left:-6px;top:68px'));
+</script>
+<script src="../shell.js"></script>
+<script src="../parts.js"></script>
+<script>
+// Só arranjo do board: na 720 a barra lateral vira a sobreposta, com o foco na linha api e «escolher cor» preso ao ícone dela.
+for (const f of document.querySelectorAll('.frame[data-id="cor-720"]')) {
+  const side = f.querySelector('.sidebar'); side.classList.add('is-drawer'); side.setAttribute('role', 'dialog');
+  side.querySelector('.brand').insertAdjacentHTML('beforeend', '<span class="btn sm plain" aria-label="Fechar a barra lateral"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg></span>');
+  const row = [...side.querySelectorAll('.nav-item')].find(n => n.querySelector('.label')?.textContent === 'api');
+  row.classList.add('is-focus', 'anchor');
+  row.insertAdjacentHTML('beforeend', pop('teal', 'indigo', 'left:0;top:calc(100% + var(--space-1))'));
+}
+// hover numa linha que não é a escolhida, para comparar: hover mais quieto que escolhida
+for (const f of document.querySelectorAll('.frame[data-id^="cor-"]:not([data-id="cor-720"])'))
+  [...f.querySelectorAll('.sidebar .nav-item')].find(n => n.querySelector('.label')?.textContent === 'notas')?.classList.add('is-hover');
+</script>
+</html>
