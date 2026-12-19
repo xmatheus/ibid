@@ -1,5 +1,6 @@
 //! Projetos criados pelo usuário e fusão de entidades.
 
+use crate::fold::fold;
 use crate::ids::EntityId;
 use crate::model::{Entity, EntityKind, INBOX_NAME};
 use crate::ports::{Clock, Store, StoreError};
@@ -44,7 +45,7 @@ pub async fn create_project<S: Store, C: Clock>(
     if name.is_empty() {
         return Err(NameError::Empty);
     }
-    if name.to_lowercase() == INBOX_NAME {
+    if fold(name) == INBOX_NAME {
         return Err(NameError::Reserved);
     }
     create_entity(store, clock, EntityKind::Project, name).await

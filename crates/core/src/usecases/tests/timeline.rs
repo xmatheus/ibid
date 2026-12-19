@@ -219,3 +219,17 @@ fn purge_preview_counts_the_lines_the_card_shows_not_the_retracted_pending_item(
     assert_eq!(card.lines.len(), 2);
     assert_eq!(block_on(purge_preview(&store, id)).unwrap().items, 2);
 }
+
+#[test]
+fn a_retracted_superseding_claim_does_not_bring_anything_back() {
+    let (store, clock) = setup();
+    let [(_, x), _] = two_old_claims(&store, &clock);
+    let b = send(&store, &clock, "Banco do #notas: SQLite");
+    supersede(&store, &clock, b, "Banco: SQLite", x);
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, b)).unwrap();
+    // O item antigo já voltou a valer com o desfazer: nada "volta" ao apagar.
+    assert_eq!(current_of_notas(&store).len(), 2);
+    let p = block_on(purge_preview(&store, b)).unwrap();
+    assert!(p.comes_back.is_empty());
+}

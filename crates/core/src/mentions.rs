@@ -76,7 +76,12 @@ pub fn offers(sigil: char, query: &str, src: &MentionSource) -> Offers {
         }
         return out;
     }
-    let projects = || src.projects.iter().filter(|(n, ..)| fold(n) != INBOX_NAME);
+    // Como a Store compara o nome reservado: "ÍNBOX" é um projeto comum.
+    let projects = || {
+        src.projects
+            .iter()
+            .filter(|(n, ..)| n.to_lowercase() != INBOX_NAME)
+    };
     out.projects = pick(projects(), &q, |(n, ..)| rank(n, &q))
         .into_iter()
         .map(|(name, open, from_host)| Offer::Project {
@@ -85,15 +90,22 @@ pub fn offers(sigil: char, query: &str, src: &MentionSource) -> Offers {
             from_host: *from_host,
         })
         .collect();
-    if !query.is_empty() && q != INBOX_NAME && !projects().any(|(n, ..)| fold(n) == q) {
+    let wanted: Option<ItemRef> = query.parse().ok();
+    let number = (!query.is_empty() && query.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| query.parse::<u64>().ok())
+        .flatten();
+    let names_an_item = wanted.is_some() || number.is_some();
+    if !query.is_empty()
+        && !names_an_item
+        && q != INBOX_NAME
+        && !projects().any(|(n, ..)| fold(n) == q)
+    {
         out.create = Some(Offer::CreateProject(query.to_owned()));
     }
-    let wanted: Option<ItemRef> = query.parse().ok();
-    let number: Option<u64> = query.parse().ok();
     let exact = |i: &HostItem| wanted.as_ref() == Some(&i.at) || number == Some(i.at.number);
     let items = |kind| src.items.iter().filter(move |i| i.kind == kind);
     let section = |kind| {
-        let mut v = pick(items(kind), &q, |i| {
+        let v = pick(items(kind), &q, |i| {
             if exact(i) {
                 Some(0)
             } else {
@@ -102,8 +114,6 @@ pub fn offers(sigil: char, query: &str, src: &MentionSource) -> Offers {
                     .map(|r| r + 1)
             }
         });
-        // Estável: o item citado sobe sem mexer na ordem dos outros.
-        v.sort_by_key(|i| !exact(i));
         v.into_iter().cloned().map(Offer::Item).collect()
     };
     out.issues = section(HostItemKind::Issue);
@@ -222,5 +232,55 @@ mod tests {
             .collect();
         assert_eq!(offers('#', "", &s).projects.len(), SECTION_CAP);
         assert_eq!(offers('#', "proj", &s).projects.len(), SECTION_CAP);
+    }
+
+    #[test]
+    fn a_number_query_never_offers_to_create_and_plus_is_not_a_number() {
+        for q in ["14", "acme/site#14", "99"] {
+            assert_eq!(offers('#', q, &src()).create, None, "{q}");
+        }
+        assert_eq!(
+            offers('#', "+14", &src()).create,
+            Some(Offer::CreateProject("+14".into()))
+        );
+        assert!(offers('#', "+14", &src()).issues.is_empty());
+    }
+
+    #[test]
+    fn empty_at_offers_people_but_no_create() {
+        let o = offers('@', "  ", &src());
+        assert_eq!(names(&o.people), ["João", "Maria", "Jorge"]);
+        assert_eq!(o.create, None);
+    }
+
+    #[test]
+    fn the_exact_number_beats_a_longer_one_that_came_first() {
+        let mut s = src();
+        s.items
+            .insert(0, item("acme/site#140", HostItemKind::Issue, "Outra"));
+        assert_eq!(
+            names(&offers('#', "14", &s).issues),
+            ["acme/site#14", "acme/site#140"]
+        );
+    }
+
+    #[test]
+    fn the_query_is_trimmed() {
+        let o = offers('#', "  agu ", &src());
+        assert_eq!(names(&o.projects), ["água viva"]);
+        assert_eq!(
+            offers('#', " relat ", &src()).create,
+            Some(Offer::CreateProject("relat".into()))
+        );
+    }
+
+    #[test]
+    fn a_project_that_only_folds_to_inbox_is_a_normal_offer() {
+        let mut s = src();
+        s.projects.push(("ÍNBOX".into(), 1, false));
+        assert_eq!(
+            names(&offers('#', "", &s).projects),
+            ["blog", "água viva", "ÍNBOX"]
+        );
     }
 }

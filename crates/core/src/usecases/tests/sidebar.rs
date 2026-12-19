@@ -141,3 +141,119 @@ fn create_person_rejects_empty_and_existing_names() {
         Err(NameError::Empty)
     );
 }
+
+#[test]
+fn a_project_that_folds_to_inbox_is_a_normal_row_and_the_real_inbox_keeps_its_count() {
+    let (store, clock) = setup();
+    // Banco antigo: o projeto "ÍNBOX" gravado direto, sem passar pelo caso de uso.
+    clock.advance(60);
+    block_on(store.add_entity(&Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Project,
+        name: "ÍNBOX".into(),
+    }))
+    .unwrap();
+    let reply = one_claim("task", "Ligar para o João", None);
+    let model = replying(&[Ok(&reply)]);
+    send(&store, &clock, "ligar para o João");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    let (inbox, rows) = block_on(sidebar(&store)).unwrap();
+    assert_eq!(inbox, 1);
+    let names: Vec<_> = rows.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["ÍNBOX", "notas"]);
+    let src = block_on(mention_source(&store, &[])).unwrap();
+    assert!(src.projects.iter().any(|p| p.0 == "ÍNBOX"));
+}
+
+#[test]
+fn reserved_names_fold_accents_and_case() {
+    let (store, clock) = setup();
+    for name in ["ÍNBOX", "Inbox", " ínbox "] {
+        assert_eq!(
+            block_on(create_project(&store, &clock, name)),
+            Err(NameError::Reserved),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn mention_source_without_a_resolved_tag_falls_back_to_every_linked_repo() {
+    let (store, clock) = setup();
+    clock.advance(60);
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id;
+    let blog = block_on(create_project(&store, &clock, "blog")).unwrap();
+    let sem_repo = block_on(create_project(&store, &clock, "sem repo")).unwrap();
+    let _ = sem_repo;
+    block_on(link_repo(
+        &store,
+        &clock,
+        notas,
+        &"acme/site".parse().unwrap(),
+    ))
+    .unwrap();
+    block_on(link_repo(
+        &store,
+        &clock,
+        blog,
+        &"acme/blog".parse().unwrap(),
+    ))
+    .unwrap();
+    block_on(store.put_host_items(&[
+        cached("acme/site#1", HostState::Open),
+        cached("acme/blog#7", HostState::Open),
+    ]))
+    .unwrap();
+    let count = |tagged: &[&str]| {
+        let tagged: Vec<String> = tagged.iter().map(|s| (*s).to_owned()).collect();
+        block_on(mention_source(&store, &tagged))
+            .unwrap()
+            .items
+            .len()
+    };
+    assert_eq!(count(&["not"]), 2); // marca pela metade: sem escopo
+    assert_eq!(count(&["nada", "outra"]), 2);
+    assert_eq!(count(&["sem repo"]), 0); // resolveu, mas sem repositório
+    assert_eq!(count(&["nada", "notas"]), 1);
+    // Um repositório ligado a dois projetos marcados é lido uma vez.
+    block_on(link_repo(
+        &store,
+        &clock,
+        blog,
+        &"acme/site".parse().unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(count(&["notas", "blog"]), 2);
+}
+
+#[test]
+fn mention_source_orders_people_by_folded_name_and_items_newest_first() {
+    let (store, clock) = setup();
+    clock.advance(60);
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id;
+    block_on(link_repo(
+        &store,
+        &clock,
+        notas,
+        &"acme/site".parse().unwrap(),
+    ))
+    .unwrap();
+    for p in ["Zé", "Ágata", "beto"] {
+        clock.advance(1);
+        block_on(create_person(&store, &clock, p)).unwrap();
+    }
+    let mut old = cached("acme/site#1", HostState::Open);
+    old.updated_at -= chrono::Duration::days(2);
+    let new = cached("acme/site#2", HostState::Open);
+    block_on(store.put_host_items(&[old, new])).unwrap();
+    let src = block_on(mention_source(&store, &[])).unwrap();
+    assert_eq!(src.people, ["Ágata", "beto", "Zé"]);
+    let refs: Vec<_> = src.items.iter().map(|i| i.at.to_string()).collect();
+    assert_eq!(refs, ["acme/site#2", "acme/site#1"]);
+}

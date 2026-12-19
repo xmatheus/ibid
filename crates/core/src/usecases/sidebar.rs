@@ -18,14 +18,21 @@ pub struct SidebarRow {
     pub from_host: bool,
 }
 
-/// Abertos nas notas sem projeto e os projetos por nome (sem caixa e sem acento).
+/// Abertos nas notas sem projeto e os projetos por nome (sem caixa e sem acento). A caixa de
+/// notas é a entidade que a Store devolve para `INBOX_NAME`, não qualquer nome parecido.
+/// Lê todos os projetos (um `load_project` cada): carregue uma vez por atualização da tela, não
+/// a cada tecla.
 pub async fn sidebar<S: Store + Repos>(store: &S) -> Result<(usize, Vec<SidebarRow>), StoreError> {
+    let inbox_id = store
+        .entity_by_name(EntityKind::Project, INBOX_NAME)
+        .await?
+        .map(|e| e.id);
     let mut inbox = 0;
     let mut rows = Vec::new();
     for e in store.entities(EntityKind::Project).await? {
         let view = load_project(store, e.id).await?;
         let open = view.open_tasks.len() + view.open_questions.len();
-        if fold(&e.name) == INBOX_NAME {
+        if Some(e.id) == inbox_id {
             inbox = open;
         } else {
             rows.push(SidebarRow {
@@ -40,8 +47,12 @@ pub async fn sidebar<S: Store + Repos>(store: &S) -> Result<(usize, Vec<SidebarR
     Ok((inbox, rows))
 }
 
-/// Fonte das ofertas: projetos, pessoas e issues e PRs abertos do cache dos repositórios ligados
-/// aos projetos marcados (`tagged`, por nome) ou, sem marcados, de todos os ligados.
+/// Fonte das ofertas: projetos (como `sidebar`), pessoas por nome sem caixa e sem acento, e as
+/// issues e PRs abertos do cache, do atualizado por último para o primeiro. Os itens vêm dos
+/// repositórios ligados aos projetos marcados (`tagged`, por nome), cada repositório uma vez.
+/// Se nenhum nome marcado existe como projeto (marca pela metade, erro de digitação), vale como
+/// sem marca: todos os repositórios ligados. Se ao menos um existe, só os dele(s), talvez nenhum.
+/// Lê todos os projetos como `sidebar`: carregue uma vez por atualização, não a cada tecla.
 pub async fn mention_source<S: Store + Repos>(
     store: &S,
     tagged: &[String],
@@ -53,17 +64,19 @@ pub async fn mention_source<S: Store + Repos>(
         .map(|r| (r.name, r.open, r.from_host))
         .collect();
     let mut repos: Vec<RepoRef> = Vec::new();
-    if tagged.is_empty() {
-        repos = store.linked_repos().await?;
-    }
+    let mut resolved = false;
     for name in tagged {
         if let Some(p) = store.entity_by_name(EntityKind::Project, name).await? {
+            resolved = true;
             for r in store.repos_of_project(p.id).await? {
                 if !repos.contains(&r) {
                     repos.push(r);
                 }
             }
         }
+    }
+    if !resolved {
+        repos = store.linked_repos().await?;
     }
     let mut items: Vec<HostItem> = Vec::new();
     for r in &repos {
@@ -76,12 +89,13 @@ pub async fn mention_source<S: Store + Repos>(
         );
     }
     items.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
-    let people = store
+    let mut people: Vec<String> = store
         .entities(EntityKind::Person)
         .await?
         .into_iter()
         .map(|e| e.name)
         .collect();
+    people.sort_by_cached_key(|n| fold(n));
     Ok(MentionSource {
         projects,
         items,
