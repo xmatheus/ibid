@@ -2,14 +2,14 @@
 //! Só o que já funciona neste plano: a busca, "Novo projeto" e "Ajustes" voltam quando suas
 //! telas existirem, e as linhas ainda não abrem nada (sem foco e sem fundo ao passar).
 
-use rune::{El, TextCase, col, el, icon, row, text};
+use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
 use super::parts::{link, spinner, strong};
 use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
 use crate::state::{Chat, Screen, State};
-use crate::theme::{Theme, size, space, type_};
+use crate::theme::{Theme, radius, shadow, size, space, type_};
 
 /// `.nav-item`: linha de 32; a selecionada é só um fundo, sem barra e sem mudar o peso.
 fn nav_item(
@@ -73,7 +73,67 @@ fn nav_group(t: &Theme, label: &'static str, upper: bool) -> El {
     }
 }
 
-pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat) -> El {
+/// `.btn.sm.plain` com o ícone da barra lateral: o que a abre, na faixa de cima, e o que a
+/// fecha, ao lado do nome.
+pub(crate) fn panel_button(t: &Theme, key: &str, label: &'static str, open: bool) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+        .size(size::CONTROL_SM, size::CONTROL_SM)
+        .radius(radius::MD)
+        .center()
+        .hover_fill(t.tint_hover)
+        .press_fill(t.tint_pressed)
+        .child(icon(&icons::PANEL, size::ICON).color(t.text_muted))
+        .on_press(move |s: &mut State| set_drawer(s, open))
+}
+
+fn set_drawer(s: &mut State, open: bool) {
+    if let Screen::Chat(c) = &mut s.screen {
+        c.drawer = open;
+    }
+}
+
+/// `.topbar`: na janela estreita, a faixa de 48 no lugar da barra lateral.
+pub(crate) fn topbar(t: &Theme, tr: &T) -> El {
+    row()
+        .key("topbar")
+        .h(size::TOPBAR)
+        .w_full()
+        .items_center()
+        .gap(space::S8)
+        .px(space::S16)
+        .fill(t.fill_1)
+        .border_sides([0.0, 0.0, 0.0, size::STROKE], t.divider)
+        .child(panel_button(t, "drawer-open", tr.open_sidebar(), true))
+}
+
+/// Na janela estreita, a barra lateral aberta por cima do chat (board 10): o véu e a barra, com
+/// o foco em Chat. Esc, um clique fora, o botão ao lado do nome ou escolher Chat fecham, e o
+/// Rune devolve o foco ao botão que a abriu; alargar a janela também fecha.
+pub(crate) fn drawer(t: &Theme, tr: &T, chat: &Chat) -> Vec<El> {
+    vec![
+        el().key("drawer-scrim")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(t.overlay)
+            .a11y_hidden(),
+        view(t, tr, chat, true)
+            .absolute(0.0, 0.0)
+            .role("dialog")
+            .label(tr.sidebar())
+            .modal_tx(true, |s: &mut State, _: &mut Tx| set_drawer(s, false))
+            .on_unmount(|s: &mut State, _: &mut Tx| set_drawer(s, false))
+            .shadow(shadow::STRONG_Y, shadow::STRONG_BLUR, t.shadow_strong),
+    ]
+}
+
+pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat, drawer: bool) -> El {
     let logo = el()
         .size(size::BRAND, size::BRAND)
         .child(icon(&icons::BRAND, size::BRAND).color(t.text))
@@ -89,7 +149,13 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat) -> El {
         .px(space::S8)
         .pb(space::S16)
         .child(logo)
-        .child(text(tr.brand()).font(strong(type_::BODY)).color(t.text));
+        .child(
+            text(tr.brand())
+                .font(strong(type_::BODY))
+                .color(t.text)
+                .grow(1.0),
+        )
+        .children(drawer.then(|| panel_button(t, "drawer-close", tr.close_sidebar(), false)));
     let head = row()
         .key("projects-head")
         .justify_between()
@@ -114,23 +180,39 @@ pub(crate) fn view(t: &Theme, tr: &T, chat: &Chat) -> El {
                 false,
             )
         }));
-    col()
+    let mut nav_chat = nav_item(
+        t,
+        "nav-chat",
+        Some(&icons::CHAT),
+        tr.chat().into(),
+        None,
+        true,
+    );
+    // Na barra aberta, Chat é o destino que já funciona: o foco começa nele e escolhê-lo fecha.
+    if drawer {
+        nav_chat = nav_chat
+            .role("button")
+            .focusable(true)
+            .autofocus()
+            .press_on_return()
+            .focus_ring(size::FOCUS_RING, 0.0, t.focus)
+            .on_press(|s: &mut State| set_drawer(s, false));
+    }
+    let side = col()
         .key("sidebar")
         .w(size::SIDEBAR)
         .h_full()
         .fill(t.fill_1)
-        .border_sides([0.0, size::STROKE, 0.0, 0.0], t.divider)
         .px(space::S8)
-        .py(space::S16)
-        .child(brand)
-        .child(nav_item(
-            t,
-            "nav-chat",
-            Some(&icons::CHAT),
-            tr.chat().into(),
-            None,
-            true,
-        ))
+        .py(space::S16);
+    // A aberta por cima tem sombra no lugar do traço (`.sidebar.is-drawer`).
+    let side = if drawer {
+        side
+    } else {
+        side.border_sides([0.0, size::STROKE, 0.0, 0.0], t.divider)
+    };
+    side.child(brand)
+        .child(nav_chat)
         .child(nav_item(
             t,
             "nav-inbox",
@@ -361,8 +443,9 @@ mod tests {
         );
     }
 
-    /// O pé da barra lateral com `host`, em `lang`, numa janela de `size`.
-    fn footer(
+    /// O pé da barra lateral com `host`, em `lang`, numa janela de `size`; na estreita, com a
+    /// barra aberta por cima do chat.
+    pub(crate) fn footer(
         host: HostHealth,
         lang: crate::i18n::Lang,
         size: (f32, f32),
@@ -370,6 +453,7 @@ mod tests {
         let mut chat = board_01().chat();
         chat.host = host;
         chat.wall = at("2026-12-18T17:20:00Z");
+        chat.drawer = size.0 < crate::theme::size::NARROW;
         crate::testing::rt_sized(
             crate::state::State {
                 lang,
@@ -400,7 +484,7 @@ mod tests {
         ];
         for lang in [Lang::Pt, Lang::En] {
             let tr = T(lang);
-            for size in [crate::app::SIZE, (900.0, 640.0)] {
+            for size in [crate::app::SIZE, crate::theme::size::MIN_WINDOW] {
                 for e in &errors {
                     let failed = vec![(repo.clone(), e.clone())];
                     let rt = footer(

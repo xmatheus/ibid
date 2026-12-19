@@ -890,6 +890,9 @@ strings! {
     inbox: "Notas sem projeto", "Notes without a project";
     projects: "Projetos", "Projects";
     open_count: "abertas", "open";
+    sidebar: "Barra lateral", "Sidebar";
+    open_sidebar: "Abrir a barra lateral", "Open the sidebar";
+    close_sidebar: "Fechar a barra lateral", "Close the sidebar";
     // campo de escrever
     placeholder: "Escreva uma nota", "Write a note";
     attach: "Anexar", "Attach";

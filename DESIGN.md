@@ -88,6 +88,18 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 
 - 2026-12-18 — Página de componentes em design/guia/index.html: cada peça com a regra e a matriz de estados, em claro e escuro. Estados da tela de chat aprovados pelo dono do projeto.
 
+- 2026-12-19 — Cor do texto de exemplo ("Escreva uma nota") fica como na guia, mesmo abaixo de 4,5:1 (3,11:1 no claro, 3,99:1 no escuro) — decisão do dono do projeto: «mantém do guia».
+- 2026-12-19 — O verbo é "guardar": a nota que não foi gravada diz «Não guardada», não «Não salvo» (o board de ajustes usa "salvo") — um verbo só para a mesma coisa (decisão do controlador, a rever).
+- 2026-12-19 — Ctrl Z: com algo escrito no campo (texto, histórico, imagem ou rascunho de resposta) desfaz a escrita; com o campo vazio e intocado, desfaz a mensagem mais nova, e Ctrl Shift Z a refaz; com menu, diálogo ou a barra lateral aberta, não faz nada nos cartões. O "Ctrl Z" do botão Desfazer só aparece quando a tecla vale para ele — a mesma tecla nunca apaga escrita e cartão ao mesmo tempo (decisão do controlador, a rever).
+- 2026-12-19 — O botão "mais" (⋯) de cada mensagem fica sob a hora, na coluna de 48 — não ocupa a linha do texto; contraste fraco e primeira parada do Tab ficam para o dono ver (decisão do controlador, a rever).
+- 2026-12-19 — Pergunta descartada: a linha diz «Guardada sem itens · pergunta descartada», sem "Refazer" — diz o que ficou e não oferece o que não existe (decisão do controlador, a rever).
+- 2026-12-19 — A faixa do topo diz a causa, cada uma com a sua frase: sem rede, Claude Code deslogado (com o comando para entrar), nenhum modelo configurado (com o comando), programa não encontrado, e "o modelo não respondeu" quando não se sabe por quê — uma frase falsa ("Sem rede" sem ser a rede) quebra a regra de dizer o que aconteceu (decisão do controlador, a rever).
+- 2026-12-19 — O erro do GitHub sai inteiro, nunca cortado: o rótulo curto no rodapé da barra lateral ("O GitHub não respondeu", "1 de 2 repositórios lidos") e, embaixo, a frase com o repositório e o que fazer, quebrando a linha; "Tentar" só quando tentar de novo pode dar certo (decisão do controlador, a rever).
+- 2026-12-19 — «Ainda organizando» depois de 10 s, e não 5 s como estava no board 07 — o plano e a proposta 08 dizem 10 s (decisão do controlador, a rever).
+- 2026-12-19 — "Cancelar" é botão com borda, não link: é uma ação (mudança do designer no board 07, mantida; decisão do controlador, a rever).
+- 2026-12-19 — "Responder com texto" é link, não botão: abre o campo no lugar das opções (mudança do designer nos boards 01 e 06, mantida; decisão do controlador, a rever).
+- 2026-12-19 — Janela estreita (abaixo de 960 px): a barra lateral vira a faixa de 48 com o botão que a abre por cima do chat, com véu; o foco entra nela (em Chat), o Tab fica dentro, e Esc, um clique fora, o botão ao lado do nome ou escolher Chat a fecham, com o foco de volta no botão; alargar a janela também fecha. A busca da faixa não aparece até existir. Janela mínima de 720×480 (decisão do controlador, a rever; board 10 é proposta).
+
 ## Open questions
 
 - Fundações em `design/guia/` aguardando aprovação final (fonte, espaçamento e cor já escolhidos).
@@ -98,4 +110,5 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - Cor de destaque e famílias de fonte. (a definir nas fundações)
 - Largura mínima de 720 px. (assumed)
 - Só uma referência foi dada; o mínimo recomendado são duas.
-- Ainda não foi verificado se o Rune faz o que o chat precisa (campo com acentos, colar imagem, popup de `#`/`@`); depende de instalar `gcc`.
+- A conferir pelo dono na janela de verdade (`docs/conferir-na-janela.md`): acentos com tecla morta e IME no Wayland, imagem colada, arrastar e soltar, o seletor de «Anexar» e a janela acordar sozinha quando chega a resposta do modelo — o Rune passou nos testes sem janela, mas isso só a janela real mostra.
+- Para o dono decidir: as frases novas da faixa e do GitHub (causa desconhecida, programa não encontrado, sem `gh`, sem repositório ligado); «Ainda organizando» em 10 s; "Cancelar" como botão; aspas "x" ou «x»; o botão de fechar ao lado do nome na barra lateral aberta e o véu claro fraco (board 10); "Desfazer" por 8 s depois de mover um item; o contraste fraco do ⋯; se o `agy` entra como provedor com ferramentas só bloqueadas (sandbox, sem aprovação automática) em vez de desligadas.

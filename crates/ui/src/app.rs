@@ -17,9 +17,10 @@ const FONTS: &[&[u8]] = &[
 pub const SANS: &str = "Atkinson Hyperlegible Next";
 pub const MONO: &str = "Atkinson Hyperlegible Mono";
 
-/// Estados com nome para `--snap --scene`, aplicados sobre o estado inicial.
+/// Estados com nome para `--snap --scene`, aplicados sobre o estado inicial; os testes dos
+/// boards (`boards_test.rs`) também partem deles.
 type Scene = (&'static str, fn(&mut State));
-const SCENES: &[Scene] = &[
+pub(crate) const SCENES: &[Scene] = &[
     ("vazio", vazio),
     ("banco-nao-abre", banco_nao_abre),
     #[cfg(any(test, feature = "scenes"))]
@@ -76,7 +77,31 @@ const SCENES: &[Scene] = &[
     ("vencida", vencida),
     #[cfg(any(test, feature = "scenes"))]
     ("campo-github-fora", campo_github_fora),
+    #[cfg(any(test, feature = "scenes"))]
+    ("barra-aberta", barra_aberta),
+    #[cfg(any(test, feature = "scenes"))]
+    ("barra-aberta-faixa", barra_aberta_faixa),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 10, primeira tela: na janela estreita, a barra lateral aberta por cima do chat, lendo o
+/// GitHub. Na larga, o board 01.
+fn barra_aberta(s: &mut State) {
+    com_github(s, crate::health::HostHealth::Reading);
+    if let Screen::Chat(chat) = &mut s.screen {
+        chat.drawer = true;
+    }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 10, terceira tela: aberta sobre a faixa do Claude Code deslogado.
+fn barra_aberta_faixa(s: &mut State) {
+    deslogado(s);
+    if let Screen::Chat(chat) = &mut s.screen {
+        chat.host = crate::health::HostHealth::Reading;
+        chat.drawer = true;
+    }
+}
 
 #[cfg(any(test, feature = "scenes"))]
 fn utc(s: &str) -> chrono::DateTime<chrono::Utc> {
@@ -492,6 +517,7 @@ pub fn app(init: impl FnOnce(Option<AppHandle<State>>) -> State + 'static) -> Ap
         fonts: FONTS,
         families: (SANS, MONO),
         poll: Some(crate::events::poll),
+        min_size: Some(crate::theme::size::MIN_WINDOW),
         ..AppSpec::without_init("ibid", SIZE, view)
     })
     // As cores de tokens.css têm alfa pensado como no CSS.
@@ -542,7 +568,9 @@ mod tests {
                 "sem-programa",
                 "sem-rede",
                 "vencida",
-                "campo-github-fora"
+                "campo-github-fora",
+                "barra-aberta",
+                "barra-aberta-faixa"
             ]
         );
     }

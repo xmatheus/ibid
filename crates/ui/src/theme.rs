@@ -149,6 +149,12 @@ pub mod size {
     pub const STATUS: f32 = 24.0;
     /// `.diff > div { padding: 2px … }`.
     pub const DIFF_PAD: f32 = 2.0;
+    /// `.topbar { height: 48px }`: a faixa de cima da janela estreita.
+    pub const TOPBAR: f32 = 48.0;
+    /// Abaixo desta largura a barra lateral vira a faixa de cima (plano 3, etapa 10).
+    pub const NARROW: f32 = 960.0;
+    /// A menor janela: 720×480.
+    pub const MIN_WINDOW: (f32, f32) = (720.0, 480.0);
 }
 
 /// `--motion-*`, em milissegundos (o runtime zera com "reduzir movimento").

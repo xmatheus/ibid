@@ -60,6 +60,13 @@ icon16!(
     r#"<rect x="2" y="3" width="12" height="10" rx="1.5""#,
     r#"<path d="m2.5 11 3.5-3.5 3 3 2-2 2.5 2.5""#
 );
+// O botão que abre e fecha a barra lateral na janela estreita (boards 05 e 10).
+icon16!(
+    PANEL,
+    "ibid-panel",
+    r#"<rect x="2" y="3" width="12" height="10" rx="1.5""#,
+    r#"<path d="M6 3v10""#
+);
 icon16!(
     CLOSE,
     "ibid-close",

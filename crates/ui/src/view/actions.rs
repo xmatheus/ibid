@@ -45,10 +45,10 @@ fn writing(c: &Chat) -> bool {
             .any(|d| d.open || !d.field.text.is_empty())
 }
 
-/// O `Ctrl Z` é dos cartões agora: nada escrito, nem menu nem diálogo abertos. O "Ctrl Z" no
+/// O `Ctrl Z` é dos cartões agora: nada escrito, nem menu, diálogo ou barra lateral abertos. O "Ctrl Z" no
 /// botão Desfazer aparece só com isto (e no cartão de `undo_target`).
 pub(crate) fn undo_key_acts(c: &Chat) -> bool {
-    !writing(c) && c.purge.is_none() && c.menu.is_none()
+    !writing(c) && c.purge.is_none() && c.menu.is_none() && !c.drawer
 }
 
 /// `Ctrl Z` e `Ctrl Shift Z` da janela inteira (`App::on_key_capture`). Enquanto a pessoa

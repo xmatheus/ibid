@@ -2,6 +2,8 @@
 
 pub mod app;
 pub mod attach;
+#[cfg(test)]
+mod boards_test;
 pub mod compose;
 pub mod compose_text;
 pub mod events;

@@ -104,6 +104,8 @@ pub struct Chat {
     pub menu: Option<MessageId>,
     /// O diálogo de apagar para sempre, aberto.
     pub purge: Option<PurgeDialog>,
+    /// Na janela estreita, a barra lateral aberta por cima do chat.
+    pub drawer: bool,
     /// Muda a cada mudança no que o fluxo mostra: o fluxo só é montado de novo quando ela muda,
     /// não a cada tecla do campo.
     pub stream_rev: u64,
@@ -213,6 +215,7 @@ impl Default for Chat {
             drafts: BTreeMap::new(),
             menu: None,
             purge: None,
+            drawer: false,
             stream_rev: 0,
             health: ProviderHealth::Ready,
             host: HostHealth::NotYet,
