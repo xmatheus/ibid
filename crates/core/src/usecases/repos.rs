@@ -141,12 +141,24 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     Ok(report)
 }
 
-/// Um repositório que a conta lê, e se já está tomado: ligado a um projeto, ou um projeto já tem o
-/// nome dele.
+/// Um repositório que a conta lê, e por que já está tomado (`None`: livre).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoRow {
     pub repo: RepoRef,
-    pub taken: bool,
+    pub taken: Option<Taken>,
+}
+
+/// Por que um repositório não vira um projeto novo. O primeiro que vale, nesta ordem.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Taken {
+    /// Já ligado ao projeto do pedido (`importable` com `project`).
+    Here,
+    /// Já ligado a um projeto.
+    Linked,
+    /// Um projeto já tem o nome do repositório: ele pode ser ligado a esse projeto.
+    Name { project: EntityId, name: String },
+    /// O nome do repositório é o reservado.
+    Reserved,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,17 +167,37 @@ pub enum ListError {
     Store(StoreError),
 }
 
-/// Os repositórios da conta, na ordem do GitHub, para criar projetos a partir deles.
+/// Os repositórios da conta, na ordem do GitHub, para criar projetos a partir deles ou ligá-los a
+/// `project`, com o motivo de cada um já tomado.
 pub async fn importable<S: Store + Repos, H: CodeHost>(
     store: &S,
     host: &H,
+    project: Option<EntityId>,
 ) -> Result<Vec<RepoRow>, ListError> {
     let repos = host.repos().await.map_err(ListError::Host)?;
     let linked = store.linked_repos().await.map_err(ListError::Store)?;
+    let here = match project {
+        Some(p) => store.repos_of_project(p).await.map_err(ListError::Store)?,
+        None => Vec::new(),
+    };
     let mut out = Vec::new();
     for repo in repos {
-        let taken =
-            linked.contains(&repo) || name_taken(store, &repo).await.map_err(ListError::Store)?;
+        let taken = if here.contains(&repo) {
+            Some(Taken::Here)
+        } else if linked.contains(&repo) {
+            Some(Taken::Linked)
+        } else if fold(repo.name()) == INBOX_NAME {
+            Some(Taken::Reserved)
+        } else {
+            store
+                .entity_by_name(EntityKind::Project, repo.name())
+                .await
+                .map_err(ListError::Store)?
+                .map(|e| Taken::Name {
+                    project: e.id,
+                    name: e.name,
+                })
+        };
         out.push(RepoRow { repo, taken });
     }
     Ok(out)

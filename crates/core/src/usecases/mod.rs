@@ -33,7 +33,7 @@ pub use move_claim::{MoveError, move_claim};
 pub use pages::{find, inbox_id, item_page, project_page};
 pub use question::{answer, dismiss};
 pub use repos::{
-    ImportError, ListError, ReadReport, RepoError, RepoRow, import_and_read, import_repo,
+    ImportError, ListError, ReadReport, RepoError, RepoRow, Taken, import_and_read, import_repo,
     importable, link_and_read, link_repo, read_host, unlink_repo,
 };
 pub use search::search;

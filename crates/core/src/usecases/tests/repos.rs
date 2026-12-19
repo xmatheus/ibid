@@ -498,31 +498,42 @@ fn a_reopened_item_loses_the_warning() {
 }
 
 #[test]
-fn importable_marks_a_linked_repo_and_one_named_like_a_project() {
-    use crate::usecases::{RepoRow, importable};
+fn importable_says_why_each_row_is_taken() {
+    use crate::usecases::{RepoRow, Taken, importable};
     let (store, clock) = setup();
-    link(&store, &clock, notas(&store), "acme/site");
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
     let host = FakeHost::new().with_repos(vec![
         repo("acme/site"),
-        repo("cooperativa/notas"),
+        repo("cooperativa/Notas"),
         repo("acme/agua-viva"),
+        repo("acme/inbox"),
     ]);
-    let rows = block_on(importable(&store, &host)).unwrap();
+    let rows = block_on(importable(&store, &host, None)).unwrap();
     let row = |r: &str, taken| RepoRow {
         repo: repo(r),
         taken,
     };
+    let named = Taken::Name {
+        project: notas,
+        name: "notas".into(),
+    };
     assert_eq!(
         rows,
         [
-            row("acme/site", true),
-            row("cooperativa/notas", true),
-            row("acme/agua-viva", false),
+            row("acme/site", Some(Taken::Linked)),
+            row("cooperativa/Notas", Some(named.clone())),
+            row("acme/agua-viva", None),
+            row("acme/inbox", Some(Taken::Reserved)),
         ]
     );
+    // Para ligar a «notas»: o já ligado a ele é `Here`; o de mesmo nome continua dizendo qual.
+    let rows = block_on(importable(&store, &host, Some(notas))).unwrap();
+    assert_eq!(rows[0], row("acme/site", Some(Taken::Here)));
+    assert_eq!(rows[1], row("cooperativa/Notas", Some(named)));
     let down = FakeHost::new().unavailable();
     assert_eq!(
-        block_on(importable(&store, &down)),
+        block_on(importable(&store, &down, None)),
         Err(crate::usecases::ListError::Host(HostError::Unavailable))
     );
 }
