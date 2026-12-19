@@ -597,3 +597,50 @@ fn the_panel_offers_exactly_the_actions_core_accepts() {
         }
     }
 }
+
+#[test]
+fn redoing_a_note_does_not_undo_a_reopening_or_an_unreplace_made_by_hand() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let t = task(&store, &clock, "Revisar a migração", &[n]);
+    clock.advance(60);
+    block_on(conclude_item(&store, &clock, t.id)).unwrap();
+    clock.advance(60);
+    block_on(reopen_item(&store, &clock, t.id)).unwrap();
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, t.message)).unwrap();
+    clock.advance(60);
+    block_on(redo_message(&store, &clock, t.message)).unwrap();
+    assert_eq!(
+        st(&store, &t),
+        Standing::Current,
+        "reaberta continua reaberta"
+    );
+    // A troca desfeita à mão também continua desfeita.
+    let pg = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: Postgres",
+        &[n],
+        None,
+    );
+    let sqlite = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: SQLite",
+        &[n],
+        Some((RelationKind::Supersedes, pg.id)),
+    );
+    clock.advance(60);
+    block_on(unreplace_item(&store, &clock, pg.id)).unwrap();
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, sqlite.message)).unwrap();
+    clock.advance(60);
+    block_on(redo_message(&store, &clock, sqlite.message)).unwrap();
+    assert_eq!(
+        current_in(&store, n),
+        ["Banco: Postgres", "Banco: SQLite", "Revisar a migração"]
+    );
+}

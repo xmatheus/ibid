@@ -120,9 +120,20 @@ pub(crate) async fn redo_plan<S: Store>(
         RetractionTarget::Relation(r) => g.relations.iter().any(|x| x.id == r && x.message == id),
         RetractionTarget::Retraction(_) => false,
     };
-    let restored: Vec<&Retraction> = active_retractions(&g.retractions)
+    let active: Vec<&Retraction> = active_retractions(&g.retractions)
         .into_iter()
         .filter(|r| undone(r.target))
+        .collect();
+    // Uma relação volta só se foi retratada junto com um item (pelo mesmo desfazer): reabrir ou
+    // desfazer a troca à mão grava a retratação da relação sozinha, e refazer não a desfaz.
+    let when: HashSet<DateTime<Utc>> = active
+        .iter()
+        .filter(|r| matches!(r.target, RetractionTarget::Claim(_)))
+        .map(|r| r.at)
+        .collect();
+    let restored: Vec<&Retraction> = active
+        .into_iter()
+        .filter(|r| matches!(r.target, RetractionTarget::Claim(_)) || when.contains(&r.at))
         .collect();
     // Refazer devolveria a relação a um item que outra nota já substituiu ou concluiu.
     let own: HashSet<ClaimId> = g.own.iter().map(|c| c.id).collect();
