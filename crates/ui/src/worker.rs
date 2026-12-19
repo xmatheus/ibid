@@ -577,9 +577,11 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
         health.tell(report, model.is_some());
         if let Some(model) = &model {
             let round = catch_unwind(AssertUnwindSafe(|| -> Result<(), StoreError> {
+                // Sem resposta porque o modelo demora: só a sondagem vai; as outras esperam.
+                let mut probe = false;
                 // Nenhuma nota parada por falta de resposta (apagadas): a faixa não teria o que
                 // mostrar.
-                if health.down() && stalled_ids(deps, true)?.is_empty() {
+                if health.down() && stalled_ids(deps, !health.slow())?.is_empty() {
                     health.answered();
                     health.tell(report, true);
                 }
@@ -587,7 +589,8 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
                     // Fora do ar: uma nota só vai, para ver se voltou; a pessoa pede na hora, o
                     // pedido de 60 s espera 1, 2, 5 e depois 15 minutos.
                     let now = deps.clock().now();
-                    if health.try_one(!asked.is_empty(), now) {
+                    probe = health.try_one(!asked.is_empty(), now);
+                    if probe {
                         let newest = stalled_ids(deps, false)?.pop();
                         back_to_queue(deps, report, newest.as_slice())?;
                     }
@@ -596,7 +599,11 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
                 }
                 loop {
                     let was_down = health.down();
-                    while organize_one(deps, model, report, turn, &mut health)? {}
+                    while (probe || !health.slow())
+                        && organize_one(deps, model, report, turn, &mut health)?
+                    {
+                        probe = false;
+                    }
                     // Voltou: as que desistiram são organizadas agora, sem esperar.
                     if !(was_down && !health.down()) {
                         break;
@@ -1080,19 +1087,25 @@ mod tests {
             }
             assert_eq!(r.changed().message.id, stalled, "rodada {round}");
             assert_eq!(r.started(), stalled);
-            // Demorou demais: o modelo responde, só não a tempo; não é falta de rede.
+            // Demorou demais uma vez só: outra nota recebe resposta logo depois, então não é
+            // queda (duas seguidas seriam).
             r.answer(Reply::Err(StructurerError::Timeout));
             assert_eq!(
                 r.finished().state,
                 MessageState::Unstructured(StructureFailure::Timeout)
             );
+            r.send("o modelo respondeu esta");
+            r.captured();
+            r.started();
+            r.answer(task("Responder"));
+            assert_eq!(r.finished().state, MessageState::Structured);
         }
         r.worker.send(Job::RetryStalled).unwrap();
         r.quiet(150);
         assert_eq!(
             r.calls.load(Ordering::SeqCst),
-            5,
-            "cinco tentativas, nenhuma sexta"
+            10,
+            "cinco tentativas da parada, nenhuma sexta (e as cinco que responderam)"
         );
         assert_eq!(
             r.state(unreadable),

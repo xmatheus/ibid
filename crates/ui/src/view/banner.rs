@@ -153,6 +153,7 @@ mod tests {
             None,
             ibid_core::model::StructureFailure::Timeout,
             at("2026-12-18T17:20:00Z"),
+            None,
         )
         .map_or(ProviderHealth::Ready, |_| {
             unreachable!("demorar não é queda")
@@ -164,6 +165,40 @@ mod tests {
             "sem resposta do Claude Code"
         );
         assert!(rt.find(&key("retry", id)).is_some(), "com «Tentar de novo»");
+    }
+
+    /// Duas seguidas sem resposta (a rede caída sem o Claude Code saber): é a queda sem causa
+    /// conhecida, desde a primeira, e as duas notas esperam na fila.
+    #[test]
+    fn two_timeouts_in_a_row_are_the_no_answer_outage_and_the_notes_wait_in_line() {
+        use ibid_core::model::StructureFailure::Timeout;
+        let notes = crate::sample::Notes::new();
+        notes.project("notas");
+        let timeout = || Some(Err(ibid_core::ports::StructurerError::Timeout));
+        let ids = [
+            notes.note("migração do importador, não é só a rede", timeout()),
+            notes.note("ação do deploy ficou para amanhã", timeout()),
+            // A que chegou na queda não vai ao modelo: espera também, sem o anel.
+            notes.note("não é só a rede", None),
+        ];
+        let mut chat = notes.chat();
+        let (first, second) = (at("2026-12-18T17:20:00Z"), at("2026-12-18T17:22:00Z"));
+        let down = crate::health::after_failure(None, Timeout, first, None);
+        let down = crate::health::after_failure(down, Timeout, second, Some(first));
+        chat.health = crate::health::provider_health(down, Some("claude"), true);
+        let rt = chat_rt(chat);
+        assert_eq!(
+            text_of(&rt, "banner-text"),
+            "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder."
+        );
+        assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
+        for id in ids {
+            assert_eq!(text_of(&rt, &key("queued", id)), "Na fila");
+            assert_eq!(
+                text_of(&rt, &key("offline-since", id)),
+                "sem resposta desde 14h20"
+            );
+        }
     }
 
     #[test]

@@ -226,16 +226,17 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
             status().child(tag(t, Tag::Neutral, &k("waiting"), tr.queued().into()))
         }
         // Sem resposta do modelo porque a rede (ou o login) caiu: espera a volta, "Na fila"; a
-        // faixa do topo tem o "Tentar agora".
+        // faixa do topo tem o "Tentar agora". Também a que chegou na queda e ainda não foi.
         (
             MessageState::Unstructured(
                 StructureFailure::ProviderUnavailable
                 | StructureFailure::ProviderLoggedOut
                 | StructureFailure::ProviderOffline
                 | StructureFailure::Timeout,
-            ),
+            )
+            | MessageState::Waiting,
             _,
-        ) if chat.health.down_since().is_some() => {
+        ) if chat.health.down_since().is_some() && !chat.started.contains_key(&id) => {
             let mut line = status().child(tag(t, Tag::Neutral, &k("queued"), tr.queued().into()));
             let local = |since: chrono::DateTime<chrono::Utc>| since.with_timezone(&chat.tz).time();
             match chat.health {

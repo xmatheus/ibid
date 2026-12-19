@@ -93,9 +93,20 @@ pub struct Down {
     pub since: DateTime<Utc>,
 }
 
-/// Depois de uma falha de organizar em `at`: as de quem organiza continuam (ou começam) a queda;
-/// qualquer outra é uma resposta, e acaba com ela.
-pub fn after_failure(down: Option<Down>, why: StructureFailure, at: DateTime<Utc>) -> Option<Down> {
+/// Depois de uma falha de organizar em `at`: as de quem organiza continuam (ou começam) a queda.
+/// Demorar demais (`Timeout`) continua uma queda; sozinho não começa nenhuma, mas logo depois de
+/// outro (`timeout_before`, sem resposta entre os dois) começa a queda sem causa conhecida, desde
+/// o primeiro: é a rede caída sem o programa do modelo perceber. Qualquer outra falha é uma
+/// resposta, e acaba com ela.
+pub fn after_failure(
+    down: Option<Down>,
+    why: StructureFailure,
+    at: DateTime<Utc>,
+    timeout_before: Option<DateTime<Utc>>,
+) -> Option<Down> {
+    if why == StructureFailure::Timeout {
+        return down.or(timeout_before.map(|since| Down { why, since }));
+    }
     let provider = matches!(
         why,
         StructureFailure::ProviderUnavailable
@@ -215,8 +226,8 @@ mod tests {
                 ProviderHealth::NoAnswer { since },
             ),
         ] {
-            let d = after_failure(None, why, since);
-            let d = after_failure(d, why, t("2026-12-18T17:31:00Z"));
+            let d = after_failure(None, why, since, None);
+            let d = after_failure(d, why, t("2026-12-18T17:31:00Z"), None);
             assert_eq!(provider_health(d, CLAUDE, true), want, "{why:?}");
         }
         assert_eq!(provider_health(None, CLAUDE, true), ProviderHealth::Ready);
@@ -228,11 +239,13 @@ mod tests {
             None,
             StructureFailure::ProviderOffline,
             t("2026-12-18T17:20:00Z"),
+            None,
         );
         let d = after_failure(
             d,
             StructureFailure::ProviderLoggedOut,
             t("2026-12-18T17:31:00Z"),
+            None,
         );
         assert_eq!(
             provider_health(d, CLAUDE, true),
@@ -244,18 +257,35 @@ mod tests {
 
     #[test]
     fn a_failure_that_is_an_answer_ends_the_outage() {
+        // Uma resposta ilegível foi uma resposta; o erro do ibid não é do modelo.
         for other in [
-            StructureFailure::Timeout,
             StructureFailure::InvalidResponse,
             StructureFailure::Internal,
         ] {
             let d = down(StructureFailure::ProviderOffline, "2026-12-18T17:20:00Z");
             assert_eq!(
-                after_failure(d, other, t("2026-12-18T17:31:00Z")),
+                after_failure(d, other, t("2026-12-18T17:31:00Z"), None),
                 None,
                 "{other:?}"
             );
         }
+    }
+
+    #[test]
+    fn two_timeouts_in_a_row_start_the_no_answer_outage_and_one_does_not() {
+        let first = t("2026-12-18T17:20:00Z");
+        let second = t("2026-12-18T17:22:00Z");
+        let timeout = StructureFailure::Timeout;
+        assert_eq!(after_failure(None, timeout, first, None), None, "uma só");
+        let d = after_failure(None, timeout, second, Some(first));
+        assert_eq!(
+            provider_health(d, CLAUDE, true),
+            ProviderHealth::NoAnswer { since: first },
+            "duas seguidas: desde a primeira"
+        );
+        // Fora do ar, demorar não é resposta: a queda continua, com a causa que tinha.
+        let offline = down(StructureFailure::ProviderOffline, "2026-12-18T17:10:00Z");
+        assert_eq!(after_failure(offline, timeout, second, None), offline);
     }
 
     #[test]

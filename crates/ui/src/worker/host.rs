@@ -21,6 +21,8 @@ pub(super) struct Health {
     down: Option<Down>,
     probes: u32,
     probed_at: Option<DateTime<Utc>>,
+    /// Quando o modelo demorou demais, se a falha mais recente foi essa (a primeira de seguida).
+    timed_out: Option<DateTime<Utc>>,
     /// O provedor nas configurações (o do modelo achado, quando há).
     pub(super) configured: Option<String>,
     told: Option<ProviderHealth>,
@@ -36,10 +38,19 @@ impl Health {
         self.down.is_some()
     }
 
+    /// Fora do ar porque o modelo demora demais: cada chamada leva o tempo todo, então só a
+    /// sondagem chama, e as que demoraram contam como paradas pela queda.
+    pub(super) fn slow(&self) -> bool {
+        self.down
+            .is_some_and(|d| d.why == StructureFailure::Timeout)
+    }
+
     /// Uma falha de organizar em `at`.
     pub(super) fn failed(&mut self, why: StructureFailure, at: DateTime<Utc>) {
         let was = self.down.is_some();
-        self.down = after_failure(self.down, why, at);
+        let before = self.timed_out;
+        self.timed_out = (why == StructureFailure::Timeout).then(|| before.unwrap_or(at));
+        self.down = after_failure(self.down, why, at, before);
         if !was || self.down.is_none() {
             self.probes = 0;
             self.probed_at = None;
@@ -49,6 +60,7 @@ impl Health {
     /// O modelo respondeu, ou não há mais nota que mostre que ele não responde.
     pub(super) fn answered(&mut self) {
         self.down = None;
+        self.timed_out = None;
         self.probes = 0;
         self.probed_at = None;
     }
@@ -579,6 +591,79 @@ mod tests {
         assert_eq!(r.started(), old);
         r.answer(task("Primeira"));
         assert_eq!(r.finished().state, MessageState::Structured);
+    }
+
+    /// A rede caída sem o Claude Code saber: cada nota leva 90 s e acaba em "demorou". Duas
+    /// seguidas começam a queda; depois disso só a sondagem chama o modelo, e quando ele responde
+    /// as três são organizadas sem clique.
+    #[test]
+    fn two_timeouts_in_a_row_stop_the_full_calls_until_a_probe_gets_an_answer() {
+        let store = store();
+        let clock = FixedClock::at(AT);
+        let mut ids = Vec::new();
+        for text in [
+            "migração do importador",
+            "ação do deploy ficou para amanhã",
+            "não é só a rede",
+        ] {
+            ids.push(block_on(capture(&*store, &clock, text, vec![])).unwrap());
+            clock.advance(1);
+        }
+        let r = rig_on(store);
+        let calls = |r: &Rig| r.calls.load(std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..2 {
+            r.started();
+            r.answer(Reply::Err(StructurerError::Timeout));
+            r.finished();
+        }
+        assert!(
+            matches!(
+                wait(&r.events, "a queda", |e| match e {
+                    Event::Provider(p @ ProviderHealth::NoAnswer { .. }) => Some(p),
+                    _ => None,
+                }),
+                ProviderHealth::NoAnswer { .. }
+            ),
+            "sem resposta, sem causa conhecida"
+        );
+        r.quiet(150);
+        assert_eq!(calls(&r), 2, "a terceira não vai: 90 s cada");
+        // O pedido de 60 s antes de 1 minuto não chama nada.
+        r.clock.advance(30);
+        r.worker.send(Job::RetryStalled).unwrap();
+        r.quiet(150);
+        assert_eq!(calls(&r), 2, "aos 30 s, nada");
+        // Ao 1 minuto, uma sondagem; sem resposta de novo, continua a queda.
+        r.clock.advance(30);
+        r.worker.send(Job::RetryStalled).unwrap();
+        r.changed();
+        r.started();
+        r.answer(Reply::Err(StructurerError::Timeout));
+        r.finished();
+        r.quiet(150);
+        assert_eq!(calls(&r), 3, "uma sondagem só");
+        // Aos 3 minutos, a sondagem recebe resposta: tudo é organizado, sem clique.
+        r.clock.advance(120);
+        r.worker.send(Job::RetryStalled).unwrap();
+        let mut organized = std::collections::HashSet::new();
+        let mut ready = false;
+        while organized.len() < 3 || !ready {
+            match r
+                .events
+                .recv_timeout(Duration::from_secs(5))
+                .expect("evento")
+            {
+                Event::Started(_) => r.answer(task("Organizada")),
+                Event::Finished(c, _) => {
+                    assert_eq!(c.state, MessageState::Structured, "{c:?}");
+                    organized.insert(c.message.id);
+                }
+                Event::Provider(p) => ready = p == ProviderHealth::Ready,
+                _ => {}
+            }
+        }
+        assert_eq!(organized, ids.into_iter().collect());
+        assert_eq!(calls(&r), 6, "a sondagem que respondeu e as outras duas");
     }
 
     #[test]
