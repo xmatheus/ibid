@@ -76,11 +76,12 @@ mod tests {
         }
     }
 
-    /// Botões e links saem de `view/parts.rs`: nenhuma outra vista os monta à mão.
+    /// Botões e links saem de `view/parts.rs` (e `view/button.rs`): nenhuma outra vista os monta à
+    /// mão.
     #[test]
     fn buttons_and_links_come_from_parts() {
         for (rel, code) in window_code() {
-            if rel == "view/parts.rs" {
+            if rel == "view/parts.rs" || rel == "view/button.rs" {
                 continue;
             }
             for role in [r#".role("button")"#, r#".role("link")"#] {

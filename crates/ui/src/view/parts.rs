@@ -2,10 +2,11 @@
 
 use rune::tok::TextStyle;
 use rune::{
-    El, IntoPressHandler, LoopSpec, PillStyle, Pixels, Span, SurfaceFit, TextDecoration, TxHandler,
-    col, el, icon, rich, row, text,
+    El, LoopSpec, PillStyle, Pixels, Span, SurfaceFit, TextDecoration, col, el, icon, rich, row,
+    text,
 };
 
+pub(crate) use super::button::{Button, Kind, Size};
 use crate::icons;
 use crate::theme::{Theme, radius, size, space, type_};
 
@@ -13,222 +14,6 @@ pub(crate) const fn strong(style: TextStyle) -> TextStyle {
     TextStyle {
         weight: type_::STRONG,
         ..style
-    }
-}
-
-/// `.btn.primary`, `.btn.bordered`, `.btn.plain` e o destrutivo (`.btn.danger`: com borda, só
-/// o texto vermelho).
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Kind {
-    Primary,
-    Bordered,
-    Plain,
-    Danger,
-}
-
-/// `.btn` (32 de altura, 16 dos lados) e `.btn.sm` (24, 8 dos lados).
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Size {
-    Md,
-    Sm,
-}
-
-/// `.btn`: texto 13, anel de foco só pelo teclado; Enter e Espaço apertam. Sem `kind` e
-/// `size`, `.btn.sm.bordered`.
-pub(crate) struct Button<'a> {
-    key: &'a str,
-    label: &'a str,
-    kind: Kind,
-    size: Size,
-    disabled: bool,
-    loading: bool,
-    pressed: bool,
-    cap: Option<&'static str>,
-    icon: Option<&'static rune::Icon>,
-    trailing: Option<&'static rune::Icon>,
-    on_press: Option<TxHandler>,
-}
-
-impl<'a> Button<'a> {
-    pub fn new(key: &'a str, label: &'a str) -> Self {
-        Self {
-            key,
-            label,
-            kind: Kind::Bordered,
-            size: Size::Sm,
-            disabled: false,
-            loading: false,
-            pressed: false,
-            cap: None,
-            icon: None,
-            trailing: None,
-            on_press: None,
-        }
-    }
-
-    pub fn kind(self, kind: Kind) -> Self {
-        Self { kind, ..self }
-    }
-
-    pub fn size(self, size: Size) -> Self {
-        Self { size, ..self }
-    }
-
-    /// `.is-disabled`: sem foco, sem aperto, nas cores de desligado.
-    pub fn disabled(self, yes: bool) -> Self {
-        Self {
-            disabled: yes,
-            ..self
-        }
-    }
-
-    /// `.is-loading`: o rótulo e a tecla somem sob o anel de 12, na mesma largura; não aperta.
-    // As telas novas do plano 4 usam; nenhuma vista de hoje.
-    #[allow(dead_code)]
-    pub fn loading(self, yes: bool) -> Self {
-        Self {
-            loading: yes,
-            ..self
-        }
-    }
-
-    /// `.is-pressed`: o menu que ele abriu está à mostra.
-    // As telas novas do plano 4 usam; nenhuma vista de hoje.
-    #[allow(dead_code)]
-    pub fn pressed(self, yes: bool) -> Self {
-        Self {
-            pressed: yes,
-            ..self
-        }
-    }
-
-    /// A tecla depois do rótulo; no principal, só o símbolo, sem caixa.
-    pub fn cap(self, key: &'static str) -> Self {
-        Self {
-            cap: Some(key),
-            ..self
-        }
-    }
-
-    pub fn icon(self, icon: &'static rune::Icon) -> Self {
-        Self {
-            icon: Some(icon),
-            ..self
-        }
-    }
-
-    // As telas novas do plano 4 usam; nenhuma vista de hoje.
-    #[allow(dead_code)]
-    pub fn trailing(self, icon: &'static rune::Icon) -> Self {
-        Self {
-            trailing: Some(icon),
-            ..self
-        }
-    }
-
-    /// O que o aperto faz; desligado ou carregando, nada.
-    pub fn on_press<M>(self, handler: impl IntoPressHandler<M>) -> Self {
-        Self {
-            on_press: Some(handler.into_tx_handler()),
-            ..self
-        }
-    }
-
-    pub fn el(self, t: &Theme) -> El {
-        let (h, pad) = match self.size {
-            Size::Md => (size::CONTROL, space::S16),
-            Size::Sm => (size::CONTROL_SM, space::S8),
-        };
-        let off = self.disabled;
-        let mut b = row()
-            .key(self.key)
-            .role("button")
-            .label(self.label)
-            .h(h)
-            .px(pad)
-            .radius(radius::MD)
-            .items_center()
-            .gap(space::S8);
-        b = if off {
-            b.disabled(true)
-        } else {
-            b.focusable(true).press_on_return().focus_ring(
-                size::FOCUS_RING,
-                size::FOCUS_OFFSET,
-                t.focus,
-            )
-        };
-        let primary = self.kind == Kind::Primary;
-        // A cor do rótulo, dos ícones e do símbolo do principal.
-        let ink = match (self.kind, off) {
-            (_, true) => t.text_disabled,
-            (Kind::Primary, false) => t.on_primary,
-            (Kind::Danger, false) => t.danger_text,
-            (Kind::Bordered | Kind::Plain, false) => t.text,
-        };
-        b = match (self.kind, off) {
-            (Kind::Primary, true) => b.fill(t.fill_2),
-            (Kind::Primary, false) => b
-                .fill(if self.pressed {
-                    t.primary_pressed
-                } else {
-                    t.primary
-                })
-                .hover_fill(t.primary_hover)
-                .press_fill(t.primary_pressed),
-            (Kind::Bordered | Kind::Danger, true) => {
-                b.fill(t.surface).border(size::STROKE, t.divider)
-            }
-            (Kind::Bordered | Kind::Danger, false) if self.pressed => {
-                b.fill(t.fill_1).border(size::STROKE, t.border_hover)
-            }
-            (Kind::Bordered | Kind::Danger, false) => b
-                .fill(t.surface)
-                .border(size::STROKE, t.border)
-                .hover_border(t.border_hover)
-                .press_fill(t.fill_1),
-            (Kind::Plain, true) => b,
-            (Kind::Plain, false) if self.pressed => b.fill(t.tint_pressed),
-            (Kind::Plain, false) => b.hover_fill(t.tint_hover).press_fill(t.tint_pressed),
-        };
-        // Carregando, as peças ficam (a largura é a delas), mas invisíveis.
-        let seen = |e: El| if self.loading { e.opacity(0.0) } else { e };
-        if let Some(i) = self.icon {
-            b = b.child(seen(icon(i, size::ICON).color(ink)));
-        }
-        let font = if primary {
-            strong(type_::SMALL)
-        } else {
-            type_::SMALL
-        };
-        b = b.child(seen(text(self.label.to_owned()).font(font).color(ink)));
-        if let Some(cap) = self.cap {
-            b = b.child(seen(match (primary, off) {
-                // `.btn.primary .kbd`: a cor do texto, sem borda, a 75 %.
-                (true, false) => text(cap).font(type_::SMALL).color(ink).opacity(0.75),
-                (true, true) => text(cap).font(type_::SMALL).color(ink),
-                (false, _) => kbd(t, cap),
-            }));
-        }
-        if let Some(i) = self.trailing {
-            b = b.child(seen(icon(i, size::ICON).color(ink)));
-        }
-        if self.loading {
-            let ring = if primary { t.on_primary } else { t.text_muted };
-            return b.child(
-                row().absolute(0.0, 0.0).w_full().h_full().center().child(
-                    icon(&icons::SPIN, size::SPIN)
-                        .key(format!("{}-spin", self.key))
-                        .color(ring)
-                        .looping(LoopSpec::rotation(1.0)),
-                ),
-            );
-        }
-        // Desligado, o Rune já não deixa apertar.
-        match self.on_press {
-            Some(f) => b.on_press(f),
-            None => b,
-        }
     }
 }
 
@@ -524,235 +309,12 @@ pub(crate) fn with_commands(sentence: &str) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::{App, AppSpec, Cx, El, ElementInfo, Env, Key, KeyEvent, Mods, Runtime, col, text};
+    use rune::{Key, KeyEvent, Mods, col, text};
 
-    use super::{Button, Kind, Size, error_row, icon_button, link};
+    use super::{Button, error_row, icon_button, link};
     use crate::icons;
-    use crate::theme::{Theme, size, space, theme, type_};
-
-    /// Uma peça sozinha na janela, sobre o tema claro; `presses` conta os apertos.
-    struct Probe {
-        show: fn(&Theme) -> El,
-        presses: u32,
-    }
-
-    fn view(s: &Probe, _: &mut Cx<Probe>) -> El {
-        col()
-            .w_full()
-            .h_full()
-            .padding(space::S16)
-            .items_start()
-            .child((s.show)(&theme(false)))
-    }
-
-    fn probe(show: fn(&Theme) -> El, at: (f32, f32)) -> Runtime<Probe> {
-        let mut rt = App::new(AppSpec {
-            fonts: crate::app::FONTS,
-            families: (crate::app::SANS, crate::app::MONO),
-            ..AppSpec::without_init("peças", at, view)
-        })
-        .init(move || Probe { show, presses: 0 })
-        .headless_runtime(at, Env::new(false, 1.0));
-        rt.frame(0.0);
-        rt
-    }
-
-    fn el(rt: &Runtime<Probe>, key: &str) -> ElementInfo {
-        rt.elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("sem elemento «{key}»"))
-    }
-
-    fn inside(outer: [f32; 4], inner: [f32; 4]) -> bool {
-        inner[0] >= outer[0] - 0.5
-            && inner[1] >= outer[1] - 0.5
-            && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5
-            && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
-    }
-
-    fn press(s: &mut Probe) {
-        s.presses += 1;
-    }
-
-    #[test]
-    fn each_kind_and_size_has_the_height_and_padding_of_the_guide() {
-        const SHOWS: [fn(&Theme) -> El; 8] = [
-            |t| {
-                Button::new("b", "Ação")
-                    .kind(Kind::Primary)
-                    .size(Size::Md)
-                    .el(t)
-            },
-            |t| {
-                Button::new("b", "Ação")
-                    .kind(Kind::Bordered)
-                    .size(Size::Md)
-                    .el(t)
-            },
-            |t| {
-                Button::new("b", "Ação")
-                    .kind(Kind::Plain)
-                    .size(Size::Md)
-                    .el(t)
-            },
-            |t| {
-                Button::new("b", "Ação")
-                    .kind(Kind::Danger)
-                    .size(Size::Md)
-                    .el(t)
-            },
-            |t| {
-                Button::new("b", "Ação")
-                    .kind(Kind::Primary)
-                    .size(Size::Sm)
-                    .el(t)
-            },
-            |t| {
-                Button::new("b", "Ação")
-                    .kind(Kind::Bordered)
-                    .size(Size::Sm)
-                    .el(t)
-            },
-            |t| {
-                Button::new("b", "Ação")
-                    .kind(Kind::Plain)
-                    .size(Size::Sm)
-                    .el(t)
-            },
-            |t| {
-                Button::new("b", "Ação")
-                    .kind(Kind::Danger)
-                    .size(Size::Sm)
-                    .el(t)
-            },
-        ];
-        for (i, show) in SHOWS.into_iter().enumerate() {
-            let rt = probe(show, (320.0, 120.0));
-            let b = el(&rt, "b");
-            let (h, pad) = if i < 4 {
-                (size::CONTROL, space::S16)
-            } else {
-                (size::CONTROL_SM, space::S8)
-            };
-            assert_eq!(b.rect[3], h, "altura do botão {i}");
-            // No Rune a borda fica dentro do espaço: o rótulo começa a 16 (ou 8) da beirada.
-            assert_eq!(b.inset[0], pad, "espaço à esquerda do botão {i}");
-            assert_eq!(b.inset[2], pad, "espaço à direita do botão {i}");
-            assert_eq!(b.role, "button");
-            assert_eq!(b.label.as_deref(), Some("Ação"));
-            assert!(b.focusable, "o botão {i} entra no Tab");
-        }
-    }
-
-    #[test]
-    fn a_disabled_button_takes_no_focus_and_a_press_does_nothing() {
-        let mut rt = probe(
-            |t| {
-                Button::new("b", "Ação")
-                    .disabled(true)
-                    .on_press(press)
-                    .el(t)
-            },
-            (320.0, 120.0),
-        );
-        let b = el(&rt, "b");
-        assert!(b.disabled && !b.focusable);
-        rt.click("b");
-        rt.key(KeyEvent {
-            key: Key::Tab,
-            mods: Mods::default(),
-        });
-        rt.key(KeyEvent {
-            key: Key::Enter,
-            mods: Mods::default(),
-        });
-        rt.frame(0.016);
-        assert_eq!(rt.state.presses, 0, "nem o clique nem o Enter apertam");
-        assert!(!el(&rt, "b").focused);
-
-        let mut on = probe(
-            |t| Button::new("b", "Ação").on_press(press).el(t),
-            (320.0, 120.0),
-        );
-        on.click("b");
-        on.frame(0.016);
-        assert_eq!(on.state.presses, 1, "o ligado aperta");
-    }
-
-    #[test]
-    fn loading_keeps_the_width_hides_the_label_and_does_not_press() {
-        let idle = probe(
-            |t| {
-                Button::new("b", "Guardar")
-                    .cap("↵")
-                    .kind(Kind::Primary)
-                    .el(t)
-            },
-            (320.0, 120.0),
-        );
-        let mut busy = probe(
-            |t| {
-                Button::new("b", "Guardar")
-                    .cap("↵")
-                    .kind(Kind::Primary)
-                    .loading(true)
-                    .on_press(press)
-                    .el(t)
-            },
-            (320.0, 120.0),
-        );
-        let (a, b) = (el(&idle, "b").rect, el(&busy, "b").rect);
-        assert!((a[2] - b[2]).abs() <= 0.5, "mesma largura: {a:?} {b:?}");
-        let all = busy.elements();
-        let shown: Vec<_> = all
-            .iter()
-            .filter(|e| e.text.is_some() && e.opacity > 0.0)
-            .collect();
-        assert!(
-            shown.is_empty(),
-            "nem o rótulo nem a tecla aparecem: {shown:?}"
-        );
-        let ring = el(&busy, "b-spin").rect;
-        assert_eq!((ring[2], ring[3]), (size::SPIN, size::SPIN));
-        assert!(
-            (ring[0] + ring[2] / 2.0 - (b[0] + b[2] / 2.0)).abs() <= 0.5
-                && (ring[1] + ring[3] / 2.0 - (b[1] + b[3] / 2.0)).abs() <= 0.5,
-            "o anel no meio do botão: {ring:?} {b:?}"
-        );
-        busy.click("b");
-        busy.frame(0.016);
-        assert_eq!(busy.state.presses, 0, "carregando, não aperta");
-    }
-
-    #[test]
-    fn the_key_cap_sits_inside_the_button() {
-        for show in [
-            (|t| Button::new("b", "Responder").cap("↵").el(t)) as fn(&Theme) -> El,
-            |t| {
-                Button::new("b", "Enviar")
-                    .cap("↵")
-                    .kind(Kind::Primary)
-                    .size(Size::Md)
-                    .el(t)
-            },
-        ] {
-            let rt = probe(show, (320.0, 120.0));
-            let b = el(&rt, "b");
-            let cap = rt
-                .elements()
-                .into_iter()
-                .find(|e| e.text.as_deref() == Some("↵"))
-                .expect("a tecla");
-            assert!(
-                inside(b.rect, cap.rect),
-                "{:?} dentro de {:?}",
-                cap.rect,
-                b.rect
-            );
-            assert!(cap.path.starts_with(&b.path));
-        }
-    }
+    use crate::testing::probe::{el, inside, probe};
+    use crate::theme::{size, theme, type_};
 
     #[test]
     fn an_icon_button_is_24_square_and_names_itself() {
@@ -809,6 +371,27 @@ mod tests {
                 .any(|e| e.path.starts_with(&tag.path) && e.text.as_deref() == Some("Não guardada")),
             "a etiqueta tem a chave"
         );
+    }
+
+    /// Sem ação, a etiqueta (20) e a frase de dica (16) dariam 20: `.status` pede 24.
+    #[test]
+    fn an_error_row_without_an_action_is_still_24_high() {
+        let rt = probe(
+            |t| {
+                error_row(
+                    t,
+                    "erro",
+                    "Não guardada",
+                    text("o banco de notas não respondeu")
+                        .font(type_::HINT)
+                        .color(t.text_muted),
+                    None,
+                )
+                .key("erro-row")
+            },
+            (320.0, 120.0),
+        );
+        assert!(el(&rt, "erro-row").rect[3] >= size::STATUS);
     }
 
     #[test]

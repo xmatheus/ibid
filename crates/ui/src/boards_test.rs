@@ -215,15 +215,17 @@ fn board_07_the_sheet_of_states() {
         board(
             &rt,
             SIZE,
-            &[
-                "compact",
-                "open",
-                "superseded",
-                "show-more",
-                "undo",
-                "undo-kbd",
-            ],
+            &["compact", "open", "superseded", "show-more", "undo"],
             &[],
+        );
+        // O "Ctrl Z" do botão Desfazer: a tecla do botão, `undo-<id>-cap`.
+        assert!(
+            rt.elements().iter().any(|e| e
+                .key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("undo-") && k.ends_with("-cap"))
+                && inside(e.rect, SIZE)),
+            "sem o Ctrl Z do Desfazer"
         );
         // O texto longo cortado, com "Mostrar tudo", fica acima, rolando o fluxo.
         assert!(rt.elements().iter().any(|e| matches(e, "show-all")));

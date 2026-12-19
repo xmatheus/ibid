@@ -345,3 +345,55 @@ pub fn drawn_ring(rt: &rune::Runtime<crate::state::State>, key: &str) -> bool {
                 .all(|(a, b)| (a - b).abs() < 0.01)
     })
 }
+
+/// Uma peça da guia sozinha numa janela sem estado do app: os testes de `parts` e `button`.
+pub mod probe {
+    use rune::{App, AppSpec, Cx, El, ElementInfo, Env, Runtime, col};
+
+    use crate::theme::{Theme, space, theme};
+
+    /// Uma peça sozinha na janela, sobre o tema claro; `presses` conta os apertos.
+    pub struct Probe {
+        show: fn(&Theme) -> El,
+        pub presses: u32,
+    }
+
+    fn view(s: &Probe, _: &mut Cx<Probe>) -> El {
+        col()
+            .w_full()
+            .h_full()
+            .padding(space::S16)
+            .items_start()
+            .child((s.show)(&theme(false)))
+    }
+
+    pub fn probe(show: fn(&Theme) -> El, at: (f32, f32)) -> Runtime<Probe> {
+        let mut rt = App::new(AppSpec {
+            fonts: crate::app::FONTS,
+            families: (crate::app::SANS, crate::app::MONO),
+            ..AppSpec::without_init("peças", at, view)
+        })
+        .init(move || Probe { show, presses: 0 })
+        .headless_runtime(at, Env::new(false, 1.0));
+        rt.frame(0.0);
+        rt
+    }
+
+    pub fn el(rt: &Runtime<Probe>, key: &str) -> ElementInfo {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("sem elemento «{key}»"))
+    }
+
+    pub fn inside(outer: [f32; 4], inner: [f32; 4]) -> bool {
+        inner[0] >= outer[0] - 0.5
+            && inner[1] >= outer[1] - 0.5
+            && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5
+            && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
+    }
+
+    pub fn press(s: &mut Probe) {
+        s.presses += 1;
+    }
+}

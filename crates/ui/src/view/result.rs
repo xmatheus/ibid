@@ -9,7 +9,7 @@ use rune::{El, Tx, col, el, row, text};
 
 use super::actions::{card_error, undo_key_acts, undo_target};
 use super::message::{act, with_chat};
-use super::parts::{Button, Tag, chip, kbd, link, strong, tag};
+use super::parts::{Button, Tag, chip, link, strong, tag};
 use crate::i18n::{T, kind_name};
 use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
@@ -159,17 +159,15 @@ pub(crate) fn card(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> (El, bool) {
             }),
         );
     }
-    let mut undo = Button::new(&k("undo"), tr.undo())
-        .on_press(move |s: &mut State| {
-            act(s, id, Job::Undo(id));
-        })
-        .el(t);
-    // O atalho só aparece no cartão que ele desfaz, e só quando a tecla age; é a tecla do botão
-    // (`Button::cap`), aqui posta à mão porque os testes a acham pela chave `undo-kbd-…`.
+    let undo_key = k("undo");
+    let mut undo = Button::new(&undo_key, tr.undo()).on_press(move |s: &mut State| {
+        act(s, id, Job::Undo(id));
+    });
+    // O atalho só aparece no cartão que ele desfaz, e só quando a tecla age.
     if undo_key_acts(chat) && undo_target(chat).is_some_and(|c| c.message.id == id) {
-        undo = undo.child(kbd(t, tr.ctrl_z()).key(k("undo-kbd")));
+        undo = undo.cap(tr.ctrl_z());
     }
-    (result.child(foot.child(undo)), false)
+    (result.child(foot.child(undo.el(t))), false)
 }
 
 /// `.result .claim`: a cabeça (tipo e onde) e o texto, ou a troca `−antigo` / `+novo`.
@@ -429,7 +427,7 @@ mod tests {
         let (notes, old, new) = replaced(false);
         let (mut rt, _model) = with_model(&notes);
         assert_eq!(text_of(&rt, &key("undo", new)), "Desfazer");
-        assert_eq!(text_of(&rt, &key("undo-kbd", new)), "Ctrl Z");
+        assert_eq!(text_of(&rt, &format!("{}-cap", key("undo", new))), "Ctrl Z");
         click(&mut rt, &key("undo", new));
         settle(&mut rt, "desfeita", |rt| card(rt, new).undone);
         settle(&mut rt, "a antiga vale de novo", |rt| {
@@ -592,7 +590,7 @@ mod tests {
             !chat_of(rt).stream.started.is_empty()
         });
         assert!(
-            rt.find(&key("undo-kbd", new)).is_none(),
+            rt.find(&format!("{}-cap", key("undo", new))).is_none(),
             "sem o atalho num cartão antigo"
         );
         press(&mut rt, Key::Command('z'), CTRL);
@@ -675,13 +673,13 @@ mod tests {
         let (notes, _old, new) = replaced(false);
         let (mut rt, model) = with_model(&notes);
         assert!(
-            rt.find(&key("undo-kbd", new)).is_some(),
+            rt.find(&format!("{}-cap", key("undo", new))).is_some(),
             "nada escrito: o atalho age"
         );
         focus_field(&mut rt);
         typ(&mut rt, "nota nova: revisar a migração");
         assert!(
-            rt.find(&key("undo-kbd", new)).is_none(),
+            rt.find(&format!("{}-cap", key("undo", new))).is_none(),
             "escrevendo, o Ctrl Z é do campo"
         );
         press(&mut rt, Key::Enter, Mods::default());
@@ -700,7 +698,7 @@ mod tests {
         });
         let newest = chat_of(&rt).stream.cards[2].message.id;
         assert!(
-            rt.find(&key("undo-kbd", newest)).is_some(),
+            rt.find(&format!("{}-cap", key("undo", newest))).is_some(),
             "campo vazio de novo: o atalho volta, no cartão mais novo"
         );
     }

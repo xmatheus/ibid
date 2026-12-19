@@ -4,6 +4,7 @@ pub(crate) mod actions;
 pub(crate) mod ask;
 pub(crate) mod attach;
 pub(crate) mod banner;
+pub(crate) mod button;
 pub(crate) mod composer;
 pub(crate) mod dialog;
 pub mod empty;
