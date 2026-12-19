@@ -142,6 +142,22 @@ fn error_envelopes_for_login_and_network_carry_their_cause() {
     );
 }
 
+#[test]
+fn the_real_envelope_without_network_reads_as_offline() {
+    // Gravado do Claude Code sem rede (levou 185 s para desistir): `api_error` diz a causa.
+    assert_eq!(
+        claude_text(&fixture("claude-envelope-real-offline.json")),
+        Err(StructurerError::Offline)
+    );
+}
+
+#[test]
+fn the_api_error_field_wins_over_the_text_of_the_result() {
+    // O texto citaria o login; o campo diz que foi a conexão.
+    let envelope = r#"{"type":"result","is_error":true,"subtype":"success","api_error":"connection_failed","result":"Please run /login: não é só a rede"}"#;
+    assert_eq!(claude_text(envelope), Err(StructurerError::Offline));
+}
+
 /// Literal de propósito: mudar uma flag de segurança obriga a editar este teste.
 const EXPECTED_ARGV_SONNET: [&str; 18] = [
     "-p",

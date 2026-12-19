@@ -63,6 +63,11 @@ pub(crate) fn claude_text(stdout: &str) -> Result<String, StructurerError> {
         .map_err(|_| bad("claude: stdout is not JSON"))?;
     let result = v.get("result").and_then(|r| r.as_str());
     if v.get("is_error").and_then(|e| e.as_bool()) == Some(true) {
+        // O campo `api_error` diz a causa (gravado sem rede: `connection_failed`); o texto do
+        // `result` fica como reserva.
+        if v.get("api_error").and_then(|e| e.as_str()) == Some("connection_failed") {
+            return Err(StructurerError::Offline);
+        }
         return Err(classify_failure(result.unwrap_or("claude: error envelope")));
     }
     if let Some(o) = v.get("structured_output").filter(|o| o.is_object()) {
