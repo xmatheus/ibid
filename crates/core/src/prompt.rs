@@ -27,12 +27,28 @@ Seções que acompanham este prompt:
 - "Candidatas": itens já existentes, referenciados como k1…kN.
 - "Mensagem": o texto que você deve quebrar em itens novos.
 - "Pergunta feita" / "Resposta do usuário": a resposta resolve uma pergunta anterior; produza os itens que ficaram pendentes dela e não pergunte de novo.
+- "Itens já gravados desta mensagem (não repita)": vêm junto com a resposta; já estão guardados, não os emita de novo.
+- "Itens pendentes desta pergunta (reescreva com a resposta)": vêm junto com a resposta; emita cada um de novo, completo com a resposta, como item novo (c1, c2, …). Responda com pelo menos um item.
 
 Formato:
 {"claims":[{"label":"c1","kind":"decision","text":"Banco: SQLite (Postgres era exagero)","entities":[{"kind":"project","name":"notas"},{"kind":"person","name":"João"}],"due":null,"needs_answer":false}],
  "relations":[{"kind":"supersedes","from":"c1","to":"k1"}],
  "question":null}
 Em `entities`, kind é project, person ou topic. Quando perguntar, `question` é {"text":"…","options":["…","…"]} e `needs_answer` é true no item que depende da resposta."#;
+
+const FOLLOW_UP_STORED: &str = "Itens já gravados desta mensagem (não repita)";
+const FOLLOW_UP_PENDING: &str = "Itens pendentes desta pergunta (reescreva com a resposta)";
+
+fn kind_word(c: &Claim) -> String {
+    serde_json::to_value(c.kind)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn one_line(c: &Claim) -> String {
+    c.text.replace(['\n', '\r'], " ")
+}
 
 pub struct PromptInput<'a> {
     /// As orientações: as embutidas ou as da pessoa. O `CONTRACT` vem sempre depois.
@@ -43,6 +59,9 @@ pub struct PromptInput<'a> {
     pub candidates: &'a [(&'a Claim, Vec<&'a str>)],
     pub message: &'a str,
     pub answer: Option<(&'a str, &'a str)>,
+    /// Só com `answer`: itens vigentes da mensagem (não repetir) e os pendentes da pergunta.
+    pub stored: &'a [&'a Claim],
+    pub pending: &'a [&'a Claim],
     pub today: NaiveDate,
 }
 
@@ -65,22 +84,28 @@ pub fn build_prompt(input: &PromptInput) -> String {
     let _ = write!(out, "\nPessoas: {}", input.people.join(", "));
     out.push_str("\n\nCandidatas:");
     for (i, (claim, names)) in input.candidates.iter().enumerate() {
-        let kind = serde_json::to_value(claim.kind).ok();
-        let kind = kind.as_ref().and_then(|v| v.as_str()).unwrap_or_default();
+        let kind = kind_word(claim);
         let names = if names.is_empty() {
             String::new()
         } else {
             format!(" ({})", names.join(", "))
         };
-        let _ = write!(
-            out,
-            "\nk{} [{kind}]{names} {}",
-            i + 1,
-            claim.text.replace(['\n', '\r'], " ")
-        );
+        let _ = write!(out, "\nk{} [{kind}]{names} {}", i + 1, one_line(claim));
     }
     let _ = write!(out, "\n\nMensagem:\n{}", input.message);
     if let Some((question, answer)) = input.answer {
+        for (title, list) in [
+            (FOLLOW_UP_STORED, input.stored),
+            (FOLLOW_UP_PENDING, input.pending),
+        ] {
+            let _ = write!(out, "\n\n{title}:");
+            if list.is_empty() {
+                out.push_str("\n(nenhum)");
+            }
+            for c in list {
+                let _ = write!(out, "\n- [{}] {}", kind_word(c), one_line(c));
+            }
+        }
         let _ = write!(
             out,
             "\n\nPergunta feita: {question}\nResposta do usuário: {answer}"
@@ -127,6 +152,8 @@ mod tests {
             candidates,
             message,
             answer,
+            stored: &[],
+            pending: &[],
             today: NaiveDate::from_ymd_opt(2026, 12, 18).unwrap(),
         }
     }
@@ -179,6 +206,33 @@ mod tests {
             p.starts_with(&format!("{DEFAULT_GUIDANCE}\n\n{CONTRACT}\n\n")),
             "{p}"
         );
+    }
+
+    #[test]
+    fn follow_up_lists_stored_and_pending_items_before_the_answer() {
+        let fact = claim("A reunião mudou de dia");
+        let task = claim("Remarcar a\napresentação");
+        let stored = [&fact];
+        let pending = [&task];
+        let p = build_prompt(&PromptInput {
+            stored: &stored,
+            pending: &pending,
+            ..input(&[], "x", Some(("Qual?", "a da migração")))
+        });
+        assert!(
+            p.ends_with(
+                "\n\nItens já gravados desta mensagem (não repita):\n- [decision] A reunião mudou de dia\n\nItens pendentes desta pergunta (reescreva com a resposta):\n- [decision] Remarcar a apresentação\n\nPergunta feita: Qual?\nResposta do usuário: a da migração"
+            ),
+            "{p}"
+        );
+        let none = build_prompt(&input(&[], "x", Some(("Qual?", "isso"))));
+        assert!(none.contains("(não repita):\n(nenhum)\n\n"), "{none}");
+        // Primeira organização: sem essas seções.
+        let first = build_prompt(&PromptInput {
+            stored: &stored,
+            ..input(&[], "x", None)
+        });
+        assert!(!first.contains("(não repita):\n"), "{first}");
     }
 
     #[test]

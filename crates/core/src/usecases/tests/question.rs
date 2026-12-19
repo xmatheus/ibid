@@ -37,6 +37,15 @@ fn answering_completes_the_pending_claim() {
         "{}",
         model.calls()[1]
     );
+    // O modelo sabe o que já está gravado e o que precisa reescrever.
+    assert!(
+        model.calls()[1].contains(
+            "\n\nItens já gravados desta mensagem (não repita):\n- [fact] A reunião mudou de dia\n\nItens pendentes desta pergunta (reescreva com a resposta):\n- [task] Remarcar a apresentação\n\nPergunta feita:"
+        ),
+        "{}",
+        model.calls()[1]
+    );
+    assert!(!model.calls()[0].contains("\nItens já gravados desta mensagem (não repita):\n"));
     let st = standing_by_text(&store, id);
     assert_eq!(st.len(), 3);
     assert_eq!(st["A reunião mudou de dia"], Standing::Current);
@@ -293,4 +302,38 @@ fn an_empty_follow_up_fails_and_keeps_the_pending_item() {
         st["Remarcar a apresentação da migração do banco"],
         Standing::Current
     );
+}
+
+#[test]
+fn a_follow_up_with_only_a_new_question_fails_and_keeps_the_pending_item() {
+    let (store, clock) = setup();
+    let only_question = r#"{"claims":[],"relations":[],"question":{"text":"Para que dia?","options":["segunda","terça"]}}"#;
+    let completed = one_claim("task", "Remarcar a apresentação da migração do banco", None);
+    let model = replying(&[Ok(QUESTION), Ok(only_question), Ok(&completed)]);
+    let (id, q) = asked(&store, &clock, &model);
+    clock.advance(60);
+    block_on(answer(&store, &clock, q, "Migração do banco")).unwrap();
+
+    // Sem item nenhum, a pergunta nova não basta: nada é retratado, nada é perguntado.
+    assert_eq!(
+        block_on(structure_next(&store, &model, &clock)),
+        Ok(StructureOutcome::Failed {
+            message: id,
+            why: StructureFailure::InvalidResponse
+        })
+    );
+    assert!(block_on(store.open_questions()).unwrap().is_empty());
+    let st = standing_by_text(&store, id);
+    assert_eq!(st["Remarcar a apresentação"], Standing::Pending(q));
+
+    clock.advance(60);
+    block_on(retry(&store, &clock, id)).unwrap();
+    let outcome = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(
+        matches!(outcome, StructureOutcome::Stored { question: None, .. }),
+        "{outcome:?}"
+    );
+    let st = standing_by_text(&store, id);
+    assert_eq!(st["Remarcar a apresentação"], Standing::Retracted);
+    assert_eq!(state(&store, id), MessageState::Structured);
 }

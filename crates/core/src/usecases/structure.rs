@@ -1,6 +1,7 @@
 use super::batch::to_batch;
 use super::gather::gather_candidates;
 use super::question::pending_retractions;
+use super::standings;
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use crate::model::{
     Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, StructureFailure,
@@ -8,6 +9,7 @@ use crate::model::{
 use crate::ports::{Clock, Resolution, Store, StoreError, Structurer, StructurerError};
 use crate::prompt::{DEFAULT_GUIDANCE, PromptInput, build_prompt};
 use crate::response::parse_response;
+use crate::state::Standing;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
@@ -57,8 +59,30 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
     });
     let today = clock.local_date(message.sent_at);
     let qa = answered.map(|(q, text)| (q.text.as_str(), text));
-    let (prompt, projects) =
-        assemble_prompt(store, &message, &tagged, &candidates, qa, today).await?;
+    // Num complemento, o modelo vê o que a mensagem já gravou e o que espera a resposta.
+    let mut stored = Vec::new();
+    let mut pending = Vec::new();
+    if let Some((q, _)) = answered {
+        let mine = store.claims_of_message(id).await?;
+        let st = standings(store, &mine).await?;
+        for c in mine {
+            match st[&c.id] {
+                Standing::Current => stored.push(c),
+                Standing::Pending(p) if p == q.id => pending.push(c),
+                _ => {}
+            }
+        }
+    }
+    let (prompt, projects) = assemble_prompt(
+        store,
+        &message,
+        &tagged,
+        &candidates,
+        qa,
+        (&stored, &pending),
+        today,
+    )
+    .await?;
 
     let mut images = Vec::new();
     if model.accepts_images() {
@@ -88,8 +112,8 @@ pub async fn structure_next<S: Store, M: Structurer, C: Clock>(
         return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
     };
     // Lista vazia vale como "nota sem itens" só na primeira organização; depois de uma resposta
-    // ela retrataria o item pendente sem pôr nada no lugar.
-    if answered.is_some() && draft.claims.is_empty() && draft.question.is_none() {
+    // ela retrataria o item pendente sem pôr nada no lugar, mesmo trazendo uma pergunta nova.
+    if answered.is_some() && draft.claims.is_empty() {
         return fail(store, id, StructureFailure::InvalidResponse, clock.now()).await;
     }
 
@@ -186,6 +210,7 @@ async fn assemble_prompt<S: Store>(
     tagged: &[Entity],
     candidates: &[Claim],
     answer: Option<(&str, &str)>,
+    (stored, pending): (&[Claim], &[Claim]),
     today: chrono::NaiveDate,
 ) -> Result<(String, Vec<String>), StoreError> {
     let mut names: HashMap<EntityId, String> = HashMap::new();
@@ -244,6 +269,8 @@ async fn assemble_prompt<S: Store>(
         candidates: &named,
         message: &message.text,
         answer,
+        stored: &stored.iter().collect::<Vec<_>>(),
+        pending: &pending.iter().collect::<Vec<_>>(),
         today,
     });
     Ok((prompt, projects))
