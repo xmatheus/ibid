@@ -94,6 +94,34 @@ fn redo_is_blocked_when_a_later_note_replaced_the_item_it_replaced() {
 }
 
 #[test]
+fn redo_is_not_blocked_for_a_note_that_only_relates_to_the_replaced_item() {
+    let (store, clock) = setup();
+    let first = one_claim("decision", "Banco: Postgres", Some("notas"));
+    let load = r#"{"claims":[{"label":"c1","kind":"task","text":"Testar o Postgres com carga","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],"relations":[{"kind":"relates","from":"c1","to":"k1"}],"question":null}"#;
+    let duck = r#"{"claims":[{"label":"c1","kind":"decision","text":"Banco: DuckDB na migração","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],"relations":[{"kind":"supersedes","from":"c1","to":"k1"}],"question":null}"#;
+    let model = replying(&[Ok(&first), Ok(load), Ok(duck)]);
+    send(&store, &clock, "Banco do #notas: Postgres.");
+    let second = send(&store, &clock, "#notas. Testar o Postgres com carga");
+    for _ in 0..2 {
+        block_on(structure_next(&store, &model, &clock)).unwrap();
+    }
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, second)).unwrap();
+    send(&store, &clock, "#notas. Não é só Postgres: vamos de DuckDB");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert_eq!(current_of_notas(&store), ["Banco: DuckDB na migração"]);
+    clock.advance(60);
+    // A tarefa não disputa o lugar da decisão: volta sem bloqueio.
+    block_on(redo_message(&store, &clock, second)).unwrap();
+    let mut now = current_of_notas(&store);
+    now.sort();
+    assert_eq!(
+        now,
+        ["Banco: DuckDB na migração", "Testar o Postgres com carga"]
+    );
+}
+
+#[test]
 fn undo_is_blocked_when_a_later_note_built_on_it() {
     let (store, clock) = setup();
     let task = one_claim("task", "Revisar a migração", Some("notas"));

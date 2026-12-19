@@ -2,7 +2,7 @@
 
 use super::standings;
 use crate::ids::{ClaimId, MessageId, QuestionId, RetractionId};
-use crate::model::{Author, Claim, Relation, Retraction, RetractionTarget};
+use crate::model::{Author, Claim, Relation, RelationKind, Retraction, RetractionTarget};
 use crate::ports::{Clock, Store, StoreError};
 use crate::state::{Standing, active_retractions};
 use std::collections::{HashMap, HashSet};
@@ -109,6 +109,8 @@ pub async fn redo_message<S: Store, C: Clock>(
     for r in &restored {
         if let RetractionTarget::Relation(rid) = r.target
             && let Some(rel) = g.relations.iter().find(|x| x.id == rid)
+            // "Relaciona" não disputa o lugar de ninguém: só substituir e concluir bloqueiam.
+            && rel.kind != RelationKind::Relates
             && !own.contains(&rel.to)
             && let Some(c) = store.claim(rel.to).await?
         {

@@ -955,15 +955,15 @@ impl T {
         }
     }
 
-    /// O que fazer com o programa que falta: instalar ou trocar, antes do comando.
+    /// O que fazer com o programa que falta: instalar. Só o Claude Code organiza hoje.
     pub fn missing_hint(&self, provider: &str) -> String {
         let p = provider_name(provider);
         match self.0 {
             Lang::Pt => format!(
-                "Instale o {p} ou escolha outro programa (claude, opencode ou cursor), rodando no terminal:"
+                "Instale o {p}. O ibid o encontra sozinho em até um minuto, sem reabrir a janela."
             ),
             Lang::En => format!(
-                "Install {p} or choose another program (claude, opencode or cursor) by running in a terminal:"
+                "Install {p}. ibid finds it by itself within a minute; no need to reopen the window."
             ),
         }
     }
@@ -1149,7 +1149,6 @@ strings! {
     banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are saved, not organized.";
     configure_hint: "Para configurar, rode no terminal:", "To set one up, run in a terminal:";
     configure_command: "ibid config provider claude", "ibid config provider claude";
-    missing_command: "ibid config provider <programa>", "ibid config provider <program>";
     banner_no_answer: "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not respond. Your notes are saved and get organized when it responds again.";
     login_hint: "Para entrar, rode no terminal", "To log in, run in a terminal";
     login_then: "e, dentro dele,", "and, inside it,";

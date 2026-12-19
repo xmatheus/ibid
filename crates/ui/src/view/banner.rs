@@ -65,11 +65,7 @@ pub(crate) fn view(chat: &Chat, t: &Theme, tr: &T) -> Option<El> {
         // O programa é procurado de novo a cada volta de organizar (uma nota nova ou o pedido de
         // um minuto): instalar ou trocar vale sem reabrir a janela.
         Banner::Missing { provider } => {
-            body = body.child(
-                line()
-                    .child(small("banner-hint", &tr.missing_hint(provider)))
-                    .child(mono("banner-command", tr.missing_command())),
-            );
+            body = body.child(line().child(small("banner-hint", &tr.missing_hint(provider))));
         }
         // Como a CLI diz: `claude` e, dentro dele, `/login`. Só o do Claude Code é conhecido.
         Banner::LoggedOut if chat.provider.as_deref() == Some("claude") => {
@@ -267,15 +263,12 @@ mod tests {
             rt.find("banner-retry").is_none(),
             "tentar não acha o programa"
         );
-        // O que fazer: instalar ou trocar de programa, com o comando para copiar.
+        // O que fazer: instalar. Nenhum outro programa organiza hoje, então nenhum é sugerido.
         assert_eq!(
             text_of(&rt, "banner-hint"),
-            "Instale o Claude Code ou escolha outro programa (claude, opencode ou cursor), rodando no terminal:"
+            "Instale o Claude Code. O ibid o encontra sozinho em até um minuto, sem reabrir a janela."
         );
-        assert_eq!(
-            text_of(&rt, "banner-command"),
-            "ibid config provider <programa>"
-        );
+        assert!(rt.find("banner-command").is_none());
         let rt = chat_rt(with(ProviderHealth::Missing {
             provider: "opencode".into(),
         }));
