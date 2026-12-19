@@ -296,55 +296,15 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
             }
             line
         }
-        (MessageState::Waiting, _) => {
-            // O modelo começou: os segundos contam, e depois de um tempo "Ainda organizando",
-            // com «Cancelar» (board 08). Só a nota com o modelo tem `started`.
-            let secs = chat
-                .stream
-                .started
-                .get(&id)
-                .map(|at| (chat.shell.clock - at).max(0.0));
-            let cancelling = chat.stream.cancelling.contains(&id);
-            let label = match secs {
-                _ if cancelling => tr.cancelling().into(),
-                Some(secs) => tr.organizing_for(secs as u64, secs >= STILL_AFTER),
-                None => tr.organizing().into(),
-            };
-            let cancel = (cancelling || secs.is_some_and(|s| s >= STILL_AFTER)).then(|| {
-                Button::new(&k("cancel"), tr.cancel_organizing())
-                    .disabled(cancelling)
-                    .on_press(move |s: &mut State| {
-                        with_chat(s, |c| c.stream.cancelling.insert(id));
-                        if let Some(w) = &s.worker {
-                            let _ = w.send(Job::Cancel(id));
-                        }
-                    })
-                    .el(t)
-            });
-            status()
-                .child(spinner(t, &k("spin")))
-                .child(small(k("waiting"), label))
-                .children(cancel)
-        }
+        (MessageState::Waiting, _) => status()
+            .child(spinner(t, &k("spin")))
+            .children(organizing_parts(chat, id, k("waiting"), t, tr)),
         // Cancelada pela pessoa: não é erro (etiqueta neutra) e só volta a ser organizada
         // quando ela pede.
-        (MessageState::Unstructured(StructureFailure::Cancelled), _) => status()
-            .child(tag(
-                t,
-                Tag::Neutral,
-                &k("failed"),
-                tr.not_organized().into(),
-            ))
-            .child(small(k("reason"), tr.you_cancelled().into()))
-            .child(
-                Button::new(&k("organize"), tr.organize())
-                    .on_press(move |s: &mut State| {
-                        if let Some(w) = &s.worker {
-                            let _ = w.send(Job::Retry(id));
-                        }
-                    })
-                    .el(t),
-            ),
+        (MessageState::Unstructured(StructureFailure::Cancelled), _) => {
+            let keys = [k("failed"), k("reason"), k("organize")];
+            status().children(cancelled_parts(id, keys, t, tr))
+        }
         (MessageState::Unstructured(why), _) => error_row(
             t,
             &k("failed"),
@@ -377,6 +337,76 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
     // Respondida e esperando (ou não organizada): a pergunta, a resposta e o estado.
     let told = !card.answered.is_empty();
     (ask::answered(chat, card, shown, t, tr), told)
+}
+
+/// Depois do anel, enquanto o modelo organiza: os segundos e, depois de `STILL_AFTER`,
+/// «Cancelar» (board 08), só na nota com o modelo (`started`). Apertado, «Cancelando…» com o
+/// botão desligado no mesmo lugar: o texto de antes fica invisível, guardando a largura. Serve ao
+/// fluxo e à linha da página de projeto; `label_key` é a chave do texto.
+pub(crate) fn organizing_parts(
+    chat: &Chat,
+    id: MessageId,
+    label_key: String,
+    t: &Theme,
+    tr: &T,
+) -> Vec<El> {
+    let small = |s: String| text(s).font(type_::SMALL).color(t.text_muted);
+    let secs = chat
+        .stream
+        .started
+        .get(&id)
+        .map(|at| (chat.shell.clock - at).max(0.0));
+    let cancelling = chat.stream.cancelling.contains(&id);
+    let label = match secs {
+        _ if cancelling => {
+            let before = secs.unwrap_or(STILL_AFTER);
+            row()
+                .child(small(tr.organizing_for(before as u64, true)).opacity(0.0))
+                .child(
+                    small(tr.cancelling().into())
+                        .key(label_key)
+                        .absolute(0.0, 0.0),
+                )
+        }
+        Some(secs) => small(tr.organizing_for(secs as u64, secs >= STILL_AFTER)).key(label_key),
+        None => small(tr.organizing().into()).key(label_key),
+    };
+    let mut parts = vec![label];
+    if cancelling || secs.is_some_and(|s| s >= STILL_AFTER) {
+        let key = format!("cancel-{}", id.0);
+        parts.push(
+            Button::new(&key, tr.cancel_organizing())
+                .disabled(cancelling)
+                .on_press(move |s: &mut State| {
+                    with_chat(s, |c| c.stream.cancelling.insert(id));
+                    if let Some(w) = &s.worker {
+                        let _ = w.send(Job::Cancel(id));
+                    }
+                })
+                .el(t),
+        );
+    }
+    parts
+}
+
+/// A nota que a pessoa cancelou: etiqueta neutra «Não organizada», «você cancelou» e «Organizar»
+/// (`Job::Retry`). `keys`: a da etiqueta, a do texto e a do botão.
+pub(crate) fn cancelled_parts(id: MessageId, keys: [String; 3], t: &Theme, tr: &T) -> Vec<El> {
+    let [tag_key, reason_key, organize_key] = keys;
+    vec![
+        tag(t, Tag::Neutral, &tag_key, tr.not_organized().into()),
+        text(tr.you_cancelled())
+            .key(reason_key)
+            .font(type_::SMALL)
+            .color(t.text_muted),
+        Button::new(&organize_key, tr.organize())
+            .on_press(move |s: &mut State| {
+                if let Some(w) = &s.worker {
+                    let _ = w.send(Job::Retry(id));
+                }
+            })
+            .el(t),
+    ]
 }
 
 /// Muda o que o fluxo mostra: o fluxo é montado de novo.
@@ -450,11 +480,30 @@ mod tests {
                 (after[2], after[3]),
                 "o mesmo tamanho"
             );
+            assert_eq!(before[0], after[0], "o botão não sai do lugar");
             let now = rt.presented(&key("waiting", a)).unwrap().0;
             assert_eq!(line[1], now[1], "a linha não pula");
             // Os segundos andam e a frase fica até o trabalhador contar o fim.
             rt.frame(3.0);
             assert_eq!(text_of(&rt, &key("waiting", a)), "Cancelando…");
+        }
+
+        /// Um «Cancelar» apertado quando a nota já tinha terminado não vale para a próxima vez
+        /// dela.
+        #[test]
+        fn a_late_cancel_does_not_carry_over_to_the_next_time_the_note_is_organized() {
+            let notes = Notes::new();
+            let a = notes.note(SLOW, None);
+            let mut rt = chat_rt(notes.chat());
+            rt.update(move |s, _| {
+                s.chat.stream.cancelling.insert(a);
+            });
+            apply(&mut rt, Event::Started(a));
+            assert!(!chat_of(&rt).stream.cancelling.contains(&a));
+            assert_eq!(text_of(&rt, &key("waiting", a)), "Organizando · 0 s");
+            rt.frame(10.5);
+            let button = crate::testing::el(&rt, &key("cancel", a));
+            assert!(!button.disabled);
         }
 
         #[test]

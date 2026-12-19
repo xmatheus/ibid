@@ -90,6 +90,7 @@ mod tests {
                 "projeto-a-mao",
                 "projeto-estreita",
                 "projeto-estados",
+                "projeto-cancelando",
                 "sem-projeto",
                 "ajustes",
                 "ajustes-estreita",

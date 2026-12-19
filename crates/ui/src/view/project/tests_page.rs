@@ -404,3 +404,68 @@ fn a_finished_reading_reads_the_page_again() {
     });
     assert_eq!(inbox.try_iter().count(), 0, "lendo ainda: nada a reler");
 }
+
+#[test]
+fn a_note_sent_here_can_be_cancelled_and_organized_again_from_the_result_line() {
+    use ibid_core::model::{MessageState, StructureFailure};
+    let (mut rt, inbox) = scene("projeto", SIZE);
+    let id = rt
+        .state
+        .chat
+        .stream
+        .cards
+        .iter()
+        .find(|c| c.message.text.starts_with("sai do ar só depois"))
+        .map(|c| c.message.id)
+        .expect("a nota");
+    let set = move |rt: &mut Runtime<State>, state: MessageState| {
+        rt.update(move |s, _| {
+            if let Screen::Project(p) = &mut s.screen {
+                p.sent_here = Some(id);
+            }
+            for c in s
+                .chat
+                .stream
+                .cards
+                .iter_mut()
+                .filter(|c| c.message.id == id)
+            {
+                c.state = state;
+            }
+        });
+    };
+    set(&mut rt, MessageState::Waiting);
+    rt.update(move |s, _| {
+        s.chat.stream.started.insert(id, s.chat.shell.clock);
+    });
+    rt.frame(9.9);
+    let cancel = format!("cancel-{}", id.0);
+    assert!(rt.find(&cancel).is_none(), "até 10 s, sem botão");
+    rt.frame(2.1);
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "sent-says"), "Ainda organizando · 12 s");
+    assert_eq!(text_of(&rt, &cancel), "Cancelar");
+    let before = rt.presented(&cancel).unwrap().0;
+    // Apertado: «Cancelando…» e o botão desligado, no mesmo lugar.
+    click(&mut rt, &cancel);
+    assert!(rt.state.chat.stream.cancelling.contains(&id));
+    assert_eq!(text_of(&rt, "sent-says"), "Cancelando…");
+    assert!(el(&rt, &cancel).disabled);
+    assert_eq!(rt.presented(&cancel).unwrap().0, before);
+    // Cancelada: etiqueta neutra, «você cancelou» e «Organizar»; nunca «Tentar de novo».
+    rt.update(move |s, _| {
+        s.chat.stream.started.remove(&id);
+        s.chat.stream.cancelling.remove(&id);
+    });
+    set(
+        &mut rt,
+        MessageState::Unstructured(StructureFailure::Cancelled),
+    );
+    rt.frame(0.016);
+    assert_eq!(text_of(&rt, "sent-failed"), "Não organizada");
+    assert_eq!(text_of(&rt, "sent-says"), "você cancelou");
+    assert!(rt.find("sent-retry").is_none());
+    assert!(rt.find(&cancel).is_none());
+    click(&mut rt, "sent-organize");
+    assert!(inbox.try_iter().any(|(_, j)| j == Job::Retry(id)));
+}

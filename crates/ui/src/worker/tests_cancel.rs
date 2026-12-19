@@ -275,3 +275,63 @@ fn cancelling_the_real_adapter_kills_the_model_and_marks_cancelled() {
     }
     assert!(!alive(&child) && !alive(&grandchild));
 }
+
+/// Apagada enquanto o modelo pensava e depois cancelada: não é erro, a fila segue.
+#[test]
+fn cancelling_a_note_purged_during_the_call_is_not_an_error_and_the_queue_moves_on() {
+    let r = rig();
+    r.send("vai ser apagada e cancelada");
+    let a = r.captured().message.id;
+    assert_eq!(r.started(), a);
+    r.send("a seguinte: migração");
+    let b = r.captured().message.id;
+    r.worker.send(Job::Purge(a)).unwrap();
+    assert!(matches!(r.next(), super::Event::Removed(id) if id == a));
+    r.worker.cancel(a);
+    assert_eq!(r.started(), b, "sem Failed, a fila segue");
+    r.answer(task("Migração"));
+    let done = r.finished();
+    assert_eq!((done.message.id, done.state), (b, MessageState::Structured));
+}
+
+/// A janela fechou enquanto o modelo era procurado: nenhuma chamada começa depois.
+#[test]
+fn after_closing_no_call_to_the_model_begins() {
+    let store = store();
+    let clock = ibid_core::testing::FixedClock::at(super::tests::AT);
+    let id = block_on(ibid_core::usecases::capture(
+        &*store,
+        &clock,
+        "ficou na fila: ação",
+        vec![],
+    ))
+    .unwrap();
+    let (release, gate) = std::sync::mpsc::channel();
+    let r = rig_with(store, |b| b.gate = Some(std::sync::Mutex::new(gate)));
+    let Rig {
+        worker,
+        events,
+        calls,
+        store,
+        ..
+    } = r;
+    worker.close();
+    release.send(()).unwrap();
+    // A procura terminou (o modelo foi achado) e nada mais acontece.
+    loop {
+        match events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("o modelo")
+        {
+            super::Event::Model(Some(_)) => break,
+            super::Event::Started(_) => panic!("começou depois do fechar"),
+            _ => {}
+        }
+    }
+    super::tests::quiet(&events, 150);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        block_on(store.message_state(id)).unwrap(),
+        MessageState::Waiting
+    );
+}

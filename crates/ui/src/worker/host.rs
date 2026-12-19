@@ -900,4 +900,84 @@ mod tests {
         assert!(!h.try_one(false, at(2)), "a próxima espera 2 minutos");
         assert!(h.try_one(false, at(3)));
     }
+
+    /// O `gh` falso: anota o próprio pid (um por chamada) e dorme 30 s, ignorando o SIGTERM.
+    fn sleeping_gh(dir: &std::path::Path) -> ibid_github::GhHost {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join("gh");
+        std::fs::write(
+            &p,
+            format!(
+                "#!/bin/sh\ntrap '' TERM\necho $$ >> '{}/pids'\nexec sleep 30\n",
+                dir.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ibid_github::GhHost::find_in(&[dir.to_path_buf()]).expect("o gh falso")
+    }
+
+    /// Vivo e não zumbi.
+    fn alive(pid: &str) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+            s.rsplit_once(')')
+                .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'))
+        })
+    }
+
+    #[test]
+    fn closing_during_a_reading_kills_gh_reads_nothing_more_and_records_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store();
+        linked(&store);
+        let mut host = TestHost::new(FakeHost::new());
+        host.gh = Some(sleeping_gh(dir.path()));
+        let mut backend = TestBackend::new(store.clone(), FixedClock::at(AT), None);
+        backend.host = Some(host.clone());
+        let (tx, events) = channel();
+        let (worker, events) = spawned(backend, tx, events);
+        worker.send(Job::ReadHost).unwrap();
+        wait(&events, "Lendo", |e| {
+            matches!(e, Event::Host(HostHealth::Reading)).then_some(())
+        });
+        let pids = dir.path().join("pids");
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while !std::fs::read_to_string(&pids).is_ok_and(|s| s.ends_with('\n')) {
+            assert!(std::time::Instant::now() < until, "o gh falso não começou");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Pedida durante a leitura: fica na fila da thread de ler.
+        worker.send(Job::ReadHost).unwrap();
+        let t = std::time::Instant::now();
+        worker.close();
+        let took = t.elapsed();
+        let pid = std::fs::read_to_string(&pids)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_owned();
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        while alive(&pid) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let left = alive(&pid);
+        if left {
+            // Não deixa o `sleep` do mutante para trás.
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", &pid])
+                .status();
+        }
+        assert!(!left, "o gh {pid} sobrou");
+        assert!(took < Duration::from_secs(2), "{took:?}");
+        assert_eq!(
+            host.fake.calls(),
+            [format!("open_items {REPO}")],
+            "a leitura pedida depois do corte não roda"
+        );
+        assert_eq!(
+            block_on(ibid_core::ports::Repos::last_read(&*store, &repo())).unwrap(),
+            None
+        );
+    }
 }

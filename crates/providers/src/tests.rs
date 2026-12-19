@@ -733,3 +733,44 @@ fn a_child_that_already_exited_is_read_and_nothing_is_killed() {
         "fim"
     );
 }
+
+#[test]
+fn the_kill_program_is_found_by_absolute_path_never_through_path() {
+    let p = crate::cli::kill_program();
+    assert!(
+        p == Path::new("/bin/kill") || p == Path::new("/usr/bin/kill"),
+        "{p:?}"
+    );
+    assert!(p.is_file(), "{p:?}");
+}
+
+#[test]
+fn a_version_check_is_cut_by_the_flag_and_its_group_dies() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("claude");
+    let d = dir.path().display();
+    fs::write(
+        &p,
+        format!("#!/bin/sh\ntrap '' TERM\necho $$ > '{d}/pid'\nexec sleep 30\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    let c = Cancel::default();
+    let cut = {
+        let (c, dir) = (c.clone(), dir.path().to_path_buf());
+        std::thread::spawn(move || {
+            pid_in(&dir, "pid");
+            std::thread::sleep(Duration::from_millis(100));
+            c.cancel();
+        })
+    };
+    let t = Instant::now();
+    let found =
+        crate::detect_kind_in_cancellable(&[dir.path().to_path_buf()], ProviderKind::Claude, &c);
+    cut.join().unwrap();
+    assert_eq!(found, None);
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    let pid = pid_in(dir.path(), "pid");
+    assert!(gone(&pid), "o --version {pid} sobreviveu");
+}

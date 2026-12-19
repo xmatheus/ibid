@@ -70,6 +70,17 @@ pub(super) fn organizer<D: Backend>(
             model = None;
         }
         if model.is_none() {
+            // Um «Cancelar» que ficou de pé não corta o `--version` da procura; o fechar, sim.
+            {
+                let _current = lanes
+                    .running
+                    .current
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if !lanes.closing.load(Ordering::SeqCst) {
+                    lanes.running.model.clear();
+                }
+            }
             model = catch_unwind(AssertUnwindSafe(|| deps.find_model(&lanes.running.model)))
                 .ok()
                 .flatten();
@@ -248,7 +259,13 @@ fn organize_one<D: Backend>(
                 if lanes.closing.load(Ordering::SeqCst) {
                     return Ok(false);
                 }
-                block_on(mark_cancelled(store, clock, id))?;
+                match block_on(mark_cancelled(store, clock, id)) {
+                    // Apagada enquanto o modelo pensava: não é erro, a fila segue.
+                    Err(StoreError::NotFound) if matches!(block_on(gone(store, id)), Ok(true)) => {
+                        return Ok(true);
+                    }
+                    done => done?,
+                }
             }
         },
         Err(_) => {

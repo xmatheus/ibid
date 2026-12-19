@@ -89,6 +89,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-estados", projeto_estados),
     #[cfg(any(test, feature = "scenes"))]
+    ("projeto-cancelando", projeto_cancelando),
+    #[cfg(any(test, feature = "scenes"))]
     ("sem-projeto", sem_projeto),
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes", ajustes),
@@ -249,6 +251,29 @@ fn projeto_estados(s: &mut State) {
             .expect("issue"),
     );
     p.sent_here = sent;
+    p.selected = None;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A linha da nota enviada na página do site, há 12 s organizando, com «Cancelar» apertado.
+fn projeto_cancelando(s: &mut State) {
+    projeto(s);
+    let id = s
+        .chat
+        .stream
+        .cards
+        .iter_mut()
+        .find(|c| c.message.text == "sai do ar só depois")
+        .map(|c| {
+            c.state = ibid_core::model::MessageState::Waiting;
+            c.message.id
+        })
+        .expect("a nota");
+    let at = s.chat.shell.clock - 12.0;
+    s.chat.stream.started.insert(id, at);
+    s.chat.stream.cancelling.insert(id);
+    let p = pagina_mut(s);
+    p.sent_here = Some(id);
     p.selected = None;
 }
 

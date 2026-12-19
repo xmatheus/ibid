@@ -1991,3 +1991,33 @@ fn merged_and_closed_prs_have_their_own_tags_in_one_group() {
     );
     assert!(show.contains("  Nenhuma issue ou PR aberto."), "{show}");
 }
+
+#[test]
+fn a_note_cancelled_in_the_window_says_so_in_log_and_retry_organizes_it() {
+    use ibid_core::model::{MessageState, StructureFailure};
+    use ibid_core::ports::Store;
+    let e = Env::new();
+    let o = e.run_without_model(&["note", "banco vai ser postgres #notas"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let id = id_of(&o.stdout);
+    // A janela cancelou a organização desta nota.
+    {
+        let s = ibid_store_sqlite::SqliteStore::open(&e.dir.path().join("ibid.db")).unwrap();
+        let m = pollster::block_on(s.oldest_waiting())
+            .unwrap()
+            .expect("a nota");
+        let cancelled = MessageState::Unstructured(StructureFailure::Cancelled);
+        pollster::block_on(s.set_message_state(m.id, cancelled, chrono::Utc::now())).unwrap();
+    }
+    let log = e.run(&["log"]);
+    assert!(
+        log.stdout
+            .contains("não organizada: você cancelou na janela"),
+        "{}",
+        log.stdout
+    );
+    e.model_says(POSTGRES);
+    let r = e.run(&["retry", &id]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(e.run(&["show", "notas"]).stdout.contains("Banco: Postgres"));
+}

@@ -94,13 +94,22 @@ pub(crate) fn run(
 /// Mata o grupo (o filho é líder do próprio grupo) e recolhe o filho. `unsafe` é proibido no
 /// workspace, então o sinal vai pelo programa `kill`.
 fn kill_group(child: &mut Child) {
-    let _ = Command::new("kill")
+    let _ = Command::new(kill_program())
         .args(["-KILL", "--", &format!("-{}", child.id())])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// O programa `kill` por caminho absoluto: um `kill` no PATH (de quem nos chamou) nunca é o que roda.
+pub(crate) fn kill_program() -> &'static Path {
+    let usr = Path::new("/usr/bin/kill");
+    [Path::new("/bin/kill"), usr]
+        .into_iter()
+        .find(|p| p.is_file())
+        .unwrap_or(usr)
 }
 
 /// Lê até `OUTPUT_CAP` + 1 bytes e fecha o cano: quem escreve mais recebe EPIPE e não trava.

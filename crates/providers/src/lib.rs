@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub use choice::{ChoiceError, Installed, installed_in, model_choice, provider_choice};
-pub use detect::{Detected, detect, detect_in, detect_kind_in};
+pub use detect::{Detected, detect, detect_in, detect_kind_in, detect_kind_in_cancellable};
 pub use model::{DEFAULT_MODEL, Model, kind_named};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

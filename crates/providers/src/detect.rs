@@ -1,4 +1,5 @@
 use crate::{ProviderKind, cli};
+use ibid_core::ports::Cancel;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -28,6 +29,15 @@ pub fn detect_in(dirs: &[PathBuf]) -> Vec<Detected> {
 
 /// Só o provedor `kind`, se habilitado: roda o `--version` dele e de nenhum outro.
 pub fn detect_kind_in(dirs: &[PathBuf], kind: ProviderKind) -> Option<Detected> {
+    detect_kind_in_cancellable(dirs, kind, &Cancel::default())
+}
+
+/// `detect_kind_in` cujo `--version` a bandeira corta (a janela fechando).
+pub fn detect_kind_in_cancellable(
+    dirs: &[PathBuf],
+    kind: ProviderKind,
+    cancel: &Cancel,
+) -> Option<Detected> {
     if kind.unsupported_reason().is_some() {
         return None;
     }
@@ -35,7 +45,14 @@ pub fn detect_kind_in(dirs: &[PathBuf], kind: ProviderKind) -> Option<Detected> 
         .iter()
         .map(|d| d.join(kind.program()))
         .find(|p| p.is_file())?;
-    let version = cli::run(&found, &["--version".into()], "", Duration::from_secs(10)).ok()?;
+    let version = cli::run_until(
+        &found,
+        &["--version".into()],
+        "",
+        Duration::from_secs(10),
+        cancel,
+    )
+    .ok()?;
     Some(Detected {
         kind,
         path: found,

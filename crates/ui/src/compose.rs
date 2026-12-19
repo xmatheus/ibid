@@ -10,7 +10,8 @@ use ibid_core::ports::{Cancel, Clock, Store, StoreError};
 use ibid_core::usecases as settings;
 use ibid_github::GhHost;
 use ibid_providers::{
-    CliStructurer, DEFAULT_MODEL, Installed, Model, detect_kind_in, installed_in, kind_named,
+    CliStructurer, DEFAULT_MODEL, Installed, Model, detect_kind_in_cancellable, installed_in,
+    kind_named,
 };
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
@@ -135,7 +136,7 @@ impl Backend for AppBackend {
     /// Fora da thread da janela: procurar o programa roda `--version`. Lê a configuração de
     /// novo a cada procura.
     fn find_model(&self, cancel: &Cancel) -> Option<Model> {
-        load_model(&*self.deps.store, &self.vars).map(|m| m.with_cancel(cancel.clone()))
+        load_model(&*self.deps.store, &self.vars, cancel).map(|m| m.with_cancel(cancel.clone()))
     }
     fn configured_provider(&self) -> Option<String> {
         let vars = &self.vars;
@@ -185,7 +186,8 @@ fn one_line(text: &str) -> Option<String> {
 
 /// Como a CLI escolhe: o erro ou a resposta de mentira (depuração), senão o provedor configurado,
 /// se o programa dele está no `PATH`. Sem nada disso, nenhum.
-fn load_model<S: Store>(store: &S, vars: &ModelVars) -> Option<Model> {
+/// `cancel` corta também o `--version` da procura (a janela fechando).
+fn load_model<S: Store>(store: &S, vars: &ModelVars, cancel: &Cancel) -> Option<Model> {
     if let Some(text) = &vars.fake_error {
         return Some(Model::Failing(text.to_string_lossy().into_owned()));
     }
@@ -194,7 +196,7 @@ fn load_model<S: Store>(store: &S, vars: &ModelVars) -> Option<Model> {
     }
     let kind = kind_named(&block_on(settings::provider(store)).ok().flatten()?)?;
     let dirs: Vec<PathBuf> = std::env::split_paths(vars.path.as_ref()?).collect();
-    let found = detect_kind_in(&dirs, kind)?;
+    let found = detect_kind_in_cancellable(&dirs, kind, cancel)?;
     let model = block_on(settings::model(store))
         .ok()
         .flatten()

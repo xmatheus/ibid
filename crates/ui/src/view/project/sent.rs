@@ -2,15 +2,15 @@
 //! ela virou (com «ver» e «Desfazer») ou que não foi organizada. Sai quando outra nota é enviada
 //! ou a página fica para trás.
 
-use ibid_core::model::MessageState;
+use ibid_core::model::{MessageState, StructureFailure};
 use rune::{El, Tx, row, text};
 
 use crate::i18n::T;
 use crate::screens::project::{ProjectScreen, reveal};
-use crate::state::{STILL_AFTER, Screen, State};
+use crate::state::{Screen, State};
 use crate::theme::{Theme, size, space, type_};
 use crate::view::actions::{undo_key_acts, undo_target};
-use crate::view::message::act;
+use crate::view::message::{act, cancelled_parts, organizing_parts};
 use crate::view::parts::{Button, Tag, link, spinner, tag};
 use crate::worker::Job;
 
@@ -52,15 +52,14 @@ pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El
         {
             quiet().child(tag(t, Tag::Neutral, "sent-queued", tr.queued().into()))
         }
-        MessageState::Waiting => {
-            let label = match chat.stream.started.get(&id) {
-                Some(at) => {
-                    let secs = (chat.shell.clock - at).max(0.0);
-                    tr.organizing_for(secs as u64, secs >= STILL_AFTER)
-                }
-                None => tr.organizing().into(),
-            };
-            organizing(label)
+        // Os segundos e, depois de 10 s, «Cancelar», como no fluxo (board 08).
+        MessageState::Waiting => quiet()
+            .child(spinner(t, "sent-spin"))
+            .children(organizing_parts(chat, id, "sent-says".into(), t, tr)),
+        // Cancelada pela pessoa: etiqueta neutra e «Organizar», nunca o erro vermelho.
+        MessageState::Unstructured(StructureFailure::Cancelled) => {
+            let keys = ["sent-failed", "sent-says", "sent-organize"].map(String::from);
+            quiet().children(cancelled_parts(id, keys, t, tr))
         }
         MessageState::Unstructured(why) => quiet()
             .child(tag(

@@ -155,7 +155,11 @@ pub const NO_NOTES: &str = "Ainda não há notas.";
 pub const STATE_DONE: &str = "organizada";
 pub const STATE_WAITING: &str = "esperando para organizar";
 pub fn state_failed(why: StructureFailure) -> String {
-    format!("não consegui organizar: {}", failure(why))
+    match why {
+        // Não foi uma falha: a pessoa cancelou.
+        StructureFailure::Cancelled => "não organizada: você cancelou na janela".into(),
+        _ => format!("não consegui organizar: {}", failure(why)),
+    }
 }
 pub fn state_awaiting(question: &str, code: &str) -> String {
     format!("aguarda a sua resposta: «{question}» (código {code})")

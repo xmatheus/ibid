@@ -615,3 +615,48 @@ fn link_and_read_needs_a_project() {
     .unwrap();
     assert_eq!(report.read, [(repo("acme/site"), 1)]);
 }
+
+#[test]
+fn a_read_cut_at_the_first_repository_calls_nothing_more() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    link(&store, &clock, notas(&store), "acme/api-de-notas");
+    let host = FakeHost::new().failing(repo("acme/site"), HostError::Cancelled);
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(host.calls(), ["open_items acme/site"]);
+    assert_eq!(report.failed, [(repo("acme/site"), HostError::Cancelled)]);
+    assert!(report.read.is_empty());
+    assert_eq!(block_on(store.last_read(&repo("acme/site"))).unwrap(), None);
+}
+
+/// Lista os abertos, mas a leitura de um item sozinho é cortada (a janela fechando).
+struct ItemCancelled(FakeHost);
+
+impl CodeHost for ItemCancelled {
+    async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
+        self.0.repos().await
+    }
+    async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
+        self.0.open_items(repo).await
+    }
+    async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
+        let _ = self.0.item(at).await;
+        Err(HostError::Cancelled)
+    }
+}
+
+#[test]
+fn a_read_cut_while_reading_one_item_calls_nothing_more() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    link(&store, &clock, notas(&store), "acme/api-de-notas");
+    block_on(store.put_host_items(&[open("acme/site#12"), open("acme/site#14")])).unwrap();
+    let host = ItemCancelled(FakeHost::new());
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(
+        host.0.calls(),
+        ["open_items acme/site", "item acme/site#14"]
+    );
+    assert_eq!(report.failed, [(repo("acme/site"), HostError::Cancelled)]);
+    assert_eq!(block_on(store.last_read(&repo("acme/site"))).unwrap(), None);
+}

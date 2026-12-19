@@ -795,3 +795,13 @@ fn a_flag_set_and_cleared_before_the_call_cancels_nothing() {
     let gh = fake_gh(dir.path(), "sleep 0.3; echo '[]'").with_cancel(c);
     assert_eq!(block_on(gh.repos()), Ok(vec![]));
 }
+
+#[test]
+fn the_kill_program_is_found_by_absolute_path_never_through_path() {
+    let p = crate::run::kill_program();
+    assert!(
+        p == Path::new("/bin/kill") || p == Path::new("/usr/bin/kill"),
+        "{p:?}"
+    );
+    assert!(p.is_file(), "{p:?}");
+}

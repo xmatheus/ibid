@@ -277,6 +277,10 @@ pub struct TestHost {
     pub gate: Option<Arc<Mutex<Receiver<()>>>>,
     /// A leitura entra em pânico: um erro do próprio ibid no meio dela.
     pub broken: bool,
+    /// Um `gh` falso (script num diretório temporário do teste, achado por caminho explícito):
+    /// as leituras vão a ele pelo adaptador de verdade, com a bandeira do trabalhador, depois de
+    /// anotadas no `fake`.
+    pub gh: Option<ibid_github::GhHost>,
 }
 
 impl TestHost {
@@ -285,6 +289,7 @@ impl TestHost {
             fake: Arc::new(fake),
             gate: None,
             broken: false,
+            gh: None,
         }
     }
 }
@@ -299,10 +304,17 @@ impl CodeHost for TestHost {
         if let Some(gate) = &self.gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
-        calls
+        match &self.gh {
+            Some(gh) => gh.open_items(repo).await,
+            None => calls,
+        }
     }
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
-        self.fake.item(at).await
+        let fake = self.fake.item(at).await;
+        match &self.gh {
+            Some(gh) => gh.item(at).await,
+            None => fake,
+        }
     }
 }
 
@@ -364,8 +376,10 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         }
         self.configured.then(|| "claude".into())
     }
-    fn find_host(&self, _: &Cancel) -> Option<TestHost> {
-        self.host.clone()
+    fn find_host(&self, cancel: &Cancel) -> Option<TestHost> {
+        let mut host = self.host.clone()?;
+        host.gh = host.gh.map(|g| g.with_cancel(cancel.clone()));
+        Some(host)
     }
     fn installed(&self) -> Vec<Installed> {
         if let Some(gate) = &self.detect_gate {

@@ -95,6 +95,11 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     'repos: for repo in repos {
         let open = match host.open_items(&repo).await {
             Ok(open) => open,
+            // Cortada (a janela fechando): nenhum outro repositório é lido.
+            Err(HostError::Cancelled) => {
+                report.failed.push((repo, HostError::Cancelled));
+                break;
+            }
             Err(e) => {
                 report.failed.push((repo, e));
                 continue;
@@ -114,6 +119,10 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
                     closed_at: Some(now),
                     ..cached
                 },
+                Err(HostError::Cancelled) => {
+                    report.failed.push((repo, HostError::Cancelled));
+                    break 'repos;
+                }
                 Err(e) => {
                     report.failed.push((repo, e));
                     continue 'repos;
