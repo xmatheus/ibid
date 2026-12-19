@@ -956,7 +956,11 @@ mod tests {
         };
         assert_eq!(acts(&copy), [Step::Redone, Step::Undone], "pela cópia");
         assert_eq!(acts(&old), [Step::Redone, Step::Undone], "pelo original");
-        assert_eq!(history(&copy, &p).len(), 5, "escrita, guardada, movida, desfeita, refeita");
+        assert_eq!(
+            history(&copy, &p).len(),
+            5,
+            "escrita, guardada, movida, desfeita, refeita"
+        );
     }
 
     #[test]
