@@ -478,6 +478,43 @@ mod tests {
     }
 
     #[test]
+    fn a_blocked_redo_names_the_newer_note_and_changes_nothing() {
+        let (notes, _old, new) = replaced(false);
+        notes.undo(new);
+        let duck = notes.note(
+            "não é só sqlite: vamos de duckdb #notas",
+            Some(Ok(crate::sample::reply(
+                &[crate::sample::item("decision", "Banco: DuckDB", &["notas"])],
+                &[("supersedes", 0, "k1")],
+                None,
+            ))),
+        );
+        let mut chat = notes.chat();
+        chat.expanded.insert(new);
+        let (mut rt, _model) = {
+            let (model, replies, _) = crate::testing::Scripted::new();
+            let clock = ibid_core::testing::FixedClock::at("2026-12-18T17:10:00Z");
+            let backend = crate::testing::TestBackend::new(notes.shared(), clock, Some(model));
+            (crate::testing::worker_rt(chat, backend), replies)
+        };
+        click(&mut rt, &key("redo", new));
+        settle(&mut rt, "o erro", |rt| {
+            chat_of(rt).card_errors.contains_key(&new)
+        });
+        assert_eq!(text_of(&rt, &key("blocked", new)), "Não refeita");
+        assert_eq!(
+            text_of(&rt, &key("blocked-why", new)),
+            "outra nota já substituiu o item que esta substituía"
+        );
+        assert!(card(&rt, new).undone, "nada mudou");
+        click(&mut rt, &key("see-note", new));
+        assert!(
+            chat_of(&rt).expanded.contains(&duck),
+            "a nota mais nova, aberta"
+        );
+    }
+
+    #[test]
     fn ctrl_z_never_undoes_a_card_while_an_image_is_attached_or_an_answer_draft_is_open() {
         let (notes, _old, new) = replaced(false);
         let (mut rt, _model) = with_model(&notes);

@@ -413,6 +413,32 @@ impl T {
         }
     }
 
+    /// Por que não deu para desfazer, quando o item bloqueado não está no cartão.
+    pub fn undo_blocked_any(&self) -> &'static str {
+        match self.0 {
+            Lang::Pt => "outra nota já substituiu ou concluiu um item desta",
+            Lang::En => "another note already replaced or completed an item of this one",
+        }
+    }
+
+    /// Por que não deu para desfazer: a nota espera a resposta de uma pergunta.
+    pub fn undo_awaits_answer(&self) -> &'static str {
+        match self.0 {
+            Lang::Pt => "a nota espera a resposta da pergunta; responda ou descarte antes",
+            Lang::En => "the note awaits an answer to its question; answer or dismiss it first",
+        }
+    }
+
+    /// Por que não deu para refazer: outra nota já trocou ou concluiu o item que esta trocava.
+    pub fn redo_blocked(&self, concluded: bool) -> &'static str {
+        match (self.0, concluded) {
+            (Lang::Pt, true) => "outra nota já concluiu o item que esta concluía",
+            (Lang::Pt, false) => "outra nota já substituiu o item que esta substituía",
+            (Lang::En, true) => "another note already completed the item this one completed",
+            (Lang::En, false) => "another note already replaced the item this one replaced",
+        }
+    }
+
     /// " · você respondeu \"muda só em api\"", a resposta cortada depois de 24 letras.
     pub fn you_answered(&self, answer: &str) -> String {
         const MAX: usize = 24;

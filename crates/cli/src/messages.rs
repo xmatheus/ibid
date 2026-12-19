@@ -271,7 +271,9 @@ pub fn undo(e: &UndoError, redo: bool) -> String {
     match e {
         UndoError::NothingToUndo if redo => "Essa nota não tem nada para refazer: ela não foi desfeita.".into(),
         UndoError::NothingToUndo => "Essa nota não tem nada para desfazer.".into(),
+        UndoError::Blocked { .. } if redo => "Não dá para refazer: outra nota já substituiu ou concluiu um item que essa nota substituía ou concluía. Desfaça primeiro a nota mais nova.".into(),
         UndoError::Blocked { .. } => "Não dá para desfazer: um item dessa nota já foi substituído ou concluído por outra nota. Desfaça primeiro a nota mais nova.".into(),
+        UndoError::AwaitingAnswer => "Não dá para desfazer: essa nota espera a resposta de uma pergunta. Responda com `ibid answer` ou descarte com `ibid dismiss` antes.".into(),
         UndoError::Store(e) => store(e),
     }
 }
@@ -368,6 +370,20 @@ pub const NO_DATA_DIR: &str =
     "Não sei onde guardar o banco neste computador. Defina IBID_DB com o caminho de um arquivo.";
 pub const WRITE_FAILED: &str = "Não consegui escrever a saída.";
 pub const NO_TEXT_IMAGE: &str = "(só imagem)";
+pub fn image_only(n: usize) -> &'static str {
+    if n == 1 {
+        "A nota e a imagem foram guardadas. O modelo ainda não lê imagens, então nada foi organizado."
+    } else {
+        "A nota e as imagens foram guardadas. O modelo ainda não lê imagens, então nada foi organizado."
+    }
+}
+pub fn image_not_read(n: usize) -> &'static str {
+    if n == 1 {
+        "A imagem foi guardada com a nota, mas não foi lida: o modelo ainda não lê imagens."
+    } else {
+        "As imagens foram guardadas com a nota, mas não foram lidas: o modelo ainda não lê imagens."
+    }
+}
 pub fn zero_items(code: &str) -> String {
     format!("Não encontrei nenhum item nela. Para tentar de novo, rode `ibid retry {code}`.")
 }
@@ -592,6 +608,15 @@ mod tests {
             not_organized(failure(StructureFailure::ProviderOffline), "a1b2"),
             "A nota ainda não foi organizada: não houve conexão com o modelo (confira a rede). Depois de resolver, rode `ibid retry a1b2`."
         );
+    }
+
+    #[test]
+    fn a_blocked_redo_says_redo() {
+        let by = ibid_core::ids::ClaimId::new(chrono::Utc::now());
+        assert!(
+            undo(&UndoError::Blocked { by }, true).starts_with("Não dá para refazer: outra nota")
+        );
+        assert!(undo(&UndoError::Blocked { by }, false).starts_with("Não dá para desfazer:"));
     }
 
     #[test]

@@ -113,6 +113,19 @@ pub(crate) fn error_parts(
     let mut see: Option<MessageId> = None;
     let mut retry = false;
     let (undo, what, why) = match (job, e) {
+        (_, JobError::Undo(UndoError::Blocked { by })) if redo => {
+            // O item que bloqueia é de outra nota; se o cartão dela estiver carregado, o link vai até ela.
+            let newer = chat
+                .cards
+                .iter()
+                .find_map(|c| c.lines.iter().find(|l| l.claim.id == *by).map(|l| (c, l)));
+            see = newer.map(|(c, _)| c.message.id);
+            let concluded = match newer {
+                Some((_, l)) => l.replaces.is_empty() && !l.concludes.is_empty(),
+                None => card.lines.iter().all(|l| l.replaces.is_empty()),
+            };
+            (true, undo_tag, tr.redo_blocked(concluded).to_owned())
+        }
         (_, JobError::Undo(UndoError::Blocked { by })) => {
             let hit = card.lines.iter().find_map(|l| match l.standing {
                 Standing::SupersededBy(b) if b == *by => Some((l, false, l.replaced_by.as_ref())),
@@ -122,7 +135,7 @@ pub(crate) fn error_parts(
             see = hit.and_then(|(_, _, c)| c).map(|c| c.message);
             let why = match hit {
                 Some((l, concluded, _)) => tr.undo_blocked(l.claim.kind, concluded),
-                None => tr.create_no_answer().to_owned(),
+                None => tr.undo_blocked_any().to_owned(),
             };
             (true, undo_tag, why)
         }
@@ -133,6 +146,9 @@ pub(crate) fn error_parts(
                 tr.nothing_to_undo()
             };
             (true, undo_tag, why.to_owned())
+        }
+        (_, JobError::Undo(UndoError::AwaitingAnswer)) => {
+            (true, undo_tag, tr.undo_awaits_answer().to_owned())
         }
         (_, JobError::Undo(UndoError::Store(e))) => (true, undo_tag, store_why(tr, e).to_owned()),
         (_, JobError::Panicked) => (false, tr.not_done(), tr.internal_error().to_owned()),

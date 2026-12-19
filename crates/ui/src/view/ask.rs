@@ -639,6 +639,18 @@ mod tests {
     }
 
     #[test]
+    fn a_card_awaiting_an_answer_offers_no_undo_and_ctrl_z_leaves_it() {
+        let (notes, id) = asking();
+        let (mut rt, _model) = with_model(&notes);
+        assert!(rt.find(&key("undo", id)).is_none(), "sem Desfazer");
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert!(
+            !chat_of(&rt).acting.values().any(|(m, _)| *m == id),
+            "o Ctrl Z não desfaz a nota que espera a resposta"
+        );
+    }
+
+    #[test]
     fn dismissing_with_a_closed_draft_drops_it_and_ctrl_z_undoes_cards_again() {
         let (notes, id) = asking();
         let (mut rt, _model) = with_model(&notes);

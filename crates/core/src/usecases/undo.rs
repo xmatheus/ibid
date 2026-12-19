@@ -10,7 +10,11 @@ use std::collections::{HashMap, HashSet};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UndoError {
     NothingToUndo,
-    Blocked { by: ClaimId },
+    Blocked {
+        by: ClaimId,
+    },
+    /// A nota espera a resposta de uma pergunta: responda ou descarte antes.
+    AwaitingAnswer,
     Store(StoreError),
 }
 
@@ -27,6 +31,10 @@ pub async fn undo_message<S: Store, C: Clock>(
     id: MessageId,
 ) -> Result<Vec<RetractionId>, UndoError> {
     let g = Graph::load(store, id).await?;
+    let asked = store.questions_of_message(id).await?;
+    if asked.iter().any(|a| a.resolution.is_none()) {
+        return Err(UndoError::AwaitingAnswer);
+    }
     let st = &g.st;
     let own: HashSet<ClaimId> = g.own.iter().map(|c| c.id).collect();
     for c in &g.own {
@@ -91,10 +99,33 @@ pub async fn redo_message<S: Store, C: Clock>(
         RetractionTarget::Relation(r) => g.relations.iter().any(|x| x.id == r && x.message == id),
         RetractionTarget::Retraction(_) => false,
     };
-    let at = clock.now();
-    let rs: Vec<Retraction> = active_retractions(&g.retractions)
+    let restored: Vec<&Retraction> = active_retractions(&g.retractions)
         .into_iter()
         .filter(|r| undone(r.target))
+        .collect();
+    // Refazer devolveria a relação a um item que outra nota já substituiu ou concluiu.
+    let own: HashSet<ClaimId> = g.own.iter().map(|c| c.id).collect();
+    let mut targets = Vec::new();
+    for r in &restored {
+        if let RetractionTarget::Relation(rid) = r.target
+            && let Some(rel) = g.relations.iter().find(|x| x.id == rid)
+            && !own.contains(&rel.to)
+            && let Some(c) = store.claim(rel.to).await?
+        {
+            targets.push(c);
+        }
+    }
+    let tst = standings(store, &targets).await?;
+    for t in &targets {
+        if let Some(Standing::SupersededBy(by) | Standing::ConcludedBy(by)) = tst.get(&t.id)
+            && !own.contains(by)
+        {
+            return Err(UndoError::Blocked { by: *by });
+        }
+    }
+    let at = clock.now();
+    let rs: Vec<Retraction> = restored
+        .into_iter()
         .map(|r| Retraction {
             id: RetractionId::new(at),
             target: RetractionTarget::Retraction(r.id),

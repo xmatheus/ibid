@@ -131,7 +131,7 @@ pub(crate) fn run_raw(
     };
     if out.len() > OUTPUT_CAP {
         return Err(StructurerError::Failed(
-            "a saída do modelo passou de 8 MB e foi descartada".into(),
+            "model output over 8 MB, discarded".into(),
         ));
     }
     Ok(Output {
@@ -173,7 +173,14 @@ pub(crate) fn cap(s: &str) -> String {
 pub(crate) fn classify_failure(message: &str) -> StructurerError {
     let m = message.to_lowercase();
     let login = ["login", "logged in", "authenticat"];
-    let network = ["network", "econnrefused", "enotfound", "could not resolve"];
+    let network = [
+        "network",
+        "econnrefused",
+        "enotfound",
+        "could not resolve",
+        "etimedout",
+        "eai_again",
+    ];
     // A rede vence o login: sem rede, renovar o login também falha, e "/login" não resolveria.
     if network.iter().any(|n| m.contains(n)) {
         StructurerError::Offline

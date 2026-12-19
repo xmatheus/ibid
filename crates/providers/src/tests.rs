@@ -152,6 +152,37 @@ fn the_real_envelope_without_network_reads_as_offline() {
 }
 
 #[test]
+fn an_error_envelope_with_a_nonzero_exit_reads_its_api_error_too() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("offline.json");
+    fs::write(&real, fixture("claude-envelope-real-offline.json")).unwrap();
+    let p = fake(dir.path(), &format!("cat '{}'; exit 1", real.display()));
+    let r = pollster::block_on(structurer(&p).complete("x", &[]));
+    assert_eq!(r, Err(StructurerError::Offline));
+    // O texto citaria o login; com saída 1, o campo `api_error` ainda diz que foi a conexão.
+    let field = dir.path().join("field.json");
+    fs::write(
+        &field,
+        r#"{"type":"result","is_error":true,"api_error":"connection_failed","result":"Please run /login: não é só a rede"}"#,
+    )
+    .unwrap();
+    let p = fake(dir.path(), &format!("cat '{}'; exit 1", field.display()));
+    let r = pollster::block_on(structurer(&p).complete("x", &[]));
+    assert_eq!(r, Err(StructurerError::Offline));
+}
+
+#[test]
+fn the_needles_for_a_timed_out_connection_and_a_failed_lookup_are_the_network() {
+    for m in [
+        "connect ETIMEDOUT 1.2.3.4:443",
+        "getaddrinfo EAI_AGAIN api.anthropic.com",
+    ] {
+        assert_eq!(classify_failure(m), StructurerError::Offline, "{m}");
+    }
+}
+
+#[test]
 fn the_api_error_field_wins_over_the_text_of_the_result() {
     // O texto citaria o login; o campo diz que foi a conexão.
     let envelope = r#"{"type":"result","is_error":true,"subtype":"success","api_error":"connection_failed","result":"Please run /login: não é só a rede"}"#;

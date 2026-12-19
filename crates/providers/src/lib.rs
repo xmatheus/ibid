@@ -109,9 +109,11 @@ impl Structurer for CliStructurer {
         if o.ok {
             return claude::claude_text(&o.stdout);
         }
-        // Saída ≠ 0: o envelope em stdout traz o motivo; sem ele, o stderr.
-        let reason = claude::claude_error_reason(&o.stdout).unwrap_or(o.stderr);
-        Err(cli::classify_failure(&reason))
+        // Saída ≠ 0: o envelope em stdout traz o motivo (lido como na saída 0); sem ele, o stderr.
+        if claude::claude_error_reason(&o.stdout).is_some() {
+            return claude::claude_text(&o.stdout);
+        }
+        Err(cli::classify_failure(&o.stderr))
     }
 
     fn identity(&self) -> (String, String) {

@@ -69,6 +69,31 @@ fn redo_brings_it_back() {
 }
 
 #[test]
+fn redo_is_blocked_when_a_later_note_replaced_the_item_it_replaced() {
+    let (store, clock) = setup();
+    let (_, second) = two_decisions(&store, &clock);
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, second)).unwrap();
+    assert_eq!(current_of_notas(&store), ["Banco: Postgres"]);
+    let duck = r#"{"claims":[{"label":"c1","kind":"decision","text":"Banco: DuckDB na migração","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],"relations":[{"kind":"supersedes","from":"c1","to":"k1"}],"question":null}"#;
+    let model = replying(&[Ok(duck)]);
+    send(&store, &clock, "#notas. Não é só SQLite: vamos de DuckDB");
+    let StructureOutcome::Stored { claims, .. } =
+        block_on(structure_next(&store, &model, &clock)).unwrap()
+    else {
+        panic!("esperava itens");
+    };
+    assert_eq!(current_of_notas(&store), ["Banco: DuckDB na migração"]);
+    let before = block_on(store.retractions()).unwrap();
+    clock.advance(60);
+    assert_eq!(
+        block_on(redo_message(&store, &clock, second)),
+        Err(UndoError::Blocked { by: claims[0] })
+    );
+    assert_eq!(block_on(store.retractions()).unwrap(), before);
+}
+
+#[test]
 fn undo_is_blocked_when_a_later_note_built_on_it() {
     let (store, clock) = setup();
     let task = one_claim("task", "Revisar a migração", Some("notas"));
@@ -151,4 +176,21 @@ fn redo_keeps_the_dismissed_pending_claim_retracted() {
     let st = standing_by_text(&store, id);
     assert_eq!(st["A reunião mudou de dia"], Standing::Current);
     assert_eq!(st["Remarcar a apresentação"], Standing::Retracted);
+}
+
+#[test]
+fn undo_is_refused_while_the_note_awaits_an_answer() {
+    let (store, clock) = setup();
+    let model = replying(&[Ok(QUESTION)]);
+    let (id, q) = asked(&store, &clock, &model);
+    clock.advance(60);
+    assert_eq!(
+        block_on(undo_message(&store, &clock, id)),
+        Err(UndoError::AwaitingAnswer)
+    );
+    assert_eq!(block_on(store.retractions()).unwrap(), vec![]);
+    // Descartada a pergunta, desfazer volta a valer.
+    block_on(dismiss(&store, &clock, q)).unwrap();
+    clock.advance(60);
+    block_on(undo_message(&store, &clock, id)).unwrap();
 }

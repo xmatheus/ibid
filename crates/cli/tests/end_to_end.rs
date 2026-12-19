@@ -700,6 +700,13 @@ fn a_good_image_is_attached_and_purge_removes_it() {
     std::fs::write(&img, tiny_png()).unwrap();
     let o = e.run(&["note", "banco #notas", "--image", img.to_str().unwrap()]);
     assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout.contains(
+            "A imagem foi guardada com a nota, mas não foi lida: o modelo ainda não lê imagens."
+        ),
+        "{}",
+        o.stdout
+    );
     let files = e.dir.path().join("ibid.db.files");
     let stored: Vec<_> = std::fs::read_dir(&files).unwrap().collect();
     assert_eq!(stored.len(), 1);
@@ -989,6 +996,14 @@ fn a_note_with_only_an_image_is_allowed() {
     std::fs::write(&img, tiny_png()).unwrap();
     let o = e.run(&["note", "--image", img.to_str().unwrap()]);
     assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout.contains(
+            "A nota e a imagem foram guardadas. O modelo ainda não lê imagens, então nada foi organizado."
+        ),
+        "{}",
+        o.stdout
+    );
+    assert!(!o.stdout.contains("ibid retry"), "{}", o.stdout);
     assert!(e.run(&["log"]).stdout.contains("(só imagem)"));
     // Sem texto e sem imagem a nota é vazia.
     let empty = e.run(&["note", ""]);

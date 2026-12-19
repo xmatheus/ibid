@@ -43,7 +43,7 @@ cargo test --workspace
 - As ligações projeto↔repositório (porta `Repos`) também só recebem INSERT: ligar e desligar são linhas, vale a última gravada.
 - Exceção declarada: o cache de issues e PRs (e a data da última leitura de cada repositório) pode ser sobrescrito; é cópia do GitHub, não dado da pessoa.
 - **O ibid só lê o GitHub.** O crate `github` chama apenas `gh auth status --active` e `gh api` em GET, com os parâmetros na URL. Nos argumentos nunca aparecem `-X`, `--method`, `-f`, `-F`, `--field`, `--raw-field` nem `--input` (com `-f`/`-F` o `gh` troca para POST), e nunca `gh auth token`. Testes conferem o argv exato de cada chamada, e nenhum teste roda o `gh` de verdade: usam um `gh` falso no PATH.
-- Só os comandos `ibid github …` chamam o `gh`; `note`, `retry`, `answer` e `show` usam o cache.
+- Na linha de comando, só os comandos `ibid github …` chamam o `gh`; `note`, `retry`, `answer` e `show` usam o cache. A janela também chama o `gh`, pelo mesmo adaptador e só para ler: ao abrir, a cada 15 minutos e no «Tentar» do rodapé.
 - Identificadores são UUIDv7, um tipo por coisa; toda linha guarda `device_id`.
 - Uma mensagem do usuário nunca se perde: é gravada antes de qualquer outra coisa.
 - CLIs de modelo são chamadas com ferramentas desligadas.

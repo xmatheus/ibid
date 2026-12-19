@@ -587,14 +587,24 @@ async fn note(s: &SqliteStore, text: Option<&str>, images: &[PathBuf]) -> Res<u8
     // salva. Cano fechado aqui não impede de organizar; o resto só é escrito depois.
     write_out(&format!("{}\n", messages::note_saved(&code)), true);
     let done = organize_with(s, &code, model::load(s).await, id).await?;
+    // O modelo não lê imagens: só imagem não tem o que organizar, e com texto a imagem não foi lida.
+    let image_only = text.unwrap_or("").trim().is_empty() && !images.is_empty();
+    if image_only {
+        done.print(false);
+        emit(messages::image_only(images.len()));
+        return Ok(0);
+    }
     if done.zero_items {
         done.print(false);
         emit(&messages::zero_items(&code));
-        return Ok(0);
+    } else {
+        done.print(true);
+        if let Some(reason) = &done.failed {
+            emit(&messages::organize_failed(reason, &code));
+        }
     }
-    done.print(true);
-    if let Some(reason) = &done.failed {
-        emit(&messages::organize_failed(reason, &code));
+    if !images.is_empty() {
+        emit(messages::image_not_read(images.len()));
     }
     Ok(0)
 }

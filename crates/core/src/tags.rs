@@ -35,7 +35,7 @@ fn name_end(after: &str) -> usize {
 ///
 /// Nome com espaço vai entre aspas: `#"água viva"`, `@"Maria Fernanda"`. A marcação vai do sinal
 /// à aspa que fecha, na mesma linha (`\n` ou `\r` cortam); sem ela não há marcação. O que está entre as aspas não é
-/// lido de novo. O nome sem sinal e sem aspas é `tag_name`.
+/// lido de novo. O nome sem sinal e sem aspas (nem os espaços junto delas) é `tag_name`.
 pub fn tag_spans(text: &str) -> Vec<(Range<usize>, TagKind)> {
     let mut out = Vec::new();
     let mut quoted: Vec<Range<usize>> = Vec::new();
@@ -124,7 +124,7 @@ pub fn tag_name(tag: &str) -> &str {
     let name = &tag[1..];
     name.strip_prefix('"')
         .and_then(|n| n.strip_suffix('"'))
-        .unwrap_or(name)
+        .map_or(name, str::trim)
 }
 
 #[cfg(test)]
@@ -201,6 +201,13 @@ mod tests {
         assert_eq!(tag_name(r#"#"água viva""#), "água viva");
         assert_eq!(tag_name(r#"@"Maria Fernanda""#), "Maria Fernanda");
         assert_eq!(tag_name("#notas"), "notas");
+    }
+
+    #[test]
+    fn spaces_inside_the_quotes_are_not_part_of_the_name() {
+        assert_eq!(tag_name(r#"#" notas ""#), "notas");
+        assert_eq!(tag_name(r#"@"  Maria Fernanda ""#), "Maria Fernanda");
+        assert!(spans(r#"ver #"   " e @"" aqui"#).is_empty());
     }
 
     #[test]
