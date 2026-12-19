@@ -4,7 +4,7 @@ use ibid_core::model::{
     AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, Message, MessageState, Question,
     Relation, RelationKind, Retraction, RetractionTarget,
 };
-use ibid_core::ports::{Store, StoreError, StructureBatch};
+use ibid_core::ports::{SearchMode, Store, StoreError, StructureBatch};
 use ibid_core::testing::store_contract;
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
@@ -156,7 +156,10 @@ fn reopening_keeps_everything_and_the_same_device() {
         assert_eq!(s.message(m.id).await, Ok(m.clone()));
         assert_eq!(s.attachment(&a.sha256).await, Ok(bytes));
         assert_eq!(s.claim(c.id).await, Ok(Some(c.clone())));
-        assert_eq!(s.search_text("migracao", 10).await, Ok(vec![c.clone()]));
+        assert_eq!(
+            s.search_text("migracao", SearchMode::Any, 10).await,
+            Ok(vec![c.clone()])
+        );
         assert_eq!(s.claims_of_entity(nota.id).await, Ok(vec![c.clone()]));
         assert_eq!(
             s.entity_by_name(EntityKind::Project, "MIGRA").await,
@@ -277,10 +280,16 @@ fn fts_syntax_in_the_query_is_never_an_error() {
             "\u{93F}",
             "\u{345}x",
         ] {
-            assert!(s.search_text(q, 10).await.is_ok(), "{q:?}");
+            assert!(s.search_text(q, SearchMode::Any, 10).await.is_ok(), "{q:?}");
         }
-        assert_eq!(s.search_text("NEAR", 10).await, Ok(vec![c.clone()]));
-        assert_eq!(s.search_text("col:migração", 10).await, Ok(vec![c]));
+        assert_eq!(
+            s.search_text("NEAR", SearchMode::Any, 10).await,
+            Ok(vec![c.clone()])
+        );
+        assert_eq!(
+            s.search_text("col:migração", SearchMode::Any, 10).await,
+            Ok(vec![c])
+        );
     });
 }
 
@@ -321,7 +330,10 @@ fn a_failed_commit_batch_leaves_the_file_unchanged() {
         assert_eq!(s.claims_of_message(m.id).await, Ok(vec![]));
         assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![]));
         assert_eq!(s.questions_of_message(m.id).await, Ok(vec![]));
-        assert_eq!(s.search_text("migração", 10).await, Ok(vec![]));
+        assert_eq!(
+            s.search_text("migração", SearchMode::Any, 10).await,
+            Ok(vec![])
+        );
     });
 }
 
@@ -451,7 +463,10 @@ fn ten_thousand_claims_search_under_50_ms() {
             s.commit_batch(&batch(&m, claims)).await.unwrap();
         }
         let start = Instant::now();
-        let found = s.search_text("migracao 42", 50).await.unwrap();
+        let found = s
+            .search_text("migracao 42", SearchMode::Any, 50)
+            .await
+            .unwrap();
         let took = start.elapsed();
         assert_eq!(found.len(), 50);
         assert!(took.as_millis() < 50, "{took:?}");
@@ -558,7 +573,10 @@ fn a_purged_message_leaves_no_trace_on_disk() {
         s.purge_message(m.id, t("2026-12-18T15:00:00Z"))
             .await
             .unwrap();
-        assert_eq!(s.search_text("xilofonicoqz", 10).await, Ok(vec![]));
+        assert_eq!(
+            s.search_text("xilofonicoqz", SearchMode::Any, 10).await,
+            Ok(vec![])
+        );
         assert_eq!(s.entities(EntityKind::Person).await.map(|v| v.len()), Ok(1));
         m.id
     });
@@ -707,7 +725,10 @@ fn a_commit_batch_failing_after_inserts_leaves_nothing_after_reopen() {
         let s = SqliteStore::open(&path).unwrap();
         assert_eq!(s.claims_of_message(m.id).await, Ok(vec![]));
         assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![]));
-        assert_eq!(s.search_text("migração", 10).await, Ok(vec![]));
+        assert_eq!(
+            s.search_text("migração", SearchMode::Any, 10).await,
+            Ok(vec![])
+        );
     });
 }
 

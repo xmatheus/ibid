@@ -64,6 +64,15 @@ pub struct AskedQuestion {
     pub resolution: Option<Resolution>,
 }
 
+/// Quantas palavras da consulta um item precisa ter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchMode {
+    /// Alguma (candidatas para o modelo).
+    Any,
+    /// Todas (busca da pessoa).
+    All,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     pub claim: Claim,
@@ -145,7 +154,15 @@ pub trait Store {
     /// `relation.from != new.id` ou `relation.kind` não é Supersedes. Se uma causa de NotFound
     /// coincide com uma de Conflict, vale NotFound. Erro: nada muda.
     async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError>;
-    async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError>;
+    /// Itens cujo texto tem as palavras da consulta (trechos de letras e dígitos) como prefixo
+    /// de alguma palavra, sem caixa e sem acento: `Any` = basta uma, `All` = todas. Do gravado
+    /// por último para o primeiro; no máximo `limit`. Consulta sem palavra: vazio.
+    async fn search_text(
+        &self,
+        query: &str,
+        mode: SearchMode,
+        limit: usize,
+    ) -> Result<Vec<Claim>, StoreError>;
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError>;
     /// Perguntas sem resolução, da mensagem mais antiga para a mais nova.
     async fn open_questions(&self) -> Result<Vec<Question>, StoreError>;

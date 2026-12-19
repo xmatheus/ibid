@@ -4,7 +4,7 @@ use super::standings;
 use crate::candidates::{CANDIDATE_CAP, pick_candidates};
 use crate::ids::ClaimId;
 use crate::model::{Claim, Entity, Message};
-use crate::ports::{Store, StoreError};
+use crate::ports::{SearchMode, Store, StoreError};
 use crate::state::Standing;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -23,7 +23,8 @@ fn search_query(text: &str) -> String {
     words.join(" ")
 }
 
-/// Itens vigentes ligados às entidades marcadas, depois os achados pelo texto.
+/// Itens vigentes ligados às entidades marcadas, depois os achados pelo texto; os mais novos
+/// primeiro (ver `pick_candidates`).
 pub(super) async fn gather_candidates<S: Store>(
     store: &S,
     message: &Message,
@@ -38,7 +39,9 @@ pub(super) async fn gather_candidates<S: Store>(
         Vec::new()
     } else {
         // Folga: vigência e data ainda vão filtrar; o teto final é do pick_candidates.
-        store.search_text(&query, CANDIDATE_CAP * 3).await?
+        store
+            .search_text(&query, SearchMode::Any, CANDIDATE_CAP * 3)
+            .await?
     };
 
     let pool: Vec<Claim> = by_entity.iter().chain(&by_text).cloned().collect();

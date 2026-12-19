@@ -3,7 +3,7 @@
 use chrono::{DateTime, SecondsFormat, Utc};
 use ibid_core::ids::{EntityId, MessageId, QuestionId};
 use ibid_core::model::{Author, Entity, Question, RetractionTarget};
-use ibid_core::ports::StoreError;
+use ibid_core::ports::{SearchMode, StoreError};
 use rusqlite::types::Type;
 use rusqlite::{Row, ffi};
 use serde::Serialize;
@@ -146,15 +146,19 @@ pub(crate) fn question_row(r: &Row) -> rusqlite::Result<Question> {
     })
 }
 
-/// Palavras de letras e dígitos, cada uma como prefixo entre aspas, unidas por OR.
-/// Nunca passa texto do usuário cru ao MATCH. None se não há palavra.
-pub(crate) fn match_expr(query: &str) -> Option<String> {
+/// Palavras de letras e dígitos, cada uma como prefixo entre aspas, unidas por OR (`Any`) ou
+/// AND (`All`). Nunca passa texto do usuário cru ao MATCH. None se não há palavra.
+pub(crate) fn match_expr(query: &str, mode: SearchMode) -> Option<String> {
     let terms: Vec<String> = query
         .split(|ch: char| !ch.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(|w| format!("\"{w}\"*"))
         .collect();
-    (!terms.is_empty()).then(|| terms.join(" OR "))
+    let join = match mode {
+        SearchMode::Any => " OR ",
+        SearchMode::All => " AND ",
+    };
+    (!terms.is_empty()).then(|| terms.join(join))
 }
 
 #[cfg(test)]

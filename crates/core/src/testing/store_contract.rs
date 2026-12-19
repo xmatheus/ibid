@@ -3,7 +3,7 @@ use crate::model::{
     AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, Message, MessageState, Question,
     Relation, RelationKind, Retraction, RetractionTarget, StructureFailure,
 };
-use crate::ports::{AskedQuestion, Resolution, Store, StoreError, StructureBatch};
+use crate::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, StructureBatch};
 use chrono::{DateTime, Utc};
 use pollster::block_on;
 
@@ -22,6 +22,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     claim_with_two_projects_shows_in_both(make());
     search_finds_by_word_and_by_accentless_word(make());
     search_survives_fts_syntax(make());
+    search_returns_the_newest_first_and_all_needs_every_word(make());
     purge_removes_message_claims_relations_and_search(make());
     questions_stay_open_until_resolved(make());
     retractions_round_trip(make());
@@ -680,17 +681,107 @@ fn search_finds_by_word_and_by_accentless_word<S: Store>(s: S) {
             "migra",
             "migração inexistente",
         ] {
-            assert_eq!(s.search_text(q, 10).await, Ok(vec![c.clone()]), "{q}");
+            assert_eq!(
+                s.search_text(q, SearchMode::Any, 10).await,
+                Ok(vec![c.clone()]),
+                "{q}"
+            );
         }
-        assert_eq!(s.search_text("inexistente", 10).await, Ok(vec![]));
-        assert_eq!(s.search_text("urgente", 10).await, Ok(vec![]));
+        assert_eq!(
+            s.search_text("inexistente", SearchMode::Any, 10).await,
+            Ok(vec![])
+        );
+        assert_eq!(
+            s.search_text("urgente", SearchMode::Any, 10).await,
+            Ok(vec![])
+        );
         // Prefixo de palavra, não infixo.
-        assert_eq!(s.search_text("gração", 10).await, Ok(vec![]));
-        assert_eq!(s.search_text("migração", 0).await, Ok(vec![]));
-        assert_eq!(s.search_text("banco", 10).await.unwrap().len(), 2);
-        assert_eq!(s.search_text("banco", 1).await.unwrap().len(), 1);
+        assert_eq!(
+            s.search_text("gração", SearchMode::Any, 10).await,
+            Ok(vec![])
+        );
+        assert_eq!(
+            s.search_text("migração", SearchMode::Any, 0).await,
+            Ok(vec![])
+        );
+        assert_eq!(
+            s.search_text("banco", SearchMode::Any, 10)
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            s.search_text("banco", SearchMode::Any, 1)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
         // Limite sem teto: o adaptador não pode quebrar ao convertê-lo.
-        assert_eq!(s.search_text("banco", usize::MAX).await.unwrap().len(), 2);
+        assert_eq!(
+            s.search_text("banco", SearchMode::Any, usize::MAX)
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
+    })
+}
+
+/// Mais novo primeiro (gravado por último); `All` exige cada palavra como prefixo.
+fn search_returns_the_newest_first_and_all_needs_every_word<S: Store>(s: S) {
+    block_on(async {
+        let texts = [
+            "banco de dados antigo",
+            "Banco novo de dados da migração",
+            "dados do banco, decisão de hoje",
+            "decisão do banco",
+        ];
+        let mut ids = Vec::new();
+        for (i, text) in texts.iter().enumerate() {
+            let m = msg(&s, text, &format!("2026-12-18T14:0{i}:00Z"), vec![]);
+            s.add_message(&m, &[]).await.unwrap();
+            let c = claim(&s, &m, text, vec![]);
+            ids.push(c.id);
+            s.commit_batch(&batch(&m, vec![c])).await.unwrap();
+        }
+        let found = |q: &'static str, mode, limit| {
+            let s = &s;
+            async move {
+                s.search_text(q, mode, limit)
+                    .await
+                    .unwrap()
+                    .iter()
+                    .map(|c| c.id)
+                    .collect::<Vec<_>>()
+            }
+        };
+        // Quatro achados, limite 2: os dois mais novos.
+        assert_eq!(
+            found("banco", SearchMode::Any, 2).await,
+            vec![ids[3], ids[2]]
+        );
+        assert_eq!(
+            found("banco", SearchMode::Any, 10).await,
+            vec![ids[3], ids[2], ids[1], ids[0]]
+        );
+        // "de" casa com "decisão" (prefixo), mas o último não tem "dados".
+        assert_eq!(
+            found("banco de dados", SearchMode::All, 10).await,
+            vec![ids[2], ids[1], ids[0]]
+        );
+        assert_eq!(
+            found("BANCO de dados", SearchMode::All, 1).await,
+            vec![ids[2]]
+        );
+        assert_eq!(
+            found("migracao dados", SearchMode::All, 10).await,
+            vec![ids[1]]
+        );
+        assert_eq!(found("banco xilofone", SearchMode::All, 10).await, vec![]);
+        assert_eq!(found("banco xilofone", SearchMode::Any, 10).await.len(), 4);
+        assert_eq!(found(" #* ", SearchMode::All, 10).await, vec![]);
     })
 }
 
@@ -708,14 +799,21 @@ fn search_survives_fts_syntax<S: Store>(s: S) {
             .await
             .unwrap();
         for q in ["\"", "*", "-", "", "   "] {
-            assert_eq!(s.search_text(q, 10).await, Ok(vec![]), "{q:?}");
+            assert_eq!(
+                s.search_text(q, SearchMode::Any, 10).await,
+                Ok(vec![]),
+                "{q:?}"
+            );
         }
-        let mut found = s.search_text("#notas", 10).await.unwrap();
+        let mut found = s.search_text("#notas", SearchMode::Any, 10).await.unwrap();
         found.sort_by_key(|c| c.id);
         assert_eq!(found, vec![tagged, plain]);
-        assert_eq!(s.search_text("c++", 10).await, Ok(vec![cpp]));
+        assert_eq!(
+            s.search_text("c++", SearchMode::Any, 10).await,
+            Ok(vec![cpp])
+        );
         for q in ["NEAR(", "a AND", "ação:", "sempre\"", "OR", "^c"] {
-            assert!(s.search_text(q, 10).await.is_ok(), "{q:?}");
+            assert!(s.search_text(q, SearchMode::Any, 10).await.is_ok(), "{q:?}");
         }
     })
 }
@@ -786,7 +884,10 @@ fn purge_removes_message_claims_relations_and_search<S: Store>(s: S) {
         assert_eq!(s.question(q.id).await, Err(StoreError::NotFound));
         assert_eq!(s.open_questions().await, Ok(vec![]));
         assert_eq!(s.questions_of_message(m1.id).await, Ok(vec![]));
-        assert_eq!(s.search_text("migração", 10).await, Ok(vec![c2.clone()]));
+        assert_eq!(
+            s.search_text("migração", SearchMode::Any, 10).await,
+            Ok(vec![c2.clone()])
+        );
         assert_eq!(s.attachment(&own.sha256).await, Err(StoreError::NotFound));
         assert_eq!(s.attachment(&shared.sha256).await, Ok(vec![1]));
         assert_eq!(s.message(m2.id).await, Ok(m2.clone()));
@@ -1142,7 +1243,10 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
             async move {
                 assert_eq!(s.claims_of_message(m.id).await, Ok(claims.clone()));
                 assert_eq!(s.relations_touching(&[old.id, new.id]).await, Ok(relations));
-                let found = s.search_text("transferência", 10).await.unwrap();
+                let found = s
+                    .search_text("transferência", SearchMode::Any, 10)
+                    .await
+                    .unwrap();
                 assert_eq!(found.len(), claims.len() - 1);
             }
         };
@@ -1230,7 +1334,7 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
             assert_eq!(s.relations_touching(&[id]).await, Ok(vec![rel.clone()]));
         }
         assert_eq!(
-            s.search_text("transferência", 10).await,
+            s.search_text("transferência", SearchMode::Any, 10).await,
             Ok(vec![new.clone()])
         );
         assert_eq!(s.claim(new.id).await, Ok(Some(new.clone())));
@@ -1279,7 +1383,10 @@ fn supersede_claim_is_atomic<S: Store>(s: S) {
         s.purge_message(m.id, at).await.unwrap();
         assert_eq!(s.claim(new.id).await, Ok(None));
         assert_eq!(s.claim(old.id).await, Ok(None));
-        assert_eq!(s.search_text("transferência", 10).await, Ok(vec![]));
+        assert_eq!(
+            s.search_text("transferência", SearchMode::Any, 10).await,
+            Ok(vec![])
+        );
         assert_eq!(
             s.relations_touching(&[old.id, new.id, again.id]).await,
             Ok(vec![])
@@ -1405,7 +1512,10 @@ fn commit_batch_rejects_ids_repeated_in_the_batch<S: Store>(s: S) {
             assert_eq!(s.claims_of_message(m.id).await, Ok(vec![]));
             assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![]));
             assert_eq!(s.relations_touching(&[c.id, other.id]).await, Ok(vec![]));
-            assert_eq!(s.search_text("migração", 10).await, Ok(vec![]));
+            assert_eq!(
+                s.search_text("migração", SearchMode::Any, 10).await,
+                Ok(vec![])
+            );
         };
 
         let mut b = batch(&m, vec![c.clone(), twin]);

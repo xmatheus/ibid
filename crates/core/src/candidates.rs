@@ -7,7 +7,10 @@ use std::collections::{HashMap, HashSet};
 
 pub const CANDIDATE_CAP: usize = 40;
 
-/// by_entity primeiro, depois by_text, sem repetir; só itens de mensagens anteriores a `before`; no máximo `cap`.
+/// Primeiro os de `by_entity` que também estão em `by_text`, depois o resto de `by_entity`,
+/// depois o resto de `by_text`; cada grupo da mensagem mais nova para a mais antiga (empate: a
+/// ordem recebida). Sem repetir; só itens de mensagens anteriores a `before`; no máximo `cap`:
+/// o que fica de fora é o mais antigo.
 pub fn pick_candidates(
     by_entity: Vec<Claim>,
     by_text: Vec<Claim>,
@@ -15,10 +18,18 @@ pub fn pick_candidates(
     before: DateTime<Utc>,
     cap: usize,
 ) -> Vec<Claim> {
+    let newest_first = |mut v: Vec<Claim>| {
+        v.sort_by_key(|c| std::cmp::Reverse(sent_at_of.get(&c.message).copied()));
+        v
+    };
+    let in_text: HashSet<_> = by_text.iter().map(|c| c.id).collect();
+    let (both, entity_only): (Vec<Claim>, Vec<Claim>) =
+        by_entity.into_iter().partition(|c| in_text.contains(&c.id));
     let mut seen = HashSet::new();
-    by_entity
+    newest_first(both)
         .into_iter()
-        .chain(by_text)
+        .chain(newest_first(entity_only))
+        .chain(newest_first(by_text))
         .filter(|c| sent_at_of.get(&c.message).is_some_and(|at| *at < before))
         .filter(|c| seen.insert(c.id))
         .take(cap)
@@ -111,6 +122,38 @@ mod tests {
             5,
         );
         assert!(got.is_empty());
+    }
+
+    #[test]
+    fn newest_first_with_text_matches_of_the_entities_ahead() {
+        let mut sent = HashMap::new();
+        let mut at = |s: &str| {
+            let m = MessageId::new(t(s));
+            sent.insert(m, t(s));
+            m
+        };
+        let (m1, m2, m3, m4) = (
+            at("2026-12-01T10:00:00Z"),
+            at("2026-12-02T10:00:00Z"),
+            at("2026-12-03T10:00:00Z"),
+            at("2026-12-04T10:00:00Z"),
+        );
+        let old_both = claim(m1, "migração antiga");
+        let mid_entity = claim(m2, "ação do meio");
+        let new_entity = claim(m3, "não é só");
+        let newest_text = claim(m4, "migração nova");
+        let got = pick_candidates(
+            vec![old_both.clone(), mid_entity.clone(), new_entity.clone()],
+            vec![old_both.clone(), newest_text.clone()],
+            &sent,
+            t("2026-12-18T10:00:00Z"),
+            CANDIDATE_CAP,
+        );
+        let ids: Vec<_> = got.iter().map(|x| x.id).collect();
+        assert_eq!(
+            ids,
+            vec![old_both.id, new_entity.id, mid_entity.id, newest_text.id]
+        );
     }
 
     #[test]

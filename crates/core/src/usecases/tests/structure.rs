@@ -500,3 +500,44 @@ fn a_blank_stored_prompt_means_the_built_in_one() {
     block_on(structure_next(&store, &model, &clock)).unwrap();
     assert!(model.calls()[0].contains(crate::prompt::DEFAULT_PROMPT));
 }
+
+#[test]
+fn the_newest_of_many_current_items_is_a_candidate_and_can_be_superseded() {
+    let (store, clock) = setup();
+    let replies: Vec<String> = (0..41)
+        .map(|i| {
+            one_claim(
+                "decision",
+                &format!("Decisão {i} da migração"),
+                Some("notas"),
+            )
+        })
+        .collect();
+    let model = FakeStructurer::replying(replies.iter().map(|r| Ok(r.as_str())).collect());
+    for i in 0..41 {
+        send(&store, &clock, &format!("#notas decisão {i}"));
+        block_on(structure_next(&store, &model, &clock)).unwrap();
+    }
+    let newest = block_on(store.claims_of_message(block_on(store.messages(1)).unwrap()[0].id))
+        .unwrap()
+        .remove(0);
+    assert_eq!(newest.text, "Decisão 40 da migração");
+
+    let successor = r#"{"claims":[{"label":"c1","kind":"decision","text":"Decisão 40 revista","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],"relations":[{"kind":"supersedes","from":"c1","to":"k1"}],"question":null}"#;
+    let next = replying(&[Ok(successor)]);
+    send(&store, &clock, "#notas rever a última");
+    let outcome = block_on(structure_next(&store, &next, &clock)).unwrap();
+    assert!(
+        matches!(outcome, StructureOutcome::Stored { .. }),
+        "{outcome:?}"
+    );
+    assert!(
+        next.calls()[0].contains("k1 [decision] (notas) Decisão 40 da migração"),
+        "{}",
+        next.calls()[0]
+    );
+    let current = current_of_notas(&store);
+    assert_eq!(current.len(), 41);
+    assert!(current.contains(&"Decisão 40 revista".to_owned()));
+    assert!(!current.contains(&newest.text));
+}

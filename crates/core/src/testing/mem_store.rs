@@ -3,7 +3,7 @@ use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation,
     RelationKind, Retraction, RetractionTarget,
 };
-use crate::ports::{AskedQuestion, Resolution, Store, StoreError, StructureBatch};
+use crate::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, StructureBatch};
 use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
@@ -466,7 +466,12 @@ impl Store for MemStore {
         Ok(())
     }
 
-    async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError> {
+    async fn search_text(
+        &self,
+        query: &str,
+        mode: SearchMode,
+        limit: usize,
+    ) -> Result<Vec<Claim>, StoreError> {
         let terms = words(query);
         if terms.is_empty() {
             return Ok(vec![]);
@@ -475,9 +480,14 @@ impl Store for MemStore {
             .db()
             .claims
             .iter()
+            .rev()
             .filter(|c| {
                 let ws = words(&c.text);
-                terms.iter().any(|t| ws.iter().any(|w| w.starts_with(t)))
+                let has = |t: &String| ws.iter().any(|w| w.starts_with(t.as_str()));
+                match mode {
+                    SearchMode::Any => terms.iter().any(has),
+                    SearchMode::All => terms.iter().all(has),
+                }
             })
             .take(limit)
             .cloned()

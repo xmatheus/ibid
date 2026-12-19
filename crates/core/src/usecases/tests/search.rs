@@ -73,3 +73,24 @@ fn search_marks_retracted_and_pending_hits() {
             .is_empty()
     );
 }
+
+#[test]
+fn search_needs_every_word_of_the_query() {
+    let (store, clock) = setup();
+    for text in ["Banco de dados: SQLite", "Decisão do prazo da migração"] {
+        let raw = one_claim("decision", text, Some("notas"));
+        send(&store, &clock, text);
+        block_on(structure_next(&store, &replying(&[Ok(&raw)]), &clock)).unwrap();
+    }
+    let texts = |q| -> Vec<String> {
+        block_on(search(&store, q, false, 10))
+            .unwrap()
+            .into_iter()
+            .map(|h| h.claim.text)
+            .collect()
+    };
+    // "de" é prefixo de "Decisão", mas o segundo item não tem "banco" nem "dados".
+    assert_eq!(texts("banco de dados"), ["Banco de dados: SQLite"]);
+    assert_eq!(texts("MIGRACAO decisão"), ["Decisão do prazo da migração"]);
+    assert!(texts("banco migração").is_empty());
+}

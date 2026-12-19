@@ -12,7 +12,7 @@ use ibid_core::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Question, Relation,
     RelationKind, Retraction, RetractionTarget,
 };
-use ibid_core::ports::{AskedQuestion, Resolution, Store, StoreError, StructureBatch};
+use ibid_core::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, StructureBatch};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -453,8 +453,13 @@ impl Store for SqliteStore {
         })
     }
 
-    async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError> {
-        let Some(expr) = match_expr(query) else {
+    async fn search_text(
+        &self,
+        query: &str,
+        mode: SearchMode,
+        limit: usize,
+    ) -> Result<Vec<Claim>, StoreError> {
+        let Some(expr) = match_expr(query, mode) else {
             return Ok(vec![]);
         };
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
@@ -462,7 +467,7 @@ impl Store for SqliteStore {
             claims(
                 c,
                 "JOIN search ON search.rowid = c.search_rowid WHERE search MATCH ?1 \
-                 ORDER BY c.rowid LIMIT ?2",
+                 ORDER BY c.rowid DESC LIMIT ?2",
                 params![expr, limit],
             )
         })

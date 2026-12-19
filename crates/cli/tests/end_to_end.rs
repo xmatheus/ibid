@@ -252,6 +252,19 @@ fn accents_round_trip_to_show_and_search_ignores_them() {
             .stdout
             .contains("Nenhum item")
     );
+    // Toda palavra precisa estar no item: "migração" sozinha não basta.
+    let none = e.run(&["search", "migração de dados"]);
+    assert_eq!(none.code, 0, "{}", none.stderr);
+    assert!(
+        !none.stdout.contains("Revisar a migração"),
+        "{}",
+        none.stdout
+    );
+    assert!(
+        e.run(&["search", "revisar ação"])
+            .stdout
+            .contains("Revisar a migração e a ação")
+    );
 }
 
 #[test]

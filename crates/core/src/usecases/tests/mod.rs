@@ -4,7 +4,9 @@ use crate::model::{
     AttachmentRef, Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, Question,
     Relation, Retraction, StructureFailure,
 };
-use crate::ports::{AskedQuestion, Clock, Store, StoreError, StructureBatch, StructurerError};
+use crate::ports::{
+    AskedQuestion, Clock, SearchMode, Store, StoreError, StructureBatch, StructurerError,
+};
 use crate::state::{Standing, current_claims, standing};
 use crate::testing::{FakeStructurer, FixedClock, MemStore};
 use chrono::{DateTime, Utc};
@@ -214,9 +216,14 @@ impl Store for SpyStore {
     async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError> {
         self.inner.add_retractions(rs).await
     }
-    async fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Claim>, StoreError> {
+    async fn search_text(
+        &self,
+        query: &str,
+        mode: SearchMode,
+        limit: usize,
+    ) -> Result<Vec<Claim>, StoreError> {
         self.searches.lock().unwrap().push(query.to_owned());
-        self.inner.search_text(query, limit).await
+        self.inner.search_text(query, mode, limit).await
     }
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError> {
         self.inner.question(id).await
