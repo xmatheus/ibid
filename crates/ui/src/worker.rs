@@ -14,23 +14,25 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ibid_core::card::Card;
-use ibid_core::host::{HostItem, stale};
+use ibid_core::host::HostItem;
 use ibid_core::ids::{ClaimId, MessageId, QuestionId};
 use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::model::{MessageState, StructureFailure};
 use ibid_core::ports::{Clock, CodeHost, Repos, Store, StoreError, Structurer};
-use ibid_core::state::Standing;
 use ibid_core::usecases::{
     NameError, PurgePreview, SidebarRow, StructureOutcome, UndoError, answer, capture, card_of,
-    create_person, create_project, dismiss, mention_source, purge, purge_preview, read_host,
-    redo_message, retry, sidebar, structure_message, undo_message,
+    create_person, create_project, dismiss, mention_source, purge, purge_preview, redo_message,
+    retry, sidebar, structure_message, undo_message,
 };
 use pollster::block_on;
 
 use crate::attach::Pending;
-use crate::health::{Failure, HostHealth, ProviderHealth, provider_health};
+use crate::health::{HostHealth, ProviderHealth};
 use crate::load::{PAGE, load_chat, load_older};
 use crate::state::Chat;
+
+mod host;
+use host::{Health, reader};
 
 /// O que a janela pede.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -594,36 +596,6 @@ fn organizer<D: Backend>(deps: &D, report: &Report, turn: &Mutex<()>, woken: Rec
     }
 }
 
-/// O que a thread de organizar sabe de quem organiza: as falhas desde a última organizada.
-struct Health {
-    fails: Vec<Failure>,
-    configured: bool,
-    told: Option<ProviderHealth>,
-}
-
-impl Health {
-    fn now(&self, found: bool) -> ProviderHealth {
-        provider_health(&self.fails, self.configured, found)
-    }
-
-    /// Sem resposta do modelo agora (sem rede ou sem login).
-    fn down(&self) -> bool {
-        matches!(
-            self.now(true),
-            ProviderHealth::Offline { .. } | ProviderHealth::LoggedOut
-        )
-    }
-
-    /// Conta à janela, se mudou.
-    fn tell(&mut self, report: &Report, found: bool) {
-        let now = self.now(found);
-        if self.told.as_ref() != Some(&now) {
-            report(Event::Provider(now.clone()));
-            self.told = Some(now);
-        }
-    }
-}
-
 /// As recentes que ficaram sem resposta do modelo voltam para a fila, até `MAX_RETRIES` vezes;
 /// com `probe` e nenhuma voltando, a mais recente volta mesmo assim. Quantas voltaram.
 fn retry_stalled<D: Backend>(
@@ -723,90 +695,6 @@ fn organize_one<D: Backend>(
     Ok(true)
 }
 
-/// A thread de ler o GitHub: um pedido de cada vez; os que chegam durante uma leitura viram um
-/// só. Nunca escreve no GitHub (`read_host` só lê).
-fn reader<D: Backend>(deps: &D, report: &Report, inbox: Receiver<(Seq, Job)>) {
-    let mut last = HostHealth::default();
-    while inbox.recv().is_ok() {
-        while inbox.try_recv().is_ok() {}
-        let read = catch_unwind(AssertUnwindSafe(|| read_once(deps, report)));
-        // Sem resposta do banco (ou um erro do ibid): a leitura não aconteceu, fica o estado de antes.
-        if let Ok(Ok(now)) = read {
-            last = now;
-        }
-        report(Event::Host(last.clone()));
-    }
-}
-
-/// Uma leitura: sem `gh` ou sem repositório ligado, não chama nada.
-fn read_once<D: Backend>(deps: &D, report: &Report) -> Result<HostHealth, StoreError> {
-    let (store, clock) = (deps.store(), deps.clock());
-    let Some(host) = deps.find_host() else {
-        return Ok(HostHealth::NoGh);
-    };
-    if block_on(store.linked_repos())?.is_empty() {
-        return Ok(HostHealth::NeverRead);
-    }
-    report(Event::Host(HostHealth::Reading));
-    let done = block_on(read_host(store, &host, clock, None))?;
-    let stale_now = citing(deps, &done.closed)?;
-    if !stale_now.is_empty() {
-        report(Event::Stale(stale_now));
-    }
-    let Some((_, why)) = done.failed.first() else {
-        return Ok(HostHealth::Read { at: clock.now() });
-    };
-    // Os repositórios que falharam têm o cache da última leitura deles: a mais antiga vale.
-    let mut last = Vec::new();
-    for (repo, _) in &done.failed {
-        last.push(block_on(store.last_read(repo))?);
-    }
-    let last = last
-        .into_iter()
-        .try_fold(None, |acc: Option<chrono::DateTime<chrono::Utc>>, l| {
-            l.map(|l| Some(acc.map_or(l, |a| a.min(l))))
-        })
-        .flatten();
-    Ok(HostHealth::Failed {
-        why: why.clone(),
-        last,
-    })
-}
-
-/// Para cada item que fechou, as mensagens com um item vigente que o cita e foi escrito antes
-/// de ele fechar.
-fn citing<D: Backend>(
-    deps: &D,
-    closed: &[HostItem],
-) -> Result<Vec<(HostItem, Vec<MessageId>)>, StoreError> {
-    let store = deps.store();
-    let mut out = Vec::new();
-    for item in closed {
-        let name = item.at.to_string();
-        let Some(e) = block_on(store.entity_by_name(item.kind.entity_kind(), &name))? else {
-            continue;
-        };
-        let mut messages: Vec<MessageId> = Vec::new();
-        for c in block_on(store.claims_of_entity(e.id))? {
-            if messages.contains(&c.message) || !stale(item, c.created_at) {
-                continue;
-            }
-            let current = block_on(card_of(store, c.message))?.is_some_and(|card| {
-                card.lines
-                    .iter()
-                    .any(|l| l.claim.id == c.id && l.standing == Standing::Current)
-            });
-            if current {
-                messages.push(c.message);
-            }
-        }
-        if !messages.is_empty() {
-            out.push((item.clone(), messages));
-        }
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -823,26 +711,22 @@ mod tests {
     use ibid_core::usecases::{NameError, capture};
     use pollster::block_on;
 
-    use ibid_core::ports::HostError;
-    use ibid_core::testing::FakeHost;
-
     use super::{Event, Job, JobError, Worker};
-    use crate::health::{HostHealth, ProviderHealth};
     use crate::sample::{item, reply};
-    use crate::testing::{Reply, Scripted, TestBackend, TestHost};
+    use crate::testing::{Reply, Scripted, TestBackend};
 
-    const AT: &str = "2026-12-18T14:02:00Z";
+    pub(super) const AT: &str = "2026-12-18T14:02:00Z";
 
-    struct Rig {
-        worker: Worker,
-        events: Receiver<Event>,
+    pub(super) struct Rig {
+        pub(super) worker: Worker,
+        pub(super) events: Receiver<Event>,
         model: Sender<Reply>,
         calls: Arc<std::sync::atomic::AtomicUsize>,
         store: Arc<MemStore>,
     }
 
     /// Um trabalhador sobre `store` com o modelo de mentira, contando o que acontece num canal.
-    fn rig_on(store: Arc<MemStore>) -> Rig {
+    pub(super) fn rig_on(store: Arc<MemStore>) -> Rig {
         let (model, replies, calls) = Scripted::new();
         let (tx, events) = channel();
         let backend = TestBackend::new(store.clone(), FixedClock::at(AT), Some(model));
@@ -857,7 +741,7 @@ mod tests {
     }
 
     /// O trabalhador sobre `backend`, contando o que acontece no canal `tx`.
-    fn spawned(
+    pub(super) fn spawned(
         backend: TestBackend<MemStore>,
         tx: Sender<Event>,
         events: Receiver<Event>,
@@ -870,20 +754,20 @@ mod tests {
         (worker, events)
     }
 
-    fn store() -> Arc<MemStore> {
+    pub(super) fn store() -> Arc<MemStore> {
         Arc::new(MemStore::new(DeviceId::new(FixedClock::at(AT).now())))
     }
 
-    fn rig() -> Rig {
+    pub(super) fn rig() -> Rig {
         rig_on(store())
     }
 
     impl Rig {
-        fn send(&self, text: &str) {
+        pub(super) fn send(&self, text: &str) {
             send(&self.worker, text);
         }
 
-        fn next(&self) -> Event {
+        pub(super) fn next(&self) -> Event {
             next(&self.events)
         }
 
@@ -891,35 +775,35 @@ mod tests {
             quiet(&self.events, ms)
         }
 
-        fn captured(&self) -> Card {
+        pub(super) fn captured(&self) -> Card {
             match self.next() {
                 Event::Captured(_, c) => c,
                 ev => panic!("esperava Captured, veio {}", name(&ev)),
             }
         }
 
-        fn started(&self) -> MessageId {
+        pub(super) fn started(&self) -> MessageId {
             match self.next() {
                 Event::Started(id) => id,
                 ev => panic!("esperava Started, veio {}", name(&ev)),
             }
         }
 
-        fn finished(&self) -> Card {
+        pub(super) fn finished(&self) -> Card {
             match self.next() {
                 Event::Finished(c, _) => c,
                 ev => panic!("esperava Finished, veio {}", name(&ev)),
             }
         }
 
-        fn changed(&self) -> Card {
+        pub(super) fn changed(&self) -> Card {
             match self.next() {
                 Event::Changed(c) => c,
                 ev => panic!("esperava Changed, veio {}", name(&ev)),
             }
         }
 
-        fn answer(&self, r: Reply) {
+        pub(super) fn answer(&self, r: Reply) {
             self.model.send(r).unwrap();
         }
 
@@ -928,7 +812,7 @@ mod tests {
         }
     }
 
-    fn send(worker: &Worker, text: &str) {
+    pub(super) fn send(worker: &Worker, text: &str) {
         worker
             .send(Job::Send {
                 text: text.into(),
@@ -939,7 +823,7 @@ mod tests {
 
     /// O próximo evento que não seja da barra lateral, da lista de `#` e `@`, de quem organiza
     /// nem um "terminou bem".
-    fn next(events: &Receiver<Event>) -> Event {
+    pub(super) fn next(events: &Receiver<Event>) -> Event {
         loop {
             match events.recv_timeout(Duration::from_secs(5)) {
                 Ok(
@@ -977,7 +861,7 @@ mod tests {
         }
     }
 
-    fn name(ev: &Event) -> &'static str {
+    pub(super) fn name(ev: &Event) -> &'static str {
         match ev {
             Event::Loaded(_) => "Loaded",
             Event::Model(_) => "Model",
@@ -1001,7 +885,7 @@ mod tests {
         }
     }
 
-    fn task(text: &str) -> Reply {
+    pub(super) fn task(text: &str) -> Reply {
         Reply::Ok(reply(&[item("task", text, &[])], &[], None))
     }
 
@@ -1528,358 +1412,5 @@ mod tests {
             }
             ev => panic!("esperava Older, veio {}", name(&ev)),
         }
-    }
-
-    // ---- GitHub e quem organiza ----
-
-    const REPO: &str = "cooperativa-sul/site-institucional-da-cooperativa-2027";
-
-    fn repo() -> ibid_core::host::RepoRef {
-        REPO.parse().unwrap()
-    }
-
-    /// O primeiro evento que `pick` aceita, em até 5 s.
-    fn wait<T>(events: &Receiver<Event>, what: &str, pick: impl Fn(Event) -> Option<T>) -> T {
-        let until = std::time::Instant::now() + Duration::from_secs(5);
-        while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
-            if let Ok(ev) = events.recv_timeout(left)
-                && let Some(t) = pick(ev)
-            {
-                return t;
-            }
-        }
-        panic!("sem {what} em 5 s");
-    }
-
-    /// O próximo estado da leitura que não seja "Lendo".
-    fn read_result(events: &Receiver<Event>) -> HostHealth {
-        wait(events, "o fim da leitura", |e| match e {
-            Event::Host(HostHealth::Reading) => None,
-            Event::Host(h) => Some(h),
-            _ => None,
-        })
-    }
-
-    /// O projeto do site com o repositório ligado.
-    fn linked(store: &MemStore) {
-        let clock = FixedClock::at(AT);
-        let id = block_on(ibid_core::usecases::create_project(
-            store,
-            &clock,
-            crate::sample::SITE,
-        ))
-        .unwrap();
-        block_on(ibid_core::usecases::link_repo(store, &clock, id, &repo())).unwrap();
-    }
-
-    fn with_host(
-        store: Arc<MemStore>,
-        host: FakeHost,
-        at: &str,
-    ) -> (Worker, Receiver<Event>, TestHost) {
-        let host = TestHost::new(host);
-        let mut backend = TestBackend::new(store, FixedClock::at(at), None);
-        backend.host = Some(host.clone());
-        let (tx, events) = channel();
-        let (worker, events) = spawned(backend, tx, events);
-        (worker, events, host)
-    }
-
-    #[test]
-    fn without_a_linked_repository_reading_calls_nothing_and_without_gh_it_says_so() {
-        let (worker, events, host) = with_host(store(), FakeHost::new(), AT);
-        worker.send(Job::ReadHost).unwrap();
-        assert_eq!(read_result(&events), HostHealth::NeverRead);
-        assert!(host.fake.calls().is_empty(), "{:?}", host.fake.calls());
-
-        let backend = TestBackend::new(store(), FixedClock::at(AT), None);
-        let (tx, events) = channel();
-        let (worker, events) = spawned(backend, tx, events);
-        worker.send(Job::ReadHost).unwrap();
-        assert_eq!(read_result(&events), HostHealth::NoGh);
-    }
-
-    #[test]
-    fn a_linked_repository_is_read_once_per_request_and_reports_when() {
-        let store = store();
-        linked(&store);
-        let (worker, events, host) = with_host(store, FakeHost::new(), AT);
-        worker.send(Job::ReadHost).unwrap();
-        wait(&events, "Lendo", |e| {
-            matches!(e, Event::Host(HostHealth::Reading)).then_some(())
-        });
-        assert_eq!(
-            read_result(&events),
-            HostHealth::Read {
-                at: AT.parse().unwrap()
-            }
-        );
-        assert_eq!(host.fake.calls(), [format!("open_items {REPO}")]);
-    }
-
-    #[test]
-    fn a_failing_read_reports_failed_and_keeps_the_previous_last_reading() {
-        let store = store();
-        linked(&store);
-        let (worker, events, _) = with_host(store.clone(), FakeHost::new(), AT);
-        worker.send(Job::ReadHost).unwrap();
-        assert!(matches!(read_result(&events), HostHealth::Read { .. }));
-        worker.close();
-        let later = "2026-12-18T14:20:00Z";
-        let failing = FakeHost::new().failing(repo(), HostError::Offline);
-        let (worker, events, _) = with_host(store, failing, later);
-        worker.send(Job::ReadHost).unwrap();
-        assert_eq!(
-            read_result(&events),
-            HostHealth::Failed {
-                why: HostError::Offline,
-                last: Some(AT.parse().unwrap())
-            }
-        );
-    }
-
-    #[test]
-    fn no_other_job_reaches_the_host() {
-        let store = store();
-        linked(&store);
-        let (worker, events, host) = with_host(store, FakeHost::new(), AT);
-        send(&worker, "nota da migração: ação");
-        let id = match next(&events) {
-            Event::Captured(_, c) => c.message.id,
-            ev => panic!("esperava Captured, veio {}", name(&ev)),
-        };
-        let q = ibid_core::ids::QuestionId::new(FixedClock::at(AT).now());
-        for job in [
-            Job::Retry(id),
-            Job::Answer(q, "muda só em api".into()),
-            Job::Undo(id),
-            Job::Purge(id),
-            Job::LoadSource(vec![]),
-            Job::RetryStalled,
-            Job::RetryNow,
-            Job::Reload,
-        ] {
-            worker.send(job).unwrap();
-        }
-        while events.recv_timeout(Duration::from_millis(300)).is_ok() {}
-        assert!(host.fake.calls().is_empty(), "{:?}", host.fake.calls());
-    }
-
-    #[test]
-    fn requests_made_during_a_reading_wait_and_are_read_once() {
-        let store = store();
-        linked(&store);
-        let (release, gate) = channel();
-        let mut host = TestHost::new(FakeHost::new());
-        host.gate = Some(Arc::new(std::sync::Mutex::new(gate)));
-        let mut backend = TestBackend::new(store, FixedClock::at(AT), None);
-        backend.host = Some(host.clone());
-        let (tx, events) = channel();
-        let (worker, events) = spawned(backend, tx, events);
-        worker.send(Job::ReadHost).unwrap();
-        wait(&events, "Lendo", |e| {
-            matches!(e, Event::Host(HostHealth::Reading)).then_some(())
-        });
-        worker.send(Job::ReadHost).unwrap();
-        worker.send(Job::ReadHost).unwrap();
-        std::thread::sleep(Duration::from_millis(50));
-        assert_eq!(host.fake.calls().len(), 1, "uma leitura de cada vez");
-        release.send(()).unwrap();
-        read_result(&events);
-        release.send(()).unwrap();
-        read_result(&events);
-        drop(release);
-        std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(
-            host.fake.calls().len(),
-            2,
-            "as duas que esperavam viram uma"
-        );
-    }
-
-    #[test]
-    fn an_issue_that_closed_marks_the_notes_that_cite_it() {
-        use ibid_core::host::{HostItemKind, HostState};
-        let notes = crate::sample::Notes::new();
-        notes.project(crate::sample::SITE);
-        let clock = notes.clock();
-        let project = block_on(
-            notes
-                .store()
-                .entity_by_name(ibid_core::model::EntityKind::Project, crate::sample::SITE),
-        )
-        .unwrap()
-        .unwrap()
-        .id;
-        block_on(ibid_core::usecases::link_repo(
-            notes.store(),
-            clock,
-            project,
-            &repo(),
-        ))
-        .unwrap();
-        let open = crate::sample::host_item(
-            &format!("{REPO}#14"),
-            HostItemKind::Issue,
-            "Formulário de adesão não envia no celular",
-        );
-        block_on(ibid_core::ports::Repos::put_host_items(
-            notes.store(),
-            std::slice::from_ref(&open),
-        ))
-        .unwrap();
-        let cite = format!(
-            r#"{{"claims":[{{"label":"c1","kind":"task","text":"Corrigir o formulário de adesão","entities":[{{"kind":"project","name":"{}"}},{{"kind":"issue","name":"{REPO}#14"}}],"due":null,"needs_answer":false}}],"relations":[],"question":null}}"#,
-            crate::sample::SITE
-        );
-        let id = notes.note(
-            &format!(
-                "ver a {REPO}#14 antes do lançamento #{}",
-                crate::sample::SITE
-            ),
-            Some(Ok(cite.clone())),
-        );
-        let closed = ibid_core::host::HostItem {
-            state: HostState::Closed,
-            closed_at: Some(clock.now() + chrono::Duration::hours(2)),
-            ..open
-        };
-        // Escrita depois de a issue fechar: já sabia, não venceu.
-        notes.at(&(clock.now() + chrono::Duration::hours(3)).to_rfc3339());
-        notes.note(
-            &format!(
-                "a {REPO}#14 fechou, conferir no celular #{}",
-                crate::sample::SITE
-            ),
-            Some(Ok(cite.clone())),
-        );
-        let later = (clock.now() + chrono::Duration::hours(4)).to_rfc3339();
-        let (worker, events, _) = with_host(
-            notes.shared(),
-            FakeHost::new().with_items(vec![closed.clone()]),
-            &later,
-        );
-        worker.send(Job::ReadHost).unwrap();
-        let stale = wait(&events, "Stale", |e| match e {
-            Event::Stale(s) => Some(s),
-            _ => None,
-        });
-        assert_eq!(stale, [(closed, vec![id])]);
-    }
-
-    #[test]
-    fn a_missing_answer_from_the_model_is_offline_and_the_next_organized_note_ends_it() {
-        let r = rig();
-        r.send("cliente pediu export em csv #api");
-        r.captured();
-        r.started();
-        r.answer(Reply::Err(StructurerError::Unavailable));
-        r.finished();
-        let provider = |r: &Rig| {
-            wait(&r.events, "Provider", |e| match e {
-                Event::Provider(p) => Some(p),
-                _ => None,
-            })
-        };
-        // O primeiro é o de quando o modelo foi achado.
-        let mut seen = provider(&r);
-        if seen == ProviderHealth::Ready {
-            seen = provider(&r);
-        }
-        assert_eq!(
-            seen,
-            ProviderHealth::Offline {
-                since: AT.parse().unwrap()
-            }
-        );
-        r.send("o healthcheck da Fly tava com timeout");
-        r.captured();
-        // A primeira volta para a fila logo que outra é organizada; a nova vem antes.
-        r.started();
-        r.answer(task("Subir o timeout do healthcheck"));
-        r.finished();
-        assert_eq!(provider(&r), ProviderHealth::Ready);
-    }
-
-    #[test]
-    fn with_no_network_one_note_past_its_tries_still_goes_back_on_each_tick() {
-        let store = store();
-        let clock = FixedClock::at(AT);
-        let unavailable = MessageState::Unstructured(StructureFailure::ProviderUnavailable);
-        let old = block_on(capture(&*store, &clock, "sem rede: primeira", vec![])).unwrap();
-        clock.advance(60);
-        let new = block_on(capture(&*store, &clock, "sem rede: segunda", vec![])).unwrap();
-        for id in [old, new] {
-            block_on(store.set_message_state(id, unavailable, clock.now())).unwrap();
-        }
-        let r = rig_on(store);
-        for round in 0..5 {
-            if round > 0 {
-                r.worker.send(Job::RetryStalled).unwrap();
-            }
-            for _ in 0..2 {
-                r.changed();
-            }
-            for _ in 0..2 {
-                r.started();
-                r.answer(Reply::Err(StructurerError::Unavailable));
-                r.finished();
-            }
-        }
-        r.worker.send(Job::RetryStalled).unwrap();
-        assert_eq!(
-            r.changed().message.id,
-            new,
-            "só a mais recente, para ver se a rede voltou"
-        );
-        assert_eq!(r.started(), new);
-        r.answer(task("Segunda"));
-        r.finished();
-        // Voltou: a outra é organizada em seguida, sem esperar o próximo pedido.
-        assert_eq!(r.changed().message.id, old);
-        assert_eq!(r.started(), old);
-        r.answer(task("Primeira"));
-        assert_eq!(r.finished().state, MessageState::Structured);
-    }
-
-    #[test]
-    fn without_a_provider_setting_it_reports_not_configured() {
-        let mut backend = TestBackend::new(store(), FixedClock::at(AT), None);
-        backend.configured = false;
-        let (tx, events) = channel();
-        let (_worker, events) = spawned(backend, tx, events);
-        let p = wait(&events, "Provider", |e| match e {
-            Event::Provider(p) => Some(p),
-            _ => None,
-        });
-        assert_eq!(p, ProviderHealth::NotConfigured);
-    }
-
-    #[test]
-    fn try_now_retries_the_notes_that_gave_up_and_answers_when_done() {
-        let store = store();
-        let clock = FixedClock::at(AT);
-        let id = block_on(capture(&*store, &clock, "sem rede: ação", vec![])).unwrap();
-        let unavailable = MessageState::Unstructured(StructureFailure::ProviderUnavailable);
-        block_on(store.set_message_state(id, unavailable, clock.now())).unwrap();
-        let r = rig_on(store);
-        // Cinco tentativas sozinhas: a de começar e quatro pedidos de 60 s.
-        for round in 0..5 {
-            if round > 0 {
-                r.worker.send(Job::RetryStalled).unwrap();
-            }
-            assert_eq!(r.changed().message.id, id);
-            r.started();
-            r.answer(Reply::Err(StructurerError::Unavailable));
-            r.finished();
-        }
-        let asked = r.worker.send(Job::RetryNow).unwrap();
-        assert_eq!(r.changed().message.id, id, "a pessoa pediu: tenta de novo");
-        r.started();
-        r.answer(task("Ação"));
-        assert_eq!(r.finished().state, MessageState::Structured);
-        wait(&r.events, "Done", |e| {
-            matches!(e, Event::Done(s) if s == asked).then_some(())
-        });
     }
 }
