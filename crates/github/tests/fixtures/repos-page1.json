@@ -1,0 +1,30 @@
+[
+  {
+    "id": 101,
+    "node_id": "R_kgDOAAAAZQ",
+    "name": "site",
+    "full_name": "acme/site",
+    "private": false,
+    "owner": { "login": "acme", "id": 1, "type": "Organization" },
+    "html_url": "https://github.com/acme/site",
+    "description": "Site da Acme, versão nova",
+    "fork": false,
+    "pushed_at": "2026-12-17T21:04:11Z",
+    "updated_at": "2026-12-17T21:04:15Z",
+    "permissions": { "admin": false, "push": true, "pull": true }
+  },
+  {
+    "id": 102,
+    "node_id": "R_kgDOAAAAZg",
+    "name": "Api-De-Notas",
+    "full_name": "Acme/Api-De-Notas",
+    "private": true,
+    "owner": { "login": "Acme", "id": 1, "type": "Organization" },
+    "html_url": "https://github.com/Acme/Api-De-Notas",
+    "description": null,
+    "fork": false,
+    "pushed_at": "2026-12-10T08:00:00Z",
+    "updated_at": "2026-12-10T08:00:02Z",
+    "permissions": { "admin": true, "push": true, "pull": true }
+  }
+]

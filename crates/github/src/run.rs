@@ -1,0 +1,127 @@
+//! Fronteira de processo (mesmo desenho de `ibid-providers/src/cli.rs`): sem shell, stdin fechado,
+//! grupo de processos próprio, prazo que mata o grupo inteiro, leitura limitada.
+
+use ibid_core::ports::HostError;
+use std::io::Read;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Teto de leitura de cada saída do filho; stdout acima disso é falha.
+const OUTPUT_CAP: usize = 32 * 1024 * 1024;
+const REASON_CAP: usize = 300;
+
+pub(crate) struct Output {
+    pub ok: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Roda `gh` com o ambiente herdado (HOME, config, `GH_TOKEN`), sem pager, cor nem perguntas.
+pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Output, HostError> {
+    let mut child = Command::new(program)
+        .args(args)
+        .env("GH_PAGER", "")
+        .env("PAGER", "cat")
+        .env("NO_COLOR", "1")
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // shortcut: um neto com `setsid` escapa do kill do grupo; subir para cgroup se isso importar.
+        .process_group(0)
+        .spawn()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
+                HostError::Unavailable
+            }
+            _ => HostError::Failed(short(&e.to_string())),
+        })?;
+
+    let deadline = Instant::now() + timeout;
+    let out = drain(child.stdout.take().expect("stdout piped"));
+    let err = drain(child.stderr.take().expect("stderr piped"));
+    let timed_out = |child: &mut Child| {
+        kill_group(child);
+        HostError::Timeout
+    };
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() >= deadline => return Err(timed_out(&mut child)),
+            Ok(None) => thread::sleep(Duration::from_millis(10)),
+            Err(e) => return Err(HostError::Failed(short(&e.to_string()))),
+        }
+    };
+    // Um neto que herdou o cano não pode segurar a leitura além do prazo.
+    let left = |d: Instant| d.saturating_duration_since(Instant::now());
+    let (Ok(out), Ok(err)) = (
+        out.recv_timeout(left(deadline)),
+        err.recv_timeout(left(deadline)),
+    ) else {
+        return Err(timed_out(&mut child));
+    };
+    if out.len() > OUTPUT_CAP {
+        return Err(HostError::Failed("gh output over 32 MB, discarded".into()));
+    }
+    Ok(Output {
+        ok: status.success(),
+        stdout: String::from_utf8_lossy(&out).into_owned(),
+        stderr: String::from_utf8_lossy(&err).into_owned(),
+    })
+}
+
+/// Mata o grupo (o filho é líder do próprio grupo) e recolhe o filho. `unsafe` é proibido no
+/// workspace, então o sinal vai pelo programa `kill`.
+fn kill_group(child: &mut Child) {
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Lê até `OUTPUT_CAP` + 1 bytes e fecha o cano: quem escreve mais recebe EPIPE e não trava.
+fn drain(r: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = r.take(OUTPUT_CAP as u64 + 1).read_to_end(&mut buf);
+        let _ = tx.send(buf);
+    });
+    rx
+}
+
+/// Classifica um `gh api` que saiu com erro, pelo texto que o `gh` põe no stderr.
+pub(crate) fn api_failure(stderr: &str) -> HostError {
+    let m = stderr.to_lowercase();
+    if m.contains("rate limit") {
+        // Um 403 de limite não é falta de acesso.
+        HostError::Failed(short(&format!("rate limited: {}", short(stderr))))
+    } else if m.contains("gh auth login") || m.contains("(http 401)") {
+        HostError::Unavailable
+    } else if m.contains("(http 404)") || m.contains("(http 403)") {
+        HostError::NotFound
+    } else if stderr.trim().is_empty() {
+        HostError::Failed("gh failed without a message".into())
+    } else {
+        HostError::Failed(short(stderr))
+    }
+}
+
+/// Texto curto para `HostError::Failed`: primeira linha não vazia, sem caracteres de controle, até 300.
+pub(crate) fn short(s: &str) -> String {
+    s.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(REASON_CAP)
+        .collect()
+}

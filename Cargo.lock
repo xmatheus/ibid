@@ -387,6 +387,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ibid-github"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ibid-core",
+ "pollster",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ibid-providers"
 version = "0.1.0"
 dependencies = [
