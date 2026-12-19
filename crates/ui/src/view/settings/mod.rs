@@ -59,8 +59,8 @@ pub(crate) fn view(s: &State, p: &SettingsScreen, t: &Theme, tr: &T) -> El {
         );
     }
     column = column
-        .child(model::view(s, t, tr))
-        .child(guidance::view(s, t, tr))
+        .child(model::view(s, p.failed, t, tr))
+        .child(guidance::view(s, p.failed, t, tr))
         .child(github::view(s, t, tr))
         .child(data::view(s, t, tr));
     // `.page`: 24 dos lados, a coluna de 640 no meio; rola e esmaece na borda de onde rola.
@@ -127,3 +127,5 @@ fn line(t: &Theme, key: &str, label: Option<&str>) -> El {
 mod tests;
 #[cfg(test)]
 mod tests_frame;
+#[cfg(test)]
+mod tests_loading;

@@ -334,11 +334,18 @@ fn opening_settings_looks_for_the_programs_once_and_look_again_looks_again() {
     let (mut rt, inbox) = scene("padrao");
     rt.update(|s, tx| go(s, tx, Dest::Settings));
     rt.frame(0.016);
-    assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::Detect));
+    let asked = jobs(&inbox);
+    assert!(asked.iter().any(|(_, j)| *j == Job::Detect));
     assert_eq!(
         text_of(&rt, "programs-looking"),
         "Procurando os programas instalados"
     );
+    let seq = asked
+        .iter()
+        .find(|(_, j)| *j == Job::Settings)
+        .map(|(s, _)| *s)
+        .expect("pediu os ajustes");
+    tell(&mut rt, Event::Settings(seq, Box::default()));
     tell(&mut rt, Event::Installed(crate::sample::programs(true)));
     assert!(rt.find("programs-looking").is_none());
     assert!(rt.find("program-claude").is_some());

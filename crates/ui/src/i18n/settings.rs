@@ -27,6 +27,7 @@ strings! {
         "As notas ficam guardadas, sem organizar, até o Claude Code ser instalado.",
         "Notes are saved, not organized, until Claude Code is installed.";
     look_again: "Procurar de novo", "Look again";
+    reading_saved: "Lendo o que está guardado", "Reading what is saved";
     login_steps:
         "O ibid não faz o login por você. Num terminal, rode `claude` e, dentro dele, `/login`.",
         "ibid cannot log in for you. In a terminal, run `claude` and, inside it, `/login`.";

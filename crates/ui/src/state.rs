@@ -47,6 +47,8 @@ pub struct Guidance {
     /// O texto guardado; `None`: as do ibid (`DEFAULT_GUIDANCE`).
     pub saved: Option<String>,
     pub status: GuidanceStatus,
+    /// O texto guardado já chegou do banco: antes disso, o campo vazio não é o que está guardado.
+    pub loaded: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

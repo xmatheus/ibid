@@ -15,8 +15,37 @@ use crate::theme::{Theme, size, space, type_};
 /// Quantas linhas de 24 cabem na caixa de 192 (com 8 em cima e embaixo).
 const AREA_LINES: usize = 7;
 
-pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
+/// `failed`: a leitura dos ajustes não deu (a tela diz em cima, com «Tentar de novo»).
+pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
     let g = &s.settings.guidance;
+    let sec = section(
+        t,
+        "settings-guidance",
+        tr.section_guidance(),
+        tr.guidance_intro(),
+        false,
+    );
+    // Antes de o banco responder, o campo vazio diria que nada está guardado: sem campo, sem
+    // «Guardar» e sem «Restaurar o padrão» até o texto chegar.
+    if !g.loaded {
+        return if failed {
+            sec
+        } else {
+            sec.child(
+                row()
+                    .key("guidance-loading")
+                    .min_h(size::ROW)
+                    .gap(space::S8)
+                    .items_center()
+                    .child(spinner(t, "guidance-loading-spin"))
+                    .child(
+                        text(tr.reading_saved())
+                            .font(type_::SMALL)
+                            .color(t.text_muted),
+                    ),
+            )
+        };
+    }
     let field = text_input(&g.field, type_::BODY)
         .key("guidance-field")
         .label(tr.guidance_label())
@@ -100,10 +129,10 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
             ),
         }
     };
-    let failed = g.status == GuidanceStatus::NotSaved;
+    let not_saved = g.status == GuidanceStatus::NotSaved;
     let save = Button::new(
         "guidance-save",
-        if failed { tr.try_again() } else { tr.save() },
+        if not_saved { tr.try_again() } else { tr.save() },
     )
     .cap(tr.ctrl_s())
     .disabled(!can_save(g))
@@ -125,13 +154,5 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
                 .on_press(restore_default),
         );
     }
-    section(
-        t,
-        "settings-guidance",
-        tr.section_guidance(),
-        tr.guidance_intro(),
-        false,
-    )
-    .child(area)
-    .child(bar.child(save))
+    sec.child(area).child(bar.child(save))
 }

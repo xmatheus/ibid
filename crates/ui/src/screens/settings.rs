@@ -146,6 +146,7 @@ pub fn landed(s: &mut State, seq: Seq, data: SettingsData) {
     let g = &mut s.settings.guidance;
     let untouched = g.field.text.is_empty() || g.field.text == saved_text(g);
     g.saved = data.guidance.clone();
+    g.loaded = true;
     if untouched && !matches!(g.status, GuidanceStatus::Saving(..)) {
         let text = saved_text(g).to_owned();
         let focused = g.field.focused;
@@ -161,6 +162,7 @@ pub fn landed(s: &mut State, seq: Seq, data: SettingsData) {
 pub fn landed_guidance(s: &mut State) {
     let g = &mut s.settings.guidance;
     g.saved = s.settings.data.as_ref().and_then(|d| d.guidance.clone());
+    g.loaded = true;
     g.field = rune::TextEdit::new(saved_text(g).to_owned());
     g.status = GuidanceStatus::Same;
 }
@@ -179,7 +181,17 @@ pub fn not_read(s: &mut State, seq: Seq) {
 pub fn installed(s: &mut State, tx: &mut rune::Tx, list: Vec<Installed>) {
     s.settings.installed = Some(list);
     s.settings.looking = false;
-    if std::mem::take(&mut s.settings.focus_program) && matches!(s.screen, Screen::Settings(_)) {
+    focus_program_if_shown(s, tx);
+}
+
+/// «Abrir ajustes» da faixa pediu o foco no primeiro programa: vai quando a lista aparece, com
+/// os programas achados e os ajustes lidos (ou a leitura não deu).
+pub fn focus_program_if_shown(s: &mut State, tx: &mut rune::Tx) {
+    let Screen::Settings(p) = &s.screen else {
+        return;
+    };
+    let shown = s.settings.installed.is_some() && (s.settings.data.is_some() || p.failed);
+    if shown && std::mem::take(&mut s.settings.focus_program) {
         let to = crate::view::settings::first_program(s).unwrap_or_else(|| "look-again".into());
         tx.focus_when_shown(&to, true);
     }

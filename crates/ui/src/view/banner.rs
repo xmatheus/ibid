@@ -219,6 +219,12 @@ mod tests {
         crate::testing::press(&mut rt, rune::Key::Enter, rune::Mods::default());
         let found = crate::sample::programs(true);
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Installed(found)));
+        // E o banco responde (sem trabalhador, nenhum pedido: a resposta vale).
+        let data = Box::new(crate::screens::settings::SettingsData {
+            provider: rt.state.chat.shell.provider.clone(),
+            ..Default::default()
+        });
+        rt.update(move |s, tx| crate::events::apply(s, tx, Event::Settings(1, data)));
         for _ in 0..4 {
             rt.frame(0.016);
         }

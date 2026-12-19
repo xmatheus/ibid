@@ -101,6 +101,8 @@ mod tests {
                 "ajustes-sem-gh",
                 "ajustes-sem-conta",
                 "ajustes-copiado",
+                "ajustes-carregando",
+                "ajustes-procurando",
                 "modelo-menu",
                 "modelo-menu-organizando",
                 "modelo-sem-programa",

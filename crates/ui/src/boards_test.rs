@@ -218,6 +218,38 @@ fn projeto_01_the_empty_pages() {
     }
 }
 
+/// Os ajustes enquanto o banco não respondeu (`ajustes-carregando`) e enquanto os programas são
+/// procurados (`ajustes-procurando`): nada vazio que pareça guardado, nenhum menu sem escolha, e
+/// nenhum campo de escrever.
+#[test]
+fn ajustes_the_loading_states() {
+    const NEVER: &[&str] = &["settings-model-button", "look-again", "guidance-status"];
+    for size in [SIZE, MIN_WINDOW] {
+        for dark in [false, true] {
+            let rt = scene("ajustes-carregando", Lang::Pt, size, dark);
+            board(
+                &rt,
+                size,
+                &["settings-title", "programs-looking", "guidance-loading"],
+                &[
+                    NEVER,
+                    COMPOSER,
+                    &["guidance-field", "guidance-save", "programs-saved"],
+                ]
+                .concat(),
+            );
+            let rt = scene("ajustes-procurando", Lang::Pt, size, dark);
+            board(
+                &rt,
+                size,
+                &["settings-title", "programs-saved", "programs-looking"],
+                &[NEVER, COMPOSER, &["guidance-loading"]].concat(),
+            );
+            assert_eq!(text_of(&rt, "programs-saved"), "Claude Code · Sonnet");
+        }
+    }
+}
+
 #[test]
 fn board_06_the_window_in_english() {
     for (size, dark) in [

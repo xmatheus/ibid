@@ -146,12 +146,14 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         Event::Failed(Some(seq), _) if s.page_asks.remove(&seq) => {
             crate::screens::project::failed(s, seq);
             settings::not_read(s, seq);
+            settings::focus_program_if_shown(s, tx);
             crate::screens::item::not_read(s, seq);
             return;
         }
         Event::Settings(seq, data) => {
             s.page_asks.remove(&seq);
             settings::landed(s, seq, *data);
+            settings::focus_program_if_shown(s, tx);
             return;
         }
         Event::Installed(list) => {

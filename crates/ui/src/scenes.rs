@@ -111,6 +111,10 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes-copiado", ajustes_copiado),
     #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-carregando", ajustes_carregando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-procurando", ajustes_procurando),
+    #[cfg(any(test, feature = "scenes"))]
     ("modelo-menu", modelo_menu),
     #[cfg(any(test, feature = "scenes"))]
     ("modelo-menu-organizando", modelo_menu_organizando),
@@ -966,6 +970,22 @@ fn ajustes_copiado(s: &mut State) {
         ok: true,
         until: s.chat.shell.clock + 3600.0,
     });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Os ajustes recém-abertos: o banco ainda não respondeu e os programas estão sendo procurados.
+fn ajustes_carregando(s: &mut State) {
+    ajustes_procurando(s);
+    s.settings.data = None;
+    s.settings.guidance = Default::default();
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Os ajustes lidos (Claude Code e Sonnet guardados) enquanto os programas são procurados.
+fn ajustes_procurando(s: &mut State) {
+    ajustes(s);
+    s.settings.installed = None;
+    s.settings.looking = true;
 }
 
 #[cfg(any(test, feature = "scenes"))]

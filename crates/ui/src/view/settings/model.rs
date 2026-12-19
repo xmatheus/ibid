@@ -13,7 +13,8 @@ use crate::screens::settings::{MenuFrom, choose_provider, detect};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 
-pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
+/// `failed`: a leitura dos ajustes não deu (a tela diz em cima, com «Tentar de novo»).
+pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
     let set = &s.settings;
     let saved = set.data.as_ref().and_then(|d| d.provider.as_deref());
     let mut sec = section(
@@ -23,23 +24,50 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
         tr.model_intro(),
         true,
     );
-    match &set.installed {
-        None => {
+    // Sem os ajustes lidos, a lista não diria qual está guardado: espera por eles (a não ser que
+    // a leitura não tenha dado, e então a tela diz em cima).
+    let reading = set.data.is_none() && !failed;
+    match (&set.installed, reading) {
+        (None, _) | (Some(_), true) => {
+            // O programa e o modelo guardados, como estão guardados, enquanto procura.
+            let chosen = set.data.as_ref().and_then(|d| {
+                let p = d.provider.as_deref()?;
+                Some(format!(
+                    "{}{}{}",
+                    tr.program_name(p),
+                    tr.meta_sep(),
+                    tr.model_name(d.model_now())
+                ))
+            });
+            let says = if set.installed.is_none() {
+                tr.looking_programs()
+            } else {
+                tr.reading_saved()
+            };
             sec = sec.child(
                 row()
-                    .key("programs-looking")
+                    .key("programs-wait")
                     .min_h(size::ROW)
-                    .gap(space::S8)
+                    .gaps(space::S4, space::S16)
                     .items_center()
-                    .child(spinner(t, "programs-spin"))
+                    .flex_wrap()
+                    .children(chosen.map(|c| {
+                        text(c)
+                            .key("programs-saved")
+                            .font(type_::BODY)
+                            .color(t.text)
+                    }))
                     .child(
-                        text(tr.looking_programs())
-                            .font(type_::SMALL)
-                            .color(t.text_muted),
+                        row()
+                            .key("programs-looking")
+                            .gap(space::S8)
+                            .items_center()
+                            .child(spinner(t, "programs-spin"))
+                            .child(text(says).font(type_::SMALL).color(t.text_muted)),
                     ),
             );
         }
-        Some(list) => {
+        (Some(list), false) => {
             let rows = list.iter().map(|i| program(t, tr, i, saved));
             sec = sec.child(
                 col()
@@ -75,30 +103,32 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
             }
         }
     }
-    // A linha «Modelo»: o botão abre o menu dos modelos do programa guardado.
-    let model = set.data.as_ref().map(|d| d.model_now()).unwrap_or_default();
-    let open = set.model_menu == Some(MenuFrom::Settings);
-    let name = tr.model_name(model);
-    let button = Button::new("settings-model-button", name)
-        .trailing(&icons::CHEVRON_DOWN)
-        .pressed(open)
-        .disabled(saved.is_none())
-        .on_press(|s: &mut State| crate::screens::settings::toggle_menu(s, MenuFrom::Settings))
-        .el(t);
-    sec = sec.child(
-        line(t, "settings-model-line", Some(tr.section_model()))
-            .mt(space::S8)
-            .child(button)
-            .child(
-                text(tr.model_applies())
-                    .key("settings-model-applies")
-                    .font(type_::SMALL)
-                    .color(t.text_muted)
-                    .min_w(0.0)
-                    .shrink()
-                    .wrap(),
-            ),
-    );
+    // A linha «Modelo»: o botão abre o menu dos modelos do programa guardado. Só com os
+    // ajustes lidos e a lista à vista: antes, a linha de espera já diz o que está guardado.
+    if let (Some(data), Some(_)) = (&set.data, &set.installed) {
+        let open = set.model_menu == Some(MenuFrom::Settings);
+        let name = tr.model_name(data.model_now());
+        let button = Button::new("settings-model-button", name)
+            .trailing(&icons::CHEVRON_DOWN)
+            .pressed(open)
+            .disabled(saved.is_none())
+            .on_press(|s: &mut State| crate::screens::settings::toggle_menu(s, MenuFrom::Settings))
+            .el(t);
+        sec = sec.child(
+            line(t, "settings-model-line", Some(tr.section_model()))
+                .mt(space::S8)
+                .child(button)
+                .child(
+                    text(tr.model_applies())
+                        .key("settings-model-applies")
+                        .font(type_::SMALL)
+                        .color(t.text_muted)
+                        .min_w(0.0)
+                        .shrink()
+                        .wrap(),
+                ),
+        );
+    }
     if set.failed.is_some() {
         sec = sec.child(
             error_row(
@@ -116,6 +146,10 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
     }
     if let Some(h) = health(s, t, tr) {
         sec = sec.child(h);
+    }
+    // A primeira procura já diz na linha de espera; «Procurar de novo» só depois dela.
+    if set.installed.is_none() {
+        return sec;
     }
     sec.child(
         row().mt(space::S8).child(
