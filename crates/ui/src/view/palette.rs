@@ -17,7 +17,7 @@ use crate::state::{Recent, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 
 /// A busca aberta, sobre o véu. Um clique fora ou `Esc` fecha e devolve o foco.
-pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T) -> El {
+pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T, narrow: bool) -> El {
     let all = rows(p, s, tr);
     let selected = p.selected.min(all.len().saturating_sub(1));
     let empty_field = p.field.text.trim().is_empty() && p.person.is_none();
@@ -28,7 +28,13 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T) -> El {
         .grow(1.0)
         .min_w(size::KIND_W)
         .on_edit_opt(|s: &mut State| s.palette.as_mut().map(|p| &mut p.field))
-        .on_input_change(|s: &mut State, _: &mut Tx| palette::changed(s));
+        .on_input_change(|s: &mut State, _: &mut Tx| palette::changed(s))
+        // O campo guarda o foco; a linha escolhida é a ativa para o leitor de tela.
+        .active_descendant(if all.is_empty() {
+            String::new()
+        } else {
+            row_key(selected)
+        });
     // Com a pessoa no filtro, o campo sem a dica: o chip já diz o que se busca.
     let field = if p.person.is_none() {
         field.placeholder(tr.find_placeholder(), t.text_placeholder)
@@ -66,11 +72,17 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T) -> El {
         && p.found
             .as_ref()
             .is_some_and(|f| f.items.is_empty() && f.projects.is_empty() && f.people.is_empty());
-    let body = if nothing {
-        let q = match (&p.person, p.found_for.is_empty()) {
-            (Some((_, name)), true) => format!("@{name}"),
-            _ => p.found_for.clone(),
-        };
+    let body = if p.failed {
+        col().key("palette-failed").padding(space::S4).child(
+            text(tr.search_failed())
+                .key("palette-failed-text")
+                .font(type_::SMALL)
+                .color(t.text)
+                .wrap()
+                .padding(space::S8),
+        )
+    } else if nothing {
+        let q = palette::searched(p);
         // `.popup .note`: 8 dentro dos 4 da lista, como as linhas.
         col().key("palette-nothing").padding(space::S4).child(
             col()
@@ -95,7 +107,7 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T) -> El {
         let mut list = col()
             .key("palette-list")
             .role("listbox")
-            .label(tr.find_control())
+            .label(tr.results_label())
             .w_full()
             .padding(space::S4)
             .max_h(size::PALETTE_LIST)
@@ -127,18 +139,9 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T) -> El {
             (tr.esc(), tr.hint_closes()),
         ]
     };
-    let count = p
-        .found
-        .as_ref()
-        .filter(|_| !empty_field && !nothing)
-        .map(|f| {
-            let shown = if f.capped {
-                tr.results_over()
-            } else if p.person.is_some() {
-                tr.results(f.total)
-            } else {
-                tr.results(f.total + f.projects.len() + f.people.len())
-            };
+    let count = palette::total_text(p, tr)
+        .filter(|_| !empty_field)
+        .map(|shown| {
             text(shown)
                 .key("palette-count")
                 .font(type_::HINT)
@@ -171,7 +174,9 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T) -> El {
         .child(filter)
         .child(body)
         .child(foot);
-    scrim(t, "palette-scrim", true, panel)
+    // `.scrim.is-top`: 96 do alto; na janela estreita, 48 (`padding-top: var(--space-6)`).
+    let top = if narrow { space::S48 } else { size::SCRIM_TOP };
+    scrim(t, "palette-scrim", Some(top), panel)
 }
 
 /// `.popup .sec`: 11/16, caixa alta, cinza.
@@ -191,22 +196,9 @@ fn section(t: &Theme, i: usize, title: &str) -> El {
 /// O nome ou o texto, numa linha com "…", com os trechos que a consulta casa em negrito. Um
 /// trecho que não cai em fronteira de letra (não acontece com `hits`) fica sem negrito.
 fn label(t: &Theme, i: usize, shown: &str, query: &str, muted: bool) -> El {
-    let ranges = if query.is_empty() {
-        Vec::new()
-    } else {
-        hits(shown, query)
-    };
-    let spans: Vec<Span> = ranges
-        .iter()
-        .filter(|r| {
-            r.start < r.end && shown.is_char_boundary(r.start) && shown.is_char_boundary(r.end)
-        })
-        .map(|r| {
-            Span::new(r.start, r.end)
-                .weight(type_::STRONG)
-                .color(t.text)
-        })
-        .collect();
+    let spans = bold(shown, query);
+    #[cfg(test)]
+    let ranges: Vec<_> = spans.iter().map(|s| s.start..s.end).collect();
     let l = rich(shown.to_owned(), spans)
         .key(format!("{}-label", row_key(i)))
         .font(type_::SMALL)
@@ -218,6 +210,20 @@ fn label(t: &Theme, i: usize, shown: &str, query: &str, muted: bool) -> El {
     #[cfg(test)]
     let l = l.test_id(format!("{ranges:?}"));
     l
+}
+
+/// Os trechos de `shown` que a consulta casa, em negrito.
+fn bold(shown: &str, query: &str) -> Vec<Span> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    hits(shown, query)
+        .into_iter()
+        .filter(|r| {
+            r.start < r.end && shown.is_char_boundary(r.start) && shown.is_char_boundary(r.end)
+        })
+        .map(|r| Span::new(r.start, r.end).weight(type_::STRONG))
+        .collect()
 }
 
 /// `.popup .opt .meta`: cinza, 12, à direita.
@@ -295,11 +301,11 @@ fn opt(s: &State, p: &Palette, r: &Row, i: usize, selected: bool, (t, tr): (&The
             .child(ic(&icons::PERSON))
             .child(label(t, i, name, "", false))
             .child(meta(t, i, tr.meta_person().into())),
-        Row::Recent(Recent::Item(_, kind, shown, projects)) => o
-            .label(shown.clone())
-            .child(kind_word(t, tr, *kind))
-            .child(label(t, i, shown, "", false))
-            .child(places(t, tr, i, projects)),
+        Row::Recent(Recent::Item(line)) => o
+            .label(line.claim.text.clone())
+            .child(kind_word(t, tr, line.claim.kind))
+            .child(label(t, i, &line.claim.text, "", false))
+            .child(places(t, tr, i, &line.projects)),
     }
 }
 
@@ -659,7 +665,7 @@ mod tests {
         assert_eq!(focused(&rt).as_deref(), Some("field"));
         assert!(matches!(
             rt.state.recent.as_slice(),
-            [crate::state::Recent::Item(_, _, text, _)] if text == "Lançamento passa para março de 2027"
+            [crate::state::Recent::Item(l)] if l.claim.text == "Lançamento passa para março de 2027"
         ));
     }
 
@@ -885,5 +891,331 @@ mod tests {
         let mut fatal = crate::testing::rt(state(Screen::Fatal(OpenError::Newer)));
         ctrl_k(&mut fatal);
         assert!(fatal.state.palette.is_none());
+    }
+
+    // ---- Fix round 1 ----
+
+    /// As notas da busca com a busca lenta: cada consulta espera um sinal em `release`.
+    fn slow_live() -> (
+        Runtime<State>,
+        std::sync::Arc<SlowSearch>,
+        std::sync::mpsc::Sender<()>,
+    ) {
+        let (n, _) = notes();
+        let (slow, release) = SlowSearch::new(n.shared());
+        let backend = crate::testing::TestBackend::new(
+            slow.clone(),
+            FixedClock::at("2026-12-18T17:06:00Z"),
+            None,
+        );
+        let mut rt = worker_rt(n.chat(), backend);
+        settle(&mut rt, "o chat lido", |rt| chat_of(rt).shell.loaded);
+        (rt, slow, release)
+    }
+
+    fn tell(rt: &mut Runtime<State>, ev: crate::worker::Event) {
+        rt.update(move |s, tx| crate::events::apply(s, tx, ev));
+        rt.frame(0.016);
+    }
+
+    #[test]
+    fn choosing_a_person_shows_nothing_of_the_old_query_until_its_reply() {
+        let (mut rt, _slow, release) = slow_live();
+        ctrl_k(&mut rt);
+        typ(&mut rt, "mar");
+        // «m» e depois «mar» (a do meio é pulada): dois sinais.
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        landed(&mut rt);
+        press(&mut rt, Key::Tab, Mods::default());
+        press(&mut rt, Key::Down, Mods::default());
+        assert!(matches!(
+            row(&rt.state, palette(&rt).selected),
+            Row::Person(_, ref name, _) if name == MARIA
+        ));
+        press(&mut rt, Key::Enter, Mods::default());
+        // A resposta da pessoa ainda não veio: nada da busca «mar» sob o título dela.
+        assert!(palette(&rt).found.is_none(), "a resposta de «mar» saiu");
+        assert!(labels(&rt).is_empty(), "nenhuma linha: {:?}", labels(&rt));
+        assert!(rt.find("palette-sec-0").is_none());
+        release.send(()).unwrap();
+        landed(&mut rt);
+        let total = palette(&rt).found.as_ref().unwrap().total;
+        assert_eq!(total, 4);
+        assert_eq!(
+            text_of(&rt, "palette-sec-0"),
+            format!("Itens de {MARIA} · 4")
+        );
+        drop(release);
+    }
+
+    #[test]
+    fn a_failed_search_clears_the_list_and_says_so_in_the_list() {
+        let (mut rt, slow, release) = slow_live();
+        drop(release);
+        ctrl_k(&mut rt);
+        typ(&mut rt, "mar");
+        landed(&mut rt);
+        slow.panic_next.store(true, Ordering::SeqCst);
+        typ(&mut rt, "x");
+        settle(&mut rt, "a busca falhou", |rt| rt.state.finds.is_empty());
+        assert!(palette(&rt).found.is_none(), "a lista de «mar» saiu");
+        assert!(labels(&rt).is_empty());
+        assert!(
+            rt.find("palette-count").is_none(),
+            "sem o total de outra busca"
+        );
+        assert_eq!(
+            text_of(&rt, "palette-failed-text"),
+            "A busca falhou. Digite de novo para tentar."
+        );
+        assert!(chat_of(&rt).composer.send_error.is_none(), "nunca no campo");
+        // Enter não abre nada de outra busca.
+        press(&mut rt, Key::Enter, Mods::default());
+        assert!(rt.state.palette.is_some());
+        // Digitar de novo tenta de novo.
+        press(&mut rt, Key::Backspace, Mods::default());
+        landed(&mut rt);
+        assert!(rt.find("palette-failed").is_none());
+        assert_eq!(palette(&rt).found_for, "mar");
+    }
+
+    #[test]
+    fn the_failure_line_in_english() {
+        let mut s = chat_state(Default::default());
+        busca(&mut s);
+        s.lang = crate::i18n::Lang::En;
+        if let Some(p) = &mut s.palette {
+            p.found = None;
+            p.failed = true;
+        }
+        let rt = rt(s);
+        assert_eq!(
+            text_of(&rt, "palette-failed-text"),
+            "The search failed. Type again to retry."
+        );
+    }
+
+    /// As chaves dos recentes, na ordem.
+    fn recent_names(s: &State) -> Vec<String> {
+        s.recent
+            .iter()
+            .map(|r| match r {
+                crate::state::Recent::Project(_, n) | crate::state::Recent::Person(_, n) => {
+                    n.clone()
+                }
+                crate::state::Recent::Item(l) => l.claim.text.clone(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn what_was_deleted_or_left_the_sidebar_leaves_the_recents() {
+        let mut rt = scene(busca_vazia, crate::app::SIZE, false);
+        let launch = rt
+            .state
+            .recent
+            .iter()
+            .find_map(|r| match r {
+                crate::state::Recent::Item(l) if l.claim.text.starts_with("Lançamento") => {
+                    Some(l.claim.message)
+                }
+                _ => None,
+            })
+            .unwrap();
+        tell(&mut rt, crate::worker::Event::Removed(launch));
+        assert_eq!(
+            recent_names(&rt.state),
+            [
+                crate::sample::SITE,
+                "Marcar a reunião do conselho fiscal de janeiro",
+                MARIA,
+                crate::sample::RELATORIOS,
+            ]
+        );
+        // O projeto que sai da barra lateral sai dos recentes.
+        let inbox = chat_of(&rt).shell.inbox_open;
+        let rows: Vec<_> = chat_of(&rt)
+            .shell
+            .projects
+            .iter()
+            .filter(|p| p.name != crate::sample::RELATORIOS)
+            .cloned()
+            .collect();
+        tell(&mut rt, crate::worker::Event::Sidebar(inbox, rows));
+        assert_eq!(
+            recent_names(&rt.state),
+            [
+                crate::sample::SITE,
+                "Marcar a reunião do conselho fiscal de janeiro",
+                MARIA,
+            ]
+        );
+        assert_eq!(labels(&rt).len(), 3 + 3, "a lista desenha o que sobrou");
+    }
+
+    #[test]
+    fn a_recent_item_whose_project_is_gone_keeps_the_palette_open() {
+        let mut s = chat_state(Default::default());
+        busca_vazia(&mut s);
+        // O item de RELATORIOS, e a barra lateral sem esse projeto.
+        s.chat
+            .shell
+            .projects
+            .retain(|p| p.name != crate::sample::RELATORIOS);
+        let before = format!("{:?}", project_of(&s));
+        let mut rt = rt(s);
+        press(&mut rt, Key::Down, Mods::default());
+        assert_eq!(
+            text_of(&rt, "palette-row-1-label"),
+            "Marcar a reunião do conselho fiscal de janeiro"
+        );
+        press(&mut rt, Key::Enter, Mods::default());
+        assert!(rt.state.palette.is_some(), "a busca fica aberta");
+        assert_eq!(
+            format!("{:?}", project_of(&rt.state)),
+            before,
+            "a tela fica"
+        );
+    }
+
+    fn project_of(s: &State) -> Option<Option<ibid_core::ids::EntityId>> {
+        match &s.screen {
+            Screen::Project(p) => Some(p.id),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_recent_item_without_a_project_opens_notas_sem_projeto() {
+        let mut s = chat_state(Default::default());
+        busca_vazia(&mut s);
+        if let Some(crate::state::Recent::Item(l)) = s.recent.get_mut(1) {
+            l.projects = vec![ibid_core::model::INBOX_NAME.to_owned()];
+        }
+        let mut rt = rt(s);
+        press(&mut rt, Key::Down, Mods::default());
+        press(&mut rt, Key::Enter, Mods::default());
+        assert!(rt.state.palette.is_none());
+        assert_eq!(project_of(&rt.state), Some(None), "Notas sem projeto");
+    }
+
+    #[test]
+    fn a_landed_reply_is_announced_and_the_list_is_named_results() {
+        let mut rt = live();
+        ctrl_k(&mut rt);
+        rt.take_announcements();
+        typ(&mut rt, "mar");
+        landed(&mut rt);
+        assert_eq!(
+            rt.take_announcements(),
+            [("8 resultados".to_owned(), rune::LiveRegion::Polite)]
+        );
+        assert_eq!(el(&rt, "palette-list").label.as_deref(), Some("Resultados"));
+        // A linha escolhida é a ativa do campo, que guarda o foco.
+        press(&mut rt, Key::Down, Mods::default());
+        let field = field_node(&rt);
+        assert!(
+            field.contains(r#""activeDescendant":"palette-row-1""#),
+            "o campo aponta a linha escolhida: {field}"
+        );
+        typ(&mut rt, "zzq");
+        landed(&mut rt);
+        assert_eq!(
+            rt.take_announcements(),
+            [("Nada com «marzzq».".to_owned(), rune::LiveRegion::Polite)]
+        );
+    }
+
+    /// O nó do campo da busca na árvore de acessibilidade, como texto.
+    fn field_node(rt: &Runtime<State>) -> String {
+        fn find(v: &rune::rune_json::Value) -> Option<String> {
+            if v.get("key").and_then(|k| k.as_str()) == Some(FIELD) {
+                return Some(v.to_string());
+            }
+            v.get("children")?.as_array()?.iter().find_map(find)
+        }
+        find(&rt.accessibility_json()).expect("o campo na árvore")
+    }
+
+    #[test]
+    fn a_landed_reply_resets_the_choice_to_the_first_row() {
+        let mut rt = live();
+        ctrl_k(&mut rt);
+        typ(&mut rt, "mar");
+        landed(&mut rt);
+        press(&mut rt, Key::Down, Mods::default());
+        press(&mut rt, Key::Down, Mods::default());
+        assert_eq!(palette(&rt).selected, 2);
+        typ(&mut rt, "c");
+        landed(&mut rt);
+        assert_eq!(palette(&rt).selected, 0);
+    }
+
+    #[test]
+    fn ctrl_shift_k_does_not_toggle_the_palette() {
+        let mut rt = rt(chat_state(Default::default()));
+        press(
+            &mut rt,
+            Key::Command('k'),
+            Mods {
+                shift: true,
+                ..CTRL
+            },
+        );
+        assert!(rt.state.palette.is_none());
+        ctrl_k(&mut rt);
+        press(
+            &mut rt,
+            Key::Command('k'),
+            Mods {
+                shift: true,
+                ..CTRL
+            },
+        );
+        assert!(rt.state.palette.is_some());
+    }
+
+    #[test]
+    fn narrow_the_panel_is_48_from_the_top_and_the_last_go_to_row_shows() {
+        for lang in [crate::i18n::Lang::Pt, crate::i18n::Lang::En] {
+            let mut s = chat_state(Default::default());
+            busca_vazia(&mut s);
+            s.lang = lang;
+            let rt = rt_sized(s, (720.0, 480.0), false);
+            assert_eq!(el(&rt, "palette").rect[1], 48.0);
+            let last = el(&rt, "palette-row-7");
+            assert_eq!(last.visible[3], last.rect[3], "«Ajustes» inteira à mostra");
+        }
+        let rt = scene(busca_vazia, crate::app::SIZE, false);
+        assert_eq!(el(&rt, "palette").rect[1], 96.0, "larga: 96");
+    }
+
+    #[test]
+    fn a_capped_search_titles_its_items_more_than_200() {
+        let rt = scene(busca_muitos, crate::app::SIZE, false);
+        let title = (0..5)
+            .filter_map(|i| rt.find(&format!("palette-sec-{i}")).map(|_| i))
+            .map(|i| text_of(&rt, &format!("palette-sec-{i}")))
+            .last()
+            .unwrap();
+        assert_eq!(title, "Itens · mais de 200");
+    }
+
+    #[test]
+    fn the_bold_of_a_match_is_weight_only_so_a_muted_row_keeps_its_colour() {
+        assert_eq!(
+            super::bold("Lançamento passa para março de 2027", "mar"),
+            [rune::Span::new(23, 26).weight(crate::theme::type_::STRONG)]
+        );
+    }
+
+    #[test]
+    fn a_palette_left_open_when_the_screen_turns_fatal_takes_no_key() {
+        let mut rt = scene(busca, crate::app::SIZE, false);
+        rt.update(|s, _| s.screen = Screen::Fatal(OpenError::Newer));
+        rt.frame(0.016);
+        press(&mut rt, Key::Down, Mods::default());
+        assert!(rt.state.palette.is_none(), "a busca sai com a tela de erro");
     }
 }

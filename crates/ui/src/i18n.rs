@@ -1649,11 +1649,14 @@ mod tests {
             add("no_network_read_at", &|t| t.no_network_read_at("às 14h18"));
         }
         for n in [1, 12] {
-            add("items_of", &|t| t.items_of("Maria Fernanda", n));
+            add("items_of", &|t| {
+                t.items_of("Maria Fernanda", &n.to_string())
+            });
             add("person_items", &|t| t.person_items(n));
             add("results", &|t| t.results(n));
         }
-        add("section_count", &|t| t.section_count("Itens", 46));
+        add("section_count", &|t| t.section_count("Itens", "46"));
+        add("total", &|t| t.total(200, true));
         add("results_over", &|t| t.results_over());
         add("nothing_with", &|t| t.nothing_with("orçamento hostgator"));
         let fixed = ALL

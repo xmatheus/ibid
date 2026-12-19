@@ -1042,6 +1042,7 @@ pub(crate) mod busca {
             asked: None,
             selected: 0,
             back_to: None,
+            failed: false,
         });
     }
 
@@ -1059,12 +1060,7 @@ pub(crate) mod busca {
         let line = |text: &str| {
             let l = f.items.iter().find(|l| l.claim.text.starts_with(text));
             let l = l.expect("o item de exemplo");
-            Recent::Item(
-                l.claim.id,
-                l.claim.kind,
-                l.claim.text.clone(),
-                l.projects.clone(),
-            )
+            Recent::Item(Box::new(l.clone()))
         };
         let maria = f.people.iter().find(|(e, _)| e.name == MARIA);
         let maria = maria.expect("a pessoa de exemplo").0.id;

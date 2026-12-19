@@ -181,17 +181,17 @@ pub(crate) fn field_box(t: &Theme, key: &str, look: FieldLook, child: El) -> El 
     b.child(child)
 }
 
-/// `.scrim`: o véu sobre a janela inteira, com `child` no meio, ou a 96 do alto com `top`
+/// `.scrim`: o véu sobre a janela inteira, com `child` no meio, ou a `top` do alto
 /// (`.scrim.is-top`). O véu não é lido; `child` é.
-pub(crate) fn scrim(t: &Theme, key: &str, top: bool, child: El) -> El {
+pub(crate) fn scrim(t: &Theme, key: &str, top: Option<f32>, child: El) -> El {
     // A camada guarda 16 das bordas da janela, para o painel nunca encostar nelas.
     let layer = col()
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
         .padding(space::S16);
-    let layer = if top {
-        layer.pt(size::SCRIM_TOP).items_center()
+    let layer = if let Some(top) = top {
+        layer.pt(top).items_center()
     } else {
         layer.center()
     };

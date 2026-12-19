@@ -225,7 +225,7 @@ pub(crate) fn layers(chat: &Chat, d: &PurgeDialog, t: &Theme, tr: &T) -> El {
             )
             .child(confirm),
     );
-    scrim(t, "purge-scrim", false, panel)
+    scrim(t, "purge-scrim", None, panel)
 }
 
 #[cfg(test)]

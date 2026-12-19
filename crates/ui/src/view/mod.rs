@@ -63,7 +63,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             root = root.child(model_menu::menu(s, from, &t, &tr));
         }
         if let Some(p) = &s.palette {
-            root = root.child(palette::view(s, p, &t, &tr));
+            root = root.child(palette::view(s, p, &t, &tr, narrow));
         }
     }
     root

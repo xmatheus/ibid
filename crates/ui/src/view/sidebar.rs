@@ -155,7 +155,7 @@ pub(crate) fn drawer(t: &Theme, tr: &T, s: &State, h: f32) -> El {
         .modal_tx(true, |s: &mut State, _: &mut Tx| set_drawer(s, false))
         .on_unmount(|s: &mut State, _: &mut Tx| set_drawer(s, false))
         .shadow(shadow::STRONG_Y, shadow::STRONG_BLUR, t.shadow_strong);
-    scrim(t, "drawer-scrim", false, side)
+    scrim(t, "drawer-scrim", None, side)
 }
 
 /// `h`: a altura da janela, que é a da barra lateral.

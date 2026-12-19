@@ -73,8 +73,13 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             return;
         }
         Event::Found(seq, found) => {
-            crate::screens::palette::landed(s, seq, *found);
+            crate::screens::palette::landed(s, tx, seq, *found);
             return;
+        }
+        // Apagada de vez: os itens dela saem dos recentes da busca.
+        Event::Removed(id) => {
+            crate::screens::palette::forget_message(s, id);
+            ev
         }
         // Uma busca que não deu: some, nunca no campo.
         Event::Failed(Some(seq), _) if s.finds.contains(&seq) => {
@@ -143,9 +148,13 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     };
     let loaded = matches!(ev, Event::Loaded(_));
     let host_done = matches!(&ev, Event::Host(h) if *h != crate::health::HostHealth::Reading);
+    let sidebar = matches!(ev, Event::Sidebar(..) | Event::Loaded(_));
     change(c, tx, ev);
     if let Some((text, how)) = before.news(c, finished.as_ref(), &tr) {
         tx.announce(text, how);
+    }
+    if sidebar {
+        crate::screens::palette::forget_gone_projects(s);
     }
     // Lido o chat pela primeira vez: o que os ajustes guardam (para o menu de modelo) e a
     // primeira abertura, que só escolhe se nenhum programa foi guardado.

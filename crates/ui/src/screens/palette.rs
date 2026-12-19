@@ -32,6 +32,8 @@ pub struct Palette {
     pub selected: usize,
     /// Quem tinha o foco ao abrir: recebe de volta ao fechar.
     pub back_to: Option<String>,
+    /// A última busca pedida não deu: a lista diz isso no lugar das linhas.
+    pub failed: bool,
 }
 
 /// Uma linha da lista.
@@ -71,6 +73,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
         asked: None,
         selected: 0,
         back_to,
+        failed: false,
     });
     tx.focus_when_shown(FIELD, false);
 }
@@ -93,6 +96,7 @@ fn ask(s: &mut State) {
     let Some(p) = &mut s.palette else {
         return;
     };
+    p.failed = false;
     if p.field.text.trim().is_empty() && p.person.is_none() {
         p.found = None;
         p.asked = None;
@@ -109,10 +113,11 @@ fn ask(s: &mut State) {
     }
 }
 
-/// A resposta da busca `seq`: entra só se é a do último pedido. As mais antigas não respondem
-/// mais (a thread de buscar as pulou).
-pub fn landed(s: &mut State, seq: Seq, found: Found) {
+/// A resposta da busca `seq`: entra só se é a do último pedido, e o leitor de tela ouve o total
+/// (ou que nada foi achado). As mais antigas não respondem mais (a thread de buscar as pulou).
+pub fn landed(s: &mut State, tx: &mut Tx, seq: Seq, found: Found) {
     s.finds.retain(|&f| f > seq);
+    let tr = T(s.lang);
     if let Some(p) = &mut s.palette
         && p.asked == Some(seq)
     {
@@ -120,17 +125,45 @@ pub fn landed(s: &mut State, seq: Seq, found: Found) {
         p.found = Some(found);
         p.asked = None;
         p.selected = 0;
+        p.failed = false;
+        let heard = total_text(p, &tr).unwrap_or_else(|| tr.nothing_with(&searched(p)));
+        tx.announce(heard, rune::LiveRegion::Polite);
     }
 }
 
-/// A busca `seq` não deu: a lista fica com a resposta anterior. Nunca vira erro no campo.
+/// A busca `seq` não deu: a lista sai e diz que a busca falhou. Nunca vira erro no campo.
 pub fn failed(s: &mut State, seq: Seq) {
     s.finds.retain(|&f| f > seq);
     if let Some(p) = &mut s.palette
         && p.asked == Some(seq)
     {
         p.asked = None;
+        p.found = None;
+        p.failed = true;
     }
+}
+
+/// O que foi buscado, para «Nada com …»: o texto, ou `@pessoa` quando só ela filtra.
+pub fn searched(p: &Palette) -> String {
+    match (&p.person, p.found_for.is_empty()) {
+        (Some((_, name)), true) => format!("@{name}"),
+        _ => p.found_for.clone(),
+    }
+}
+
+/// O total do pé («8 resultados», «mais de 200 resultados»); `None` sem resultado nenhum.
+pub fn total_text(p: &Palette, tr: &T) -> Option<String> {
+    let f = p.found.as_ref()?;
+    if f.items.is_empty() && f.projects.is_empty() && f.people.is_empty() {
+        return None;
+    }
+    Some(if f.capped {
+        tr.results_over()
+    } else if p.person.is_some() {
+        tr.results(f.total)
+    } else {
+        tr.results(f.total + f.projects.len() + f.people.len())
+    })
 }
 
 /// As linhas na ordem da lista, cada uma com o título da seção que começa nela.
@@ -166,7 +199,7 @@ pub fn rows(p: &Palette, s: &State, tr: &T) -> Vec<(Option<String>, Row)> {
             .collect()
     };
     if let Some((_, name)) = &p.person {
-        section(tr.items_of(name, f.total), items());
+        section(tr.items_of(name, &tr.total(f.total, f.capped)), items());
         return out;
     }
     section(
@@ -184,7 +217,7 @@ pub fn rows(p: &Palette, s: &State, tr: &T) -> Vec<(Option<String>, Row)> {
             .collect(),
     );
     let title = if f.total > f.items.len() {
-        tr.section_count(tr.section_items(), f.total)
+        tr.section_count(tr.section_items(), &tr.total(f.total, f.capped))
     } else {
         tr.section_items().into()
     };
@@ -221,6 +254,11 @@ pub fn next_section(rows: &[(Option<String>, Row)], from: usize, back: bool) -> 
 /// volta, Enter abre, Tab pula de seção (Shift Tab volta) e nunca sai da busca, Backspace no
 /// texto vazio tira a pessoa do filtro. O resto vai para o campo.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // A tela de erro não tem busca: uma que ficou aberta sai sem pegar a tecla.
+    if !s.screen.live() {
+        s.palette = None;
+        return false;
+    }
     let Some(p) = &s.palette else {
         return false;
     };
@@ -245,6 +283,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Backspace if p.field.text.is_empty() && p.person.is_some() => {
             if let Some(p) = &mut s.palette {
                 p.person = None;
+                p.found = None;
             }
             ask(s);
             return true;
@@ -287,20 +326,19 @@ pub fn choose(s: &mut State, tx: &mut Tx, row: Row) {
                 p.person = Some((id, name));
                 p.field.clear();
                 p.selected = 0;
+                // Nada da consulta anterior fica sob o título da pessoa.
+                p.found = None;
+                p.found_for.clear();
             }
             ask(s);
         }
-        Row::Item(line) => {
-            let c = &line.claim;
-            remember(
-                s,
-                Recent::Item(c.id, c.kind, c.text.clone(), line.projects.clone()),
-            );
-            close(s, tx);
-            open_item(s, tx, c.id, &line.projects);
-        }
-        Row::Recent(Recent::Item(id, kind, text, projects)) => {
-            remember(s, Recent::Item(id, kind, text, projects.clone()));
+        Row::Item(line) | Row::Recent(Recent::Item(line)) => {
+            let (id, projects) = (line.claim.id, line.projects.clone());
+            // Um projeto que a barra lateral não conhece: a busca fica aberta.
+            if item_dest(s, &projects).is_none() {
+                return;
+            }
+            remember(s, Recent::Item(line));
             close(s, tx);
             open_item(s, tx, id, &projects);
         }
@@ -312,7 +350,15 @@ pub fn choose(s: &mut State, tx: &mut Tx, row: Row) {
 // projeto do item (ou "Notas sem projeto"); um projeto que a barra lateral não conhece deixa a
 // tela como está. A etapa 8 troca este corpo pela abertura do painel.
 pub fn open_item(s: &mut State, tx: &mut Tx, _claim: ClaimId, projects: &[String]) {
-    let dest = match projects.iter().find(|n| n.as_str() != INBOX_NAME) {
+    if let Some(dest) = item_dest(s, projects) {
+        go(s, tx, dest);
+    }
+}
+
+/// Para onde um item vai: o primeiro projeto dele que a barra lateral conhece (ou "Notas sem
+/// projeto", sem projeto nenhum); `None` se ela não conhece o projeto.
+fn item_dest(s: &State, projects: &[String]) -> Option<Dest> {
+    match projects.iter().find(|n| n.as_str() != INBOX_NAME) {
         None => Some(Dest::Inbox),
         Some(name) => s
             .chat
@@ -321,17 +367,31 @@ pub fn open_item(s: &mut State, tx: &mut Tx, _claim: ClaimId, projects: &[String
             .iter()
             .find(|p| &p.name == name)
             .map(|p| Dest::Project(p.id)),
-    };
-    if let Some(dest) = dest {
-        go(s, tx, dest);
     }
+}
+
+/// A mensagem `id` foi apagada: os itens dela saem dos recentes.
+pub fn forget_message(s: &mut State, id: ibid_core::ids::MessageId) {
+    s.recent
+        .retain(|r| !matches!(r, Recent::Item(l) if l.claim.message == id));
+}
+
+/// A barra lateral mudou: os projetos que saíram dela saem dos recentes.
+// shortcut: uma pessoa só some do banco numa junção de entidades, que a janela não faz; se a
+// janela passar a juntar pessoas, os recentes delas saem aqui também.
+pub fn forget_gone_projects(s: &mut State) {
+    let projects = &s.chat.shell.projects;
+    s.recent.retain(|r| match r {
+        Recent::Project(id, _) => projects.iter().any(|p| p.id == *id),
+        _ => true,
+    });
 }
 
 /// Põe `r` no começo dos recentes, sem repetir, no máximo `RECENTS`.
 fn remember(s: &mut State, r: Recent) {
     let id = |r: &Recent| match r {
         Recent::Project(id, _) | Recent::Person(id, _) => id.0,
-        Recent::Item(id, ..) => id.0,
+        Recent::Item(line) => line.claim.id.0,
     };
     s.recent.retain(|x| id(x) != id(&r));
     s.recent.insert(0, r);
@@ -488,7 +548,7 @@ mod tests {
     use rune::TextEdit;
 
     use super::sample::{MARCOS, MARIA, MARKETING, found, notes};
-    use super::{Palette, Row, next_section, rows};
+    use super::{Palette, Row, next_section, remember, rows};
     use crate::i18n::{Lang, T};
     use crate::nav::Dest;
     use crate::state::{Recent, State};
@@ -503,6 +563,7 @@ mod tests {
             asked: None,
             selected: 0,
             back_to: None,
+            failed: false,
         }
     }
 
@@ -597,6 +658,46 @@ mod tests {
         assert_eq!(next_section(&all, 2, true), 0);
         assert_eq!(next_section(&all, 0, true), 3, "dá a volta para trás");
         assert_eq!(next_section(&[], 0, false), 0);
+    }
+
+    #[test]
+    fn recents_keep_the_five_newest_first_without_repeats() {
+        let mut s = chat_state(Default::default());
+        let ids: Vec<_> = (0..=6)
+            .map(|_| ibid_core::ids::EntityId::new(chrono::Utc::now()))
+            .collect();
+        for (n, id) in ids.iter().enumerate().skip(1) {
+            remember(&mut s, Recent::Project(*id, format!("p{n}")));
+        }
+        remember(&mut s, Recent::Project(ids[3], "p3".into()));
+        let names: Vec<_> = s
+            .recent
+            .iter()
+            .map(|r| match r {
+                Recent::Project(_, n) => n.as_str(),
+                _ => "",
+            })
+            .collect();
+        assert_eq!(names, ["p3", "p6", "p5", "p4", "p2"]);
+    }
+
+    #[test]
+    fn a_capped_person_filter_titles_more_than_200() {
+        let (n, _) = notes();
+        let s = chat_state(n.chat());
+        let mut f = found(&n, "", Some(MARIA));
+        f.capped = true;
+        f.total = 200;
+        let mut p = palette("", Some(f));
+        p.person = Some((
+            ibid_core::ids::EntityId::new(chrono::Utc::now()),
+            MARIA.into(),
+        ));
+        let all = rows(&p, &s, &T(Lang::Pt));
+        assert_eq!(
+            all[0].0.as_deref(),
+            Some(format!("Itens de {MARIA} · mais de 200").as_str())
+        );
     }
 
     #[test]

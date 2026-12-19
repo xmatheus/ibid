@@ -5,9 +5,8 @@ use std::time::Duration;
 use chrono::{DateTime, FixedOffset, Utc};
 use ibid_core::card::Card;
 use ibid_core::host::HostItem;
-use ibid_core::ids::{ClaimId, EntityId, MessageId};
+use ibid_core::ids::{EntityId, MessageId};
 use ibid_core::mentions::{MentionSource, Offers};
-use ibid_core::model::ClaimKind;
 use ibid_core::usecases::NameError;
 use ibid_core::usecases::{PurgePreview, SidebarRow};
 use rune::{AppHandle, TextEdit};
@@ -375,8 +374,8 @@ pub struct State {
 pub enum Recent {
     Project(EntityId, String),
     Person(EntityId, String),
-    /// O item, o tipo, o texto e os projetos dele.
-    Item(ClaimId, ClaimKind, String, Vec<String>),
+    /// O item como a busca o achou: o texto, o tipo, os projetos e a mensagem dele.
+    Item(Box<ibid_core::card::CardLine>),
 }
 
 /// Depois de tantos segundos, "Organizando" vira "Ainda organizando".

@@ -25,19 +25,30 @@ strings! {
     ctrl_k: "Ctrl K", "Ctrl K";
     tab: "Tab", "Tab";
     backspace: "⌫", "⌫";
+    search_failed: "A busca falhou. Digite de novo para tentar.", "The search failed. Type again to retry.";
+    results_label: "Resultados", "Results";
 }
 
 impl T {
+    /// O total de uma seção: «46», ou «mais de 200» quando a busca parou no limite da leitura.
+    pub fn total(&self, n: usize, capped: bool) -> String {
+        match (self.0, capped) {
+            (_, false) => n.to_string(),
+            (Lang::Pt, true) => format!("mais de {PALETTE_SCAN}"),
+            (Lang::En, true) => format!("more than {PALETTE_SCAN}"),
+        }
+    }
+
     /// O título de uma seção com o total à direita: «Itens · 46».
-    pub fn section_count(&self, title: &str, n: usize) -> String {
-        format!("{title}{}{n}", self.meta_sep())
+    pub fn section_count(&self, title: &str, total: &str) -> String {
+        format!("{title}{}{total}", self.meta_sep())
     }
 
     /// «Itens de Maria · 12»: a seção dos itens da pessoa do filtro.
-    pub fn items_of(&self, person: &str, n: usize) -> String {
+    pub fn items_of(&self, person: &str, total: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Itens de {person}{}{n}", self.meta_sep()),
-            Lang::En => format!("Items of {person}{}{n}", self.meta_sep()),
+            Lang::Pt => format!("Itens de {person}{}{total}", self.meta_sep()),
+            Lang::En => format!("Items of {person}{}{total}", self.meta_sep()),
         }
     }
 
@@ -95,14 +106,29 @@ mod tests {
             en.find_placeholder(),
             "Search items, go to a project or person"
         );
-        assert_eq!(pt.section_count("Itens", 46), "Itens · 46");
+        assert_eq!(pt.section_count("Itens", "46"), "Itens · 46");
         assert_eq!(
-            pt.items_of("Maria Fernanda", 12),
+            pt.items_of("Maria Fernanda", "12"),
             "Itens de Maria Fernanda · 12"
         );
         assert_eq!(
-            en.items_of("Maria Fernanda", 12),
+            en.items_of("Maria Fernanda", "12"),
             "Items of Maria Fernanda · 12"
+        );
+        assert_eq!(pt.total(46, false), "46");
+        assert_eq!(pt.total(200, true), "mais de 200");
+        assert_eq!(en.total(200, true), "more than 200");
+        assert_eq!(
+            pt.search_failed(),
+            "A busca falhou. Digite de novo para tentar."
+        );
+        assert_eq!(
+            en.search_failed(),
+            "The search failed. Type again to retry."
+        );
+        assert_eq!(
+            (pt.results_label(), en.results_label()),
+            ("Resultados", "Results")
         );
         assert_eq!(pt.person_items(12), "12 itens");
         assert_eq!(pt.person_items(1), "1 item");

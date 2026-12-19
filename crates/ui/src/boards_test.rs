@@ -834,6 +834,32 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
 /// campo; as do cartão anterior ficam para as setas. O anel de foco só aparece depois de uma
 /// tecla, e um clique não o acende.
 #[test]
+fn tab_in_the_narrow_window_reaches_the_search_control_in_the_bar() {
+    let mut rt = scene("padrao", Lang::Pt, MIN_WINDOW, false);
+    let mut reached = Vec::new();
+    for _ in 0..200 {
+        press(&mut rt, Key::Tab, Mods::default());
+        let k = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key)
+            .unwrap_or_default();
+        if k == "field" || reached.contains(&k) {
+            break;
+        }
+        reached.push(k);
+    }
+    let at = reached.iter().position(|k| k == "drawer-open");
+    let at = at.expect("o botão da barra no Tab");
+    assert_eq!(
+        reached.get(at + 1).map(String::as_str),
+        Some("find-control-top"),
+        "depois do botão da barra, «Buscar ou ir para»: {reached:?}"
+    );
+}
+
+#[test]
 fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() {
     let mut rt = scene("pergunta", Lang::Pt, SIZE, false);
     rt.update(|s, _| {
