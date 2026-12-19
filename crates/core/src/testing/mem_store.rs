@@ -179,23 +179,9 @@ impl Db {
     }
 }
 
-/// Minúsculas e sem acento; palavras = trechos alfanuméricos.
-// shortcut: só acentos pré-compostos do português; NFD (acento combinante) não é dobrado. Trocar por normalização Unicode se a entrada vier decomposta.
+/// Palavras = trechos alfanuméricos do texto dobrado.
 fn words(s: &str) -> Vec<String> {
-    let folded: String = s
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            c => c,
-        })
-        .collect();
-    folded
+    crate::fold::fold(s)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_owned)

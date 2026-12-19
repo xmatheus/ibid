@@ -65,6 +65,7 @@ mod move_claim;
 mod question;
 mod repos;
 mod search;
+mod sidebar;
 mod structure;
 mod timeline;
 mod undo;

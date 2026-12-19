@@ -1282,21 +1282,9 @@ async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
     Ok(0)
 }
 
-/// Chave de ordem de nomes: sem caixa e sem os acentos comuns do português.
-// shortcut: só acentos pré-compostos; trocar por normalização Unicode se vier nome decomposto.
+/// Chave de ordem de nomes: sem caixa e sem acento.
 fn sort_key(name: &str) -> String {
-    name.to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            c => c,
-        })
-        .collect()
+    ibid_core::fold::fold(name)
 }
 
 /// Lê e conta o que leu; um repositório que falhou vai para o stderr e o código sai 1.

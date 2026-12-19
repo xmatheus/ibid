@@ -1,0 +1,226 @@
+//! O que a lista de `#` e `@` do campo de texto oferece. Regra pura: sem I/O.
+
+use crate::fold::fold;
+use crate::host::{HostItem, HostItemKind, ItemRef};
+use crate::model::INBOX_NAME;
+
+/// Itens por seção.
+pub const SECTION_CAP: usize = 8;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Offer {
+    Project {
+        name: String,
+        open: usize,
+        from_host: bool,
+    },
+    Item(HostItem),
+    Person {
+        name: String,
+    },
+    CreateProject(String),
+    CreatePerson(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Offers {
+    pub projects: Vec<Offer>,
+    pub issues: Vec<Offer>,
+    pub pulls: Vec<Offer>,
+    pub people: Vec<Offer>,
+    pub create: Option<Offer>,
+}
+
+/// O que existe para oferecer: projetos (nome, itens abertos, veio do GitHub), issues e PRs
+/// abertos do cache e pessoas.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MentionSource {
+    pub projects: Vec<(String, usize, bool)>,
+    pub items: Vec<HostItem>,
+    pub people: Vec<String>,
+}
+
+/// Ordem de uma oferta: 0 começa pela consulta, 1 contém, None não casa.
+fn rank(text: &str, q: &str) -> Option<u8> {
+    let t = fold(text);
+    if t.starts_with(q) {
+        Some(0)
+    } else {
+        t.contains(q).then_some(1)
+    }
+}
+
+/// Os que casam, os que começam pela consulta antes; a ordem de entrada decide os empates.
+fn pick<T>(all: impl Iterator<Item = T>, q: &str, key: impl Fn(&T) -> Option<u8>) -> Vec<T> {
+    let mut hits: Vec<(u8, T)> = all
+        .filter_map(|x| key(&x).or(q.is_empty().then_some(0)).map(|r| (r, x)))
+        .collect();
+    hits.sort_by_key(|(r, _)| *r);
+    hits.into_iter().take(SECTION_CAP).map(|(_, x)| x).collect()
+}
+
+/// `sigil` é `#` (projetos, issues e PRs) ou `@` (pessoas). A consulta casa sem caixa e sem
+/// acento, no começo ou no meio. Uma consulta `14` ou `dono/repo#14` põe o item citado primeiro.
+/// `create` só aparece com consulta não vazia e sem nome igual já existente.
+pub fn offers(sigil: char, query: &str, src: &MentionSource) -> Offers {
+    let query = query.trim();
+    let q = fold(query);
+    let mut out = Offers::default();
+    if sigil == '@' {
+        out.people = pick(src.people.iter(), &q, |p| rank(p, &q))
+            .into_iter()
+            .map(|name| Offer::Person { name: name.clone() })
+            .collect();
+        if !query.is_empty() && !src.people.iter().any(|p| fold(p) == q) {
+            out.create = Some(Offer::CreatePerson(query.to_owned()));
+        }
+        return out;
+    }
+    let projects = || src.projects.iter().filter(|(n, ..)| fold(n) != INBOX_NAME);
+    out.projects = pick(projects(), &q, |(n, ..)| rank(n, &q))
+        .into_iter()
+        .map(|(name, open, from_host)| Offer::Project {
+            name: name.clone(),
+            open: *open,
+            from_host: *from_host,
+        })
+        .collect();
+    if !query.is_empty() && q != INBOX_NAME && !projects().any(|(n, ..)| fold(n) == q) {
+        out.create = Some(Offer::CreateProject(query.to_owned()));
+    }
+    let wanted: Option<ItemRef> = query.parse().ok();
+    let number: Option<u64> = query.parse().ok();
+    let exact = |i: &HostItem| wanted.as_ref() == Some(&i.at) || number == Some(i.at.number);
+    let items = |kind| src.items.iter().filter(move |i| i.kind == kind);
+    let section = |kind| {
+        let mut v = pick(items(kind), &q, |i| {
+            if exact(i) {
+                Some(0)
+            } else {
+                rank(&i.title, &q)
+                    .or_else(|| rank(&i.at.to_string(), &q))
+                    .map(|r| r + 1)
+            }
+        });
+        // Estável: o item citado sobe sem mexer na ordem dos outros.
+        v.sort_by_key(|i| !exact(i));
+        v.into_iter().cloned().map(Offer::Item).collect()
+    };
+    out.issues = section(HostItemKind::Issue);
+    out.pulls = section(HostItemKind::PullRequest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::HostState;
+    use chrono::{DateTime, Utc};
+
+    fn item(at: &str, kind: HostItemKind, title: &str) -> HostItem {
+        HostItem {
+            at: at.parse().unwrap(),
+            kind,
+            title: title.into(),
+            state: HostState::Open,
+            url: String::new(),
+            updated_at: DateTime::parse_from_rfc3339("2026-12-18T13:00:00Z")
+                .unwrap()
+                .to_utc(),
+            closed_at: None::<DateTime<Utc>>,
+        }
+    }
+
+    fn src() -> MentionSource {
+        MentionSource {
+            projects: vec![
+                ("inbox".into(), 3, false),
+                ("blog".into(), 2, false),
+                ("água viva".into(), 5, true),
+            ],
+            items: vec![
+                item("acme/site#3", HostItemKind::Issue, "Migração do banco"),
+                item("acme/site#14", HostItemKind::Issue, "Ação do menu"),
+                item("acme/site#9", HostItemKind::PullRequest, "Não é só cópia"),
+            ],
+            people: vec!["João".into(), "Maria".into(), "Jorge".into()],
+        }
+    }
+
+    fn names(v: &[Offer]) -> Vec<String> {
+        v.iter()
+            .map(|o| match o {
+                Offer::Project { name, .. } | Offer::Person { name } => name.clone(),
+                Offer::Item(i) => i.at.to_string(),
+                Offer::CreateProject(n) | Offer::CreatePerson(n) => n.clone(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn empty_hash_lists_projects_issues_and_pulls_without_inbox() {
+        let o = offers('#', "", &src());
+        assert_eq!(names(&o.projects), ["blog", "água viva"]);
+        assert_eq!(names(&o.issues), ["acme/site#3", "acme/site#14"]);
+        assert_eq!(names(&o.pulls), ["acme/site#9"]);
+        assert!(o.people.is_empty() && o.create.is_none());
+        assert_eq!(
+            o.projects[1],
+            Offer::Project {
+                name: "água viva".into(),
+                open: 5,
+                from_host: true
+            }
+        );
+    }
+
+    #[test]
+    fn matching_ignores_accents_and_case_prefix_first() {
+        assert_eq!(names(&offers('#', "AGU", &src()).projects), ["água viva"]);
+        let mut s = src();
+        s.projects = vec![("meu blog".into(), 0, false), ("blog".into(), 0, false)];
+        assert_eq!(
+            names(&offers('#', "blo", &s).projects),
+            ["blog", "meu blog"]
+        );
+    }
+
+    #[test]
+    fn a_number_puts_that_issue_first() {
+        let mut s = src();
+        s.items
+            .push(item("acme/site#140", HostItemKind::Issue, "Outra"));
+        let o = offers('#', "14", &s);
+        assert_eq!(names(&o.issues), ["acme/site#14", "acme/site#140"]);
+        let o = offers('#', "acme/site#14", &s);
+        assert_eq!(names(&o.issues)[0], "acme/site#14");
+    }
+
+    #[test]
+    fn no_match_offers_only_to_create_and_exact_match_hides_it() {
+        let o = offers('#', "relat", &src());
+        assert!(o.projects.is_empty() && o.issues.is_empty() && o.pulls.is_empty());
+        assert_eq!(o.create, Some(Offer::CreateProject("relat".into())));
+        assert_eq!(offers('#', "ÁGUA viva", &src()).create, None);
+        assert_eq!(offers('#', "inbox", &src()).create, None);
+    }
+
+    #[test]
+    fn at_lists_people_and_offers_to_create() {
+        let o = offers('@', "jo", &src());
+        assert_eq!(names(&o.people), ["João", "Jorge"]);
+        assert_eq!(o.create, Some(Offer::CreatePerson("jo".into())));
+        assert!(o.projects.is_empty() && o.issues.is_empty());
+        assert_eq!(offers('@', "joão", &src()).create, None);
+    }
+
+    #[test]
+    fn each_section_is_capped_at_eight() {
+        let mut s = src();
+        s.projects = (0..30)
+            .map(|i| (format!("projeto {i}"), 0, false))
+            .collect();
+        assert_eq!(offers('#', "", &s).projects.len(), SECTION_CAP);
+        assert_eq!(offers('#', "proj", &s).projects.len(), SECTION_CAP);
+    }
+}

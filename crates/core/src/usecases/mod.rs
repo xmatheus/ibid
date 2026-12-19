@@ -10,6 +10,7 @@ mod move_claim;
 mod question;
 mod repos;
 mod search;
+mod sidebar;
 mod standing;
 mod structure;
 #[cfg(test)]
@@ -19,11 +20,12 @@ mod undo;
 
 pub use capture::{CaptureError, capture};
 pub use delete::purge;
-pub use entities::{MergeError, NameError, create_project, merge};
+pub use entities::{MergeError, NameError, create_person, create_project, merge};
 pub use move_claim::{MoveError, move_claim};
 pub use question::{answer, dismiss};
 pub use repos::{ReadReport, RepoError, import_repo, link_repo, read_host, unlink_repo};
 pub use search::search;
+pub use sidebar::{SidebarRow, mention_source, sidebar};
 pub(crate) use standing::standings;
 pub use structure::{
     DETAIL_CAP, FailureDetail, StructureOutcome, retry, retryable, structure_next,

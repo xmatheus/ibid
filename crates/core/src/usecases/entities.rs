@@ -47,18 +47,36 @@ pub async fn create_project<S: Store, C: Clock>(
     if name.to_lowercase() == INBOX_NAME {
         return Err(NameError::Reserved);
     }
-    if store
-        .entity_by_name(EntityKind::Project, name)
-        .await?
-        .is_some()
-    {
+    create_entity(store, clock, EntityKind::Project, name).await
+}
+
+/// Pessoa criada pelo usuário (`@nome`); mesmas regras de nome, sem a reserva do "inbox".
+pub async fn create_person<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    name: &str,
+) -> Result<EntityId, NameError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(NameError::Empty);
+    }
+    create_entity(store, clock, EntityKind::Person, name).await
+}
+
+async fn create_entity<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    kind: EntityKind,
+    name: &str,
+) -> Result<EntityId, NameError> {
+    if store.entity_by_name(kind, name).await?.is_some() {
         return Err(NameError::Taken);
     }
     let id = EntityId::new(clock.now());
     store
         .add_entity(&Entity {
             id,
-            kind: EntityKind::Project,
+            kind,
             name: name.to_owned(),
         })
         .await?;
