@@ -41,9 +41,15 @@ pub enum Author {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StructureFailure {
+    /// Sem resposta do modelo, sem causa conhecida (também as gravadas antes de haver causa).
     ProviderUnavailable,
     Timeout,
     InvalidResponse,
+    /// O programa do modelo está sem login. Gravada como palavra nova: uma versão antiga do ibid
+    /// lê essa linha como erro do banco.
+    ProviderLoggedOut,
+    /// O programa do modelo não conseguiu falar com ele pela rede.
+    ProviderOffline,
     /// Um erro do próprio ibid interrompeu a organização. Não é tentada de novo sozinha.
     Internal,
 }

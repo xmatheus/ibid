@@ -225,7 +225,10 @@ fn outcome(chat: &Chat, card: &Card, open: bool, t: &Theme, tr: &T) -> (El, bool
         // faixa do topo tem o "Tentar agora".
         (
             MessageState::Unstructured(
-                StructureFailure::ProviderUnavailable | StructureFailure::Timeout,
+                StructureFailure::ProviderUnavailable
+                | StructureFailure::ProviderLoggedOut
+                | StructureFailure::ProviderOffline
+                | StructureFailure::Timeout,
             ),
             _,
         ) if matches!(

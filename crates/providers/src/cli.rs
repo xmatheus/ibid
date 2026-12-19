@@ -168,20 +168,16 @@ pub(crate) fn cap(s: &str) -> String {
     s.trim().chars().take(ERROR_TEXT_CAP).collect()
 }
 
-/// Rede ou login fora do ar não é falha da resposta: é provedor indisponível.
+/// Login ou rede fora do ar não é falha da resposta: o provedor está indisponível, e a causa vai
+/// junto para a janela dizer o que fazer.
 pub(crate) fn classify_failure(message: &str) -> StructurerError {
     let m = message.to_lowercase();
-    let needles = [
-        "login",
-        "logged in",
-        "authenticat",
-        "network",
-        "econnrefused",
-        "enotfound",
-        "could not resolve",
-    ];
-    if needles.iter().any(|n| m.contains(n)) {
-        StructurerError::Unavailable
+    let login = ["login", "logged in", "authenticat"];
+    let network = ["network", "econnrefused", "enotfound", "could not resolve"];
+    if login.iter().any(|n| m.contains(n)) {
+        StructurerError::LoggedOut
+    } else if network.iter().any(|n| m.contains(n)) {
+        StructurerError::Offline
     } else {
         StructurerError::Failed(cap(message))
     }

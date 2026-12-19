@@ -81,6 +81,10 @@ fn response(e: &ResponseError) -> String {
 pub fn failure(why: StructureFailure) -> &'static str {
     match why {
         StructureFailure::ProviderUnavailable => "o modelo não está disponível",
+        StructureFailure::ProviderLoggedOut => {
+            "o Claude Code está sem login (rode `claude` e, dentro dele, `/login`)"
+        }
+        StructureFailure::ProviderOffline => "não houve conexão com o modelo (confira a rede)",
         StructureFailure::Timeout => "o modelo demorou demais para responder",
         StructureFailure::InvalidResponse => "a resposta do modelo não pôde ser lida",
         StructureFailure::Internal => "um erro do ibid interrompeu a organização",
@@ -564,6 +568,18 @@ pub fn stale_tags(items: &[&HostItem]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_without_login_or_network_says_which_and_what_to_do() {
+        assert_eq!(
+            not_organized(failure(StructureFailure::ProviderLoggedOut), "a1b2"),
+            "A nota ainda não foi organizada: o Claude Code está sem login (rode `claude` e, dentro dele, `/login`). Depois de resolver, rode `ibid retry a1b2`."
+        );
+        assert_eq!(
+            not_organized(failure(StructureFailure::ProviderOffline), "a1b2"),
+            "A nota ainda não foi organizada: não houve conexão com o modelo (confira a rede). Depois de resolver, rode `ibid retry a1b2`."
+        );
+    }
 
     #[test]
     fn a_name_with_quotes_or_line_breaks_is_refused_with_a_sentence() {

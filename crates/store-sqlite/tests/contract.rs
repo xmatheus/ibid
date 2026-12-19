@@ -206,6 +206,64 @@ fn a_restart_resumes_waiting_messages() {
 }
 
 #[test]
+fn the_cause_of_a_provider_down_survives_a_restart_and_an_unknown_one_is_an_error() {
+    use ibid_core::model::StructureFailure;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let causes = [
+        StructureFailure::ProviderLoggedOut,
+        StructureFailure::ProviderOffline,
+        StructureFailure::ProviderUnavailable,
+    ];
+    let ids = block_on(async {
+        let s = SqliteStore::open(&path).unwrap();
+        let mut ids = Vec::new();
+        for (i, why) in causes.into_iter().enumerate() {
+            let m = msg(&s, "ação", &format!("2026-12-18T14:0{i}:00Z"), vec![]);
+            s.add_message(&m, &[]).await.unwrap();
+            s.set_message_state(m.id, MessageState::Unstructured(why), m.sent_at)
+                .await
+                .unwrap();
+            ids.push(m.id);
+        }
+        ids
+    });
+    let later = block_on(async {
+        let s = SqliteStore::open(&path).unwrap();
+        for (id, why) in ids.iter().zip(causes) {
+            assert_eq!(
+                s.message_state(*id).await,
+                Ok(MessageState::Unstructured(why))
+            );
+        }
+        let m = msg(&s, "migração", "2026-12-18T14:09:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        m.id
+    });
+    // Uma causa que esta versão não conhece (gravada por uma mais nova) é erro do banco, não
+    // pânico nem outra causa: é o que uma versão antiga faz com as causas novas.
+    let c = rusqlite::Connection::open(&path).unwrap();
+    c.execute(
+        "INSERT INTO message_status (message_id, device_id, state, at) \
+         SELECT id, device_id, '{\"Unstructured\":\"ProviderNaLua\"}', sent_at FROM messages WHERE id = ?1",
+        [later.0],
+    )
+    .unwrap();
+    drop(c);
+    block_on(async {
+        let s = SqliteStore::open(&path).unwrap();
+        assert!(matches!(
+            s.message_state(later).await,
+            Err(StoreError::Backend(_))
+        ));
+        assert_eq!(
+            s.message_state(ids[0]).await,
+            Ok(MessageState::Unstructured(causes[0]))
+        );
+    });
+}
+
+#[test]
 fn identical_images_are_stored_once() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");

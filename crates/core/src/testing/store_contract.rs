@@ -170,6 +170,14 @@ fn state_log_returns_the_latest<S: Store>(s: S) {
                 MessageState::Unstructured(StructureFailure::Timeout),
                 "2026-12-18T14:03:00Z",
             ),
+            (
+                MessageState::Unstructured(StructureFailure::ProviderLoggedOut),
+                "2026-12-18T14:03:10Z",
+            ),
+            (
+                MessageState::Unstructured(StructureFailure::ProviderOffline),
+                "2026-12-18T14:03:20Z",
+            ),
             (MessageState::Structured, "2026-12-18T14:04:00Z"),
         ];
         for (state, at) in steps {

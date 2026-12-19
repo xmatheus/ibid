@@ -26,6 +26,13 @@ pub enum StoreError {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StructurerError {
+    /// O programa respondeu que está sem login.
+    #[error("logged out")]
+    LoggedOut,
+    /// O programa não conseguiu falar com o modelo pela rede.
+    #[error("offline")]
+    Offline,
+    /// O programa não pôde ser rodado, ou não disse por que não respondeu.
     #[error("unavailable")]
     Unavailable,
     #[error("timeout")]

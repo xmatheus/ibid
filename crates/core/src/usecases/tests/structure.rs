@@ -40,6 +40,35 @@ fn stores_claims_and_supersedes_the_old_decision() {
 }
 
 #[test]
+fn a_provider_down_keeps_its_cause_in_the_stored_failure() {
+    for (err, why) in [
+        (
+            StructurerError::LoggedOut,
+            StructureFailure::ProviderLoggedOut,
+        ),
+        (StructurerError::Offline, StructureFailure::ProviderOffline),
+        (
+            StructurerError::Unavailable,
+            StructureFailure::ProviderUnavailable,
+        ),
+    ] {
+        let (store, clock) = setup();
+        let model = replying(&[Err(err.clone())]);
+        let id = send(&store, &clock, "Revisar a ação de deploy");
+        assert_eq!(
+            block_on(structure_next(&store, &model, &clock)),
+            Ok(StructureOutcome::Failed {
+                message: id,
+                why,
+                detail: None
+            }),
+            "{err:?}"
+        );
+        assert_eq!(state(&store, id), MessageState::Unstructured(why));
+    }
+}
+
+#[test]
 fn provider_down_keeps_message_as_unstructured() {
     let (store, clock) = setup();
     let model = replying(&[Err(StructurerError::Unavailable)]);

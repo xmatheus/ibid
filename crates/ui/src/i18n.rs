@@ -324,7 +324,13 @@ impl T {
             (Lang::Pt, StructureFailure::InvalidResponse) => {
                 "a resposta do modelo não pôde ser lida"
             }
+            (Lang::Pt, StructureFailure::ProviderLoggedOut) => {
+                "o programa do modelo está sem login"
+            }
+            (Lang::Pt, StructureFailure::ProviderOffline) => "não houve conexão com o modelo",
             (Lang::En, StructureFailure::ProviderUnavailable) => "the model is not available",
+            (Lang::En, StructureFailure::ProviderLoggedOut) => "the model's program is logged out",
+            (Lang::En, StructureFailure::ProviderOffline) => "there was no connection to the model",
             (Lang::En, StructureFailure::Timeout) => "the model took too long to answer",
             (Lang::En, StructureFailure::InvalidResponse) => "the model's answer could not be read",
             (Lang::Pt, StructureFailure::Internal) => "um erro do ibid interrompeu a organização",

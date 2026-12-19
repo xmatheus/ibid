@@ -143,6 +143,8 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
             Ok(raw) => raw,
             Err(e) => {
                 let (why, detail) = match e {
+                    StructurerError::LoggedOut => (StructureFailure::ProviderLoggedOut, None),
+                    StructurerError::Offline => (StructureFailure::ProviderOffline, None),
                     StructurerError::Unavailable => (StructureFailure::ProviderUnavailable, None),
                     StructurerError::Timeout => (StructureFailure::Timeout, None),
                     StructurerError::Failed(text) => (

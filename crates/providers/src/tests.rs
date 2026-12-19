@@ -84,14 +84,52 @@ fn nonzero_exit_is_failed_with_stderr() {
 }
 
 #[test]
-fn login_or_network_stderr_is_unavailable() {
+fn login_stderr_is_logged_out_and_network_stderr_is_offline() {
     let _g = lock();
-    let args = [
-        "-c".to_string(),
-        "echo 'Not logged in' >&2; exit 1".to_string(),
-    ];
-    let r = run(Path::new("sh"), &args, "", Duration::from_secs(5));
-    assert_eq!(r, Err(StructurerError::Unavailable));
+    let stderr = |line: &str| {
+        let args = ["-c".to_string(), format!("echo '{line}' >&2; exit 1")];
+        run(Path::new("sh"), &args, "", Duration::from_secs(5))
+    };
+    assert_eq!(stderr("Not logged in"), Err(StructurerError::LoggedOut));
+    assert_eq!(
+        stderr("connect ECONNREFUSED 127.0.0.1:443"),
+        Err(StructurerError::Offline)
+    );
+}
+
+#[test]
+fn each_needle_names_its_cause_and_anything_else_is_its_own_failure() {
+    for m in [
+        "Please run /login",
+        "You are not logged in",
+        "Authentication failed: ação negada",
+    ] {
+        assert_eq!(classify_failure(m), StructurerError::LoggedOut, "{m}");
+    }
+    for m in [
+        "Network unreachable",
+        "connect ECONNREFUSED",
+        "getaddrinfo ENOTFOUND api.anthropic.com",
+        "Could not resolve host",
+    ] {
+        assert_eq!(classify_failure(m), StructurerError::Offline, "{m}");
+    }
+    assert_eq!(
+        classify_failure("migração quebrou"),
+        StructurerError::Failed("migração quebrou".into())
+    );
+}
+
+#[test]
+fn error_envelopes_for_login_and_network_carry_their_cause() {
+    assert_eq!(
+        claude_text(&fixture("claude-envelope-synthetic-logged-out.json")),
+        Err(StructurerError::LoggedOut)
+    );
+    assert_eq!(
+        claude_text(&fixture("claude-envelope-synthetic-network.json")),
+        Err(StructurerError::Offline)
+    );
 }
 
 /// Literal de propósito: mudar uma flag de segurança obriga a editar este teste.

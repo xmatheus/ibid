@@ -611,7 +611,10 @@ fn retry_stalled<D: Backend>(
         let stalled = matches!(
             block_on(store.message_state(m.id))?,
             MessageState::Unstructured(
-                StructureFailure::ProviderUnavailable | StructureFailure::Timeout
+                StructureFailure::ProviderUnavailable
+                    | StructureFailure::ProviderLoggedOut
+                    | StructureFailure::ProviderOffline
+                    | StructureFailure::Timeout
             )
         );
         if !stalled {

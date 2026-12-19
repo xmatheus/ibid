@@ -63,7 +63,14 @@ pub fn provider_health(last: &[Failure], configured: bool, found: bool) -> Provi
     }
     // shortcut: o provedor junta "sem login" e "sem rede" em `Unavailable`, sem texto; LoggedOut
     // só aparece quando o core passar a distinguir os dois.
-    let down = |f: &&Failure| f.0 == StructureFailure::ProviderUnavailable;
+    let down = |f: &&Failure| {
+        matches!(
+            f.0,
+            StructureFailure::ProviderUnavailable
+                | StructureFailure::ProviderLoggedOut
+                | StructureFailure::ProviderOffline
+        )
+    };
     let run: Vec<&Failure> = last.iter().rev().take_while(down).collect();
     match run.last() {
         Some((.., since)) => ProviderHealth::Offline { since: *since },

@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":true,"result":"API Error: Connection error. (getaddrinfo ENOTFOUND api.anthropic.com)","session_id":"synthetic"}
