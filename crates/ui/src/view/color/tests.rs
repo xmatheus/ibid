@@ -4,7 +4,7 @@
 
 use ibid_core::ids::EntityId;
 use ibid_core::model::ProjectColor;
-use ibid_core::ports::{Repos, Store};
+use ibid_core::ports::Store;
 use ibid_core::testing::FixedClock;
 use ibid_core::usecases::{link_repo, sidebar, unlink_repo};
 use pollster::block_on;
@@ -196,7 +196,11 @@ fn enter_saves_at_once_closes_returns_the_focus_and_is_heard() {
         color_of(rt, api) == ProjectColor::Indigo
     });
     assert_eq!(
-        block_on(n.store().project_color(api)).unwrap(),
+        block_on(n.store().project_colors())
+            .unwrap()
+            .get(&api)
+            .copied()
+            .unwrap_or_default(),
         ProjectColor::Indigo
     );
     assert!(
@@ -254,15 +258,20 @@ fn a_refused_colour_keeps_the_old_one_and_says_so() {
     settle(&mut rt, "the refusal", |rt| rt.state.colors.asks.is_empty());
     assert_eq!(color_of(&rt, api), ProjectColor::Teal);
     assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Store));
-    assert!(
-        rt.take_announcements().contains(&(
+    assert_eq!(
+        rt.take_announcements(),
+        [(
             "Não feito: o banco de notas não respondeu".to_owned(),
             LiveRegion::Assertive
-        )),
-        "the screen reader hears it"
+        )],
+        "the screen reader hears it once"
     );
     assert_eq!(
-        block_on(n.store().project_color(api)).unwrap(),
+        block_on(n.store().project_colors())
+            .unwrap()
+            .get(&api)
+            .copied()
+            .unwrap_or_default(),
         ProjectColor::Teal
     );
 }
@@ -320,4 +329,341 @@ fn a_colour_changes_only_the_icon_stroke_and_no_row_moves() {
             );
         }
     }
+}
+
+#[test]
+fn the_tooltip_has_the_guide_look_and_shows_on_keyboard_focus() {
+    for dark in [false, true] {
+        let (mut rt, _) = api_page(dark);
+        let t = crate::theme::theme(dark);
+        // Rune's runtime does not expose the look in force; the look the view sets is checked
+        // here, and that it is set is seen below: only that look shows the tooltip on focus.
+        let look = crate::view::tip_look(&t);
+        assert_eq!(
+            (look.fill, look.ink, look.ring, look.radius, look.padding),
+            (t.text, t.surface, None, 4.0, [8.0, 4.0]),
+            "`.tip`: text-coloured fill, surface ink, radius 4, padding 8×4"
+        );
+        assert_eq!(look.font, crate::theme::type_::HINT, "12/16");
+        assert!(look.on_focus);
+        assert!(rt.help_tooltip().is_none());
+        tab_to(&mut rt, HEAD_BUTTON);
+        assert!(el(&rt, HEAD_BUTTON).focus_visible, "keyboard focus");
+        assert_eq!(
+            rt.help_tooltip().map(|(s, _)| s.to_owned()).as_deref(),
+            Some("Trocar a cor"),
+            "keyboard focus shows it at once"
+        );
+    }
+}
+
+/// Sets the kind and colour the sidebar knows for `id`, as a sidebar read would.
+fn set_row(rt: &mut Runtime<State>, id: EntityId, from_host: bool, c: ProjectColor) {
+    rt.update(move |s, _| {
+        let row = s
+            .chat
+            .shell
+            .projects
+            .iter_mut()
+            .find(|r| r.id == id)
+            .unwrap();
+        row.from_host = from_host;
+        row.color = c;
+    });
+    rt.frame(0.016);
+}
+
+#[test]
+fn the_head_icon_follows_the_sidebar_row_not_the_page() {
+    let (mut rt, api) = api_page(false);
+    let t = crate::theme::theme(false);
+    // Unlinked: the sidebar knows before the page is read again.
+    set_row(&mut rt, api, false, ProjectColor::Plum);
+    assert!(rt.find("page-icon-book").is_none(), "no stale book");
+    let icon = el(&rt, "page-icon-folder");
+    assert_eq!(icon.text_color, Some(t.project(ProjectColor::Plum)));
+    assert_eq!(icon.label.as_deref(), Some("projeto sem repositório"));
+    // A GitHub project whose page has no repositories yet (still loading): no folder flash.
+    rt.update(|s, _| {
+        if let crate::state::Screen::Project(p) = &mut s.screen {
+            p.page.as_mut().unwrap().repos.clear();
+        }
+    });
+    set_row(&mut rt, api, true, ProjectColor::Moss);
+    assert!(rt.find("page-icon-folder").is_none(), "no folder flash");
+    assert_eq!(
+        el(&rt, "page-icon-book").text_color,
+        Some(t.project(ProjectColor::Moss))
+    );
+}
+
+#[test]
+fn the_head_button_is_32_with_the_20_icon_where_it_was_and_8_from_the_title() {
+    for dark in [false, true] {
+        let (rt, _) = api_page(dark);
+        let t = crate::theme::theme(dark);
+        let (button, icon) = (el(&rt, HEAD_BUTTON).rect, el(&rt, "page-icon-book"));
+        let (title, name) = (el(&rt, "page-title").rect, el(&rt, "page-name").rect);
+        assert_eq!(button[2..], [32.0, 32.0], "a 32 button");
+        assert_eq!(icon.rect[2..], [20.0, 20.0], "a 20 icon");
+        assert_eq!(
+            [icon.rect[0] - button[0], icon.rect[1] - button[1]],
+            [6.0, 6.0],
+            "centred"
+        );
+        // The −6 margins keep the icon at the title's edge and 8 from the name.
+        assert_eq!(icon.rect[0], title[0], "the icon where it was");
+        assert_eq!(
+            name[0] - (icon.rect[0] + icon.rect[2]),
+            8.0,
+            "8 to the name"
+        );
+        assert_eq!(
+            icon.text_color,
+            Some(t.project(ProjectColor::Teal)),
+            "api's colour"
+        );
+    }
+}
+
+#[test]
+fn each_swatch_disc_is_filled_with_its_colour() {
+    for dark in [false, true] {
+        let rt = scene("cor-projeto", Lang::Pt, SIZE, dark);
+        let t = crate::theme::theme(dark);
+        for c in ProjectColor::ALL {
+            assert_eq!(
+                el(&rt, &format!("swatch-{}-disc", c.as_str())).fill,
+                t.project(c),
+                "{c:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_hash_list_draws_each_project_like_the_sidebar() {
+    let n = colored();
+    let mut rt = chat_rt(n.chat());
+    // What the worker reads for the list.
+    let source = block_on(ibid_core::usecases::mention_source(n.store(), &[])).unwrap();
+    rt.update(move |s, _| s.chat.composer.source = source);
+    let (x, y) = rt.find("field").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.016);
+    crate::testing::typ(&mut rt, "#");
+    let t = crate::theme::theme(false);
+    let icon = |rt: &Runtime<State>, name: &str| el(rt, &format!("popup-project-{name}-icon"));
+    let api = icon(&rt, "api");
+    assert_eq!(api.text_color, Some(t.project(ProjectColor::Teal)));
+    assert_eq!(
+        api.label.as_deref(),
+        Some("projeto com repositório do GitHub")
+    );
+    let notas = icon(&rt, "notas");
+    assert_eq!(notas.text_color, Some(t.project(ProjectColor::Violet)));
+    assert_eq!(notas.label.as_deref(), Some("projeto sem repositório"));
+}
+
+#[test]
+fn the_popover_of_a_project_merged_away_closes_and_the_focus_goes_to_the_field() {
+    let mut rt = scene("cores-barra", Lang::Pt, SIZE, false);
+    let notas = id_of(&rt, "notas");
+    tab_to(&mut rt, &row_key(notas));
+    press(&mut rt, Key::Function(10), SHIFT);
+    assert!(rt.find("colors").is_some());
+    // The sidebar read again without it (merged into another project).
+    let (inbox, rows) = (
+        chat_of(&rt).shell.inbox_open,
+        chat_of(&rt)
+            .shell
+            .projects
+            .iter()
+            .filter(|r| r.id != notas)
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    rt.update(move |s, tx| crate::events::apply(s, tx, Event::Sidebar(inbox, rows)));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(rt.find("colors").is_none());
+    assert!(rt.state.colors.open.is_none());
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("field"),
+        "the focus is not lost"
+    );
+}
+
+#[test]
+fn narrowing_the_window_closes_a_row_popover_and_the_focus_goes_to_the_field() {
+    let mut rt = scene("cores-barra", Lang::Pt, SIZE, false);
+    let notas = id_of(&rt, "notas");
+    tab_to(&mut rt, &row_key(notas));
+    press(&mut rt, Key::Function(10), SHIFT);
+    assert!(rt.find("colors").is_some());
+    rt.set_viewport((720.0, 800.0), 1.0);
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(rt.find("colors").is_none());
+    assert!(rt.state.colors.open.is_none(), "closed, not only hidden");
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("field"),
+        "the focus is not lost"
+    );
+}
+
+#[test]
+fn closing_the_drawer_closes_a_row_popover_and_the_focus_goes_to_the_field() {
+    let mut rt = scene("cor-projeto-estreita", Lang::Pt, (720.0, 800.0), false);
+    assert!(rt.find("colors").is_some());
+    rt.update(|s, _| s.chat.shell.drawer = false);
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(rt.find("colors").is_none());
+    assert!(rt.state.colors.open.is_none(), "closed, not only hidden");
+    assert_eq!(focused(&rt).as_deref(), Some("field"));
+}
+
+#[test]
+fn going_elsewhere_closes_the_popover() {
+    let (mut rt, api) = api_page(false);
+    rt.update(move |s, _| color::open(s, api, ColorFrom::Head));
+    rt.frame(0.016);
+    rt.update(|s, tx| crate::nav::go(s, tx, crate::nav::Dest::Chat));
+    rt.frame(0.016);
+    assert!(rt.state.colors.open.is_none());
+    assert!(rt.find("colors").is_none());
+}
+
+#[test]
+fn up_and_down_stay_in_the_popover_and_do_not_walk_the_page() {
+    let (mut rt, _) = api_page(false);
+    click(&mut rt, HEAD_BUTTON);
+    let selected = |rt: &Runtime<State>| match &rt.state.screen {
+        crate::state::Screen::Project(p) => p.selected.clone(),
+        _ => unreachable!("the api page"),
+    };
+    let before = selected(&rt);
+    for key in [Key::Down, Key::Up, Key::Down] {
+        press(&mut rt, key.clone(), Mods::NONE);
+        assert_eq!(selected(&rt), before, "{key:?}: the page does not move");
+        assert_eq!(focused(&rt).as_deref(), Some("swatch-teal"));
+    }
+    assert!(rt.find("colors").is_some());
+}
+
+#[test]
+fn the_page_key_hint_hides_while_the_popover_is_open() {
+    let (mut rt, api) = api_page(false);
+    // Focus nowhere: the page's keys act and their hint shows.
+    rt.update(|_, tx| tx.blur());
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(
+        rt.find("page-hint").is_some(),
+        "shown with the popover closed"
+    );
+    rt.update(move |s, _| color::open(s, api, ColorFrom::Head));
+    rt.frame(0.016);
+    assert!(rt.find("page-hint").is_none(), "as under the search");
+    // Also as the snapshot scene opens it, with no focus moved yet.
+    let rt = scene("cor-projeto", Lang::Pt, SIZE, false);
+    assert!(rt.find("page-hint").is_none());
+}
+
+#[test]
+fn a_sidebar_read_from_before_the_save_does_not_bring_the_old_colour_back() {
+    let n = colored();
+    let mut rt = with_worker(&n);
+    let notas = id_of(&rt, "notas");
+    // Read before the save (another thread's sidebar read), reported after it.
+    let stale = block_on(sidebar(n.store())).unwrap();
+    rt.update(move |s, _| {
+        color::open(s, notas, ColorFrom::Row);
+        color::choose(s, ProjectColor::Plum);
+    });
+    settle(&mut rt, "the colour saved", |rt| {
+        rt.state.colors.asks.is_empty()
+    });
+    assert_eq!(color_of(&rt, notas), ProjectColor::Plum);
+    let (inbox, rows) = stale.clone();
+    rt.update(move |s, tx| crate::events::apply(s, tx, Event::Sidebar(inbox, rows)));
+    rt.frame(0.016);
+    assert_eq!(
+        color_of(&rt, notas),
+        ProjectColor::Plum,
+        "the stale read loses"
+    );
+    // Once a read shows the saved colour, later reads are taken as they come.
+    reload(&mut rt, &n);
+    assert_eq!(color_of(&rt, notas), ProjectColor::Plum);
+    let clock = FixedClock::at("2026-12-18T14:03:00Z");
+    block_on(ibid_core::usecases::set_project_color(
+        n.store(),
+        &clock,
+        notas,
+        ProjectColor::Moss,
+    ))
+    .unwrap();
+    reload(&mut rt, &n);
+    assert_eq!(color_of(&rt, notas), ProjectColor::Moss);
+}
+
+#[test]
+fn a_held_enter_after_applying_does_not_reopen_the_popover() {
+    let enter = || rune::KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    };
+    let n = colored();
+    let mut rt = with_worker(&n);
+    let api = id_of(&rt, "api");
+    rt.update(move |s, tx| crate::nav::go(s, tx, crate::nav::Dest::Project(api)));
+    settle(&mut rt, "the api page", |rt| rt.find(HEAD_BUTTON).is_some());
+    tab_to(&mut rt, HEAD_BUTTON);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("colors").is_some());
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("colors").is_none(), "applied and closed");
+    assert_eq!(focused(&rt).as_deref(), Some(HEAD_BUTTON));
+    // The same Enter, still held: the key repeats on the button.
+    rt.repeat_key(enter());
+    rt.frame(0.016);
+    assert!(rt.find("colors").is_none(), "a repeat does not reopen it");
+    // A new press is a new choice to open it.
+    rt.key_up(enter());
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("colors").is_some(), "a new Enter opens it");
+}
+
+#[test]
+fn a_held_enter_after_applying_from_a_row_stays_on_the_row() {
+    let enter = || rune::KeyEvent {
+        key: Key::Enter,
+        mods: Mods::NONE,
+    };
+    let n = colored();
+    let mut rt = with_worker(&n);
+    let notas = id_of(&rt, "notas");
+    tab_to(&mut rt, &row_key(notas));
+    press(&mut rt, Key::Function(10), SHIFT);
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("colors").is_none(), "applied and closed");
+    assert_eq!(focused(&rt), Some(row_key(notas)));
+    rt.repeat_key(enter());
+    rt.frame(0.016);
+    assert!(
+        matches!(rt.state.screen, crate::state::Screen::Chat),
+        "a repeat neither opens the project nor the popover"
+    );
+    assert!(rt.find("colors").is_none());
+    // A new Enter on the row does what it always does: opens the project.
+    rt.key_up(enter());
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(matches!(rt.state.screen, crate::state::Screen::Project(_)));
 }

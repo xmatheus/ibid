@@ -504,6 +504,30 @@ mod tests {
     }
 
     #[test]
+    fn each_project_colour_is_its_own_token_of_tokens_css() {
+        let css = include_str!("../../../design/guia/tokens.css");
+        let dark_at = css.find("[data-theme=\"dark\"]").expect("dark block");
+        let (light, dark) = css.split_at(dark_at);
+        let dark = &dark[..dark.find('}').unwrap()];
+        for (is_dark, block) in [(false, light), (true, dark)] {
+            let roles = resolved(colors(block));
+            for c in ibid_core::model::ProjectColor::ALL {
+                let name = format!("project_{}", c.as_str());
+                let hex = &roles
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .unwrap_or_else(|| panic!("no --color-project-{}", c.as_str()))
+                    .1;
+                assert_eq!(
+                    theme(is_dark).project(c).hex(),
+                    rune::hex(hex).unwrap().hex(),
+                    "{c:?}, dark: {is_dark}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn the_shadow_matches_tokens_css() {
         let css = include_str!("../../../design/guia/tokens.css");
         let first = |from: usize| {

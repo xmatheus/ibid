@@ -6,7 +6,7 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use ibid_core::model::{EntityKind, ProjectColor};
-use ibid_core::ports::{Clock, Repos, Store};
+use ibid_core::ports::{Clock, Store};
 use ibid_core::testing::FixedClock;
 use pollster::block_on;
 
@@ -55,7 +55,11 @@ fn a_colour_is_saved_and_the_request_finishes() {
         ev => panic!("expected Done, got {}", name(&ev)),
     }
     assert_eq!(
-        block_on(r.store.project_color(p)).unwrap(),
+        block_on(r.store.project_colors())
+            .unwrap()
+            .get(&p)
+            .copied()
+            .unwrap_or_default(),
         ProjectColor::Teal
     );
 }
@@ -80,7 +84,11 @@ fn the_same_colour_twice_is_two_answers_and_one_colour() {
         }
     }
     assert_eq!(
-        block_on(r.store.project_color(p)).unwrap(),
+        block_on(r.store.project_colors())
+            .unwrap()
+            .get(&p)
+            .copied()
+            .unwrap_or_default(),
         ProjectColor::Plum
     );
 }
@@ -112,7 +120,11 @@ fn a_refused_colour_reports_the_database_failure_and_the_old_colour_stays() {
         ev => panic!("expected the database failure, got {}", name(&ev)),
     }
     assert_eq!(
-        block_on(n.store().project_color(p)).unwrap(),
+        block_on(n.store().project_colors())
+            .unwrap()
+            .get(&p)
+            .copied()
+            .unwrap_or_default(),
         ProjectColor::Moss
     );
 }

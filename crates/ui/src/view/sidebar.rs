@@ -106,10 +106,6 @@ fn set_drawer(s: &mut State, open: bool) {
     if s.screen.live() {
         s.chat.shell.drawer = open;
     }
-    // A colour popover opened from one of its rows closes with it.
-    if !open {
-        s.colors.open.take_if(|p| p.from == color::ColorFrom::Row);
-    }
 }
 
 /// `.topbar`: in the narrow window, the 48 strip in place of the sidebar.

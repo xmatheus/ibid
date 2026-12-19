@@ -186,7 +186,13 @@ fn unorganized(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T) -> El {
 /// or nowhere): move and open, or, on an issue or PR, the items that cite it and open in the
 /// browser.
 pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El> {
-    if s.chat.composer.field.focused || !p.keys_act || rows(p).is_empty() {
+    // The colour popover is checked itself: the hint goes in its first frame, before the focus
+    // reaches a swatch and `keys_act` follows.
+    if s.chat.composer.field.focused
+        || !p.keys_act
+        || rows(p).is_empty()
+        || crate::screens::color::is_open(s)
+    {
         return None;
     }
     let pairs: &[(&str, &str)] = match p.selected {
@@ -243,11 +249,6 @@ const TIP_DELAY: f64 = 0.5;
 fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     let inbox = p.inbox();
     let repos = p.page.as_ref().map_or(&[][..], |page| &page.repos[..]);
-    let (ic, which) = if repos.is_empty() {
-        (&icons::FOLDER, "page-icon-folder")
-    } else {
-        (&icons::BOOK, "page-icon-book")
-    };
     let name = if inbox {
         tr.inbox().to_owned()
     } else {
@@ -255,6 +256,8 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     };
     // In the middle of the first 32 line.
     let mid = (type_::TITLE.line_height - size::PAGE_ICON) / 2.0;
+    // Kind and colour come from the sidebar row, like the sidebar's own icon: no stale kind while
+    // the page loads or after an unlink.
     let glyph = match p.id.filter(|_| !inbox).and_then(|id| color::row_of(s, id)) {
         Some(row) => color_button(
             s,
@@ -262,15 +265,15 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
             tr,
             row.id,
             &name,
-            icon(ic, size::PAGE_ICON)
-                .key(which)
-                .color(t.project(row.color))
-                .label(tr.project_kind(!repos.is_empty())),
+            super::color::glyph_of(Some(row), t, tr, size::PAGE_ICON).key(if row.from_host {
+                "page-icon-book"
+            } else {
+                "page-icon-folder"
+            }),
         ),
-        // Before the sidebar lists it: the icon alone, with no colour.
-        None if !inbox => icon(ic, size::PAGE_ICON)
-            .key(which)
-            .color(t.text_muted)
+        // Before the sidebar lists it: a folder in the default colour, not a button.
+        None if !inbox => super::color::glyph_of(None, t, tr, size::PAGE_ICON)
+            .key("page-icon-folder")
             .mt(mid),
         None => icon(&icons::INBOX, size::PAGE_ICON)
             .key("page-icon-inbox")

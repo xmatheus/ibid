@@ -676,6 +676,17 @@ mod slow_search {
         fn device(&self) -> DeviceId {
             self.inner.device()
         }
+        async fn set_project_color(
+            &self,
+            project: EntityId,
+            color: ibid_core::model::ProjectColor,
+            at: DateTime<Utc>,
+        ) -> Result<(), StoreError> {
+            if self.fail_writes.load(Ordering::SeqCst) {
+                return Err(StoreError::Backend("banco de teste fora do ar".into()));
+            }
+            self.inner.set_project_color(project, color, at).await
+        }
         async fn search_text(
             &self,
             query: &str,
@@ -739,23 +750,12 @@ mod slow_search {
             setting(key: &str) -> Result<Option<String>, StoreError>;
             set_setting(key: &str, value: &str, at: DateTime<Utc>) -> Result<(), StoreError>;
             purge_message(id: MessageId, at: DateTime<Utc>) -> Result<Vec<String>, StoreError>;
+            project_colors() -> Result<std::collections::HashMap<EntityId, ibid_core::model::ProjectColor>, StoreError>;
         }
     }
 
     impl Repos for SlowSearch {
-        async fn set_project_color(
-            &self,
-            project: EntityId,
-            color: ibid_core::model::ProjectColor,
-            at: DateTime<Utc>,
-        ) -> Result<(), StoreError> {
-            if self.fail_writes.load(Ordering::SeqCst) {
-                return Err(StoreError::Backend("banco de teste fora do ar".into()));
-            }
-            self.inner.set_project_color(project, color, at).await
-        }
         forward! {
-            project_color(project: EntityId) -> Result<ibid_core::model::ProjectColor, StoreError>;
             set_repo_link(project: EntityId, repo: &RepoRef, linked: bool, at: DateTime<Utc>) -> Result<(), StoreError>;
             repos_of_project(project: EntityId) -> Result<Vec<RepoRef>, StoreError>;
             linked_repos() -> Result<Vec<RepoRef>, StoreError>;

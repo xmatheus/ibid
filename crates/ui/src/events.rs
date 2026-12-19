@@ -74,7 +74,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     }
     // A colour the database refused: the old one stays, and the field's line says so (below).
     if let Event::Failed(Some(seq), _) = &ev {
-        crate::screens::color::failed(s, tx, *seq);
+        crate::screens::color::failed(s, *seq);
     }
     // What belongs to a page: only it changes.
     let ev = match ev {
@@ -200,11 +200,11 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             return;
         }
         // Every change the sidebar reports can change the open page.
-        Event::Sidebar(_, ref rows) => {
-            crate::screens::color::listed(s, rows);
+        Event::Sidebar(inbox, mut rows) => {
+            crate::screens::color::listed(s, &mut rows);
             crate::screens::project::refresh(s);
             crate::screens::item::ask(s);
-            ev
+            Event::Sidebar(inbox, rows)
         }
         // The items of the message that changed stay as they are now in the search's recents.
         Event::Changed(ref card) => {

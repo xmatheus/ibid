@@ -26,14 +26,27 @@ pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub mod stream;
 
-use rune::{Cx, El, col, memo};
+use rune::{Cx, El, HelpLook, col, memo};
 
 use crate::i18n::T;
 use crate::state::{Screen, State};
 use crate::theme::{size, space, theme};
 
+/// `.tip`: every `.help(..)` tooltip in the app, also shown at once on keyboard focus.
+pub(crate) fn tip_look(t: &crate::theme::Theme) -> HelpLook {
+    HelpLook::system(false)
+        .fill(t.text)
+        .ink(t.surface)
+        .ring(0.0, t.text)
+        .radius(crate::theme::radius::SM)
+        .padding(space::S8, space::S4)
+        .font(crate::theme::type_::HINT)
+        .on_focus(true)
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(cx.system_dark());
+    cx.help_look(tip_look(&t));
     let tr = T(s.lang);
     // Below 960, the top strip in place of the sidebar, which opens on top. The open
     // bar is only drawn here; on leaving (closing or widening) its `on_unmount` zeroes

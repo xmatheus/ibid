@@ -35,6 +35,9 @@ pub struct Colors {
     pub open: Option<ColorPopover>,
     /// The colours asked to be saved and still unanswered.
     pub asks: BTreeMap<Seq, (EntityId, ProjectColor)>,
+    /// Colours saved that no sidebar read has shown yet: a read that started before the save
+    /// (on another thread) and arrives after it must not bring the old colour back.
+    pub saved: BTreeMap<EntityId, ProjectColor>,
 }
 
 /// The key of the icon button on the project page.
@@ -74,11 +77,17 @@ pub fn open(s: &mut State, project: EntityId, from: ColorFrom) {
     }
 }
 
-/// The sidebar was read again: the popover of a project no longer listed (merged) closes.
-pub fn listed(s: &mut State, rows: &[SidebarRow]) {
-    s.colors
-        .open
-        .take_if(|p| !rows.iter().any(|r| r.id == p.project));
+/// A sidebar read arrived: a colour saved and not yet seen in a read stays; once a read shows it,
+/// reads are taken as they come again. Projects no longer listed (merged) are forgotten.
+pub fn listed(s: &mut State, rows: &mut [SidebarRow]) {
+    let saved = std::mem::take(&mut s.colors.saved);
+    for (id, c) in saved {
+        if let Some(row) = rows.iter_mut().find(|r| r.id == id)
+            && std::mem::replace(&mut row.color, c) != c
+        {
+            s.colors.saved.insert(id, c);
+        }
+    }
 }
 
 /// Closes with no change; Rune returns the focus to where the popover was opened from.
@@ -128,19 +137,14 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     let tr = T(s.lang);
     if let Some(row) = s.chat.shell.projects.iter_mut().find(|r| r.id == project) {
         row.color = c;
+        s.colors.saved.insert(project, c);
         tx.announce(tr.color_said(&row.name, c), LiveRegion::Polite);
     }
     true
 }
 
 /// Request `seq` was refused by the database; the old colour stays. Only forgets the request: the
-/// failure goes on to the field's line, like any other request the database refused.
-pub fn failed(s: &mut State, tx: &mut Tx, seq: Seq) {
-    if s.colors.asks.remove(&seq).is_some() {
-        let tr = T(s.lang);
-        tx.announce(
-            tr.failed_because(tr.not_done(), tr.create_no_answer()),
-            LiveRegion::Assertive,
-        );
-    }
+/// failure goes on to the field's line and its announcement, like any other refused request.
+pub fn failed(s: &mut State, seq: Seq) {
+    s.colors.asks.remove(&seq);
 }

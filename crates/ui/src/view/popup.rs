@@ -205,27 +205,13 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
     if !o.projects.is_empty() {
         list = list.child(section(t, "popup-projects", tr.projects(), None));
         for offer in &o.projects {
-            if let Offer::Project {
-                name,
-                open,
-                from_host,
-            } = offer
-            {
-                let ic = if *from_host {
-                    &icons::BOOK
-                } else {
-                    &icons::FOLDER
-                };
+            if let Offer::Project { name, open, .. } = offer {
                 let meta = (*open > 0).then(|| tr.open_items(*open));
-                // The colour of its icon, from its sidebar row (names are unique).
-                let c = chat
-                    .shell
-                    .projects
-                    .iter()
-                    .find(|r| r.name == *name)
-                    .map(|r| r.color)
-                    .unwrap_or_default();
-                list = add(list, option(t, ic, t.project(c), name, meta, false));
+                // Kind and colour from its sidebar row (names are unique), as everywhere else.
+                let row = chat.shell.projects.iter().find(|r| r.name == *name);
+                let glyph = super::color::glyph_of(row, t, tr, size::ICON)
+                    .key(format!("popup-project-{name}-icon"));
+                list = add(list, option_with(t, glyph, name, meta, false));
             }
         }
     }

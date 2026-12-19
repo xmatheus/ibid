@@ -4,13 +4,14 @@
 
 use ibid_core::ids::EntityId;
 use ibid_core::model::ProjectColor;
+use ibid_core::usecases::SidebarRow;
 use rune::{Align, El, FocusGroupAxis, FocusGroupMove, Side, Tx, col, el, icon, row, text};
 
 use super::parts::key_hints;
 use crate::i18n::T;
 use crate::icons;
 use crate::screens::color::{
-    ColorFrom, ColorPopover, HEAD_BUTTON, choose, close, focused, row_icon_key, row_key, row_of,
+    ColorFrom, ColorPopover, HEAD_BUTTON, choose, close, focused, row_icon_key, row_of,
 };
 use crate::state::State;
 use crate::theme::{Theme, radius, shadow, size, space, type_};
@@ -25,8 +26,12 @@ const RING: f32 = 2.0;
 /// The icon of a project: its kind and colour come from its sidebar row; one not listed there is a
 /// folder in the default colour. The colour is only the stroke: the name and the row do not change.
 pub(crate) fn glyph(s: &State, t: &Theme, tr: &T, id: EntityId, px: f32) -> El {
-    let (from_host, c) =
-        row_of(s, id).map_or((false, ProjectColor::Default), |r| (r.from_host, r.color));
+    glyph_of(row_of(s, id), t, tr, px)
+}
+
+/// The one place that picks book or folder, and the colour, from a sidebar row (see `glyph`).
+pub(crate) fn glyph_of(row: Option<&SidebarRow>, t: &Theme, tr: &T, px: f32) -> El {
+    let (from_host, c) = row.map_or((false, ProjectColor::Default), |r| (r.from_host, r.color));
     icon(
         if from_host {
             &icons::BOOK
@@ -79,12 +84,13 @@ fn swatch(t: &Theme, tr: &T, c: ProjectColor, on: bool, focus: bool) -> El {
 
 /// The open popover, under the icon it was opened from. ← → walk the swatches (the name of the one
 /// with the focus shows below), Enter or a click saves and closes, Esc closes with no change; the
-/// focus goes back to the button or the row. `None` if the project left the sidebar.
+/// modal gives the focus back to what had it, the button or the row it was opened from. `None` if
+/// the project left the sidebar.
 pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T) -> Option<El> {
     let project = row_of(s, p.project)?;
-    let (anchor, back) = match p.from {
-        ColorFrom::Head => (HEAD_BUTTON.to_owned(), HEAD_BUTTON.to_owned()),
-        ColorFrom::Row => (row_icon_key(p.project), row_key(p.project)),
+    let anchor = match p.from {
+        ColorFrom::Head => HEAD_BUTTON.to_owned(),
+        ColorFrom::Row => row_icon_key(p.project),
     };
     let chosen = project.color;
     let swatches = row()
@@ -136,8 +142,13 @@ pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T) -> Option<
             .label(tr.icon_color_of(&project.name))
             .anchored(anchor, Side::Bottom, Align::Start, space::S4)
             .modal_tx(true, |s: &mut State, _: &mut Tx| close(s))
-            .focus_return(back)
-            .on_unmount(|s: &mut State, _: &mut Tx| close(s))
+            // Still open here means the view dropped it (its project merged away, its row out of
+            // view): the opener is gone, so the focus goes to the field instead of nowhere.
+            .on_unmount(|s: &mut State, tx: &mut Tx| {
+                if s.colors.open.take().is_some() {
+                    tx.focus("field", false);
+                }
+            })
             .fill(t.surface)
             .radius(radius::LG)
             .border(size::STROKE, t.shadow_ring)
