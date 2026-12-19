@@ -43,9 +43,12 @@ pub enum StructurerError {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HostError {
-    /// Sem `gh`, sem login, ou o `gh` não pôde ser rodado.
+    /// O `gh` está sem login (ou o token não vale mais).
     #[error("unavailable")]
     Unavailable,
+    /// O `gh` foi achado, mas não pôde ser rodado.
+    #[error("cannot run")]
+    CannotRun,
     /// O repositório ou item não existe, ou a conta não tem acesso.
     #[error("not found")]
     NotFound,

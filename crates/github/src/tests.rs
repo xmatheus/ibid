@@ -492,6 +492,17 @@ fn not_logged_in_is_unavailable() {
     }
 }
 
+#[test]
+fn a_gh_that_cannot_be_run_is_not_a_missing_login() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let gh = fake_gh(dir.path(), "exit 0");
+    // Achado executável, e depois deixou de ser (instalação quebrada no meio do caminho).
+    fs::set_permissions(dir.path().join("gh"), fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(block_on(gh.open_items(&site())), Err(HostError::CannotRun));
+    assert_eq!(gh.logged_in(), Err(HostError::CannotRun));
+}
+
 fn alive(pid: &str) -> bool {
     // Um zumbi já morreu: só falta quem o recolha.
     fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {

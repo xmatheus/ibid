@@ -1236,8 +1236,7 @@ async fn github_status(s: &SqliteStore, gh: Option<&GhHost>) -> Res<u8> {
         None => say!("{}", messages::NO_GH),
         Some(Ok(true)) => say!("{}", messages::GH_READY),
         Some(Ok(false)) => say!("{}", messages::GH_UNCONFIRMED),
-        // Unavailable aqui: o programa não pôde ser rodado (o login dá Ok(false)).
-        Some(Err(HostError::Unavailable | HostError::Failed(_))) => {
+        Some(Err(HostError::CannotRun | HostError::Failed(_))) => {
             say!("{}", messages::GH_CANNOT_RUN)
         }
         Some(Err(e)) => say!("{}", messages::gh_status_failed(&e)),

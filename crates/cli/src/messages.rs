@@ -466,6 +466,10 @@ fn host_problem(e: &HostError) -> String {
         HostError::Unavailable => {
             "o gh está sem login. Rode `gh auth login` e tente de novo.".into()
         }
+        HostError::CannotRun => {
+            "o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
+                .into()
+        }
         HostError::NotFound => "o repositório não existe ou a sua conta não tem acesso.".into(),
         HostError::Timeout => {
             "o gh demorou demais para responder. Tente de novo daqui a pouco.".into()
@@ -568,6 +572,15 @@ pub fn stale_tags(items: &[&HostItem]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gh_that_cannot_be_run_is_told_apart_from_a_missing_login() {
+        let repo: RepoRef = "acme/site".parse().unwrap();
+        assert_eq!(
+            read_failed(&repo, &HostError::CannotRun, Asked::Read(None)),
+            "Não consegui ler acme/site: o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
+        );
+    }
 
     #[test]
     fn a_model_without_login_or_network_says_which_and_what_to_do() {

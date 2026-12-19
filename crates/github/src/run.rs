@@ -40,13 +40,8 @@ pub(crate) fn run(program: &Path, args: &[&str], timeout: Duration) -> Result<Ou
         // shortcut: um neto com `setsid` escapa do kill do grupo; subir para cgroup se isso importar.
         .process_group(0)
         .spawn()
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
-                HostError::Unavailable
-            }
-            // O texto do sistema não chega à pessoa: o gh não pôde ser rodado.
-            _ => HostError::Unavailable,
-        })?;
+        // O texto do sistema não chega à pessoa: o gh não pôde ser rodado.
+        .map_err(|_| HostError::CannotRun)?;
 
     let deadline = Instant::now() + timeout;
     let out = drain(child.stdout.take().expect("stdout piped"));

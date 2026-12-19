@@ -632,6 +632,8 @@ impl T {
                 };
             }
             (Lang::Pt, HostError::Unavailable) => "o gh está sem login",
+            (Lang::Pt, HostError::CannotRun) => "o gh não pôde ser rodado",
+            (Lang::En, HostError::CannotRun) => "gh could not be run",
             (Lang::Pt, HostError::NotFound) => "um repositório ligado não foi encontrado",
             (Lang::Pt, HostError::Timeout) => "o GitHub demorou demais para responder",
             (Lang::Pt, HostError::Offline) => "o GitHub não respondeu",
@@ -1344,6 +1346,7 @@ mod tests {
     fn github_sentences_only_ever_say_read() {
         let errors = [
             HostError::Unavailable,
+            HostError::CannotRun,
             HostError::NotFound,
             HostError::Timeout,
             HostError::Offline,
