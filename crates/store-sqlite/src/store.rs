@@ -117,16 +117,36 @@ impl Store for SqliteStore {
         })
     }
 
-    async fn messages(&self, limit: usize) -> Result<Vec<Message>, StoreError> {
+    async fn messages_before(
+        &self,
+        before: Option<MessageId>,
+        limit: usize,
+    ) -> Result<Vec<Message>, StoreError> {
         self.read(|c| {
             let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+            // Posição (sent_at, rowid) de `before`; sem ela, nenhum limite superior.
+            let (at, row) = match before {
+                None => (None, i64::MAX),
+                Some(b) => {
+                    let (at, row): (String, i64) = c
+                        .query_row(
+                            "SELECT sent_at, rowid FROM messages WHERE id = ?1",
+                            [b.0],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()?
+                        .ok_or(StoreError::NotFound)?;
+                    (Some(at), row)
+                }
+            };
             // Os `limit` mais novos (desempate pela gravação); o mais antigo primeiro na saída.
             let mut st = c.prepare(
                 "SELECT id FROM (SELECT id, sent_at, rowid AS r FROM messages \
+                 WHERE ?2 IS NULL OR (sent_at, rowid) < (?2, ?3) \
                  ORDER BY sent_at DESC, rowid DESC LIMIT ?1) ORDER BY sent_at, r",
             )?;
             let ids = st
-                .query_map([limit], |r| Ok(MessageId(r.get(0)?)))?
+                .query_map(params![limit, at, row], |r| Ok(MessageId(r.get(0)?)))?
                 .collect::<Result<Vec<_>, _>>()?;
             ids.into_iter().map(|id| load_message(c, id)).collect()
         })

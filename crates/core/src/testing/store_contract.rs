@@ -14,6 +14,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     state_log_returns_the_latest(make());
     oldest_waiting_follows_sent_order(make());
     messages_lists_the_most_recent_oldest_first(make());
+    messages_before_pages_backwards(make());
     commit_batch_is_atomic(make());
     commit_batch_twice_is_conflict(make());
     commit_batch_can_replace_pending_claims(make());
@@ -254,6 +255,44 @@ fn messages_lists_the_most_recent_oldest_first<S: Store>(s: S) {
         s.add_message(&e, &[]).await.unwrap();
         assert_eq!(s.messages(usize::MAX).await, Ok(vec![a, c, d, e.clone()]));
         assert_eq!(s.messages(1).await, Ok(vec![e]));
+    })
+}
+
+fn messages_before_pages_backwards<S: Store>(s: S) {
+    block_on(async {
+        let m: Vec<Message> = (1..=5)
+            .map(|i| {
+                msg(
+                    &s,
+                    &format!("nota {i}"),
+                    &format!("2026-12-18T14:0{i}:00Z"),
+                    vec![],
+                )
+            })
+            .collect();
+        for x in &m {
+            s.add_message(x, &[]).await.unwrap();
+        }
+        assert_eq!(s.messages_before(None, 2).await, Ok(m[3..].to_vec()));
+        assert_eq!(
+            s.messages_before(Some(m[3].id), 2).await,
+            Ok(m[1..3].to_vec())
+        );
+        assert_eq!(s.messages_before(Some(m[0].id), 2).await, Ok(vec![]));
+        // Mesmo sent_at: vale a ordem de gravação.
+        let d = msg(&s, "empate um", "2026-12-18T16:00:00Z", vec![]);
+        let mut e = msg(&s, "empate dois", "2026-12-18T16:00:00Z", vec![]);
+        e.id = MessageId::new(t("2026-12-18T13:00:00Z"));
+        s.add_message(&d, &[]).await.unwrap();
+        s.add_message(&e, &[]).await.unwrap();
+        assert_eq!(
+            s.messages_before(Some(e.id), 2).await,
+            Ok(vec![m[4].clone(), d.clone()])
+        );
+        assert_eq!(
+            s.messages_before(Some(d.id), 1).await,
+            Ok(vec![m[4].clone()])
+        );
     })
 }
 

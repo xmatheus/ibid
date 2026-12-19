@@ -284,9 +284,20 @@ impl Store for MemStore {
             .cloned())
     }
 
-    async fn messages(&self, limit: usize) -> Result<Vec<Message>, StoreError> {
+    async fn messages_before(
+        &self,
+        before: Option<MessageId>,
+        limit: usize,
+    ) -> Result<Vec<Message>, StoreError> {
         let mut all = self.db().messages.clone();
         all.sort_by_key(|m| m.sent_at); // estável: empate fica na ordem de gravação
+        if let Some(b) = before {
+            let at = all
+                .iter()
+                .position(|m| m.id == b)
+                .ok_or(StoreError::NotFound)?;
+            all.truncate(at);
+        }
         let skip = all.len().saturating_sub(limit);
         Ok(all.split_off(skip))
     }

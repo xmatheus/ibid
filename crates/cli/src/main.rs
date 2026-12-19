@@ -7,11 +7,11 @@ use chrono::{DateTime, Local, NaiveDate, Utc};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
-use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState, RelationKind};
+use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState};
 use ibid_core::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
-use ibid_core::state::{Standing, standing};
-use ibid_core::usecases::{self, RepoError, StructureOutcome};
+use ibid_core::state::Standing;
+use ibid_core::usecases::{self, RepoError, StructureOutcome, card_of, timeline};
 use ibid_github::GhHost;
 use ibid_providers::{ProviderKind, detect, models};
 use ibid_store_sqlite::SqliteStore;
@@ -743,13 +743,9 @@ impl Names {
         for id in &c.entities {
             if !self.0.contains_key(id) {
                 let e = s.entity(*id).await.map_err(store_err)?;
-                let name = e.filter(|e| e.kind == EntityKind::Project).map(|e| {
-                    if e.name.eq_ignore_ascii_case(INBOX_NAME) {
-                        messages::INBOX_LABEL.to_owned()
-                    } else {
-                        e.name
-                    }
-                });
+                let name = e
+                    .filter(|e| e.kind == EntityKind::Project)
+                    .map(|e| project_label(&e.name));
                 self.0.insert(*id, name);
             }
             if let Some(Some(n)) = self.0.get(id) {
@@ -761,16 +757,25 @@ impl Names {
 
     /// `decisão · notas · texto (prazo …)`.
     async fn line(&mut self, s: &SqliteStore, c: &Claim) -> Res<String> {
-        let mut out = format!(
-            "{} · {} · {}",
-            messages::kind(c.kind),
-            self.projects(s, c).await?,
-            c.text
-        );
-        if let Some(d) = c.due {
-            out += &format!(" ({} {d})", messages::DUE);
-        }
-        Ok(out)
+        Ok(render(c, &self.projects(s, c).await?))
+    }
+}
+
+/// `decisão · notas · texto (prazo …)`, com os projetos já em texto.
+fn render(c: &Claim, projects: &str) -> String {
+    let mut out = format!("{} · {projects} · {}", messages::kind(c.kind), c.text);
+    if let Some(d) = c.due {
+        out += &format!(" ({} {d})", messages::DUE);
+    }
+    out
+}
+
+/// O nome de projeto como a pessoa lê.
+fn project_label(name: &str) -> String {
+    if name.eq_ignore_ascii_case(INBOX_NAME) {
+        messages::INBOX_LABEL.to_owned()
+    } else {
+        name.to_owned()
     }
 }
 
@@ -782,50 +787,36 @@ async fn stored_lines(
     head: String,
 ) -> Res<(Vec<String>, bool)> {
     let mut out = vec![head];
-    let claims = s.claims_of_message(message).await.map_err(store_err)?;
-    let ids: Vec<_> = claims.iter().map(|c| c.id).collect();
-    let relations = s.relations_touching(&ids).await.map_err(store_err)?;
-    let retractions = s.retractions().await.map_err(store_err)?;
-    let st = standing(&claims, &relations, &retractions);
-    // Itens desfeitos (por exemplo os pendentes que a resposta completou) não aparecem.
-    let live: Vec<&Claim> = claims
-        .iter()
-        .filter(|c| matches!(st[&c.id], Standing::Current | Standing::Pending(_)))
-        .collect();
-    let asked = s.questions_of_message(message).await.map_err(store_err)?;
-    let open = asked.iter().find(|a| a.resolution.is_none());
-    let empty = live.is_empty() && open.is_none();
-    if live.is_empty() {
+    let card = card_of(s, message)
+        .await
+        .map_err(store_err)?
+        .ok_or_else(|| store_err(StoreError::NotFound))?;
+    let empty = card.lines.is_empty() && card.question.is_none();
+    if card.lines.is_empty() {
         out.push(format!("  {}", messages::NOTHING_FOUND));
     }
-    for c in live {
-        let mut replaced = false;
-        for r in relations
-            .iter()
-            .filter(|r| r.kind == RelationKind::Supersedes && r.from == c.id)
-        {
-            if let Some(old) = s.claim(r.to).await.map_err(store_err)? {
-                out.push(format!("  - {}", names.line(s, &old).await?));
-                replaced = true;
-            }
+    for l in &card.lines {
+        if let Some(old) = &l.replaces {
+            out.push(format!("  - {}", names.line(s, old).await?));
         }
-        let pending = if matches!(st[&c.id], Standing::Pending(_)) {
+        let pending = if matches!(l.standing, Standing::Pending(_)) {
             format!(" ({})", messages::PENDING)
         } else {
             String::new()
         };
+        let projects: Vec<String> = l.projects.iter().map(|n| project_label(n)).collect();
         out.push(format!(
             "  {}{}{pending}",
-            if replaced { "+ " } else { "" },
-            names.line(s, c).await?
+            if l.replaces.is_some() { "+ " } else { "" },
+            render(&l.claim, &projects.join(", "))
         ));
     }
-    if let Some(a) = open {
-        out.push(messages::open_question(&a.question.text));
-        for o in &a.question.options {
+    if let Some(q) = &card.question {
+        out.push(messages::open_question(&q.text));
+        for o in &q.options {
             out.push(format!("  · {o}"));
         }
-        out.push(messages::answer_hint(&qcode(a.question.id)));
+        out.push(messages::answer_hint(&qcode(q.id)));
     }
     Ok((out, empty))
 }
@@ -833,22 +824,20 @@ async fn stored_lines(
 // ---- consultas ----
 
 async fn log(s: &SqliteStore, count: u32, full: bool) -> Res<u8> {
-    let list = all_messages(s, count as usize).await?;
+    let list = timeline(s, None, count as usize).await.map_err(store_err)?;
     if list.is_empty() {
         say!("{}", messages::NO_NOTES);
     }
-    for m in list {
-        let state = match s.message_state(m.id).await.map_err(store_err)? {
+    for card in list {
+        let m = card.message;
+        let state = match card.state {
             MessageState::Structured => messages::STATE_DONE.to_owned(),
             MessageState::Waiting => messages::STATE_WAITING.to_owned(),
             MessageState::Unstructured(why) => messages::state_failed(why),
-            MessageState::AwaitingAnswer => {
-                let asked = s.questions_of_message(m.id).await.map_err(store_err)?;
-                match asked.iter().find(|a| a.resolution.is_none()) {
-                    Some(a) => messages::state_awaiting(&a.question.text, &qcode(a.question.id)),
-                    None => messages::STATE_AWAITING_PLAIN.to_owned(),
-                }
-            }
+            MessageState::AwaitingAnswer => match &card.question {
+                Some(q) => messages::state_awaiting(&q.text, &qcode(q.id)),
+                None => messages::STATE_AWAITING_PLAIN.to_owned(),
+            },
         };
         let when = m.sent_at.with_timezone(&Local).format("%d/%m/%Y %H:%M");
         let code = if full {

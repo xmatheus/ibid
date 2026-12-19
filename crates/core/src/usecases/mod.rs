@@ -14,6 +14,7 @@ mod standing;
 mod structure;
 #[cfg(test)]
 mod tests;
+mod timeline;
 mod undo;
 
 pub use capture::{CaptureError, capture};
@@ -27,4 +28,5 @@ pub(crate) use standing::standings;
 pub use structure::{
     DETAIL_CAP, FailureDetail, StructureOutcome, retry, retryable, structure_next,
 };
+pub use timeline::{PurgePreview, card_of, purge_preview, timeline};
 pub use undo::{UndoError, redo_message, undo_message};

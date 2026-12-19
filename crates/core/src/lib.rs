@@ -1,4 +1,5 @@
 pub mod candidates;
+pub mod card;
 pub mod host;
 pub mod ids;
 pub mod model;
