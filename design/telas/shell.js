@@ -18,7 +18,7 @@ const SIDEBAR = `<aside class="sidebar">
   </aside>`;
 const EN = [["Buscar ou ir para","Search or go to"],["Notas sem projeto","Notes without a project"],["Projetos","Projects"],["abertas","open"],["Novo projeto","New project"],["Lendo issues e PRs do GitHub","Reading GitHub issues and PRs"],["Ajustes","Settings"]];
 const CLIP = '<svg class="ic" viewBox="0 0 16 16"><path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.500 5"/></svg>';
-const composer = en => `<div class="composer is-focus"><div class="input"><span class="caret"></span><span class="ph">${en ? 'Write a note' : 'Escreva uma nota'}</span></div>
+const composer = (en, idle) => `<div class="composer${idle ? '' : ' is-focus'}"><div class="input">${idle ? '' : '<span class="caret"></span>'}<span class="ph">${en ? 'Write a note' : 'Escreva uma nota'}</span></div>
   <div class="bar"><span class="btn sm plain">${CLIP}${en ? 'Attach' : 'Anexar'}</span>
   <span class="hint"><span class="kbd">#</span>${en ? 'project' : 'projeto'}<span class="kbd">@</span>${en ? 'person' : 'pessoa'}<span class="kbd">Shift ↵</span>${en ? 'new line' : 'nova linha'}</span>
   <span class="grow"></span><span class="btn sm plain muted">Sonnet<svg class="ic" viewBox="0 0 16 16"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
@@ -37,4 +37,4 @@ for (const e of document.querySelectorAll('[data-sidebar]')) {
   if (d.sidebar === 'en') for (const [a, b] of EN) h = h.replaceAll(a, b);
   e.outerHTML = h;
 }
-for (const e of document.querySelectorAll('[data-composer]')) e.outerHTML = composer(e.dataset.composer === 'en');
+for (const e of document.querySelectorAll('[data-composer]')) e.outerHTML = composer(e.dataset.composer === 'en', e.dataset.composer === 'idle');

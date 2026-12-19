@@ -75,7 +75,7 @@
 .msg .attach { display: flex; gap: var(--space-2); margin-top: var(--space-2) }
 .thumb { width: 96px; height: 64px; border-radius: var(--radius-md); border: var(--stroke) solid var(--color-border); background: var(--color-fill-2);
          display: flex; align-items: center; justify-content: center; color: var(--color-text-muted) }
-.msg .status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.msg .status, .ask .status { min-height: 24px; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
 .link { color: var(--color-primary); font-size: var(--text-small) }
 .link.neutral { color: var(--color-text-muted); text-decoration: underline; text-decoration-color: var(--color-border-hover); text-underline-offset: 3px }
 
@@ -112,13 +112,13 @@
 .composer.is-drop .bar { opacity: .4 }
 .composer .input { padding: var(--space-3) var(--space-3) var(--space-1); min-height: 48px; white-space: pre-wrap }
 .composer .input .ph { color: var(--color-text-placeholder) }
-.composer .caret { display: inline-block; width: 1px; height: 18px; background: var(--color-text); vertical-align: -3px }
+.composer .caret, .field .caret { display: inline-block; width: 1px; height: 18px; background: var(--color-text); vertical-align: -3px }
 .composer .attach { display: flex; gap: var(--space-2); padding: 0 var(--space-3) var(--space-2) }
 .composer .bar { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) }
 .composer .bar .grow { flex: 1 }
 .composer .bar .btn { height: var(--control-height); padding: 0 var(--space-2) }
 .composer .bar .btn.primary { padding: 0 var(--space-3) }
-.composer .hint { font-size: 12px; line-height: 16px; color: var(--color-text-muted); display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; overflow: hidden }
+.composer .hint, .ask .hint, .popup .hint { font-size: 12px; line-height: 16px; color: var(--color-text-muted); display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; overflow: hidden }
 
 /* popup de # e @ */
 .popup { width: 320px; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: var(--space-1); font-size: var(--text-small) }
@@ -187,3 +187,52 @@
 .topbar .find { flex: 1 }
 .btn.danger.is-disabled { color: var(--color-text-disabled); border-color: var(--color-divider) }
 .btn.danger.is-loading { color: transparent }
+
+/* ——— peças de 19/12: resposta em texto, mover item, menu de modelo, barra lateral sobreposta ——— */
+
+/* campo de uma linha: cresce até 4 linhas e depois rola (o topo esmaece) */
+.field { flex: 1; min-width: 0; min-height: var(--control-height); max-height: 104px; overflow: hidden; padding: calc(var(--space-1) - var(--stroke)) var(--space-2);
+         border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface);
+         font-size: var(--text-body); line-height: var(--leading-body); color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere }
+.field:hover, .field.is-hover { border-color: var(--color-border-hover) }
+.field.is-focus { outline-offset: 0; border-color: var(--color-focus) }
+.field .ph { color: var(--color-text-placeholder) }
+/* rolando: a borda fica inteira; só o texto, dentro, esmaece no topo */
+.field.is-scrolled { height: 104px }
+.field.is-scrolled .scroll { height: 96px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
+                             -webkit-mask-image: linear-gradient(transparent, #000 var(--space-4)); mask-image: linear-gradient(transparent, #000 var(--space-4)) }
+
+/* resposta em texto dentro do cartão de pergunta: o campo fica no lugar das opções */
+.ask .reply { display: flex; align-items: flex-end; gap: var(--space-2) }
+.ask .reply .btn { flex: none; margin-bottom: var(--space-1) }
+.ask .hint { margin-top: var(--space-2) }
+/* a resposta já enviada, citada acima do estado */
+.ask .said { color: var(--color-text-muted); overflow-wrap: anywhere }
+.ask .said b { font-weight: var(--weight-regular); color: var(--color-text) }
+
+/* ação no fim da linha de um item do resultado (escolher projeto, Mover, Desfazer) */
+.result .head .end { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap }
+.result .claim .status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); min-height: 24px; color: var(--color-text-muted) }
+
+/* lista de escolha: popup com filtro no topo e atalhos no rodapé */
+.popup .filter { height: var(--control-height); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) var(--space-1);
+                 border-bottom: var(--stroke) solid var(--color-divider); font-size: var(--text-body); color: var(--color-text) }
+.popup .filter .ic { color: var(--color-text-muted) }
+.popup .filter .ph { color: var(--color-text-placeholder) }
+.popup .filter .caret { display: inline-block; width: 1px; height: 18px; background: var(--color-text); vertical-align: -3px }
+.popup .list.is-scroll { max-height: 272px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - var(--space-5)), transparent); mask-image: linear-gradient(#000 calc(100% - var(--space-5)), transparent) }
+/* onde o item está agora: marca de texto, não seleção */
+.popup .opt .here { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 12px; color: var(--color-text-muted); white-space: nowrap }
+.popup .sep { border-top: var(--stroke) solid var(--color-divider); margin: var(--space-1) calc(-1 * var(--space-1)) }
+.popup .hint { padding: var(--space-2) var(--space-2) var(--space-1); margin: var(--space-1) calc(-1 * var(--space-1)) 0; border-top: var(--stroke) solid var(--color-divider); padding-left: var(--space-3) }
+.popup .note.is-text { color: var(--color-text) }
+.popup.is-floating { position: absolute; z-index: 2; box-shadow: var(--shadow-strong) }
+.anchor { position: relative }
+
+/* barra lateral por cima do chat, na janela estreita */
+.sidebar.is-drawer { position: absolute; top: 0; bottom: 0; left: 0; width: var(--width-sidebar); z-index: 3; box-shadow: var(--shadow-strong); border-right: 0 }
+.sidebar .brand .btn { margin-left: auto }
+/* o botão (24 px) cabe na linha de 20 px sem empurrar o item quando troca com um link */
+.result .head .end { height: 20px }
+.result .head .end .btn { margin: -2px 0 }
+.sidebar .brand .btn svg { width: 16px; height: 16px }

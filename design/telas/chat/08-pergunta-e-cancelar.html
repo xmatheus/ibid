@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>08 · chat · resposta em texto e cancelar</title>
+<link rel="stylesheet" href="../../guia/tokens.css">
+<link rel="stylesheet" href="../../guia/components.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=block">
+<link rel="stylesheet" href="../board.css">
+
+<div class="note"><b>08 · chat · resposta em texto e cancelar.</b> Primeiro a tela com as duas peças ao mesmo tempo: o cartão de pergunta aberto para responder com texto, e uma nota que está sendo organizada há 12 s e já pode ser cancelada. Depois, a folha com os outros estados das duas peças. Claro e depois escuro. <b>(proposta)</b> Uma nota cancelada só volta a ser organizada quando você clica em "Organizar", nunca sozinha. <b>(proposta)</b> "Cancelar" é botão com borda, não link: ele age. A lista aprovada dizia link; a regra "o que age tem borda" vale mais.</div>
+
+<template data-screen>
+<div class="app ibid">
+  <aside data-sidebar></aside>
+  <main class="main">
+    <div class="stream"><div class="col">
+      <div class="day">Hoje · 19/12</div>
+
+      <div class="msg"><div class="time">13h40</div><div class="body">
+        <div class="text">o login voltou, pr 19 resolveu</div>
+        <div class="result compact"><span>Concluiu uma tarefa em <span class="chip">api</span></span><span class="link neutral">abrir</span></div>
+      </div></div>
+
+      <div class="msg"><div class="time">13h52</div><div class="body">
+        <div class="text">print do erro do deploy na Fly, <span class="chip">@Maria Fernanda de Albuquerque</span> acha que é o healthcheck</div>
+        <div class="status"><span class="tag danger">Não organizada</span><span>sem resposta do Claude Code</span><span class="btn sm bordered">Tentar de novo</span></div>
+      </div></div>
+
+      <div class="msg"><div class="time">13h58</div><div class="body">
+        <div class="text">no <span class="chip">#api</span> vamos trocar a auth pra oauth device flow</div>
+        <div class="ask">
+          <div class="q" style="margin-bottom:var(--space-1)"><span class="tag">Pergunta</span></div>
+          <div class="q">A decisão antiga, "Autenticação via gh CLI", vale para notas e api. Em notas ela continua?</div>
+          <div class="reply">
+            <div class="field is-focus">só até o Rafael terminar a migração do importador, depois muda nos dois<span class="caret"></span></div>
+            <span class="btn sm bordered">Responder <span class="kbd">↵</span></span>
+          </div>
+          <div class="hint"><span class="kbd">Shift ↵</span>nova linha<span class="kbd">Esc</span>volta às opções</div>
+        </div>
+      </div></div>
+
+      <div class="msg"><div class="time">14h02</div><div class="body">
+        <div class="text">mudamos pra sqlite, postgres era exagero. o <span class="chip">@João</span> revê a migração até sexta <span class="chip">#notas</span></div>
+        <div class="result compact"><span>Guardada como decisão e tarefa em <span class="chip">notas</span></span><span class="link neutral">abrir</span></div>
+      </div></div>
+
+      <div class="msg"><div class="time">14h05</div><div class="body">
+        <div class="text">o cache do build quebrou de novo, terceira vez na semana. a <span class="chip">@Maria Fernanda de Albuquerque Santos</span> acha que é o runner novo do <span class="chip">#site-institucional-da-cooperativa-2027</span></div>
+        <div class="status"><span class="spin"></span><span>Ainda organizando · 12 s</span><span class="btn sm bordered">Cancelar</span></div>
+      </div></div>
+    </div></div>
+    <div class="dock"><div class="col"><i data-composer="idle"></i></div></div>
+  </main>
+</div>
+</template>
+
+<template data-screen data-h="auto"><div class="ibid sheet">
+  <h3>Resposta em texto no cartão de pergunta</h3>
+
+  <div><div class="lab">Fechada: as opções e o link que abre o campo</div>
+    <div class="ask">
+      <div class="q" style="margin-bottom:var(--space-1)"><span class="tag">Pergunta</span></div>
+      <div class="q">A decisão antiga, "Autenticação via gh CLI", vale para notas e api. Em notas ela continua?</div>
+      <div class="opts"><span class="btn sm bordered">Muda só em api</span><span class="btn sm bordered">Muda nos dois</span><span class="link neutral">Responder com texto</span><span class="link neutral">Descartar</span></div>
+    </div>
+  </div>
+
+  <div><div class="lab">Aberta e vazia: Responder espera o texto. Esc fecha e volta às opções</div>
+    <div class="ask">
+      <div class="q" style="margin-bottom:var(--space-1)"><span class="tag">Pergunta</span></div>
+      <div class="q">A decisão antiga, "Autenticação via gh CLI", vale para notas e api. Em notas ela continua?</div>
+      <div class="reply"><div class="field is-focus"><span class="caret"></span><span class="ph">Escreva a resposta</span></div><span class="btn sm bordered is-disabled">Responder <span class="kbd">↵</span></span></div>
+      <div class="hint"><span class="kbd">Shift ↵</span>nova linha<span class="kbd">Esc</span>volta às opções</div>
+    </div>
+  </div>
+
+  <div><div class="lab">Resposta longa: o campo cresce até 4 linhas e depois rola</div>
+    <div class="ask">
+      <div class="q" style="margin-bottom:var(--space-1)"><span class="tag">Pergunta</span></div>
+      <div class="q">A tarefa "Fechar o texto da página de adesão" era da Maria Fernanda. Quem assume?</div>
+      <div class="reply"><div class="field is-focus is-scrolled"><span class="scroll"><span>ninguém por enquanto. a Maria Fernanda de Albuquerque Santos saiu do projeto em 12/12 e o jurídico ainda não mandou a versão revisada do contrato de adesão. quando chegar, o João Pedro assume, mas só depois da reunião de 08/01 com a diretoria da cooperativa, que decide se a página de adesão entra no lançamento de março ou fica para depois<span class="caret"></span></span></span></div><span class="btn sm bordered">Responder <span class="kbd">↵</span></span></div>
+      <div class="hint"><span class="kbd">Shift ↵</span>nova linha<span class="kbd">Esc</span>volta às opções</div>
+    </div>
+  </div>
+
+  <div><div class="lab">Enviada: o cartão mostra a resposta e o tempo</div>
+    <div class="ask">
+      <div class="q" style="margin-bottom:var(--space-1)"><span class="tag">Pergunta</span></div>
+      <div class="q">A decisão antiga, "Autenticação via gh CLI", vale para notas e api. Em notas ela continua?</div>
+      <div class="said">Você respondeu: <b>"só até o Rafael terminar a migração do importador, depois muda nos dois"</b></div>
+      <div class="status"><span class="spin"></span><span>Organizando · 3 s</span></div>
+    </div>
+  </div>
+
+  <div><div class="lab">Não deu para organizar: a resposta fica guardada e dá para tentar de novo</div>
+    <div class="ask">
+      <div class="q" style="margin-bottom:var(--space-1)"><span class="tag">Pergunta</span></div>
+      <div class="q">A decisão antiga, "Autenticação via gh CLI", vale para notas e api. Em notas ela continua?</div>
+      <div class="said">Você respondeu: <b>"só até o Rafael terminar a migração do importador, depois muda nos dois"</b></div>
+      <div class="status"><span class="tag danger">Não organizada</span><span>sem resposta do Claude Code</span><span class="btn sm bordered">Tentar de novo</span></div>
+    </div>
+  </div>
+
+  <div><div class="lab">Organizada: a linha diz o que foi guardado e o que você respondeu</div>
+    <div class="msg"><div class="time">13h58</div><div class="body">
+      <div class="text">no <span class="chip">#api</span> vamos trocar a auth pra oauth device flow</div>
+      <div class="result compact"><span>Guardada como decisão em <span class="chip">api</span> e <span class="chip">notas</span> · você respondeu "só até o Rafael terminar…"</span><span class="link neutral">abrir</span></div>
+    </div></div>
+  </div>
+
+  <h3>Cancelar uma organização em andamento</h3>
+
+  <div><div class="lab">Até 10 s: só o tempo, sem cancelar</div>
+    <div class="msg"><div class="time">14h05</div><div class="body">
+      <div class="text">o cache do build quebrou de novo, terceira vez na semana</div>
+      <div class="status"><span class="spin"></span><span>Organizando · 3 s</span></div>
+    </div></div>
+  </div>
+
+  <div><div class="lab">Depois de 10 s: aparece Cancelar. A linha já tinha a altura do botão, nada pula</div>
+    <div class="msg"><div class="time">14h05</div><div class="body">
+      <div class="text">o cache do build quebrou de novo, terceira vez na semana</div>
+      <div class="status"><span class="spin"></span><span>Ainda organizando · 12 s</span><span class="btn sm bordered">Cancelar</span></div>
+    </div></div>
+  </div>
+
+  <div><div class="lab">Cancelando: o botão fica desabilitado, no mesmo tamanho</div>
+    <div class="msg"><div class="time">14h05</div><div class="body">
+      <div class="text">o cache do build quebrou de novo, terceira vez na semana</div>
+      <div class="status"><span class="spin"></span><span>Cancelando…</span><span class="btn sm bordered is-disabled">Cancelar</span></div>
+    </div></div>
+  </div>
+
+  <div><div class="lab">Cancelada: não é erro, a etiqueta é neutra. (proposta) Só volta a ser organizada quando você clica em Organizar</div>
+    <div class="msg"><div class="time">14h05</div><div class="body">
+      <div class="text">o cache do build quebrou de novo, terceira vez na semana</div>
+      <div class="status"><span class="tag">Não organizada</span><span>você cancelou às 14h06</span><span class="btn sm bordered">Organizar</span></div>
+    </div></div>
+  </div>
+</div></template>
+
+<script src="../shell.js"></script>
+</html>
