@@ -120,13 +120,17 @@ fn board_novo_projeto_by_hand() {
         text_of(&rt, "np-way-repos"),
         "A partir de repositórios do GitHub"
     );
-    assert_eq!(focused(&rt).as_deref(), Some("np-name"), "o foco no nome");
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some("np-name"),
+        "focus on the name"
+    );
     assert_eq!(text_of(&rt, "np-name-label"), "Nome");
     assert_eq!(
         text_of(&rt, "np-help"),
         "Notas vão para ele com # e o nome."
     );
-    assert!(el(&rt, "np-create").disabled, "espera o nome");
+    assert!(el(&rt, "np-create").disabled, "waits for the name");
     typ(&mut rt, "orçamento da sede nova");
     assert_eq!(
         text_of(&rt, "np-help"),
@@ -165,10 +169,7 @@ fn the_ways_are_one_tab_stop_switched_by_the_arrows() {
 fn escape_closes_and_gives_the_focus_back_and_no_key_reaches_the_page() {
     let (mut rt, _inbox) = idle();
     click(&mut rt, "nav-new-project");
-    assert!(
-        rt.state.new_project.is_some(),
-        "a linha da barra lateral abre"
-    );
+    assert!(rt.state.new_project.is_some(), "the sidebar row opens it");
     // Ctrl K does not open the search on top of the dialog.
     press(&mut rt, Key::Command('k'), CTRL);
     assert!(rt.state.palette.is_none());
@@ -309,7 +310,7 @@ fn board_novo_projeto_the_repo_list() {
         text_of(&rt, "np-row-0-meta"),
         "já ligado a site-institucional-da-cooperativa-2027"
     );
-    assert_eq!(dialog(&rt).selected, 1, "começa na primeira livre");
+    assert_eq!(dialog(&rt).selected, 1, "starts at the first free one");
     press(&mut rt, Key::Down, Mods::default());
     assert_eq!(
         dialog(&rt).selected,
@@ -458,7 +459,7 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
         rows[5].repo.clone(),
     );
     assert_eq!(job, Job::Import(vec![a.clone(), b.clone(), c.clone()]));
-    assert!(el(&rt, "np-row-1").disabled, "a lista travada");
+    assert!(el(&rt, "np-row-1").disabled, "the list is locked");
     press(&mut rt, Key::Escape, Mods::default());
     assert!(
         rt.state.new_project.is_some(),
@@ -543,7 +544,7 @@ fn a_project_whose_read_failed_in_the_database_says_created_not_read() {
             )],
         },
     );
-    assert!(rt.state.new_project.is_some(), "o diálogo fica");
+    assert!(rt.state.new_project.is_some(), "the dialog stays");
     assert_eq!(text_of(&rt, "np-fail-0"), "Criado, ainda não lido");
     assert_eq!(
         text_of(&rt, "np-fail-0-why"),
@@ -767,7 +768,7 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     assert!(rt.state.new_project.is_none(), "linked: closes");
     assert!(
         asked(&inbox).iter().any(|(_, j)| *j == Job::Project(id)),
-        "a página é pedida de novo"
+        "the page is asked for again"
     );
 }
 
@@ -808,7 +809,7 @@ fn in_the_narrow_window_the_dialog_and_its_foot_stay_inside_and_the_list_shrinks
     let list = el(&rt, "np-list").rect[3];
     assert!(
         (64.0..320.0).contains(&list),
-        "a lista encolhe primeiro: {list}"
+        "the list shrinks first: {list}"
     );
 }
 
@@ -820,7 +821,7 @@ fn the_sidebar_row_opens_it_from_the_project_list() {
     let projects = el(&rt, "projects");
     assert!(
         row.path.starts_with(&projects.path),
-        "no fim da lista de projetos"
+        "at the end of the project list"
     );
     click(&mut rt, "nav-new-project");
     assert!(rt.state.new_project.is_some());
@@ -875,7 +876,7 @@ fn failing(rt: &mut Runtime<State>, inbox: &Inbox, n: usize) {
         rt.update(|s, _| s.new_project.as_mut().unwrap().marked.push(r.clone()));
     }
     press(rt, Key::Enter, CTRL);
-    let (seq, _) = asked(inbox).pop().expect("o pedido de criar");
+    let (seq, _) = asked(inbox).pop().expect("the create request");
     tell(
         rt,
         Event::Imported {
@@ -907,7 +908,7 @@ fn six_and_thirty_failures_are_grouped_by_reason_and_the_foot_stays_visible() {
                     "{what}: bloco {g}"
                 );
             }
-            assert!(rt.find("np-fail-3").is_none(), "{what}: três motivos");
+            assert!(rt.find("np-fail-3").is_none(), "{what}: three reasons");
             let k = n.div_ceil(3);
             assert_eq!(
                 text_of(&rt, "np-fail-0"),
@@ -915,28 +916,28 @@ fn six_and_thirty_failures_are_grouped_by_reason_and_the_foot_stays_visible() {
                 "{what}"
             );
             let names = el(&rt, "np-fail-0-names");
-            assert!(names.truncate, "{what}: os nomes numa linha");
+            assert!(names.truncate, "{what}: the names on one line");
             let dialog = el(&rt, "np-dialog").rect;
             let foot = el(&rt, "np-foot").rect;
             let fails = el(&rt, "np-fails").rect;
             let pick = el(&rt, "np-pick").rect;
-            assert!(inside(dialog, size), "{what}: o diálogo {dialog:?}");
-            assert!(inside(foot, size), "{what}: o pé {foot:?}");
+            assert!(inside(dialog, size), "{what}: the dialog {dialog:?}");
+            assert!(inside(foot, size), "{what}: the foot {foot:?}");
             assert!(
                 foot[1] + foot[3] <= dialog[1] + dialog[3] + 0.5,
-                "{what}: o pé no diálogo"
+                "{what}: the foot inside the dialog"
             );
             assert!(
                 fails[1] + fails[3] <= pick[1] + 0.5,
-                "{what}: as falhas sobre a lista"
+                "{what}: the failures above the list"
             );
             assert!(
                 pick[1] + pick[3] <= foot[1] + 0.5,
-                "{what}: a lista sobre o pé"
+                "{what}: the list above the foot"
             );
             assert!(
                 el(&rt, "np-list").rect[3] >= crate::theme::size::ROW * 2.0 - 0.5,
-                "{what}: a lista guarda a altura mínima"
+                "{what}: the list keeps its minimum height"
             );
         }
     }
@@ -1065,7 +1066,7 @@ fn choosing_the_repositories_with_a_click_puts_the_keys_on_the_filter() {
     assert_eq!(
         focused(&rt).as_deref(),
         Some("np-filter"),
-        "o foco no filtro"
+        "focus on the filter"
     );
     press(&mut rt, Key::Text(" ".into()), Mods::default());
     assert!(row_is_on(&rt, 1), "Space marks without clicking the filter");
@@ -1321,7 +1322,7 @@ fn the_live_name_check_is_the_rule_of_the_core() {
     assert_eq!(dialog(&rt).name_error, Some(NameError::Taken));
     rt.update(|s, _| s.new_project.as_mut().unwrap().name = rune::TextEdit::new("nótas"));
     rt.update(|s, _| super::name_edited(s));
-    assert_eq!(dialog(&rt).name_error, None, "acento conta, como no core");
+    assert_eq!(dialog(&rt).name_error, None, "an accent counts, as in core");
 }
 
 /// What «Ligar repositórios» read, for the fake requests: only `failed` counts for the dialog.
@@ -1423,7 +1424,7 @@ fn a_repository_not_found_is_unlinked_through_the_dialog() {
     assert_eq!(
         text_of(&rt, "np-chosen"),
         "1 a desligar",
-        "o pé conta as mudanças"
+        "the foot counts the changes"
     );
     // Only unlinks: the Ctrl ↵ hint follows the button's verb.
     assert!(
@@ -1505,7 +1506,7 @@ fn failing_apart(rt: &mut Runtime<State>, inbox: &Inbox, n: usize) {
         rt.update(|s, _| s.new_project.as_mut().unwrap().marked.push(r.clone()));
     }
     press(rt, Key::Enter, CTRL);
-    let (seq, _) = asked(inbox).pop().expect("o pedido de criar");
+    let (seq, _) = asked(inbox).pop().expect("the create request");
     tell(
         rt,
         Event::Imported {
@@ -1532,16 +1533,16 @@ fn thirty_distinct_reasons_stay_in_a_bounded_box_and_the_foot_stays_visible() {
         let foot = el(&rt, "np-foot").rect;
         let fails = el(&rt, "np-fails").rect;
         let pick = el(&rt, "np-pick").rect;
-        assert!(inside(foot, size), "{what}: o pé {foot:?}");
+        assert!(inside(foot, size), "{what}: the foot {foot:?}");
         assert!(foot[1] + foot[3] <= dialog[1] + dialog[3] + 0.5, "{what}");
         assert!(
             fails[3] <= crate::theme::size::FAILS + 0.5,
-            "{what}: a caixa tem teto {fails:?}"
+            "{what}: the box has a ceiling {fails:?}"
         );
         assert!(fails[1] + fails[3] <= pick[1] + 0.5, "{what}");
         assert!(
             el(&rt, "np-list").rect[3] >= crate::theme::size::ROW * 2.0 - 0.5,
-            "{what}: a lista guarda a altura mínima"
+            "{what}: the list keeps its minimum height"
         );
     }
 }
@@ -1583,15 +1584,15 @@ fn in_the_low_window_the_first_line_of_a_failure_carries_the_reason() {
         let b = el(&rt, "np-fails").rect;
         assert!(
             r[1] >= b[1] - 0.5 && r[1] + r[3] <= b[1] + b[3] + 0.5,
-            "{lang:?}: o motivo à vista na caixa {r:?} {b:?}"
+            "{lang:?}: the reason is visible in the box {r:?} {b:?}"
         );
         assert!(
             r[0] + r[2] <= b[0] + b[2] + 0.5,
-            "{lang:?}: o motivo cabe na largura {r:?} {b:?}"
+            "{lang:?}: the reason fits the width {r:?} {b:?}"
         );
         // The box receives focus and scrolls by keyboard.
         let fails = el(&rt, "np-fails");
-        assert!(fails.focusable, "{lang:?}: a caixa recebe o foco");
+        assert!(fails.focusable, "{lang:?}: the box takes focus");
     }
 }
 
@@ -1609,7 +1610,7 @@ fn the_box_of_failures_scrolls_with_the_keys() {
     rt.frame(1.0);
     assert!(
         el(&rt, "np-fail-0").rect[1] < top - 1.0,
-        "a caixa rolou: {top} → {}",
+        "the box scrolled: {top} → {}",
         el(&rt, "np-fail-0").rect[1]
     );
 }
@@ -1822,7 +1823,7 @@ fn while_reading_the_list_shows_waiting_rows_and_keeps_its_height() {
         for i in 0..6 {
             assert!(
                 rt.find(&format!("np-skel-{i}")).is_some(),
-                "{size:?}: linha {i}"
+                "{size:?}: row {i}"
             );
         }
         assert_eq!(
@@ -1840,7 +1841,7 @@ fn while_reading_the_list_shows_waiting_rows_and_keeps_its_height() {
         rt.frame(1.0);
         assert!(
             rt.find("np-skel-0").is_none(),
-            "{size:?}: as de espera somem"
+            "{size:?}: the waiting ones disappear"
         );
         assert_eq!(el(&rt, "np-list").rect, waiting, "{size:?}: no jump");
         assert_eq!(line[0], el(&rt, "np-row-0-name").rect[0], "{size:?}");

@@ -138,7 +138,7 @@ mod tests {
         assert!(hits("Lançamento passa para março", "abril").is_empty());
         assert!(
             hits("Lançamento passa para março", "arço").is_empty(),
-            "só começo de palavra"
+            "only the start of a word"
         );
         assert!(hits("Lançamento", "  ").is_empty());
     }

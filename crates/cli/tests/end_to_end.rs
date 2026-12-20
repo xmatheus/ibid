@@ -902,7 +902,7 @@ fn every_help_screen_is_free_of_english_placeholders() {
         ] {
             assert!(
                 !h.split(|c: char| !c.is_alphabetic()).any(|w| w == english),
-                "{args:?} tem «{english}»:\n{h}"
+                "{args:?} has «{english}»:\n{h}"
             );
         }
         assert!(h.contains("Uso: ibid"), "{args:?}:\n{h}");

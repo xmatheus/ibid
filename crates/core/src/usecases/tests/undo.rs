@@ -81,7 +81,7 @@ fn redo_is_blocked_when_a_later_note_replaced_the_item_it_replaced() {
     let StructureOutcome::Stored { claims, .. } =
         block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava itens");
+        panic!("expected items");
     };
     assert_eq!(current_of_notas(&store), ["Banco: DuckDB na migração"]);
     let before = block_on(store.retractions()).unwrap();
@@ -133,7 +133,7 @@ fn undo_is_blocked_when_a_later_note_built_on_it() {
     let StructureOutcome::Stored { claims, .. } =
         block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava itens");
+        panic!("expected items");
     };
 
     clock.advance(60);

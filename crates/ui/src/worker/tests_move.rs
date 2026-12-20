@@ -80,7 +80,7 @@ fn shown(c: &Card, id: ClaimId) -> &CardLine {
     c.lines
         .iter()
         .find(|l| l.claim.id == id)
-        .expect("a linha do item")
+        .expect("the item line")
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn a_move_reports_moved_then_the_changed_card_and_the_sidebar() {
         Event::Sidebar(inbox, rows) => {
             assert_eq!(inbox, 0, "left Notas sem projeto");
             let open = rows.iter().find(|p| p.name == "notas").unwrap().open;
-            assert_eq!(open, 1, "e conta em notas");
+            assert_eq!(open, 1, "and counts in notas");
         }
         ev => panic!("expected Sidebar, got {}", super::tests::name(&ev)),
     }
@@ -300,7 +300,7 @@ fn undo_after_a_move_puts_the_item_back_and_the_sidebar_with_it() {
     while !matches!(next(&r), Event::Done(_)) {}
     let seq = r.worker.send(Job::UndoItem(now)).unwrap();
     let c = changed(next(&r));
-    assert_eq!(c.lines.len(), 1, "a cópia saiu do cartão");
+    assert_eq!(c.lines.len(), 1, "the copy left the card");
     assert_eq!(shown(&c, was).standing, Standing::Current);
     assert_eq!(shown(&c, was).projects, [INBOX_NAME]);
     match next(&r) {

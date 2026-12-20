@@ -291,7 +291,7 @@ fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
             Err(_) => panic!("no three answers: {seen:?}"),
         }
     }
-    assert_eq!(seen, ["Imported", "Host", "Repos"], "na ordem pedida");
+    assert_eq!(seen, ["Imported", "Host", "Repos"], "in the order asked");
 }
 
 // ---- Fix round 1 ----
@@ -340,7 +340,7 @@ fn linking_keeps_the_link_and_says_what_was_not_read() {
     assert_eq!(
         block_on(store.repos_of_project(api)).unwrap(),
         std::slice::from_ref(&r),
-        "a ligação fica"
+        "the link stays"
     );
 }
 

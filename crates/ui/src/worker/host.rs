@@ -878,7 +878,7 @@ mod tests {
         r.send("não é só a rede");
         let short = r.captured().message.id;
         r.quiet(150);
-        assert_eq!(calls(&r), 2, "fora do ar, a nota nova espera a sondagem");
+        assert_eq!(calls(&r), 2, "while down, the new note waits for the probe");
         r.clock.advance(60);
         r.worker.send(Job::RetryStalled).unwrap();
         assert_eq!(r.started(), short, "the probe takes the one that waits");
@@ -1020,7 +1020,7 @@ mod tests {
         r.finished();
         // Down for less than a minute: the 60 s request would not try; the person asks.
         let asked = r.worker.send(Job::RetryNow).unwrap();
-        assert_eq!(r.changed().message.id, id, "a pessoa pediu: tenta de novo");
+        assert_eq!(r.changed().message.id, id, "the person asked: tries again");
         r.started();
         r.answer(task("Ação"));
         assert_eq!(r.finished().state, MessageState::Structured);
@@ -1036,14 +1036,11 @@ mod tests {
         h.failed(StructureFailure::ProviderOffline, at(0));
         // Three "Tentar agora" in the first minute: each one tries, none counts as a probe.
         for _ in 0..3 {
-            assert!(h.try_one(true, at(0)), "a pessoa pediu: tenta");
+            assert!(h.try_one(true, at(0)), "the person asked: tries");
         }
         assert!(!h.try_one(false, at(0)), "1 minute has not passed yet");
-        assert!(
-            h.try_one(false, at(1)),
-            "a primeira sondagem continua em 1 minuto"
-        );
-        assert!(!h.try_one(false, at(2)), "a próxima espera 2 minutos");
+        assert!(h.try_one(false, at(1)), "the first probe stays at 1 minute");
+        assert!(!h.try_one(false, at(2)), "the next one waits 2 minutes");
         assert!(h.try_one(false, at(3)));
     }
 
@@ -1117,7 +1114,7 @@ mod tests {
                 .args(["-KILL", &pid])
                 .status();
         }
-        assert!(!left, "o gh {pid} sobrou");
+        assert!(!left, "gh {pid} was left running");
         assert!(took < Duration::from_secs(2), "{took:?}");
         assert_eq!(
             host.fake.calls(),

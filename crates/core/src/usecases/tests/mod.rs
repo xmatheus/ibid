@@ -379,7 +379,7 @@ fn asked<S: Store + Repos>(
         question: Some(q), ..
     } = block_on(structure_next(store, model, clock)).unwrap()
     else {
-        panic!("esperava pergunta");
+        panic!("expected a question");
     };
     (id, q)
 }

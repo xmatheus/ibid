@@ -487,7 +487,7 @@ mod tests {
                     for (k, v) in m {
                         let sub = props
                             .get(k)
-                            .unwrap_or_else(|| panic!("chave fora do esquema: {k}"));
+                            .unwrap_or_else(|| panic!("key outside the schema: {k}"));
                         keys_ok(v, sub);
                     }
                 }

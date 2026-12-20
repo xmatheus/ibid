@@ -232,7 +232,7 @@ fn purge_preview_counts_the_lines_the_card_shows_not_the_retracted_pending_item(
         question: Some(q), ..
     } = block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava pergunta");
+        panic!("expected a question");
     };
     clock.advance(60);
     block_on(answer(&store, &clock, q, "Migração do banco")).unwrap();

@@ -258,7 +258,7 @@ fn closing_during_a_call_leaves_the_note_waiting_and_no_process() {
     assert_eq!(
         block_on(store.message_state(a)).unwrap(),
         MessageState::Waiting,
-        "organizada na próxima abertura"
+        "organized at the next start"
     );
 }
 
@@ -419,9 +419,6 @@ fn while_closing_the_model_search_is_cut() {
             );
         }
     }
-    assert!(
-        r.worker.running.model.cancelled(),
-        "a bandeira continua de pé"
-    );
+    assert!(r.worker.running.model.cancelled(), "the flag stays up");
     assert_eq!(r.state_of(a), MessageState::Waiting);
 }

@@ -63,7 +63,7 @@ mod tests {
                 let _ = tx.lock().unwrap().send(ev);
             }
         })
-        .expect("as threads do trabalhador");
+        .expect("the worker threads");
         (worker, rx)
     }
 
@@ -126,7 +126,7 @@ mod tests {
         assert_eq!(
             *slow.asked.lock().unwrap(),
             ["m", "março de 2027"],
-            "as do meio nunca rodam"
+            "the middle ones never run"
         );
     }
 

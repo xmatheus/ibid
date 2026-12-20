@@ -48,7 +48,7 @@ fn citing(kind: &str, text: &str, entities: &[(&str, &str)]) -> String {
 fn stored_claims(outcome: StructureOutcome) -> Vec<ClaimId> {
     match outcome {
         StructureOutcome::Stored { claims, .. } => claims,
-        other => panic!("esperava gravado: {other:?}"),
+        other => panic!("expected recorded: {other:?}"),
     }
 }
 

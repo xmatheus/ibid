@@ -14,7 +14,7 @@ fn answering_completes_the_pending_claim() {
         question: Some(q), ..
     } = block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava pergunta");
+        panic!("expected a question");
     };
 
     clock.advance(60);
@@ -79,7 +79,7 @@ fn dismissing_drops_only_the_pending_claim() {
         question: Some(q), ..
     } = block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava pergunta");
+        panic!("expected a question");
     };
 
     clock.advance(60);
@@ -211,7 +211,7 @@ fn follow_up_can_ask_again() {
         question: Some(q2), ..
     } = block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava a segunda pergunta");
+        panic!("expected the second question");
     };
     assert_ne!(q1, q2);
     assert_eq!(state(&store, id), MessageState::AwaitingAnswer);
@@ -266,7 +266,7 @@ fn an_empty_follow_up_fails_and_keeps_the_pending_item() {
         question: Some(q), ..
     } = block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava pergunta");
+        panic!("expected a question");
     };
     clock.advance(60);
     block_on(answer(&store, &clock, q, "Migração do banco")).unwrap();
@@ -350,7 +350,7 @@ fn a_question_with_nothing_pending_ends_organized_after_an_empty_follow_up() {
         question: Some(q), ..
     } = block_on(structure_next(&store, &model, &clock)).unwrap()
     else {
-        panic!("esperava pergunta");
+        panic!("expected a question");
     };
     clock.advance(60);
     block_on(answer(&store, &clock, q, "não é só migração")).unwrap();

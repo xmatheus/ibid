@@ -61,7 +61,7 @@ pub(super) fn spawned(
     let worker = Worker::spawn(backend, move |ev| {
         let _ = tx.lock().unwrap().send(ev);
     })
-    .expect("as threads do trabalhador");
+    .expect("the worker threads");
     (worker, events)
 }
 
@@ -251,7 +251,7 @@ fn two_sends_during_one_call_are_stored_before_it_ends_and_organized_in_order() 
         }
         r.answer(task(text));
         let done = r.finished();
-        assert_eq!(done.message.id, id, "em ordem");
+        assert_eq!(done.message.id, id, "in order");
         assert_eq!(done.lines[0].claim.text, text);
     }
 }
@@ -280,7 +280,7 @@ fn a_store_that_fails_twice_after_the_answer_stops_calling_the_model_for_that_no
         failed.state,
         MessageState::Unstructured(StructureFailure::Internal)
     );
-    assert_eq!(r.started(), b, "a fila segue");
+    assert_eq!(r.started(), b, "the queue goes on");
     r.answer(task("Ação seguinte"));
     assert_eq!(r.finished().state, MessageState::Structured);
     assert_eq!(r.calls.load(Ordering::SeqCst), 3, "2 calls for the first");
@@ -300,7 +300,7 @@ fn organizing_a_note_redoes_the_stale_warning() {
     while !stale && let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
         stale = matches!(r.events.recv_timeout(left), Ok(Event::Stale(_)));
     }
-    assert!(stale, "o aviso de possivelmente vencido refeito");
+    assert!(stale, "the possibly-outdated warning is redone");
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn a_note_whose_organizing_panics_is_left_not_organized_and_the_next_one_is_orga
     let done = r.finished();
     assert_eq!(done.message.id, a);
     let internal = MessageState::Unstructured(StructureFailure::Internal);
-    assert_eq!(done.state, internal, "sai da fila: Não organizada");
+    assert_eq!(done.state, internal, "leaves the queue: Não organizada");
     assert_eq!(r.started(), b);
     r.answer(task("Migração"));
     let done = r.finished();

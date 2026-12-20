@@ -137,7 +137,7 @@ fn answer_and_dismiss_return_the_note_of_the_question() {
             question: Some(q), ..
         } = block_on(structure_next(&store, &model, &clock)).unwrap()
         else {
-            panic!("esperava pergunta");
+            panic!("expected a question");
         };
         asked.push(q);
     }

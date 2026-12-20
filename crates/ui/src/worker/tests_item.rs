@@ -100,7 +100,7 @@ fn standing(c: &Card, id: ClaimId) -> Standing {
         .iter()
         .chain(&c.undone_lines)
         .find(|l| l.claim.id == id)
-        .expect("a linha do item")
+        .expect("the item line")
         .standing
 }
 
@@ -264,7 +264,7 @@ where
     let worker = super::Worker::spawn(backend, move |ev| {
         let _ = tx.lock().unwrap().send(ev);
     })
-    .expect("as threads do trabalhador");
+    .expect("the worker threads");
     (worker, events)
 }
 

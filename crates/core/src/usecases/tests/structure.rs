@@ -701,7 +701,7 @@ fn a_note_organized_with_zero_items_can_be_retried() {
         question: Some(q), ..
     } = block_on(structure_next(&store, &asks, &clock)).unwrap()
     else {
-        panic!("esperava pergunta");
+        panic!("expected a question");
     };
     block_on(dismiss(&store, &clock, q)).unwrap();
     assert_eq!(state(&store, other), MessageState::Structured);

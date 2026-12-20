@@ -304,7 +304,7 @@ fn landed(c: &mut Chat, id: u64, batch: u64, got: Got) {
         Ok((image, thumb)) => {
             insert(c, Attached { id, image, thumb });
             if c.composer.attached.len() > MAX_IMAGES {
-                let last = c.composer.attached.pop().expect("mais de dez");
+                let last = c.composer.attached.pop().expect("more than ten");
                 refuse(c, batch, last.image.name, Why::TooMany);
             }
         }
