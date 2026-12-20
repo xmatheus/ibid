@@ -395,47 +395,92 @@ fn issues(a: u64, b: u64) -> String {
     json_array((a..b).map(|n| issue_json(n, "open", None, None)))
 }
 
+/// Fake `gh` that serves GitHub's offset paging over open items #1..=#n, newest first: `page=k`
+/// with `per_page=p` is items (k-1)*p+1 ..= k*p. With `close`, item #close leaves the list (it was
+/// closed) right after the first call. Each call's argv goes to `dir/log`, one line.
+fn offset_gh(dir: &Path, n: u64, close: Option<u64>) -> GhHost {
+    let lines: Vec<String> = (1..=n).map(|i| issue_json(i, "open", None, None)).collect();
+    fs::write(dir.join("items"), lines.join("\n") + "\n").unwrap();
+    let close = close.map_or(String::new(), |c| {
+        format!("[ \"$k\" = 1 ] && sed -i '{c}d' '{{D}}/items'")
+    });
+    fake_gh(
+        dir,
+        &format!(
+            r#"echo "$*" >> '{{D}}/log'
+for a; do last=$a; done
+p=${{last##*per_page=}}; p=${{p%%&*}}
+k=${{last##*page=}}
+s=$(( (k - 1) * p ))
+printf '['; sed -n "$((s + 1)),$((s + p))p" '{{D}}/items' | paste -sd, -; printf ']\n'
+{close}
+true"#
+        ),
+    )
+}
+
+fn numbers(items: &[HostItem]) -> Vec<u64> {
+    items.iter().map(|i| i.at.number).collect()
+}
+
+const OPEN: &str = "api repos/acme/site/issues?state=open&sort=updated&direction=desc";
+
 #[test]
-fn open_items_read_at_most_three_pages_and_stop_at_a_short_one() {
+fn open_items_read_overlapping_pages_up_to_the_cap_and_stop_at_a_short_one() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
-    let full: Vec<String> = (0..4).map(|p| issues(p * 100 + 1, p * 100 + 101)).collect();
-    let got = block_on(paged_gh(dir.path(), &full).open_items(&site())).unwrap();
-    assert_eq!(got.len(), 300);
-    assert_eq!(got.last().unwrap().at.number, 300);
-    let url = |p: u32| {
-        format!(
-            "api repos/acme/site/issues?state=open&sort=updated&direction=desc&per_page=100&page={p}"
-        )
-    };
-    assert_eq!(log(dir.path()), [url(1), url(2), url(3)]);
+    let got = block_on(offset_gh(dir.path(), 400, None).open_items(&site())).unwrap();
+    assert_eq!(numbers(&got), (1..=300).collect::<Vec<_>>());
+    assert_eq!(
+        log(dir.path()),
+        [
+            format!("{OPEN}&per_page=100&page=1"),
+            format!("{OPEN}&per_page=99&page=2"),
+            format!("{OPEN}&per_page=98&page=3"),
+            format!("{OPEN}&per_page=97&page=4"),
+        ]
+    );
 
     let dir = tempfile::tempdir().unwrap();
-    let short = [issues(1, 101), issues(101, 151)];
-    let got = block_on(paged_gh(dir.path(), &short).open_items(&site())).unwrap();
-    assert_eq!(got.len(), 150);
-    assert_eq!(log(dir.path()), [url(1), url(2)]);
+    let got = block_on(offset_gh(dir.path(), 150, None).open_items(&site())).unwrap();
+    assert_eq!(numbers(&got), (1..=150).collect::<Vec<_>>());
+    assert_eq!(log(dir.path()).len(), 2);
+}
+
+/// Each later page asks one item fewer per page, so it starts before the previous one ended: an
+/// item closed between two pages shifts the rest up by one, and the overlap still reaches the one
+/// that slid back.
+#[test]
+fn an_item_closed_between_two_pages_skips_no_other_and_repeats_none() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let got = block_on(offset_gh(dir.path(), 250, Some(50)).open_items(&site())).unwrap();
+    // #50 was read on page 1 before it closed; #101, which slid back onto page 1's last place, is
+    // read by the overlap.
+    assert_eq!(numbers(&got), (1..=250).collect::<Vec<_>>());
 }
 
 #[test]
-fn changed_items_read_at_most_five_pages() {
+fn changed_items_read_overlapping_pages_up_to_the_cap() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
-    let full: Vec<String> = (0..6).map(|p| issues(p * 100 + 1, p * 100 + 101)).collect();
     let since = t("2026-12-18T15:00:00Z");
-    let got = block_on(paged_gh(dir.path(), &full).changed_items(&site(), since)).unwrap();
-    assert_eq!(got.len(), 500);
-    let url = |p: u32| {
+    let got = block_on(offset_gh(dir.path(), 600, None).changed_items(&site(), since)).unwrap();
+    assert_eq!(numbers(&got), (1..=500).collect::<Vec<_>>());
+    let url = |p: u32, k: u32| {
         format!(
-            "api repos/acme/site/issues?state=all&since=2026-12-18T15:00:00Z&sort=updated&per_page=100&page={p}"
+            "api repos/acme/site/issues?state=all&since=2026-12-18T15:00:00Z&sort=updated&per_page={p}&page={k}"
         )
     };
-    assert_eq!(log(dir.path()), (1..=5).map(url).collect::<Vec<_>>());
+    assert_eq!(
+        log(dir.path()),
+        (1..=6).map(|k| url(101 - k, k)).collect::<Vec<_>>()
+    );
 
     let dir = tempfile::tempdir().unwrap();
     let got = block_on(paged_gh(dir.path(), &["[]".into()]).changed_items(&site(), since)).unwrap();
     assert!(got.is_empty());
-    assert_eq!(log(dir.path()), [url(1)]);
+    assert_eq!(log(dir.path()), [url(100, 1)]);
 }
 
 #[test]

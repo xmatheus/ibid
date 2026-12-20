@@ -80,15 +80,24 @@ impl GhHost {
         }
     }
 
-    /// Items of the `issues` endpoint, page by page (`&page=k` on `path`), until a short page or
-    /// `cap` items: never `--paginate`, which would read every page.
+    /// Items of the `issues` endpoint, page by page, until a short page or `cap` items: never
+    /// `--paginate`, which would read every page. GitHub pages by offset, so an item that leaves
+    /// the list between two pages (closed) would shift the next one back onto a page already read:
+    /// page k asks `PER_PAGE + 1 - k` per page, which starts it k - 1 items before the previous
+    /// page ended, and the repeats are dropped.
     fn pages(&self, path: &str, cap: usize, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
-        let mut all = Vec::new();
-        for page in 1..=cap.div_ceil(PER_PAGE) {
-            let got = parse::items(&self.api(&format!("{path}&page={page}"), false)?, repo)?;
-            let short = got.len() < PER_PAGE;
-            all.extend(got);
-            if short {
+        let mut all: Vec<HostItem> = Vec::new();
+        for page in 1..=cap.div_ceil(PER_PAGE) + 1 {
+            let per_page = PER_PAGE + 1 - page;
+            let url = format!("{path}&per_page={per_page}&page={page}");
+            let got = parse::items(&self.api(&url, false)?, repo)?;
+            let short = got.len() < per_page;
+            for i in got {
+                if all.len() < cap && !all.iter().any(|a| a.at == i.at) {
+                    all.push(i);
+                }
+            }
+            if short || all.len() >= cap {
                 break;
             }
         }
@@ -106,7 +115,7 @@ impl CodeHost for GhHost {
 
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
         let path = format!(
-            "repos/{}/{}/issues?state=open&sort=updated&direction=desc&per_page=100",
+            "repos/{}/{}/issues?state=open&sort=updated&direction=desc",
             repo.owner(),
             repo.name()
         );
@@ -119,7 +128,7 @@ impl CodeHost for GhHost {
         since: DateTime<Utc>,
     ) -> Result<Vec<HostItem>, HostError> {
         let path = format!(
-            "repos/{}/{}/issues?state=all&since={}&sort=updated&per_page=100",
+            "repos/{}/{}/issues?state=all&since={}&sort=updated",
             repo.owner(),
             repo.name(),
             since.to_rfc3339_opts(SecondsFormat::Secs, true)
