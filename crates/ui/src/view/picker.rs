@@ -409,7 +409,7 @@ mod tests {
             .id
     }
 
-    /// The message of item `id` in the loaded cards.
+    /// The note of item `id` in the loaded cards.
     fn message_of(rt: &Runtime<State>, id: ClaimId) -> ibid_core::ids::MessageId {
         chat_of(rt)
             .stream

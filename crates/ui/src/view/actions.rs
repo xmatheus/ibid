@@ -16,7 +16,7 @@ use crate::state::{Chat, Screen, State};
 use crate::theme::{Theme, type_};
 use crate::worker::{Job, JobError};
 
-/// The message that `Ctrl Z` undoes (and `Ctrl Shift Z` redoes): the newest organized one with
+/// The note that `Ctrl Z` undoes (and `Ctrl Shift Z` redoes): the newest organized one with
 /// items, undone or not. None while the newest note is being submitted, waiting or organized: the
 /// shortcut does not jump to an older card.
 pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {

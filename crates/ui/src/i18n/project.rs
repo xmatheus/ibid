@@ -10,7 +10,7 @@ strings! {
     no_items_title: "Nenhum item ainda", "No items yet";
     no_items_inbox: "As notas que o ibid não soube em que projeto guardar aparecem aqui.", "Notes that ibid could not place in a project appear here.";
     project_gone: "Este projeto não existe mais.", "This project no longer exists.";
-    stream_label: "Mensagens", "Messages";
+    stream_label: "Notas", "Notes";
     host_title: "Issues e PRs abertos", "Open issues and PRs";
     issue_menu_cite: "Citar numa nota", "Mention in a note";
     issue_menu_open: "Abrir no GitHub", "Open on GitHub";

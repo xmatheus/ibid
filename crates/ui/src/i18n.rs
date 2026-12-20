@@ -515,11 +515,11 @@ impl T {
         }
     }
 
-    /// The erase dialog: what leaves the database, what becomes valid again and that it cannot be
+    /// The erase dialog: what will be deleted, what becomes active again and that it cannot be
     /// undone.
     pub fn purge_body(&self, items: usize, images: usize, back: &[(ClaimKind, String)]) -> String {
         let pt = self.0 == Lang::Pt;
-        let mut parts = vec![if pt { "A mensagem" } else { "The message" }.to_owned()];
+        let mut parts = vec![if pt { "A nota" } else { "The note" }.to_owned()];
         match (pt, images) {
             (_, 0) => {}
             (true, 1) => parts.push("a imagem anexada".into()),
@@ -540,10 +540,12 @@ impl T {
             Some((last, rest)) => format!("{}{and}{last}", rest.join(", ")),
             None => String::new(),
         };
-        let leaves = match (pt, parts.len()) {
-            (true, 1) => "sai do banco.",
-            (true, _) => "saem do banco.",
-            (false, _) => "will be removed from the database.",
+        // The note and its images are feminine; one item makes the whole list masculine.
+        let leaves = match (pt, parts.len(), items) {
+            (true, 1, _) => "será apagada.",
+            (true, _, 0) => "serão apagadas.",
+            (true, _, _) => "serão apagados.",
+            (false, _, _) => "will be deleted.",
         };
         let mut out = format!("{what} {leaves}");
         match back {
@@ -1243,15 +1245,15 @@ strings! {
     note_gone: "a nota não existe mais", "the note no longer exists";
     note_changed: "a nota mudou; tente de novo", "the note changed; try again";
     question_dismissed: "pergunta descartada", "question dismissed";
-    preview_failed: "Não foi possível contar o que sai junto.", "Could not check what would be deleted with it.";
+    preview_failed: "Não foi possível ver o que será apagado junto.", "Could not check what would be deleted with it.";
     more_actions: "Mais ações", "More actions";
     purge_menu: "Apagar definitivamente…", "Delete permanently…";
     purge_title: "Apagar esta nota definitivamente?", "Delete this note permanently?";
-    purge_reading: "Contando o que sai junto com a mensagem.", "Checking what will be deleted with it.";
+    purge_reading: "Vendo o que será apagado junto com a nota.", "Checking what will be deleted with it.";
     cancel: "Cancelar", "Cancel";
     purge_confirm: "Apagar definitivamente", "Delete permanently";
     not_purged: "Não apagada", "Not deleted permanently";
-    purge_no_answer: "o banco de notas não respondeu. A mensagem continua.", "the notes database did not respond. The message stays.";
+    purge_no_answer: "o banco de notas não respondeu. A nota continua.", "the notes database did not respond. The note stays.";
     saved_no_items: "Salva sem itens", "Saved with no items";
     jump_latest: "Ir para a última", "Jump to the latest";
     // GitHub (the ibid only reads) and the banners of the whole app

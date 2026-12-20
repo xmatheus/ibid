@@ -168,7 +168,7 @@ pub struct Shell {
     pub organizer_error: Option<JobError>,
 }
 
-/// The messages and what the person opened in them.
+/// The notes and what the person opened in them.
 #[derive(Default)]
 pub struct Stream {
     /// From oldest to newest.
@@ -183,9 +183,9 @@ pub struct Stream {
     pub all_items: HashSet<MessageId>,
     /// The newest card, which opens by itself, closed by the person (Enter on the message).
     pub collapsed: HashSet<MessageId>,
-    /// The message with focus (it or one of its controls): only its controls join the Tab order.
+    /// The note with focus (it or one of its controls): only its controls join the Tab order.
     pub focused: Option<MessageId>,
-    /// The message that itself has focus (not one of its controls): Enter opens or closes the card.
+    /// The note that itself has focus (not one of its controls): Enter opens or closes the card.
     pub on_message: Option<MessageId>,
     /// The stream is far from the end: "Ir para a última" appears.
     pub far_from_bottom: bool,

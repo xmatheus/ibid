@@ -63,7 +63,7 @@ pub enum Job {
     Preview(MessageId),
     CreateProject(String),
     CreatePerson(String),
-    /// The messages before this one.
+    /// The notes before this one.
     LoadOlder(MessageId),
     /// The thumbnails of the images saved with these sha256.
     Thumbs(Vec<String>),
@@ -255,7 +255,7 @@ pub enum Event {
     Captured(Seq, Card),
     /// The model started structuring this message.
     Started(MessageId),
-    /// The message has images and the model that structured it does not read images: comes before
+    /// The note has images and the model that structured it does not read images: comes before
     /// `Finished`.
     ImagesNotRead(MessageId),
     /// The thumbnail of the image saved with this sha256; `None` if it could not be drawn.
@@ -264,7 +264,7 @@ pub enum Event {
     Picture(String, Option<rune::Pixels>),
     /// Finished (structured or not), and how long it took.
     Finished(Card, Duration),
-    /// The message changed for another reason (retry, answer, undo).
+    /// The note changed for another reason (retry, answer, undo).
     Changed(Card),
     Removed(MessageId),
     /// The preview of deleting this message.

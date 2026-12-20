@@ -104,7 +104,7 @@ pub(crate) fn view(
     if clamped {
         message = message.max_lines(CLAMP_LINES);
     }
-    // The message's focus ring goes around the body, not the line with the time.
+    // The note's focus ring goes around the body, not the line with the time.
     let mut body = col().key(k("body")).grow(1.0).min_w(0.0).focus_ring_for(
         k("msg"),
         size::FOCUS_RING,

@@ -661,7 +661,7 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         let dialog = matches!(job, Job::Preview(_) | Job::Purge(_));
         match c.stream.purge.as_mut().filter(|d| d.id == id && dialog) {
             Some(d) => d.error = Some((job, e)),
-            // The message is already gone (deleted): the error that arrived later has nowhere to
+            // The note is already gone (deleted): the error that arrived later has nowhere to
             // stay.
             None if !c.stream.cards.iter().any(|k| k.message.id == id) => {}
             None => {

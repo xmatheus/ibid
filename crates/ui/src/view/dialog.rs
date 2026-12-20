@@ -259,7 +259,7 @@ mod tests {
     use crate::testing::{chat_of, click, el, key, press, settle, tab_to, text_of, with_model};
     use crate::worker::{Event, Job, JobError, Worker};
 
-    const SENTENCE: &str = "A mensagem, a imagem anexada e os 2 itens que vieram dela saem do banco. A decisão anterior, «Banco: Postgres», volta a ficar ativa. Não dá para desfazer.";
+    const SENTENCE: &str = "A nota, a imagem anexada e os 2 itens que vieram dela serão apagados. A decisão anterior, «Banco: Postgres», volta a ficar ativa. Não dá para desfazer.";
 
     #[test]
     fn the_sentence_counts_items_and_images_in_the_singular_and_the_plural() {
@@ -268,19 +268,19 @@ mod tests {
         assert_eq!(pt.purge_body(2, 1, &back), SENTENCE);
         assert_eq!(
             pt.purge_body(1, 0, &[]),
-            "A mensagem e o item que veio dela saem do banco. Não dá para desfazer."
+            "A nota e o item que veio dela serão apagados. Não dá para desfazer."
         );
         assert_eq!(
             pt.purge_body(2, 2, &[]),
-            "A mensagem, as 2 imagens anexadas e os 2 itens que vieram dela saem do banco. Não dá para desfazer."
+            "A nota, as 2 imagens anexadas e os 2 itens que vieram dela serão apagados. Não dá para desfazer."
         );
         assert_eq!(
             pt.purge_body(0, 1, &[]),
-            "A mensagem e a imagem anexada saem do banco. Não dá para desfazer."
+            "A nota e a imagem anexada serão apagadas. Não dá para desfazer."
         );
         assert_eq!(
             pt.purge_body(0, 0, &[]),
-            "A mensagem sai do banco. Não dá para desfazer."
+            "A nota será apagada. Não dá para desfazer."
         );
         let two = [
             (ClaimKind::Decision, "Banco: Postgres".to_owned()),
@@ -288,16 +288,16 @@ mod tests {
         ];
         assert_eq!(
             pt.purge_body(2, 0, &two),
-            "A mensagem e os 2 itens que vieram dela saem do banco. Voltam a ficar ativos: «Banco: Postgres» e «Migrar o banco». Não dá para desfazer."
+            "A nota e os 2 itens que vieram dela serão apagados. Voltam a ficar ativos: «Banco: Postgres» e «Migrar o banco». Não dá para desfazer."
         );
         let task = [(ClaimKind::Task, "Migrar o banco".to_owned())];
         assert_eq!(
             pt.purge_body(1, 0, &task),
-            "A mensagem e o item que veio dela saem do banco. A tarefa «Migrar o banco» volta a ficar aberta. Não dá para desfazer."
+            "A nota e o item que veio dela serão apagados. A tarefa «Migrar o banco» volta a ficar aberta. Não dá para desfazer."
         );
         assert_eq!(
             T(Lang::En).purge_body(2, 1, &back),
-            "The message, the attached image and the 2 items that came from it will be removed from the database. The previous decision, “Banco: Postgres”, is active again. This cannot be undone."
+            "The note, the attached image and the 2 items that came from it will be deleted. The previous decision, “Banco: Postgres”, is active again. This cannot be undone."
         );
     }
 
@@ -335,7 +335,7 @@ mod tests {
         );
         assert!(
             text_of(&rt, "purge-body").starts_with(
-                "A mensagem, a imagem anexada e os 2 itens que vieram dela saem do banco."
+                "A nota, a imagem anexada e os 2 itens que vieram dela serão apagados."
             ),
             "{}",
             text_of(&rt, "purge-body")
@@ -579,7 +579,7 @@ mod tests {
         rt.frame(0.016);
         assert_eq!(
             text_of(&rt, "purge-error-why"),
-            "Não foi possível contar o que sai junto."
+            "Não foi possível ver o que será apagado junto."
         );
         assert!(
             rt.find("purge-error").is_none(),
@@ -719,7 +719,7 @@ mod tests {
         rt.frame(0.016);
         assert!(rt.find(&key("msg", new)).is_some(), "the message stays");
         assert_eq!(text_of(&rt, "purge-error"), "Não apagada");
-        assert!(text_of(&rt, "purge-error-why").contains("A mensagem continua"));
+        assert!(text_of(&rt, "purge-error-why").contains("A nota continua"));
         assert!(!el(&rt, "purge-confirm").disabled, "it can be tried again");
         rt.update(move |s, tx| crate::events::apply(s, tx, Event::Removed(new)));
         rt.frame(0.016);

@@ -1,4 +1,4 @@
-//! The message flow: scrolls, sticks to the end, splits the days and asks for earlier ones at the
+//! The note flow: scrolls, sticks to the end, splits the days and asks for earlier ones at the
 //! top.
 
 use chrono::NaiveDate;
@@ -127,7 +127,7 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
                         .label(tr.stream_label())
                         .focus_group()
                         .children(rows);
-                    // The message where focus is stays active: Tab leaves
+                    // The note where focus is stays active: Tab leaves
                     // through its controls.
                     let active =
                         chat.stream
@@ -223,7 +223,7 @@ mod tests {
         })
     }
 
-    /// The message with this text.
+    /// The note with this text.
     fn id_of(chat: &crate::state::Chat, text: &str) -> MessageId {
         chat.stream
             .cards
