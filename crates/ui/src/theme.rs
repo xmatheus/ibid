@@ -211,14 +211,14 @@ pub mod size {
     /// The narrowest content column the person can drag to: the field's widest bar (the three
     /// tagging hints, «Escolher modelo» and «Enviar», 605 measured) still fits on one line.
     pub const CONTENT_MIN: f32 = 608.0;
-    /// `.history-bar { width: 16px }`: the chat's scroll bar, the strip the pointer hovers.
+    /// `--bar-strip`: the chat's scroll bar, the strip the pointer hovers.
     pub const BAR_STRIP: f32 = 16.0;
-    /// `.history-bar .thumb { width: 4px }` at rest and `8px` under the pointer.
+    /// `--bar-thumb` at rest and `--bar-thumb-wide` under the pointer.
     pub const BAR_THUMB: f32 = 4.0;
     pub const BAR_THUMB_WIDE: f32 = 8.0;
-    /// `.history-bar .thumb { min-height: 32px }`: the shortest thumb, still easy to take.
+    /// `--bar-thumb-min`: the shortest thumb, still easy to take.
     pub const BAR_THUMB_MIN: f32 = 32.0;
-    /// The room the bar's month marks need right of the content column; with less, no marks.
+    /// `--bar-marks`: the room the month marks need right of the content column; with less, none.
     pub const BAR_MARKS: f32 = 96.0;
     /// `.width-handle { width: 8px }`: the hit area of each edge of the content column.
     pub const WIDTH_HANDLE: f32 = 8.0;
@@ -413,6 +413,11 @@ mod tests {
             ("width-sidebar", size::SIDEBAR),
             ("width-content", size::CONTENT),
             ("width-panel", size::PANEL),
+            ("bar-strip", size::BAR_STRIP),
+            ("bar-thumb", size::BAR_THUMB),
+            ("bar-thumb-wide", size::BAR_THUMB_WIDE),
+            ("bar-thumb-min", size::BAR_THUMB_MIN),
+            ("bar-marks", size::BAR_MARKS),
             ("stroke", size::STROKE),
             ("focus-ring", size::FOCUS_RING),
             ("motion-quick", motion::QUICK),
@@ -425,6 +430,7 @@ mod tests {
             "control-",
             "row-",
             "width-",
+            "bar-",
             "stroke",
             "focus-ring",
             "motion-",

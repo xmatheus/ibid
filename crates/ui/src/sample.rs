@@ -310,7 +310,7 @@ pub fn long_log() -> String {
 /// Board 01: old messages, a failure, a question, the newest one organized with the card open and
 /// one waiting. Plus what the board does not show: a replaced decision, a concluded task, an undone
 /// idea, a note with no project, the 12-item minutes and a 412-line log.
-/// Board `chat/20`: three months of notes, from late November 2026 to today, 28 February 2027,
+/// Board `chat/13`: three months of notes, from late November 2026 to today, 28 February 2027,
 /// two a day and 144 on 8 January; the newest ones organized as on the board.
 pub fn history() -> Notes {
     let n = Notes::new();

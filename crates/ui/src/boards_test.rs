@@ -309,10 +309,10 @@ fn every_scene_has_a_board_test_or_is_in_extras() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Board `chat/20`: the scroll bar over the whole history, at rest, under the pointer, dragged,
+/// Board `chat/13`: the scroll bar over the whole history, at rest, under the pointer, dragged,
 /// absent when the history fits, and without marks in the narrow window.
 #[test]
-fn board_20_the_scroll_bar_over_the_whole_history() {
+fn board_13_the_scroll_bar_over_the_whole_history() {
     for dark in [false, true] {
         let rt = scene("barra-datas", Lang::Pt, SIZE, dark);
         board(

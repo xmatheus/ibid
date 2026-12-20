@@ -345,7 +345,7 @@ pub(crate) const SCENES: &[Scene] = &[
 ];
 
 #[cfg(any(test, feature = "scenes"))]
-/// Board `chat/20`: three months of notes, at their end.
+/// Board `chat/13`: three months of notes, at their end.
 fn barra_datas(s: &mut State) {
     s.screen = Screen::Chat;
     s.chat = crate::sample::history().chat();

@@ -1,4 +1,4 @@
-//! `.history-bar` (board `chat/20`): the chat's scroll bar over the whole history. At rest a thin
+//! `.history-bar` (board `chat/13`): the chat's scroll bar over the whole history. At rest a thin
 //! thumb; under the pointer it widens on a faint track and the month marks show in the margin; while
 //! dragging, a bubble with the date and that day's count follows the thumb. Not a tab stop and
 //! hidden from the screen reader: Page Up/Down, Home/End and Ctrl K already move through the chat.

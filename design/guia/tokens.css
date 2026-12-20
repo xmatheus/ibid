@@ -132,6 +132,13 @@
   --width-sidebar: 240px;
   --width-content: 640px;
   --width-panel: 384px;
+  /* the scroll bar: the strip the pointer hovers, the thumb at rest and under the pointer, its
+     shortest length, and the room right of the column the chat bar's month marks need */
+  --bar-strip: 16px;
+  --bar-thumb: 4px;
+  --bar-thumb-wide: 8px;
+  --bar-thumb-min: 32px;
+  --bar-marks: 96px;
   --stroke: 1px;
   --focus-ring: 2px;
 

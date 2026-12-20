@@ -1,4 +1,4 @@
-//! The chat's scroll bar over the whole history (board `chat/20`): it follows the scroll, widens
+//! The chat's scroll bar over the whole history (board `chat/13`): it follows the scroll, widens
 //! and shows the marks under the pointer, shows the date while dragging and jumps only when let go.
 
 use std::sync::mpsc::Receiver;
@@ -18,7 +18,7 @@ fn tell(rt: &mut Runtime<State>, ev: Event) {
     rt.frame(0.016);
 }
 
-/// The three months of board `chat/20`, at their end, with a worker that only collects requests.
+/// The three months of board `chat/13`, at their end, with a worker that only collects requests.
 fn bar_rt() -> (Notes, Runtime<State>, Receiver<(Seq, Job)>) {
     let notes = three_months();
     let mut rt = chat_rt(notes.chat());

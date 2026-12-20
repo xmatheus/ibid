@@ -530,3 +530,23 @@
 .picker .tile { border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); background: var(--color-surface) }
 .picker .tile .r { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-small); color: var(--color-text) }
 .picker .tile .c { margin-top: var(--space-1); font-size: 12px; line-height: 16px; color: var(--color-text-muted) }
+
+/* .history-bar (board chat/13): the chat's scroll bar over the whole history, on the main pane's
+   right edge, 8 in from the top and bottom. At rest a thin thumb in border-hover; under the
+   pointer the track tints, the thumb widens in text-muted and the month marks show in the margin
+   right of the column (only with --bar-marks of room). While dragging, a bubble with the day and
+   its count follows the thumb. The plain bar of the long pages (.scroll-bar) is the same thumb
+   without marks. */
+.main.has-bar { position: relative }
+.history-bar, .scroll-bar { position: absolute; top: var(--space-2); bottom: var(--space-2); right: var(--space-1); width: var(--bar-strip); border-radius: var(--radius-lg) }
+.history-bar .thumb, .scroll-bar .thumb { position: absolute; right: var(--space-1); width: var(--bar-thumb); min-height: var(--bar-thumb-min); border-radius: var(--radius-sm); background: var(--color-border-hover) }
+.history-bar.is-hover, .history-bar.is-dragging, .scroll-bar.is-hover { background: var(--color-tint-hover) }
+.history-bar.is-hover .thumb, .history-bar.is-dragging .thumb, .scroll-bar.is-hover .thumb { width: var(--bar-thumb-wide); right: var(--space-1); background: var(--color-text-muted) }
+.history-bar .marks { position: absolute; inset: 0 var(--bar-strip) 0 auto; width: var(--bar-marks); pointer-events: none }
+.history-bar .mark { position: absolute; right: 0; display: flex; align-items: center; gap: var(--space-1); transform: translateY(-50%);
+                     font-size: 12px; line-height: 16px; color: var(--color-text-muted); white-space: nowrap }
+.history-bar .mark::after { content: ""; width: 4px; border-top: var(--stroke) solid var(--color-border-hover) }
+.history-bar .tip { position: absolute; right: calc(var(--space-5) - var(--space-1)); transform: translateY(-50%); padding: var(--space-1) var(--space-2); white-space: nowrap;
+                       background: var(--color-fill-2); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow) }
+.history-bar .tip .on { font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text) }
+.history-bar .tip .count { font-size: 12px; line-height: 16px; color: var(--color-text-muted) }

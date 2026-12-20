@@ -1,4 +1,4 @@
-//! The chat's scroll bar over the whole history (board `chat/20`): where the screen stands among
+//! The chat's scroll bar over the whole history (board `chat/13`): where the screen stands among
 //! all the notes, not only the loaded pages. The thumb follows the scroll through live values (a
 //! scroll rebuilds nothing); a drag shows the date under the thumb and jumps only when it is let
 //! go, so the database is read once per jump, never per pixel.
