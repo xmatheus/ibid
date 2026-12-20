@@ -91,7 +91,7 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         .role("listbox")
         .label(tr.repositories())
         .w_full()
-        .h(size::PICK_LIST)
+        .grow(1.0)
         .min_h(size::ROW * 2.0)
         .shrink()
         .padding(space::S4);
@@ -129,15 +129,18 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         }
         None => list.child(not_listed(s, n, t, tr)),
     };
+    // Without a list to filter (no `gh`, no account, the read failed) the field is not drawn.
+    let nothing_to_filter = !matches!(n.repos, None | Some(Repos::Asking(_) | Repos::Listed(_)));
     let pick = col()
         .key("np-pick")
         .w_full()
+        .grow(1.0)
         .min_h(0.0)
         .shrink()
         .border(size::STROKE, t.border)
         .radius(radius::MD)
         .clip_rounded(radius::MD)
-        .child(filter)
+        .children((!nothing_to_filter).then_some(filter))
         .child(list);
     body = body.child(pick);
     // While reading, the hints stay: the dialog does not change height when the rows arrive.

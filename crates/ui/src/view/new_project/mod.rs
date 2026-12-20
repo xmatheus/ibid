@@ -29,6 +29,10 @@ pub(crate) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         .preserve_focus_on_press(true)
         .w(size::CONTENT)
         .max_w_frac(1.0)
+        .h(match n.purpose {
+            Purpose::Create => size::NP_DIALOG,
+            Purpose::Link { .. } => size::NP_LINK_DIALOG,
+        })
         .max_h_frac(1.0)
         .min_h(0.0)
         .padding(space::S24)
@@ -49,8 +53,10 @@ pub(crate) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
     };
     // `.dialog h2` (8 below); `.dialog .seg` (16 above, 24 below).
     panel = match n.purpose {
-        Purpose::Create => panel.child(ways(n, t, tr)).child(body.mt(space::S24)),
-        Purpose::Link { .. } => panel.child(body.mt(space::S8)),
+        Purpose::Create => panel
+            .child(ways(n, t, tr))
+            .child(body.mt(space::S24).grow(1.0)),
+        Purpose::Link { .. } => panel.child(body.mt(space::S8).grow(1.0)),
     };
     panel = panel.child(foot(n, t, tr));
     scrim(t, "np-scrim", None, panel)

@@ -1435,17 +1435,17 @@ fn novo_projeto_01_the_dialog_and_its_states() {
         (
             "novo-projeto-sem-gh",
             &["np-state-text", "np-login", "np-login-copy", "np-again"],
-            &["np-row-0", "np-state-spin"],
+            &["np-row-0", "np-state-spin", "np-filter"],
         ),
         (
             "novo-projeto-sem-conta",
             &["np-state-text", "np-login", "np-login-copy", "np-again"],
-            &["np-row-0"],
+            &["np-row-0", "np-filter"],
         ),
         (
             "novo-projeto-falhou",
             &["np-state-text", "np-state-when", "np-again"],
-            &["np-login", "np-row-0"],
+            &["np-login", "np-row-0", "np-filter"],
         ),
         (
             "novo-projeto-falhas-6",
@@ -1692,5 +1692,40 @@ fn the_github_scenes_draw_their_linked_projects_with_the_repository_icon() {
         let mut want: Vec<String> = linked.iter().map(|n| n.to_string()).collect();
         want.sort();
         assert_eq!(from_host, want, "{name}");
+    }
+}
+
+/// C5a: «Novo projeto» keeps one height over both tabs and every state (and «Ligar repositórios»
+/// its own), with the tabs and the foot at the same places; only the list inside gives way.
+#[test]
+fn the_new_project_dialog_never_changes_size_between_states() {
+    for size in [SIZE, MIN_WINDOW] {
+        let mut seen: Vec<(&str, [f32; 4], f32, f32)> = Vec::new();
+        for (name, _) in SCENES
+            .iter()
+            .filter(|(n, _)| n.starts_with("novo-projeto") || n.starts_with("ligar"))
+        {
+            let rt = scene(name, Lang::Pt, size, false);
+            let at = |k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k));
+            let d = at("np-dialog").unwrap_or_else(|| panic!("{name}: no dialog")).rect;
+            let foot = at("np-foot").unwrap_or_else(|| panic!("{name}: no foot")).rect[1];
+            let tabs = at("np-ways").map_or(f32::NAN, |e| e.rect[1]);
+            seen.push((name, d, foot, tabs));
+        }
+        let create: Vec<_> = seen.iter().filter(|s| s.0.starts_with("novo")).collect();
+        let link: Vec<_> = seen.iter().filter(|s| s.0.starts_with("ligar")).collect();
+        for group in [create, link] {
+            let first = group[0];
+            for s in &group {
+                assert_eq!(s.1, first.1, "{size:?}: {} vs {}: dialog", s.0, first.0);
+                assert_eq!(s.2, first.2, "{size:?}: {} vs {}: foot", s.0, first.0);
+                assert!(
+                    s.3 == first.3 || (s.3.is_nan() && first.3.is_nan()),
+                    "{size:?}: {} vs {}: tabs",
+                    s.0,
+                    first.0
+                );
+            }
+        }
     }
 }

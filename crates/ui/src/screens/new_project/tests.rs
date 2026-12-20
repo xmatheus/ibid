@@ -1829,7 +1829,7 @@ fn while_reading_the_list_shows_waiting_rows_and_keeps_its_height() {
             text_of(&rt, "np-state-text"),
             "Lendo seus repositórios no GitHub"
         );
-        assert!(el(&rt, "np-filter").disabled, "nothing to filter");
+        assert!(el(&rt, "np-filter").disabled, "still reading: dimmed, not gone");
         let waiting = el(&rt, "np-list").rect;
         // The sentence lines up with the rows' name.
         let line = el(&rt, "np-state-text").rect;

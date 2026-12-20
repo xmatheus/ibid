@@ -206,6 +206,10 @@ pub mod size {
     pub const KIND_COL: f32 = 56.0;
     /// `.pick .list { height: 320px }`: the repository list of «Novo projeto».
     pub const PICK_LIST: f32 = 320.0;
+    /// «Novo projeto» (both tabs, every state) and «Ligar repositórios»: one height each, so
+    /// nothing under the title moves; the list takes what the failures leave.
+    pub const NP_DIALOG: f32 = 632.0;
+    pub const NP_LINK_DIALOG: f32 = 580.0;
     /// `.seg { height: 40px }`: the control for the two ways of «Novo projeto».
     pub const SEG: f32 = 40.0;
     /// The box for what failed in «Novo projeto»: scrolls past this, and the list stays in view.
