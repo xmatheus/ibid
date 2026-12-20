@@ -1442,6 +1442,20 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         if k == "field" {
             break;
         }
+        // The width handle shows its focus as a solid 1 line on the column's edge, not as a ring.
+        if k == crate::screens::width::RIGHT {
+            assert!(
+                crate::testing::drawn_ring_of(
+                    &rt,
+                    &format!("{k}-line"),
+                    crate::theme::size::STROKE,
+                    0.0
+                ),
+                "the width handle draws its solid line"
+            );
+            reached.push(k);
+            continue;
+        }
         let ring = k.replace("msg-", "body-");
         assert!(
             crate::testing::drawn_ring(&rt, &ring),

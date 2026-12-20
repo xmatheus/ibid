@@ -536,8 +536,19 @@ pub fn tab_to(rt: &mut Runtime<State>, key: &str) {
 /// The focus ring the frame drew around `key`: a 2 outline in the focus color, 2 outside the edge
 /// (`.is-focus` of `components.css`).
 pub fn drawn_ring(rt: &rune::Runtime<crate::state::State>, key: &str) -> bool {
+    use crate::theme::size::{FOCUS_OFFSET, FOCUS_RING};
+    drawn_ring_of(rt, key, FOCUS_RING, FOCUS_OFFSET)
+}
+
+/// Like `drawn_ring`, for a ring of `width` drawn `offset` outside `key`'s edge.
+pub fn drawn_ring_of(
+    rt: &rune::Runtime<crate::state::State>,
+    key: &str,
+    width: f32,
+    offset: f32,
+) -> bool {
     let [x, y, w, h] = rt.presented(key).unwrap().0;
-    let out = crate::theme::size::FOCUS_RING + crate::theme::size::FOCUS_OFFSET;
+    let out = width + offset;
     let hex = crate::theme::theme(false).focus.hex();
     let channel =
         |i: usize| f32::from(u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).unwrap()) / 255.0;
@@ -548,7 +559,7 @@ pub fn drawn_ring(rt: &rune::Runtime<crate::state::State>, key: &str) -> bool {
             && (r[1] - (y - out)).abs() < 1.0
             && (r[3] - (h + 2.0 * out)).abs() < 1.0
             && (r[2] - (w + 2.0 * out)).abs() < 1.5
-            && i.params[0] == crate::theme::size::FOCUS_RING
+            && i.params[0] == width
             && i.border
                 .iter()
                 .zip(focus)
