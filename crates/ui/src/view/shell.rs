@@ -112,6 +112,10 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                 .pt(space::S8)
                 .pb(space::S16)
                 .children(sent.map(|l| col().w_full().max_w(width).child(l)))
+                .children(
+                    super::project::head::strip(s, t, tr)
+                        .map(|l| col().w_full().max_w(width).child(l)),
+                )
                 .child(composer::view(
                     chat,
                     t,

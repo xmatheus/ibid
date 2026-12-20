@@ -97,6 +97,14 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-issue-menu", projeto_issue_menu),
     #[cfg(any(test, feature = "scenes"))]
+    ("projeto-menu", projeto_menu),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-repo-menu", projeto_repo_menu),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-renomear", projeto_renomear),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-excluir", projeto_excluir),
+    #[cfg(any(test, feature = "scenes"))]
     ("projeto-a-mao", projeto_a_mao),
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-estreita", projeto),
@@ -399,6 +407,41 @@ fn projeto_issue_menu(s: &mut State) {
     let p = page_mut(s);
     p.selected = Some(crate::screens::project::RowKey::Host(at.clone()));
     p.host_menu = Some(at);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `projeto/cabecalho` A: the menu of «⋯» open.
+fn projeto_menu(s: &mut State) {
+    projeto(s);
+    page_mut(s).head.menu = true;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `projeto/cabecalho` A: the menu of the first repository chip open.
+fn projeto_repo_menu(s: &mut State) {
+    projeto(s);
+    page_mut(s).head.repo_menu = Some(0);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `projeto/renomear`: the name as a field, with a name another project has.
+fn projeto_renomear(s: &mut State) {
+    projeto(s);
+    let mut field = rune::TextEdit::new("api".to_owned());
+    field.focused = true;
+    page_mut(s).head.renaming = Some(crate::screens::project_head::Renaming {
+        field,
+        problem: Some(ibid_core::usecases::NameError::Taken),
+        asked: false,
+        failed: false,
+    });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `projeto/excluir`: the dialog that excludes the project.
+fn projeto_excluir(s: &mut State) {
+    projeto(s);
+    page_mut(s).head.deleting = Some(crate::screens::project_head::Deleting::default());
 }
 
 #[cfg(any(test, feature = "scenes"))]

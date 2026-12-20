@@ -70,7 +70,7 @@ impl<'a> Reading<'a> {
 }
 
 /// The refresh and «Tentar de novo»: one read, if none is in progress.
-fn read(s: &mut State) {
+pub(super) fn read(s: &mut State) {
     if let (true, Some(w)) = (s.screen.live(), &s.worker) {
         crate::events::read_host(&mut s.chat, w);
     }

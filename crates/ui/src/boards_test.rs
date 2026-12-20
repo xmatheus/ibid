@@ -112,6 +112,56 @@ fn board_projeto_issue_menu() {
     }
 }
 
+/// Board `projeto/cabecalho` A and the rename and delete boards: each menu, the field with its
+/// note and the dialog, inside the window, at both sizes.
+#[test]
+fn board_projeto_head_menus_rename_and_delete() {
+    let cases: [(&str, &[&str]); 4] = [
+        (
+            "projeto-menu",
+            &[
+                "page-menu",
+                "page-menu-rename",
+                "page-menu-color",
+                "page-menu-link",
+                "page-menu-delete",
+                "page-menu-created",
+            ],
+        ),
+        (
+            "projeto-repo-menu",
+            &[
+                "repo-menu",
+                "repo-menu-open",
+                "repo-menu-copy",
+                "repo-menu-unlink",
+                "repo-menu-foot",
+            ],
+        ),
+        (
+            "projeto-renomear",
+            &["page-rename-field", "page-rename-note", "page-rename-keys"],
+        ),
+        (
+            "projeto-excluir",
+            &[
+                "delete-dialog-title",
+                "delete-dialog-body",
+                "delete-dialog-cancel",
+                "delete-dialog-confirm",
+            ],
+        ),
+    ];
+    for (name, keys) in cases {
+        for size in [SIZE, MIN_WINDOW] {
+            for dark in [false, true] {
+                let rt = scene(name, Lang::Pt, size, dark);
+                board(&rt, size, keys, &[]);
+            }
+        }
+    }
+}
+
 #[test]
 fn board_02_the_empty_chat() {
     for dark in [false, true] {
@@ -333,7 +383,12 @@ fn projeto_01_the_empty_pages() {
             SIZE,
             &[
                 PAGE,
-                &["page-icon-book", "page-created", "page-repo-0"],
+                &[
+                    "page-icon-book",
+                    "page-actions",
+                    "page-repo-0",
+                    "page-refresh",
+                ],
                 COMPOSER,
                 SIDEBAR,
             ]
@@ -346,12 +401,17 @@ fn projeto_01_the_empty_pages() {
             SIZE,
             &[
                 PAGE,
-                &["page-icon-folder", "page-created"],
+                &["page-icon-folder", "page-actions", "page-link-repo"],
                 COMPOSER,
                 SIDEBAR,
             ]
             .concat(),
-            &["page-icon-book", "page-repo", "page-error"],
+            &[
+                "page-icon-book",
+                "page-repo-0",
+                "page-error",
+                "page-refresh",
+            ],
         );
         let rt = scene("sem-projeto", Lang::Pt, SIZE, dark);
         board(
@@ -359,7 +419,12 @@ fn projeto_01_the_empty_pages() {
             SIZE,
             // «Notas sem projeto» keeps the inbox icon, which is not a button.
             &[PAGE, &["page-icon-inbox"], COMPOSER, SIDEBAR].concat(),
-            &["page-meta", "page-error", "page-icon-button"],
+            &[
+                "page-repos",
+                "page-actions",
+                "page-error",
+                "page-icon-button",
+            ],
         );
         let rt = scene("projeto-vazio", Lang::Pt, MIN_WINDOW, dark);
         board(

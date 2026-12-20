@@ -203,7 +203,7 @@ fn hidden_in_a_wide_window_the_content_keeps_its_wide_layout() {
         rt.find("page-repo-0").is_some(),
         "the head keeps the repository names"
     );
-    assert!(rt.find("page-created").is_some());
+    assert!(rt.find("page-actions").is_some());
     let panel = el(&rt, "item-panel");
     assert_eq!(panel.role, "complementary", "beside the page, not on top");
     assert_eq!(panel.rect[2], beside[2], "the same 384 column");

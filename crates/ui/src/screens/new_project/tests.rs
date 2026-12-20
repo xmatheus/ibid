@@ -1361,9 +1361,10 @@ fn stale_link(
     let mut rt = crate::testing::worker_rt(chat, backend);
     rt.update(move |s, tx| go(s, tx, Dest::Project(site)));
     settle(&mut rt, "a página do projeto", |rt| {
-        rt.find("page-link-another").is_some()
+        rt.find("page-repo-0").is_some()
     });
-    click(&mut rt, "page-link-another");
+    click(&mut rt, "page-actions");
+    click(&mut rt, "page-menu-link");
     settle(&mut rt, "a lista", |rt| {
         matches!(
             rt.state.new_project.as_ref().and_then(|n| n.repos.as_ref()),

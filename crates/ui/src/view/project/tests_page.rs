@@ -869,27 +869,23 @@ fn issues_never_read_show_no_number() {
     assert!(rt.find("section-host-head-count").is_none());
 }
 
-/// C14: with the repository names hidden (narrow window) the link does not say «outro».
+/// Board `projeto/cabecalho` A, 720: each repository is a chip on a line of its own, inside the
+/// column (a long name is cut, the whole one is in the hint), and the status line comes after
+/// them, 8 below.
 #[test]
-fn the_narrow_header_names_what_the_link_links() {
-    let (rt, _) = scene("projeto-issues", MIN_WINDOW);
-    assert!(rt.find("page-repo-0").is_none(), "names hidden when narrow");
-    assert_eq!(text_of(&rt, "page-link-another"), "Vincular repositório");
-    let (rt, _) = scene("projeto-issues", SIZE);
-    assert!(rt.find("page-repo-0").is_some());
-    assert_eq!(text_of(&rt, "page-link-another"), "Vincular outro");
-}
-
-/// C17: two linked repositories wrap the header's second line; every line sits the same distance
-/// below the one before, the standing line included.
-#[test]
-fn a_wrapped_header_line_has_even_gaps() {
-    let (rt, _) = scene("projeto-issues", SIZE);
-    let (first, second) = (
-        el(&rt, "page-repo-0").rect[1],
-        el(&rt, "page-repo-1").rect[1],
-    );
-    let standing = el(&rt, "page-standing").rect[1];
-    assert!(second > first + 0.5, "the two repositories wrap here");
-    assert_eq!(second - first, standing - second, "even line pitch");
+fn the_repository_chips_stack_inside_the_column_at_every_width() {
+    for size in [MIN_WINDOW, SIZE] {
+        let (rt, _) = scene("projeto-issues", size);
+        let col = el(&rt, "page-col").rect;
+        let (first, second) = (el(&rt, "page-repo-0").rect, el(&rt, "page-repo-1").rect);
+        assert!(second[1] >= first[1] + first[3], "{size:?}: one per line");
+        for r in [first, second] {
+            assert!(
+                r[0] >= col[0] - 0.5 && r[0] + r[2] <= col[0] + col[2] + 0.5,
+                "{size:?}: inside {col:?}: {r:?}"
+            );
+        }
+        let standing = el(&rt, "page-standing").rect[1];
+        assert_eq!(standing, second[1] + second[3] + 8.0, "{size:?}");
+    }
 }

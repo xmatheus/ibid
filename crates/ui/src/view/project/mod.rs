@@ -2,6 +2,7 @@
 //! when it was created, the repositories and what is valid; the note left unorganized; the sections
 //! by kind and, last, the open issues and PRs.
 
+pub(crate) mod head;
 mod host;
 pub(crate) mod issue_menu;
 pub(crate) mod row;
@@ -13,12 +14,10 @@ mod tests_collapse;
 mod tests_page;
 
 use ibid_core::project_page::ProjectPage;
-use rune::{El, ScrollSpec, Tx, col, icon, row, text};
+use rune::{El, ScrollSpec, Tx, col, row, text};
 
 use super::parts::{Button, Tag, chip, error_row, key_hints, link, outside_tab, tag};
 use crate::i18n::T;
-use crate::icons;
-use crate::screens::color;
 use crate::screens::project::{ProjectScreen, RowKey, refresh, rows};
 use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
@@ -28,7 +27,7 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
         .key("page-col")
         .w_full()
         .max_w(crate::screens::width::content(&s.chat.shell))
-        .child(head(s, p, t, tr, narrow));
+        .child(head::view(s, p, t, tr, narrow));
     if p.failed {
         column = column.child(
             error_row(
@@ -212,170 +211,6 @@ pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<E
     Some(key_hints(t, "page-hint", pairs))
 }
 
-/// `.page-head`: the icon (book with a linked repository, folder without) and the name, in up to
-/// two lines; below, when it was created and each repository, which opens its page in the browser.
-/// A project's icon is a button that opens its colour; «Notas sem projeto» keeps the inbox icon,
-/// with no colour.
-fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
-    let inbox = p.inbox();
-    let repos = p.page.as_ref().map_or(&[][..], |page| &page.repos[..]);
-    let name = if inbox {
-        tr.inbox().to_owned()
-    } else {
-        p.stored_name().to_owned()
-    };
-    // In the middle of the first 32 line.
-    let mid = (type_::TITLE.line_height - size::PAGE_ICON) / 2.0;
-    // Kind and colour come from the sidebar row, like the sidebar's own icon: no stale kind while
-    // the page loads or after an unlink.
-    let glyph = match p.id.filter(|_| !inbox).and_then(|id| color::row_of(s, id)) {
-        Some(row) => super::button::project_color(
-            s,
-            t,
-            tr,
-            row.id,
-            &name,
-            super::color::glyph_of(Some(row), t, tr, size::PAGE_ICON).key(if row.from_host {
-                "page-icon-book"
-            } else {
-                "page-icon-folder"
-            }),
-        ),
-        // Before the sidebar lists it: a folder in the default colour, not a button.
-        None if !inbox => super::color::glyph_of(None, t, tr, size::PAGE_ICON)
-            .key("page-icon-folder")
-            .mt(mid),
-        None => icon(&icons::INBOX, size::PAGE_ICON)
-            .key("page-icon-inbox")
-            .color(t.text_muted)
-            .mt(mid),
-    };
-    let title = row()
-        .key("page-title")
-        .items_start()
-        .gap(space::S8)
-        .child(glyph)
-        .child(
-            text(name)
-                .key("page-name")
-                .role("heading")
-                .font(type_::TITLE)
-                .color(t.text)
-                .wrap_anywhere()
-                .max_lines(2)
-                .grow(1.0)
-                .min_w(0.0),
-        );
-    let mut head = col()
-        .key("page-head")
-        .pt(space::S32)
-        .pb(space::S16)
-        .child(title);
-    // "Notas sem projeto" has no date or repository.
-    if let (Some(page), false) = (&p.page, inbox) {
-        let tz = s.chat.shell.tz;
-        let today = s.chat.shell.now.with_timezone(&tz).date_naive();
-        let created = page.created_at.with_timezone(&tz).date_naive();
-        let meta = row()
-            .key("page-meta")
-            .mt(space::S4)
-            .flex_wrap()
-            .items_center()
-            // 4 between wrapped lines, like the standing line below; 16 between the pieces of a
-            // line comes from each piece's right margin (one `gap` would be both).
-            .gap(space::S4)
-            .child(
-                text(tr.created_on(created, today))
-                    .key("page-created")
-                    .font(type_::SMALL)
-                    .color(t.text_muted)
-                    .mr(space::S16),
-            )
-            .children(repos.iter().enumerate().map(|(i, (repo, _))| {
-                // Only the stored owner and name; opening the page writes nothing to GitHub.
-                let url = format!("https://github.com/{}/{}", repo.owner(), repo.name());
-                link(t, &format!("page-repo-{i}"), repo.to_string(), false)
-                    .on_press(move |s: &mut State| {
-                        (s.open_url)(&url);
-                    })
-                    .mr(space::S16)
-            }));
-        // Link: without a repository, «Vincular repositório do GitHub»; with one, «Vincular outro».
-        let to_link = p.id.map(|project| {
-            let name = p.stored_name().to_owned();
-            let (key, label) = if repos.is_empty() {
-                ("page-link-repo", tr.link_a_repo())
-            } else if narrow {
-                // The names are hidden here: «outro» would have nothing to be another of.
-                ("page-link-another", tr.link_repository())
-            } else {
-                ("page-link-another", tr.link_another())
-            };
-            link(t, key, label.into(), false).on_press(move |s: &mut State, tx: &mut Tx| {
-                let purpose = crate::screens::new_project::Purpose::Link {
-                    project,
-                    name: name.clone(),
-                };
-                crate::screens::new_project::open(s, tx, purpose);
-            })
-        });
-        // In the narrow window, only the second line (and the link to link).
-        if !narrow {
-            head = head.child(meta.children(to_link));
-        } else if let Some(l) = to_link {
-            head = head.child(row().mt(space::S4).child(l));
-        }
-        head = head.child(standing(s, page, t, tr));
-    }
-    head
-}
-
-/// The header's second line: how many items the sections list, the open issues and PRs (leads to
-/// the section) and when they were read.
-fn standing(s: &State, page: &ProjectPage, t: &Theme, tr: &T) -> El {
-    // What the sections list (what is valid and what waits): the sum of their numbers.
-    let listed: usize = page.sections.iter().map(|s| s.listed().len()).sum();
-    let issues = page
-        .host_items
-        .iter()
-        .filter(|h| h.item.kind == ibid_core::host::HostItemKind::Issue)
-        .count();
-    let prs = page.host_items.len() - issues;
-    let mut line = row()
-        .key("page-standing")
-        .mt(space::S4)
-        .flex_wrap()
-        .items_center()
-        .gap(space::S16)
-        .child(
-            text(tr.items_n(listed))
-                .key("page-items")
-                .font(type_::SMALL)
-                .color(t.text_muted),
-        );
-    if !page.repos.is_empty() {
-        if issues + prs > 0 {
-            line = line.child(
-                link(t, "page-open-on-host", tr.open_on_host(issues, prs), false)
-                    .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_into_view("section-host")),
-            );
-        }
-        let r = host::Reading::of(s, page);
-        let said = if r.busy {
-            tr.reading_host().to_owned()
-        } else {
-            r.said(s, tr)
-        };
-        line = line.child(
-            text(said)
-                .key("page-read")
-                .font(type_::SMALL)
-                .color(t.text_muted),
-        );
-    }
-    line
-}
-
 /// `.empty`: the project with no item, and where to write for it to have one.
 fn empty(p: &ProjectScreen, t: &Theme, tr: &T) -> El {
     let body = if p.inbox() {
@@ -415,6 +250,13 @@ mod tests {
     use crate::state::{Screen, State};
     use crate::testing::{chat_state, click, el, opened, rt_sized, text_of};
 
+    fn focused(rt: &Runtime<State>) -> Option<String> {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key)
+    }
+
     /// The page of `id` already read, in a window of `size`.
     fn at(
         notes: &crate::sample::Notes,
@@ -431,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn the_header_says_when_it_was_created_and_links_each_repository() {
+    fn the_header_has_a_chip_per_repository_and_the_date_in_the_menu() {
         let (notes, id) = portal();
         let mut rt = at(&notes, id, crate::app::SIZE);
         assert_eq!(text_of(&rt, "page-name"), PORTAL);
@@ -439,46 +281,167 @@ mod tests {
             rt.find("page-icon-book").is_some(),
             "book: has a repository"
         );
-        assert_eq!(text_of(&rt, "page-created"), "Criado em 18/12");
         let repo = el(&rt, "page-repo-0");
-        assert_eq!(repo.role, "link");
-        assert_eq!(
-            text_of(&rt, "page-repo-0"),
-            format!("cooperativa-sul/{PORTAL}")
-        );
+        assert_eq!(repo.role, "button");
+        assert_eq!(text_of(&rt, "page-repo-0-owner"), "cooperativa-sul/");
+        assert_eq!(text_of(&rt, "page-repo-0-name"), PORTAL);
+        assert_eq!(text_of(&rt, "page-refresh"), "Atualizar");
         assert_eq!(text_of(&rt, "page-empty-title"), "Nenhum item ainda");
-        assert_eq!(
-            text_of(&rt, "page-empty-body"),
-            format!(
-                "Escreva uma nota aqui embaixo, ou no chat com #{PORTAL}. O ibid organiza o que ela diz e salva aqui."
-            )
-        );
         assert_eq!(
             el(&rt, "field").label.as_deref(),
             Some(format!("Escreva uma nota em {PORTAL}").as_str())
         );
+        assert_eq!(
+            el(&rt, "page-actions").label.as_deref(),
+            Some("Ações do projeto")
+        );
+        click(&mut rt, "page-actions");
+        assert_eq!(text_of(&rt, "page-menu-created"), "Criado em 18/12");
+        for key in [
+            "page-menu-rename",
+            "page-menu-color",
+            "page-menu-link",
+            "page-menu-delete",
+        ] {
+            assert!(rt.find(key).is_some(), "{key}");
+        }
+        crate::testing::press(&mut rt, rune::Key::Escape, rune::Mods::default());
+        assert!(rt.find("page-menu").is_none());
         click(&mut rt, "page-repo-0");
+        assert_eq!(text_of(&rt, "repo-menu-foot"), "Nada muda no GitHub.");
+        click(&mut rt, "repo-menu-open");
         assert_eq!(
             opened(),
             [format!("https://github.com/cooperativa-sul/{PORTAL}")],
             "opens its page in the browser, through `open_url` (here, only recorded)"
         );
+        assert!(rt.find("repo-menu").is_none(), "the menu closes");
     }
 
     #[test]
-    fn a_project_made_by_hand_has_a_folder_and_no_repository() {
+    fn a_project_made_by_hand_offers_to_link_a_repository_and_counts_only() {
         let (notes, id) = by_hand();
-        let rt = at(&notes, id, crate::app::SIZE);
+        let mut rt = at(&notes, id, crate::app::SIZE);
         assert!(rt.find("page-icon-folder").is_some());
-        assert_eq!(text_of(&rt, "page-created"), "Criado em 02/12");
+        assert_eq!(
+            text_of(&rt, "page-link-repo"),
+            "Vincular repositório do GitHub"
+        );
+        assert_eq!(el(&rt, "page-link-repo").role, "button");
         assert!(rt.find("page-repo-0").is_none());
-        let en = {
-            let mut rt = at(&notes, id, crate::app::SIZE);
-            rt.update(|s, _| s.lang = crate::i18n::Lang::En);
-            rt.frame(0.016);
-            text_of(&rt, "page-created")
-        };
-        assert_eq!(en, "Created on Dec 2");
+        assert!(rt.find("page-refresh").is_none(), "nothing to read");
+        assert!(rt.find("page-read").is_none());
+        click(&mut rt, "page-actions");
+        assert_eq!(text_of(&rt, "page-menu-created"), "Criado em 02/12");
+        rt.update(|s, _| s.lang = crate::i18n::Lang::En);
+        rt.frame(0.016);
+        assert_eq!(text_of(&rt, "page-menu-created"), "Created on Dec 2");
+    }
+
+    #[test]
+    fn the_inbox_page_has_no_actions_and_f2_does_nothing() {
+        let notes = crate::sample::Notes::new();
+        let mut rt = rt_sized(
+            State {
+                screen: Screen::Project(Box::new(ProjectScreen {
+                    answered: true,
+                    ..ProjectScreen::new(None, String::new())
+                })),
+                ..chat_state(notes.chat())
+            },
+            crate::app::SIZE,
+            false,
+        );
+        assert!(rt.find("page-actions").is_none());
+        crate::testing::press(&mut rt, rune::Key::Function(2), rune::Mods::default());
+        assert!(
+            rt.find(crate::screens::project_head::RENAME_FIELD)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn f2_renames_with_the_name_selected_enter_checks_and_esc_cancels() {
+        let (notes, id) = portal();
+        notes.project("api");
+        let mut rt = at(&notes, id, crate::app::SIZE);
+        let (worker, inbox) = crate::worker::Worker::idle();
+        rt.update(|s, _| s.worker = Some(worker));
+        crate::testing::press(&mut rt, rune::Key::Function(2), rune::Mods::default());
+        rt.frame(0.016);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(crate::screens::project_head::RENAME_FIELD)
+        );
+        assert_eq!(
+            text_of(&rt, "page-rename-says"),
+            "Muda o nome no ibid. Os repositórios continuam com o nome que têm no GitHub."
+        );
+        // Typing replaces the selected name.
+        crate::testing::typ(&mut rt, "api");
+        crate::testing::press(&mut rt, rune::Key::Enter, rune::Mods::default());
+        assert_eq!(
+            text_of(&rt, "page-rename-says"),
+            "Já existe um projeto chamado api."
+        );
+        assert!(
+            !inbox
+                .try_iter()
+                .any(|(_, j)| matches!(j, crate::worker::Job::RenameProject(..))),
+            "a refused name asks nothing"
+        );
+        crate::testing::press(&mut rt, rune::Key::Escape, rune::Mods::default());
+        assert!(
+            rt.find(crate::screens::project_head::RENAME_FIELD)
+                .is_none()
+        );
+        assert_eq!(text_of(&rt, "page-name"), PORTAL, "the name as it was");
+        crate::testing::press(&mut rt, rune::Key::Function(2), rune::Mods::default());
+        rt.frame(0.016);
+        crate::testing::typ(&mut rt, "site da cooperativa");
+        crate::testing::press(&mut rt, rune::Key::Enter, rune::Mods::default());
+        let asked: Vec<_> = inbox.try_iter().map(|(_, j)| j).collect();
+        assert!(
+            asked.contains(&crate::worker::Job::RenameProject(
+                id,
+                "site da cooperativa".into()
+            )),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
+    fn the_delete_dialog_starts_on_cancel_and_counts_the_items() {
+        let (notes, id) = by_hand();
+        let mut rt = at(&notes, id, crate::app::SIZE);
+        let (worker, inbox) = crate::worker::Worker::idle();
+        rt.update(|s, _| s.worker = Some(worker));
+        click(&mut rt, "page-actions");
+        click(&mut rt, "page-menu-delete");
+        rt.frame(0.016);
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(crate::screens::project_head::DELETE_CANCEL)
+        );
+        assert_eq!(
+            text_of(&rt, "delete-dialog-title"),
+            format!("Excluir o projeto {RELATORIOS}?")
+        );
+        assert!(text_of(&rt, "delete-dialog-body").starts_with("O projeto"));
+        assert!(
+            !text_of(&rt, "delete-dialog-body").contains("GitHub"),
+            "no repository"
+        );
+        crate::testing::press(&mut rt, rune::Key::Escape, rune::Mods::default());
+        assert!(rt.find("delete-dialog").is_none());
+        click(&mut rt, "page-actions");
+        click(&mut rt, "page-menu-delete");
+        click(&mut rt, "delete-dialog-confirm");
+        let asked: Vec<_> = inbox.try_iter().map(|(_, j)| j).collect();
+        assert!(
+            asked.contains(&crate::worker::Job::DeleteProject(id)),
+            "{asked:?}"
+        );
     }
 
     #[test]
@@ -580,5 +543,49 @@ mod tests {
             text_of(&rt, "page-empty-body"),
             "As notas que não foram para nenhum projeto aparecem aqui."
         );
+    }
+
+    #[test]
+    fn deleting_goes_to_the_chat_with_8_s_to_undo_and_ctrl_z_brings_it_back() {
+        use crate::testing::{CTRL, chat_of, press, settle};
+        let notes = crate::sample::Notes::new();
+        notes.project("api");
+        notes.at("2026-12-18T14:00:00Z");
+        notes.note(
+            "no #api a água viva",
+            Some(Ok(crate::sample::reply(
+                &[crate::sample::item(
+                    "fact",
+                    "Água viva no relatório",
+                    &["api"],
+                )],
+                &[],
+                None,
+            ))),
+        );
+        let api = crate::sample::project_id(&notes, "api");
+        let (mut rt, _model) = crate::testing::with_model(&notes);
+        rt.update(move |s, tx| crate::nav::go(s, tx, crate::nav::Dest::Project(api)));
+        settle(&mut rt, "a página", |rt| rt.find("page-actions").is_some());
+        click(&mut rt, "page-actions");
+        click(&mut rt, "page-menu-delete");
+        assert_eq!(
+            text_of(&rt, "delete-dialog-body"),
+            "O projeto e o item dele vão juntos para Excluídos. Lá, «Restaurar» traz o projeto e o item de volta."
+        );
+        click(&mut rt, "delete-dialog-confirm");
+        settle(&mut rt, "o chat", |rt| {
+            matches!(rt.state.screen, Screen::Chat) && rt.find("project-strip").is_some()
+        });
+        assert_eq!(text_of(&rt, "project-strip-what"), "Projeto api excluído.");
+        assert!(!chat_of(&rt).shell.projects.iter().any(|p| p.name == "api"));
+        // The strip starts where the field's column starts.
+        let (strip, field) = (el(&rt, "project-strip").rect, el(&rt, "composer").rect);
+        assert_eq!(strip[0], field[0], "{strip:?} {field:?}");
+        press(&mut rt, rune::Key::Command('z'), CTRL);
+        settle(&mut rt, "restaurado", |rt| {
+            chat_of(rt).shell.projects.iter().any(|p| p.name == "api")
+                && rt.find("project-strip").is_none()
+        });
     }
 }

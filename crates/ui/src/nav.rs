@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(open_project(&rt), Some(None));
         assert_eq!(text_of(&rt, "page-name"), "Notas sem projeto");
         assert!(rt.find("page-icon-inbox").is_some());
-        assert!(rt.find("page-meta").is_none(), "no repository line");
+        assert!(rt.find("page-repos").is_none(), "no repository line");
         assert!(el(&rt, "nav-inbox").effective_fill.is_some());
         assert_eq!(el(&rt, "nav-chat").effective_fill, None);
         assert_eq!(
@@ -513,13 +513,13 @@ mod tests {
             "infra",
             "the api page does not enter"
         );
-        assert!(rt.find("page-meta").is_none(), "nor its date");
+        assert!(rt.find("page-standing").is_none(), "nor its count");
         let infra_page = Box::new(page(&notes, infra));
         rt.update(move |s, tx| {
             crate::events::apply(s, tx, Event::Project(second, Some(infra_page)))
         });
         rt.frame(0.016);
-        assert_eq!(text_of(&rt, "page-created"), "Criado em 20/11");
+        assert!(rt.find("page-standing").is_some(), "its own page entered");
     }
 
     /// A page request that failed after leaving it (or that another request for the same page

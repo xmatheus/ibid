@@ -85,15 +85,17 @@ pub fn start_rename(s: &mut State, tx: &mut Tx) {
     p.head.menu = false;
     if p.head.renaming.is_none() {
         let name = p.stored_name().to_owned();
+        let mut field = TextEdit::new(name);
+        // The whole name selected: typing replaces it.
+        field.anchor = 0;
         p.head.renaming = Some(Renaming {
-            field: TextEdit::new(name),
+            field,
             problem: None,
             asked: false,
             failed: false,
         });
     }
     tx.focus_when_shown(RENAME_FIELD, true);
-    tx.select_all_text(RENAME_FIELD);
 }
 
 /// Esc: the title comes back as it was, and the focus goes to «⋯».

@@ -97,6 +97,14 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         if let Some(d) = &chat.stream.purge {
             root = root.child(dialog::layers(chat, d, &t, &tr));
         }
+        if let Screen::Project(p) = &s.screen
+            && let Some(d) = &p.head.deleting
+        {
+            root = root.child(project::head::dialog(p, d, &t, &tr));
+        }
+        if let Screen::Project(p) = &s.screen {
+            root = root.children(project::head::menus(s, p, &t, &tr));
+        }
         if let Some(from) = s.settings.model_menu {
             root = root.child(model_menu::menu(s, from, &t, &tr));
         }

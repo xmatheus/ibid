@@ -625,6 +625,53 @@ pub fn skeleton_row(t: &Theme, key: &str, (name, why): (f32, f32)) -> El {
         .children((why > 0.0).then(|| bar(why)))
 }
 
+/// `.repo-chip` (board `projeto/cabecalho`): a linked repository as a button that opens its menu:
+/// GitHub's mark, `owner/` muted, the name (mono: it is an identifier, cut with an ellipsis when
+/// the column is short; the whole name in the hint) and a chevron. `open`: its menu is open.
+pub(crate) fn repo_chip(
+    t: &Theme,
+    key: &str,
+    owner: &str,
+    name: &str,
+    label: String,
+    open: bool,
+) -> El {
+    tab_stop(row())
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(format!("{owner}/{name}"))
+        .expanded(open)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, 0.0, t.focus)
+        .h(size::CONTROL_SM)
+        .px(space::S4)
+        .gap(space::S4)
+        .items_center()
+        .min_w(0.0)
+        .radius(radius::MD)
+        .border(size::STROKE, if open { t.border_hover } else { t.border })
+        .hover_fill(t.tint_hover)
+        .press_fill(t.tint_pressed)
+        .child(icon(&icons::GITHUB, size::ICON).color(t.text_muted))
+        .child(
+            text(format!("{owner}/"))
+                .key(format!("{key}-owner"))
+                .font(type_::MONO)
+                .color(t.text_muted),
+        )
+        .child(
+            text(name.to_owned())
+                .key(format!("{key}-name"))
+                .font(type_::MONO)
+                .color(t.text)
+                .min_w(0.0)
+                .truncate(),
+        )
+        .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(t.text_muted))
+}
+
 #[cfg(test)]
 mod tests {
     use rune::{Key, KeyEvent, Mods, col, text};
