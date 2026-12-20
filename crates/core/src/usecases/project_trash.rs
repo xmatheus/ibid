@@ -57,6 +57,25 @@ pub async fn delete_project<S: Store, C: Clock>(
     Ok(store.set_project_excluded(project, true, &rs, at).await?)
 }
 
+/// How many items would stay in force in another live project when `project` is excluded: the
+/// dialog says so before the person confirms.
+pub async fn shared_with_live_projects<S: Store>(
+    store: &S,
+    project: EntityId,
+) -> Result<usize, StoreError> {
+    let claims = store.claims_of_entity(project).await?;
+    let st = standings_with(store, &claims, &in_force(store).await?).await?;
+    let mut n = 0;
+    for c in &claims {
+        if !matches!(st[&c.id], Standing::Retracted | Standing::Pending(_))
+            && in_another_live_project(store, c, project).await?
+        {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// The item belongs to a live project other than `project` (a merged id counts as its survivor).
 async fn in_another_live_project<S: Store>(
     store: &S,

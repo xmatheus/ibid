@@ -624,6 +624,17 @@ pub(crate) fn dialog(p: &ProjectScreen, d: &ph::Deleting, t: &Theme, tr: &T) -> 
                 .color(t.text_muted)
                 .wrap(),
         );
+    let shared = page.map_or(0, |page| page.shared_elsewhere);
+    if shared > 0 {
+        panel = panel.child(
+            text(tr.delete_project_shared(shared))
+                .key("delete-dialog-shared")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .mt(space::S8)
+                .wrap(),
+        );
+    }
     if d.failed {
         panel = panel.child(
             text(format!("{}: {}", tr.not_done(), tr.create_no_answer()))

@@ -472,6 +472,32 @@ mod tests {
     }
 
     #[test]
+    fn the_delete_dialog_says_how_many_items_stay_in_another_project() {
+        let (notes, id) = by_hand();
+        let mut rt = at(&notes, id, crate::app::SIZE);
+        click(&mut rt, "page-actions");
+        click(&mut rt, "page-menu-delete");
+        rt.frame(0.016);
+        assert!(
+            rt.find("delete-dialog-shared").is_none(),
+            "none shared: no sentence"
+        );
+        crate::testing::press(&mut rt, rune::Key::Escape, rune::Mods::default());
+        rt.update(|s, _| {
+            if let crate::state::Screen::Project(p) = &mut s.screen {
+                p.page.as_mut().unwrap().shared_elsewhere = 3;
+            }
+        });
+        click(&mut rt, "page-actions");
+        click(&mut rt, "page-menu-delete");
+        rt.frame(0.016);
+        assert_eq!(
+            text_of(&rt, "delete-dialog-shared"),
+            "3 itens também estão em outro projeto e continuam lá."
+        );
+    }
+
+    #[test]
     fn a_long_project_name_wraps_to_two_lines_and_stays_inside() {
         let notes = crate::sample::Notes::new();
         let long = format!("{RELATORIOS} — {RELATORIOS} — {RELATORIOS} — {RELATORIOS}");

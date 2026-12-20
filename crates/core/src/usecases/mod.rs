@@ -43,6 +43,7 @@ pub use move_claim::{MoveError, move_claim};
 pub use pages::{find, inbox_id, inbox_or_new, item_page, project_page};
 pub use project_trash::{
     ProjectTrashError, delete_project, rename_and_restore_project, restore_project,
+    shared_with_live_projects,
 };
 pub use question::{answer, dismiss};
 pub use repos::{

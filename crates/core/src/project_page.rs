@@ -84,6 +84,8 @@ pub struct ProjectPage {
     pub unorganized: Vec<Message>,
     /// The repositories whose open list was cut at the first read's cap, in linking order.
     pub cut: Vec<CutList>,
+    /// Items that stay in force in another live project when this one is excluded.
+    pub shared_elsewhere: usize,
 }
 
 /// A repository whose open list is cut: the page shows its `shown` most recently updated open

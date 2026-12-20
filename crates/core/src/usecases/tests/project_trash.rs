@@ -10,7 +10,7 @@ use crate::usecases::{
     ItemError, MergeError, NameError, ProjectTrashError, RepoError, UndoError, card_of,
     create_project, delete_item, delete_project, deleted, item_lines, link_repo, merge,
     redo_message, rename_and_restore_project, rename_project, restore_item, restore_project,
-    set_project_color,
+    set_project_color, shared_with_live_projects,
 };
 
 fn notas(store: &MemStore) -> EntityId {
@@ -265,4 +265,42 @@ fn an_excluded_project_refuses_rename_colour_links_and_merges() {
     ))
     .unwrap();
     assert_eq!(by_name(&store, "notas antigas"), Some(n));
+}
+
+#[test]
+fn the_items_that_stay_in_another_live_project_are_counted_for_the_dialog() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    clock.advance(60);
+    let acao = block_on(create_project(&store, &clock, "ação")).unwrap();
+    let dead = block_on(create_project(&store, &clock, "migração")).unwrap();
+    one(&store, &clock, ClaimKind::Fact, "Só aqui", &[n], None);
+    assert_eq!(block_on(shared_with_live_projects(&store, n)), Ok(0));
+    one(
+        &store,
+        &clock,
+        ClaimKind::Fact,
+        "Água viva",
+        &[n, acao],
+        None,
+    );
+    one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Não é só",
+        &[n, acao],
+        None,
+    );
+    one(
+        &store,
+        &clock,
+        ClaimKind::Fact,
+        "Com a morta",
+        &[n, dead],
+        None,
+    );
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, dead)).unwrap();
+    assert_eq!(block_on(shared_with_live_projects(&store, n)), Ok(2));
 }

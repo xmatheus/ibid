@@ -83,6 +83,7 @@ pub async fn project_page<S: Store + Repos>(
         recently_closed,
         stale: view.stale,
         cut,
+        shared_elsewhere: super::shared_with_live_projects(store, project).await?,
     }))
 }
 

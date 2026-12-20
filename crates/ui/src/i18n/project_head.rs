@@ -97,6 +97,16 @@ impl T {
         }
     }
 
+    /// The dialog's second sentence, only when `n` items also belong to another live project.
+    pub fn delete_project_shared(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "1 item também está em outro projeto e continua lá.".to_owned(),
+            (Lang::Pt, n) => format!("{n} itens também estão em outro projeto e continuam lá."),
+            (Lang::En, 1) => "1 item is also in another project and stays there.".to_owned(),
+            (Lang::En, n) => format!("{n} items are also in another project and stay there."),
+        }
+    }
+
     /// The strip after excluding, and what the screen reader hears.
     pub fn project_deleted(&self, name: &str) -> String {
         match self.0 {
@@ -151,6 +161,22 @@ mod tests {
         assert_eq!(
             en.delete_project_body(3, false),
             "The project and its 3 items go to Deleted together. There, “Restore” brings the project and all its items back."
+        );
+        assert_eq!(
+            pt.delete_project_shared(1),
+            "1 item também está em outro projeto e continua lá."
+        );
+        assert_eq!(
+            pt.delete_project_shared(3),
+            "3 itens também estão em outro projeto e continuam lá."
+        );
+        assert_eq!(
+            en.delete_project_shared(1),
+            "1 item is also in another project and stays there."
+        );
+        assert_eq!(
+            en.delete_project_shared(3),
+            "3 items are also in another project and stay there."
         );
         assert_eq!(
             pt.delete_project_title("Teste23"),
