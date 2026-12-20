@@ -3,15 +3,16 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
-use ibid_core::ports::{Cancel, Clock, Store, StoreError};
+use ibid_core::ports::{Cancel, Clock, StoreError};
 use ibid_core::usecases as settings;
 use ibid_github::GhHost;
 use ibid_providers::{
-    CliStructurer, DEFAULT_MODEL, Installed, Model, detect_kind_in_cancellable, installed_in,
-    kind_named,
+    CliStructurer, DEFAULT_MODEL, Detected, Installed, Model, ProviderKind,
+    detect_kind_in_cancellable, installed_in, kind_named,
 };
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
@@ -124,7 +125,16 @@ pub fn open(path: &Path) -> Result<Deps, OpenError> {
 pub struct AppBackend {
     deps: Deps,
     vars: ModelVars,
+    /// The programs that answered `--version`, and when: the first run, the settings list and the
+    /// organizer asking at the same start share one run of each. Held while a program runs, so a
+    /// second asker waits for that answer instead of running it again.
+    answered: Mutex<Vec<(Detected, Instant)>>,
 }
+
+/// How long an answer to `--version` is shared.
+// shortcut: a fixed window instead of tying it to «Procurar de novo»; a version upgraded within it
+// shows a minute late. Upgrade if the settings need the exact version at every press.
+const SHARED_FOR: Duration = Duration::from_secs(60);
 
 /// What the model choice reads from the environment, copied on the window thread (`Env` does not
 /// leave it).
@@ -145,7 +155,35 @@ impl AppBackend {
                 fake_response: debug("IBID_FAKE_RESPONSE"),
                 fake_error: debug("IBID_FAKE_ERROR"),
             },
+            answered: Mutex::default(),
         }
+    }
+
+    /// Program `kind` in `dirs`, running its `--version` only if no answer from the same path is
+    /// recent; only a program that answered is remembered (one missing is looked for again).
+    fn detected(&self, dirs: &[PathBuf], kind: ProviderKind, cancel: &Cancel) -> Option<Detected> {
+        let mut answered = self.answered.lock().unwrap_or_else(|e| e.into_inner());
+        let first = dirs
+            .iter()
+            .map(|d| d.join(kind.program()))
+            .find(|p| p.is_file());
+        if let Some((d, _)) = answered.iter().find(|(d, at)| {
+            d.kind == kind && Some(&d.path) == first.as_ref() && at.elapsed() < SHARED_FOR
+        }) {
+            return Some(d.clone());
+        }
+        let found = detect_kind_in_cancellable(dirs, kind, cancel)?;
+        answered.retain(|(d, _)| d.kind != kind);
+        answered.push((found.clone(), Instant::now()));
+        Some(found)
+    }
+
+    fn dirs(&self) -> Vec<PathBuf> {
+        self.vars
+            .path
+            .as_ref()
+            .map(|p| std::env::split_paths(p).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -163,7 +201,7 @@ impl Backend for AppBackend {
     /// Off the window thread: looking for the program runs `--version`. Reads the configuration
     /// again on every lookup.
     fn find_model(&self, cancel: &Cancel) -> Option<Model> {
-        load_model(&*self.deps.store, &self.vars, cancel).map(|m| m.with_cancel(cancel.clone()))
+        load_model(self, cancel).map(|m| m.with_cancel(cancel.clone()))
     }
     fn configured_provider(&self) -> Option<String> {
         let vars = &self.vars;
@@ -184,16 +222,16 @@ impl Backend for AppBackend {
         GhHost::find_in(&dirs).map(|h| h.with_cancel(cancel.clone()))
     }
     fn installed(&self) -> Vec<Installed> {
-        let dirs: Vec<PathBuf> = self
-            .vars
-            .path
-            .as_ref()
-            .map(|p| std::env::split_paths(p).collect())
-            .unwrap_or_default();
-        installed_in(&dirs)
+        let dirs = self.dirs();
+        // The three rows in order, without running anything (no folder); then each one here.
+        installed_in(&[])
             .into_iter()
             .map(|mut i| {
-                i.version = i.version.as_deref().and_then(one_line);
+                i.found = dirs.iter().any(|d| d.join(i.kind.program()).is_file());
+                i.version = (i.found && i.usable)
+                    .then(|| self.detected(&dirs, i.kind, &Cancel::default()))
+                    .flatten()
+                    .and_then(|d| one_line(&d.version));
                 i
             })
             .collect()
@@ -214,7 +252,8 @@ fn one_line(text: &str) -> Option<String> {
 /// As the CLI chooses: the error or the fake response (debug), else the configured provider, if its
 /// program is in `PATH`. With none of these, none. `cancel` also cuts the lookup's `--version` (the
 /// window closing).
-fn load_model<S: Store>(store: &S, vars: &ModelVars, cancel: &Cancel) -> Option<Model> {
+fn load_model(backend: &AppBackend, cancel: &Cancel) -> Option<Model> {
+    let (store, vars) = (&*backend.deps.store, &backend.vars);
     if let Some(text) = &vars.fake_error {
         return Some(Model::Failing(text.to_string_lossy().into_owned()));
     }
@@ -222,8 +261,8 @@ fn load_model<S: Store>(store: &S, vars: &ModelVars, cancel: &Cancel) -> Option<
         return Some(Model::File(p.into()));
     }
     let kind = kind_named(&block_on(settings::provider(store)).ok().flatten()?)?;
-    let dirs: Vec<PathBuf> = std::env::split_paths(vars.path.as_ref()?).collect();
-    let found = detect_kind_in_cancellable(&dirs, kind, cancel)?;
+    vars.path.as_ref()?;
+    let found = backend.detected(&backend.dirs(), kind, cancel)?;
     let model = block_on(settings::model(store))
         .ok()
         .flatten()
@@ -452,6 +491,51 @@ mod tests {
             std::fs::read_to_string(&log).unwrap(),
             "api --paginate repos/cooperativa-sul/site-institucional-da-cooperativa-2027/issues?state=open&per_page=100\n"
         );
+    }
+
+    /// One start with nothing saved: the first run, the settings opened at once and the organizer
+    /// each want the programs; each fake program answers `--version` once, not once per asker.
+    #[test]
+    fn a_start_runs_each_program_once() {
+        use crate::worker::{Event, Job, Worker};
+        use std::os::unix::fs::PermissionsExt;
+        let bin = tempfile::tempdir().unwrap();
+        let log = bin.path().join("chamadas de migração.log");
+        for name in ["claude", "opencode", "cursor-agent"] {
+            let fake = bin.path().join(name);
+            std::fs::write(
+                &fake,
+                format!(
+                    "#!/bin/sh\necho \"{name} $*\" >> '{}'\necho '9.9.9 (teste)'\n",
+                    log.display()
+                ),
+            )
+            .unwrap();
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let deps = open(&dir.path().join("ibid de teste.db")).unwrap();
+        let path: OsString = bin.path().into();
+        let backend = AppBackend::new(deps, &move |k: &str| (k == "PATH").then(|| path.clone()));
+        let (tx, events) = std::sync::mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        let worker = Worker::spawn(backend, move |ev| {
+            let _ = tx.lock().unwrap().send(ev);
+        })
+        .unwrap();
+        worker.send(Job::FirstRun).unwrap();
+        worker.send(Job::Detect).unwrap();
+        let (mut listed, mut found) = (false, false);
+        while !(listed && found) {
+            match events.recv_timeout(std::time::Duration::from_secs(10)) {
+                Ok(Event::Installed(_)) => listed = true,
+                Ok(Event::Model(Some(_))) => found = true,
+                Ok(_) => {}
+                Err(e) => panic!("the start did not finish: {e}"),
+            }
+        }
+        // Only Claude Code is usable: the other two are never run.
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "claude --version\n");
     }
 
     /// One window per notes file: a second `open` of the same database finds the lock taken; once
