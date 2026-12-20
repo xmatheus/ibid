@@ -19,10 +19,20 @@ use crate::state::{Chat, State};
 /// field, even beyond 10 (not losing the note matters more).
 pub const MAX_IMAGES: usize = 10;
 /// The thumbnail fits in 256×256: it covers the board's 96×64 with room for scale 2.
-const THUMB_PX: u32 = 256;
+pub(crate) const THUMB_PX: u32 = 256;
 /// The viewer decodes at most this long a side: wider than any window, so the fit never has to
 /// upscale the pixels it has.
 const FULL_PX: u32 = 2560;
+
+/// What may be decoded of one image, to be scaled down to the thumbnail or to `FULL_PX`: a long
+/// screenshot (a side over Rune's 8192) opens, an image of more than 50 million pixels is refused.
+/// Only the scaled picture is kept; the source is read row by row where the format allows.
+fn limits() -> ImageLimits {
+    ImageLimits::default()
+        .with_max_source_side(32_768)
+        .with_max_source_pixels(50_000_000)
+        .with_max_source_alloc(256 * 1024 * 1024)
+}
 
 /// An image ready to go with the note.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,7 +304,7 @@ fn read_capped(r: impl Read) -> Result<Vec<u8>, Why> {
 /// The thumbnail, scaled down; `None` if Rune cannot draw the image (or breaks trying).
 pub(crate) fn thumb(bytes: &[u8]) -> Option<Pixels> {
     let made = catch_unwind(AssertUnwindSafe(|| {
-        raster_rgba_contain(bytes, THUMB_PX, THUMB_PX, ImageLimits::default())
+        raster_rgba_contain(bytes, THUMB_PX, THUMB_PX, limits())
     }));
     let (w, h, rgba) = made.ok()?.ok()?;
     Some(Pixels::from_rgba(w, h, rgba))
@@ -303,7 +313,7 @@ pub(crate) fn thumb(bytes: &[u8]) -> Option<Pixels> {
 /// The image for the viewer, scaled down to `FULL_PX` if larger; `None` if Rune cannot draw it.
 pub(crate) fn full(bytes: &[u8]) -> Option<Pixels> {
     let made = catch_unwind(AssertUnwindSafe(|| {
-        raster_rgba_contain(bytes, FULL_PX, FULL_PX, ImageLimits::default())
+        raster_rgba_contain(bytes, FULL_PX, FULL_PX, limits())
     }));
     let (w, h, rgba) = made.ok()?.ok()?;
     Some(Pixels::from_rgba(w, h, rgba))
@@ -367,6 +377,50 @@ mod tests {
         ctrl: true,
         ..Mods::NONE
     };
+
+    /// A long screenshot (a side over 8192 px) opens, scaled to the cap, and has its thumbnail.
+    #[test]
+    fn a_long_screenshot_opens_and_gets_a_thumbnail() {
+        let png = crate::sample::print_png(1000, 9000);
+        let (w, h) = super::full(&png).expect("a 1000×9000 image opens").size();
+        assert_eq!(h, super::FULL_PX, "scaled down to the cap");
+        assert!(
+            (w as f32 - 1000.0 * super::FULL_PX as f32 / 9000.0).abs() <= 1.0,
+            "aspect kept: {w}"
+        );
+        let (tw, th) = super::thumb(&png).expect("and has a thumbnail").size();
+        assert_eq!(th, super::THUMB_PX);
+        assert!(tw < super::THUMB_PX);
+    }
+
+    /// Beyond the pixel budget the image is refused: a header that claims 60000×60000.
+    #[test]
+    fn an_image_beyond_the_pixel_budget_is_refused() {
+        let crc = |bytes: &[u8]| {
+            let mut c = !0u32;
+            for b in bytes {
+                c ^= u32::from(*b);
+                for _ in 0..8 {
+                    c = if c & 1 == 1 {
+                        (c >> 1) ^ 0xEDB8_8320
+                    } else {
+                        c >> 1
+                    };
+                }
+            }
+            !c
+        };
+        let mut ihdr = b"IHDR".to_vec();
+        ihdr.extend_from_slice(&60_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&60_000u32.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend_from_slice(&13u32.to_be_bytes());
+        png.extend_from_slice(&ihdr);
+        png.extend_from_slice(&crc(&ihdr).to_be_bytes());
+        assert!(super::full(&png).is_none());
+        assert!(super::thumb(&png).is_none());
+    }
 
     #[test]
     fn refusals_of_one_batch_with_different_reasons_are_mixed() {
