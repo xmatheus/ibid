@@ -84,6 +84,9 @@ pub enum Job {
     /// Reads issues and PRs of the linked repositories (read only), on the read thread. Only the
     /// window asks: on open, every 15 minutes and on the status line's "Tentar".
     ReadHost,
+    /// Reads these issues and PRs alone (read only), on the read thread, then wakes the organizer:
+    /// a saved note cites them and they are not in the cache. Sent by the saving thread.
+    ReadItems(Vec<ibid_core::host::ItemRef>),
     /// This project's page (`Event::Project`).
     Project(EntityId),
     /// The page for "Notas sem projeto"; no page if the reserved project does not exist yet.
@@ -491,10 +494,10 @@ impl Worker {
         let _ = wake.send(Poke::Stalled);
         let reader = {
             let (deps, report, cancel) = (deps.clone(), report.clone(), host_cancel.clone());
-            let turn = turn.clone();
+            let (turn, wake) = (turn.clone(), wake.clone());
             std::thread::Builder::new()
                 .name("ibid-ler".into())
-                .spawn(move || reader(&*deps, &report, to_read, &cancel, &turn))?
+                .spawn(move || reader(&*deps, &report, to_read, &cancel, &turn, &wake))?
         };
         {
             let (deps, report) = (deps.clone(), report.clone());
@@ -518,6 +521,7 @@ impl Worker {
                 })?;
         }
         let shut = closing.clone();
+        let to_reader = reads.clone();
         // If this one does not start, `wake` drops with it and the structuring thread ends.
         let quick = std::thread::Builder::new()
             .name("ibid-guardar".into())
@@ -527,6 +531,7 @@ impl Worker {
                     report: &report,
                     turn: &turn,
                     wake,
+                    reads: to_reader,
                     closing: &shut,
                     forget: &forget,
                 };
@@ -551,7 +556,11 @@ impl Worker {
     pub fn send(&self, job: Job) -> Result<Seq, Gone> {
         let seq = self.next.fetch_add(1, Ordering::Relaxed);
         let to = match job {
-            Job::ReadHost | Job::Repos(_) | Job::Import(_) | Job::Link { .. } => &self.reads,
+            Job::ReadHost
+            | Job::ReadItems(_)
+            | Job::Repos(_)
+            | Job::Import(_)
+            | Job::Link { .. } => &self.reads,
             Job::Cancel(id) => {
                 self.cancel(id);
                 return Ok(seq);

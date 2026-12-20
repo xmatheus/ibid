@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 
 use chrono::{DateTime, Utc};
 
@@ -12,11 +12,11 @@ use ibid_core::ports::{Cancel, Clock, Repos, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
     ImportError, ListError, import_and_read, importable, link_and_read, oldest_read, read_host,
-    sidebar, unlink_repo,
+    read_items, sidebar, unlink_repo,
 };
 use pollster::block_on;
 
-use super::{Backend, Event, Job, JobError, Report, ReposError, Seq, take};
+use super::{Backend, Event, Job, JobError, Poke, Report, ReposError, Seq, take};
 use crate::health::{Down, HostHealth, ProviderHealth, after_failure, probe_gap, provider_health};
 
 /// What the organizer thread knows about the organizer: the outage in progress (if any) and the
@@ -116,6 +116,7 @@ pub(super) fn reader<D: Backend>(
     inbox: Receiver<(Seq, Job)>,
     cancel: &Cancel,
     turn: &Mutex<()>,
+    wake: &Sender<Poke>,
 ) {
     while let Ok(first) = inbox.recv() {
         let waiting: Vec<_> = inbox.try_iter().collect();
@@ -135,6 +136,15 @@ pub(super) fn reader<D: Backend>(
                         Ok(Ok(now)) => now,
                         Ok(Err(_)) | Err(_) => HostHealth::NotRead,
                     }));
+                }
+                Job::ReadItems(items) => {
+                    // A failed read (or an ibid error) leaves the note to go without them.
+                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                        if let Some(host) = deps.find_host(cancel) {
+                            let _ = block_on(read_items(deps.store(), &host, &items));
+                        }
+                    }));
+                    let _ = wake.send(Poke::Organize);
                 }
                 job => {
                     let done = catch_unwind(AssertUnwindSafe(|| {
@@ -643,6 +653,41 @@ mod tests {
         worker.close();
         let chat = crate::load::load_chat(notes.store(), notes.clock(), crate::load::PAGE).unwrap();
         assert_eq!(chat.shell.stale, [(closed, vec![id])]);
+    }
+
+    #[test]
+    fn a_cited_issue_missing_from_the_cache_is_read_before_the_note_goes_to_the_model() {
+        use ibid_core::host::HostItemKind;
+        use ibid_core::ports::Repos;
+        let store = store();
+        linked(&store);
+        let issue = crate::sample::host_item(
+            &format!("{REPO}#7"),
+            HostItemKind::Issue,
+            "Formulário de adesão não envia no celular",
+        );
+        let host = TestHost::new(FakeHost::new().with_items(vec![issue.clone()]));
+        let mut prompts = None;
+        let r = super::super::tests::rig_with(store.clone(), |b| {
+            b.host = Some(host.clone());
+            prompts = b.model.lock().unwrap().as_ref().map(|m| m.prompts.clone());
+        });
+        let prompts = prompts.unwrap();
+        let text = format!("ver a #7 antes do lançamento #{}", crate::sample::SITE);
+        r.send(&text);
+        r.captured();
+        r.started();
+        assert_eq!(host.fake.calls(), [format!("item {REPO}#7")]);
+        assert_eq!(block_on(store.host_item(&issue.at)).unwrap(), Some(issue));
+        r.answer(task("Corrigir o formulário no celular"));
+        r.finished();
+        let listed = format!("{REPO}#7 [issue, aberta] Formulário de adesão");
+        assert!(prompts.lock().unwrap()[0].contains(&listed));
+        // Already in the cache: the next note citing it reads nothing.
+        r.send(&text);
+        r.captured();
+        r.started();
+        assert_eq!(host.fake.calls().len(), 1, "{:?}", host.fake.calls());
     }
 
     /// The next state of the organizer.

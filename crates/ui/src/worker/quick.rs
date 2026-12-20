@@ -15,7 +15,7 @@ use ibid_core::usecases::{
     dismiss, edit_claim, guidance, inbox_or_new, mention_source, model, move_claim, oldest_read,
     provider, purge, purge_preview, purge_touches, redo_message, rename_project, reset_guidance,
     restore_project, retract_item, retry, save_collapsed, save_guidance, save_model, save_provider,
-    save_sidebar_hidden, set_project_color, sidebar, undo_message,
+    save_sidebar_hidden, set_project_color, sidebar, uncached_mentions, undo_message,
 };
 use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
 use pollster::block_on;
@@ -32,6 +32,8 @@ pub(super) struct Quick<'a, D: Backend> {
     pub(super) turn: &'a Mutex<()>,
     /// Wakes the organizer thread.
     pub(super) wake: Sender<Poke>,
+    /// The GitHub read thread: reads a note's cited items missing from the cache.
+    pub(super) reads: Sender<(Seq, Job)>,
     pub(super) closing: &'a AtomicBool,
     /// Set when the program or the model is saved: the organizer forgets what it found.
     pub(super) forget: &'a Arc<AtomicBool>,
@@ -92,7 +94,12 @@ impl<D: Backend> Quick<'_, D> {
                 if let Some(c) = shown {
                     report(Event::Captured(seq, c));
                 }
-                self.organize(Poke::Organize);
+                // Cited issues and PRs missing from the cache are read first; the read thread
+                // wakes the organizer after them.
+                let cited = block_on(uncached_mentions(store, &text)).unwrap_or_default();
+                if cited.is_empty() || self.reads.send((seq, Job::ReadItems(cited))).is_err() {
+                    self.organize(Poke::Organize);
+                }
                 done.then_some(()).ok_or(JobError::NotShown)
             }
             Job::Retry(id) => {
@@ -181,7 +188,11 @@ impl<D: Backend> Quick<'_, D> {
                 Ok(())
             }
             // Goes straight to the read thread (`Worker::send`); does not arrive here.
-            Job::ReadHost | Job::Repos(_) | Job::Import(_) | Job::Link { .. } => Ok(()),
+            Job::ReadHost
+            | Job::ReadItems(_)
+            | Job::Repos(_)
+            | Job::Import(_)
+            | Job::Link { .. } => Ok(()),
             // Done by the handle itself (`Worker::send`); does not arrive here.
             Job::Cancel(_) => Ok(()),
             // Goes straight to the search thread (`Worker::send`); does not arrive here.
