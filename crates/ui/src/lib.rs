@@ -26,7 +26,31 @@ pub mod view;
 pub mod worker;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    /// The text of a source file before its first inline test module (`#[cfg(test)]` then
+    /// `[pub(..)] mod name {`). A `#[cfg(test)] mod name;` line only declares a file, so the code after it is
+    /// still the window's and still checked.
+    pub(crate) fn code_outside_tests(text: &str) -> &str {
+        let inline = text.match_indices("#[cfg(test)]\n").find(|(i, m)| {
+            let rest = &text[i + m.len()..];
+            let line = rest[..rest.find('\n').unwrap_or(rest.len())].trim_end();
+            line.contains("mod ") && line.ends_with('{')
+        });
+        inline.map_or(text, |(i, _)| &text[..i])
+    }
+
+    /// The guard of the guards: a violation after a file-module declaration is still seen; the
+    /// inline test module is not.
+    #[test]
+    fn the_guards_read_past_a_test_file_declaration() {
+        let planted = "#[cfg(test)]\nmod tests;\n\nfn b() { row().role(\"button\") }\n\
+                       #[cfg(test)]\nmod tests {\n    fn t() { row().role(\"link\") }\n}\n";
+        let code = code_outside_tests(planted);
+        assert!(code.contains(r#".role("button")"#), "{code}");
+        assert!(!code.contains(r#".role("link")"#), "{code}");
+        assert_eq!(code_outside_tests("fn a() {}\n"), "fn a() {}\n");
+    }
+
     /// The code outside the tests of each `src` file, with the relative path, except the modules
     /// that exist only in tests or scenes.
     fn window_code() -> Vec<(String, String)> {
@@ -56,8 +80,7 @@ mod tests {
                     stack.push(path);
                 } else if rel.ends_with(".rs") && !SKIP.contains(&rel.as_str()) {
                     let text = std::fs::read_to_string(&path).unwrap();
-                    let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-                    files.push((rel, code.to_owned()));
+                    files.push((rel, code_outside_tests(&text).to_owned()));
                 }
             }
         }

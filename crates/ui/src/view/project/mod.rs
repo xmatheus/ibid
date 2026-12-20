@@ -9,7 +9,6 @@ pub(crate) mod sent;
 #[cfg(test)]
 mod tests_page;
 
-use ibid_core::ids::EntityId;
 use ibid_core::project_page::ProjectPage;
 use rune::{El, ScrollSpec, Tx, col, icon, row, text};
 
@@ -19,7 +18,7 @@ use crate::icons;
 use crate::screens::color;
 use crate::screens::project::{ProjectScreen, RowKey, refresh, rows};
 use crate::state::State;
-use crate::theme::{Theme, radius, size, space, type_};
+use crate::theme::{Theme, size, space, type_};
 
 pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     let mut column = col()
@@ -210,38 +209,6 @@ pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<E
     Some(key_hints(t, "page-hint", pairs))
 }
 
-/// `.pic-btn`: the project's icon as a 32 button, the 20 icon in the middle; the −6 margins keep
-/// the icon where it was. Opens the colour popover; pressed while it is open.
-fn color_button(s: &State, t: &Theme, tr: &T, id: EntityId, name: &str, glyph: El) -> El {
-    let open = s
-        .colors
-        .open
-        .as_ref()
-        .is_some_and(|o| o.project == id && o.from == color::ColorFrom::Head);
-    let b = row()
-        .key(color::HEAD_BUTTON)
-        .role("button")
-        .label(tr.change_icon_color_of(name))
-        .help(tr.change_color())
-        .help_delay(TIP_DELAY)
-        .expanded(open)
-        .focusable(true)
-        .press_on_return()
-        .focus_ring(size::FOCUS_RING, 0.0, t.focus)
-        .size(size::CONTROL, size::CONTROL)
-        .mx(-(size::CONTROL - size::PAGE_ICON) / 2.0)
-        .radius(radius::MD)
-        .center()
-        .hover_fill(t.tint_hover)
-        .press_fill(t.tint_pressed)
-        .child(glyph)
-        .on_press(move |s: &mut State| color::open(s, id, color::ColorFrom::Head));
-    if open { b.fill(t.tint_pressed) } else { b }
-}
-
-/// `.tip`: the button's hint shows after 500 ms of hover.
-const TIP_DELAY: f64 = 0.5;
-
 /// `.page-head`: the icon (book with a linked repository, folder without) and the name, in up to
 /// two lines; below, when it was created and each repository, which opens its page in the browser.
 /// A project's icon is a button that opens its colour; «Notas sem projeto» keeps the inbox icon,
@@ -259,7 +226,7 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
     // Kind and colour come from the sidebar row, like the sidebar's own icon: no stale kind while
     // the page loads or after an unlink.
     let glyph = match p.id.filter(|_| !inbox).and_then(|id| color::row_of(s, id)) {
-        Some(row) => color_button(
+        Some(row) => super::button::project_color(
             s,
             t,
             tr,

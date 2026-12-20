@@ -1,9 +1,13 @@
 //! `.btn` of the guide (`components.css`): the button with a label, in four kinds and two sizes.
 
+use ibid_core::ids::EntityId;
 use rune::{El, IntoPressHandler, LoopSpec, TxHandler, icon, row, text};
 
 use super::parts::{kbd, strong, tab_stop};
+use crate::i18n::T;
 use crate::icons;
+use crate::screens::color;
+use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 
 /// `.btn.primary`, `.btn.bordered`, `.btn.plain` and the destructive one (`.btn.danger`: bordered,
@@ -230,6 +234,45 @@ impl<'a> Button<'a> {
         }
     }
 }
+
+/// `.pic-btn`: the project's icon as a 32 button, the 20 icon in the middle; the −6 margins keep
+/// the icon where it was. Opens the colour popover; pressed while it is open.
+pub(crate) fn project_color(
+    s: &State,
+    t: &Theme,
+    tr: &T,
+    id: EntityId,
+    name: &str,
+    glyph: El,
+) -> El {
+    let open = s
+        .colors
+        .open
+        .as_ref()
+        .is_some_and(|o| o.project == id && o.from == color::ColorFrom::Head);
+    let b = row()
+        .key(color::HEAD_BUTTON)
+        .role("button")
+        .label(tr.change_icon_color_of(name))
+        .help(tr.change_color())
+        .help_delay(TIP_DELAY)
+        .expanded(open)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, 0.0, t.focus)
+        .size(size::CONTROL, size::CONTROL)
+        .mx(-(size::CONTROL - size::PAGE_ICON) / 2.0)
+        .radius(radius::MD)
+        .center()
+        .hover_fill(t.tint_hover)
+        .press_fill(t.tint_pressed)
+        .child(glyph)
+        .on_press(move |s: &mut State| color::open(s, id, color::ColorFrom::Head));
+    if open { b.fill(t.tint_pressed) } else { b }
+}
+
+/// `.tip`: the button's hint shows after 500 ms of hover.
+const TIP_DELAY: f64 = 0.5;
 
 #[cfg(test)]
 mod tests {

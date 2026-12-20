@@ -429,7 +429,7 @@ mod tests {
                 } else if name.ends_with(".rs") && name != "theme.rs" && name != "testing.rs" {
                     seen += 1;
                     let text = std::fs::read_to_string(&path).unwrap();
-                    let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+                    let code = crate::tests::code_outside_tests(&text);
                     if let Some(pattern) = writes_colour(code) {
                         panic!("{} writes a colour ({pattern})", path.display());
                     }
