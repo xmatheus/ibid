@@ -203,7 +203,8 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
         || s.chat.shell.drawer
         || s.settings.model_menu.is_some()
         || colors
-        || matches!(&s.screen, Screen::Project(p) if p.host_menu.is_some())
+        || matches!(&s.screen, Screen::Project(p) if p.host_menu.is_some()
+            || crate::screens::project_head::covers(p))
     {
         return false;
     }
@@ -264,6 +265,14 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if crate::screens::palette::on_key(s, ev, tx) {
+        return true;
+    }
+    // The project's head (F2, and Enter and Esc in the name's field) and `Ctrl Z` in the 8 s after
+    // excluding a project.
+    if s.palette.is_none()
+        && (crate::screens::project_head::on_key(s, ev, tx)
+            || crate::screens::project_acts::on_key(s, ev))
+    {
         return true;
     }
     // Ctrl B hides or shows the sidebar, except under the search and what opens on top of the

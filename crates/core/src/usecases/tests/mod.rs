@@ -205,6 +205,20 @@ impl Store for SpyStore {
     ) -> Result<(), StoreError> {
         self.inner.rename_project(project, name, at).await
     }
+    async fn set_project_excluded(
+        &self,
+        project: EntityId,
+        excluded: bool,
+        retractions: &[Retraction],
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner
+            .set_project_excluded(project, excluded, retractions, at)
+            .await
+    }
+    async fn excluded_projects(&self) -> Result<Vec<(Entity, DateTime<Utc>)>, StoreError> {
+        self.inner.excluded_projects().await
+    }
     fn device(&self) -> DeviceId {
         self.inner.device()
     }

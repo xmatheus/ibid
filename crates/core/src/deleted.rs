@@ -3,7 +3,9 @@
 use crate::card::CardLine;
 use crate::ids::ClaimId;
 use crate::item_page::is_copy;
-use crate::model::{Author, Claim, Message, Relation, RelationKind, Retraction, RetractionTarget};
+use crate::model::{
+    Author, Claim, Entity, Message, Relation, RelationKind, Retraction, RetractionTarget,
+};
 use crate::state::active_retractions;
 use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
@@ -25,10 +27,20 @@ pub struct DeletedItem {
     pub at: DateTime<Utc>,
 }
 
+/// A project the person excluded («Excluir projeto»), with its items.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedProject {
+    pub project: Entity,
+    /// Its items that were in force when it was excluded.
+    pub items: usize,
+    pub at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Deleted {
     Note(DeletedNote),
     Item(Box<DeletedItem>),
+    Project(DeletedProject),
 }
 
 impl Deleted {
@@ -36,6 +48,7 @@ impl Deleted {
         match self {
             Deleted::Note(n) => n.at,
             Deleted::Item(i) => i.at,
+            Deleted::Project(p) => p.at,
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Queries and inserts shared by the port's methods.
 
 use crate::codec::*;
+use crate::merges::Merges;
 use chrono::{DateTime, NaiveDate, Utc};
 use ibid_core::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
 use ibid_core::model::{
@@ -9,6 +10,7 @@ use ibid_core::model::{
 };
 use ibid_core::ports::{StoreError, StructureBatch};
 use rusqlite::{Connection, OptionalExtension, Params, params};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 pub(crate) fn exists(c: &Connection, sql: &str, p: impl Params) -> R<bool> {
@@ -175,14 +177,45 @@ pub(crate) const NAME_IN_FORCE: &str = "COALESCE((SELECT l.name FROM project_nam
 const KEY_IN_FORCE: &str = "COALESCE((SELECT l.name_key FROM project_name_log l \
      WHERE l.project_id = e.id ORDER BY l.seq DESC LIMIT 1), e.name_key)";
 
-/// The entity of `kind` whose name in force is `name`, ignoring case, without following merges.
+/// The survivor, not excluded, whose entity (itself or one merged into it) has `name` in force,
+/// ignoring case.
 pub(crate) fn entity_named(c: &Connection, kind: EntityKind, name: &str) -> R<Option<EntityId>> {
-    Ok(c.query_row(
-        &format!("SELECT e.id FROM entities e WHERE e.kind = ?1 AND {KEY_IN_FORCE} = ?2"),
-        params![word(&kind)?, name.to_lowercase()],
-        |r| Ok(EntityId(r.get(0)?)),
-    )
-    .optional()?)
+    let mut st = c.prepare_cached(&format!(
+        "SELECT e.id FROM entities e WHERE e.kind = ?1 AND {KEY_IN_FORCE} = ?2 ORDER BY e.rowid"
+    ))?;
+    let ids: Vec<EntityId> = st
+        .query_map(params![word(&kind)?, name.to_lowercase()], |r| {
+            Ok(EntityId(r.get(0)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let merges = Merges::load(c)?;
+    let out = excluded_projects(c)?;
+    Ok(ids
+        .into_iter()
+        .map(|id| merges.resolve(id))
+        .find(|id| !out.contains_key(id)))
+}
+
+/// The excluded projects (rows on survivors) with the instant of the row that excluded each.
+pub(crate) fn excluded_projects(c: &Connection) -> R<HashMap<EntityId, DateTime<Utc>>> {
+    let mut st = c.prepare_cached(
+        "SELECT project_id, excluded, at FROM project_exclusion_log ORDER BY seq",
+    )?;
+    let mut last: HashMap<EntityId, Option<DateTime<Utc>>> = HashMap::new();
+    let rows = st.query_map([], |r| {
+        Ok((EntityId(r.get(0)?), r.get::<_, bool>(1)?, get_ts(r, 2)?))
+    })?;
+    for row in rows {
+        let (p, on, at) = row?;
+        last.insert(p, on.then_some(at));
+    }
+    Ok(last
+        .into_iter()
+        .filter_map(|(p, at)| Some((p, at?)))
+        .collect())
 }
 
 pub(crate) fn entity_taken(c: &Connection, e: &Entity) -> R<bool> {
@@ -192,8 +225,8 @@ pub(crate) fn entity_taken(c: &Connection, e: &Entity) -> R<bool> {
 
 pub(crate) fn insert_entity(c: &Connection, device: DeviceId, e: &Entity) -> R<()> {
     let key = e.name.to_lowercase();
-    // The key's row belongs to a project renamed away: `UNIQUE (kind, name_key)` would refuse this
-    // one, so it is born with a key of its own and its name as a rename row.
+    // The key's row belongs to a project renamed away or excluded: `UNIQUE (kind, name_key)` would
+    // refuse this one, so it is born with a key of its own and its name as a rename row.
     let renamed_away = exists(
         c,
         "SELECT 1 FROM entities WHERE kind = ?1 AND name_key = ?2",

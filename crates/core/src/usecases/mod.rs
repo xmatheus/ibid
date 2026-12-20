@@ -12,6 +12,7 @@ mod item;
 mod lines;
 mod move_claim;
 mod pages;
+mod project_trash;
 mod question;
 mod repos;
 mod search;
@@ -40,6 +41,7 @@ pub(crate) use item::{conclude_plan, reopen_plan, restore_plan, retract_plan, un
 pub use lines::item_lines;
 pub use move_claim::{MoveError, move_claim};
 pub use pages::{find, inbox_id, inbox_or_new, item_page, project_page};
+pub use project_trash::{ProjectTrashError, delete_project, restore_project};
 pub use question::{answer, dismiss};
 pub use repos::{
     ImportError, ListError, ReadReport, RepoError, RepoRow, Taken, import_and_read, import_repo,

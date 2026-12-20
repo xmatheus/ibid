@@ -313,6 +313,23 @@ pub trait Store {
         name: &str,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
+    /// Excludes (`excluded`) or restores a project, writing `retractions` (its items) in the same
+    /// transaction: an insert-only record of rows on the surviving project (a merged id acts on its
+    /// survivor); the last row wins. An excluded project, and every project merged into it, leaves
+    /// `entities` and `entity_by_name`, and its name answers for nobody (another project may take
+    /// it); `entity` still gives it. NotFound if the project does not exist or is not of kind
+    /// Project, or a retraction target is not recorded; Conflict if it is «Notas sem projeto», is
+    /// already in that state, a retraction id exists or repeats, or, restoring, its name now
+    /// answers for another project. Error: nothing changes.
+    async fn set_project_excluded(
+        &self,
+        project: EntityId,
+        excluded: bool,
+        retractions: &[Retraction],
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    /// The excluded projects, each with the instant of the row that excluded it, newest first.
+    async fn excluded_projects(&self) -> Result<Vec<(Entity, DateTime<Utc>)>, StoreError>;
 }
 
 /// GitHub reading (read-only).

@@ -87,6 +87,10 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         // `Changed` and `Sidebar`).
         Event::Done(seq) if crate::screens::item::done(s, tx, seq) => return,
         Event::Done(seq) if crate::screens::color::done(s, tx, seq) => return,
+        Event::Done(seq) if crate::screens::project_acts::done(s, tx, seq) => return,
+        Event::Failed(Some(seq), ref e) if crate::screens::project_acts::failed(s, tx, seq, e) => {
+            return;
+        }
         Event::Failed(Some(seq), ref e) if crate::screens::item::failed(s, tx, seq, e) => return,
         Event::Project(seq, page) => {
             s.page_asks.remove(&seq);
@@ -711,6 +715,8 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         JobError::Setting(_) => return,
         // Said on the item's line, never in the field; a request that no longer holds disappears.
         JobError::Move(_) | JobError::Item(_) | JobError::Edit(_) => return,
+        // Said on the project's page or on its row in «Excluídos».
+        JobError::ProjectTrash(_) => return,
     };
 }
 
@@ -735,6 +741,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         moved,
         panel,
         settings,
+        projects,
         ..
     } = s;
     // The chat holds on every screen with a compose field: the clocks, the 60 s request and the
@@ -830,6 +837,12 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         }
     }
     if let Some(left) = undo_left {
+        next = Some(next.map_or(left, |n| n.min(left)));
+    }
+    // The 8 s after excluding a project.
+    let (ended, strip_left) = crate::screens::project_acts::tick(projects, t);
+    changed |= ended;
+    if let Some(left) = strip_left {
         next = Some(next.map_or(left, |n| n.min(left)));
     }
     if let Some(w) = worker {

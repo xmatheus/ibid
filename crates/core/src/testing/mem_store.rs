@@ -51,6 +51,8 @@ struct Db {
     colors: Vec<(EntityId, ProjectColor)>,
     /// Insert-only log: (project, name).
     names: Vec<(EntityId, String)>,
+    /// Insert-only log: (project, excluded?, at).
+    exclusions: Vec<(EntityId, bool, DateTime<Utc>)>,
     host_items: HashMap<ItemRef, HostItem>,
     last_reads: HashMap<RepoRef, DateTime<Utc>>,
 }
@@ -128,15 +130,25 @@ impl Db {
         e
     }
 
-    /// The survivor whose entity (itself or one merged into it) has `name` in force, ignoring case.
+    /// The survivor, not excluded, whose entity (itself or one merged into it) has `name` in force,
+    /// ignoring case.
     fn find(&self, kind: EntityKind, name: &str) -> Option<EntityId> {
         let name = name.to_lowercase();
         self.entities
             .iter()
             .filter(|e| e.kind == kind)
             .map(|e| self.named(e))
-            .find(|e| e.name.to_lowercase() == name)
+            .filter(|e| e.name.to_lowercase() == name)
             .map(|e| self.resolve(e.id))
+            .find(|id| self.excluded_at(*id).is_none())
+    }
+
+    /// When the survivor `id` was excluded, if its last exclusion row excludes it.
+    fn excluded_at(&self, id: EntityId) -> Option<DateTime<Utc>> {
+        self.exclusions
+            .iter()
+            .rfind(|(p, ..)| *p == id)
+            .and_then(|&(_, on, at)| on.then_some(at))
     }
 
     /// The merge chain starting at `id`, including it; stops on revisiting (defense against a
@@ -471,6 +483,7 @@ impl Store for MemStore {
             .entities
             .iter()
             .filter(|e| e.kind == kind && db.resolve(e.id) == e.id)
+            .filter(|e| db.excluded_at(e.id).is_none())
             .map(|e| db.named(e))
             .collect())
     }
@@ -846,6 +859,45 @@ impl Store for MemStore {
             db.names.push((root, name.to_owned()));
         }
         Ok(())
+    }
+
+    async fn set_project_excluded(
+        &self,
+        project: EntityId,
+        excluded: bool,
+        retractions: &[Retraction],
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        let mut db = self.db();
+        if !db
+            .entities
+            .iter()
+            .any(|e| e.id == project && e.kind == EntityKind::Project)
+        {
+            return Err(StoreError::NotFound);
+        }
+        let root = db.resolve(project);
+        let current = db.named(db.entities.iter().find(|e| e.id == root).unwrap());
+        let taken = !excluded && db.find(EntityKind::Project, &current.name).is_some();
+        if current.is_inbox() || db.excluded_at(root).is_some() == excluded || taken {
+            return Err(StoreError::Conflict);
+        }
+        db.check_retractions(retractions, None)?;
+        db.retractions.extend(retractions.iter().cloned());
+        db.exclusions.push((root, excluded, at));
+        Ok(())
+    }
+
+    async fn excluded_projects(&self) -> Result<Vec<(Entity, DateTime<Utc>)>, StoreError> {
+        let db = self.db();
+        let mut out: Vec<(Entity, DateTime<Utc>)> = db
+            .entities
+            .iter()
+            .filter(|e| e.kind == EntityKind::Project && db.resolve(e.id) == e.id)
+            .filter_map(|e| Some((db.named(e), db.excluded_at(e.id)?)))
+            .collect();
+        out.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+        Ok(out)
     }
 }
 

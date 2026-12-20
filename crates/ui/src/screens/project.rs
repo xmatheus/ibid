@@ -91,6 +91,8 @@ pub struct ProjectScreen {
     /// The page's arrows and Enter act now (the focus on a row, or nowhere): the key hint only
     /// shows that way. Checked every frame (`events::poll`).
     pub keys_act: bool,
+    /// The head's menus, the name's field and the «Excluir projeto» dialog.
+    pub head: crate::screens::project_head::Head,
 }
 
 impl ProjectScreen {
@@ -114,6 +116,7 @@ impl ProjectScreen {
             collapsed: HashSet::new(),
             reveal: None,
             keys_act: true,
+            head: Default::default(),
         }
     }
 
@@ -360,7 +363,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         || c.stream.menu.is_some()
         || c.stream.purge.is_some()
         || s.settings.model_menu.is_some()
-        || matches!(&s.screen, Screen::Project(p) if p.host_menu.is_some());
+        || matches!(&s.screen, Screen::Project(p) if p.host_menu.is_some()
+            || crate::screens::project_head::covers(p));
     let Screen::Project(p) = &mut s.screen else {
         return false;
     };

@@ -1105,6 +1105,7 @@ pub use item::{Ended, Reopened};
 mod palette;
 mod picker;
 mod project;
+mod project_head;
 mod settings;
 mod viewer;
 
@@ -1296,6 +1297,7 @@ mod tests {
 
     /// Texts that are the same in both languages on purpose: names, keys and symbols.
     const SAME: &[&str] = &[
+        "f2",
         "brand",
         "chat",
         "hash",
@@ -1414,6 +1416,7 @@ mod tests {
         for (name, pt, en) in ALL
             .iter()
             .chain(project::ALL)
+            .chain(project_head::ALL)
             .chain(palette::ALL)
             .chain(picker::ALL)
             .chain(new_project::ALL)
@@ -1438,6 +1441,7 @@ mod tests {
             assert!(
                 ALL.iter()
                     .chain(project::ALL)
+                    .chain(project_head::ALL)
                     .chain(palette::ALL)
                     .chain(picker::ALL)
                     .chain(new_project::ALL)
@@ -2131,6 +2135,7 @@ mod tests {
         let fixed = ALL
             .iter()
             .chain(project::ALL)
+            .chain(project_head::ALL)
             .chain(palette::ALL)
             .chain(picker::ALL)
             .chain(new_project::ALL)

@@ -21,6 +21,8 @@ pub struct DeletedScreen {
     pub failed: bool,
     /// The chosen row's key.
     pub selected: Option<String>,
+    /// The new name typed for an excluded project whose name another project took meanwhile.
+    pub new_names: std::collections::HashMap<ibid_core::ids::EntityId, rune::TextEdit>,
 }
 
 /// The key of a row: `deleted-note-<uuid>` or `deleted-item-<uuid>`.
@@ -28,6 +30,7 @@ pub fn row_key(d: &Deleted) -> String {
     match d {
         Deleted::Note(n) => format!("deleted-note-{}", n.message.id.0),
         Deleted::Item(i) => format!("deleted-item-{}", i.line.claim.id.0),
+        Deleted::Project(p) => format!("deleted-project-{}", p.project.id.0),
     }
 }
 
@@ -83,6 +86,10 @@ pub fn failed(s: &mut State, seq: Seq) {
 /// note (one at a time per note; its error shows on the row).
 pub fn restore(s: &mut State, d: &Deleted) {
     let (message, job) = match d {
+        Deleted::Project(p) => {
+            crate::screens::project_acts::restore(s, p.project.id);
+            return;
+        }
         Deleted::Note(n) => (n.message.id, Job::Redo(n.message.id)),
         Deleted::Item(i) => (
             i.line.claim.message,
@@ -97,6 +104,8 @@ pub fn enter(s: &mut State, tx: &mut Tx, d: &Deleted) {
     match d {
         Deleted::Note(n) => crate::nav::go(s, tx, crate::nav::Dest::ChatAt(n.message.id)),
         Deleted::Item(i) => crate::screens::item::open(s, tx, i.line.claim.id, &row_key(d)),
+        // Its items come back with it: nothing to open while it is excluded.
+        Deleted::Project(_) => {}
     }
 }
 
@@ -133,5 +142,16 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+/// «Renomear e restaurar»: the name typed for the excluded project, then its restore.
+pub fn rename_and_restore(s: &mut State, project: ibid_core::ids::EntityId) {
+    let name = match &s.screen {
+        Screen::Deleted(p) => p.new_names.get(&project).map(|f| f.text.trim().to_owned()),
+        _ => None,
+    };
+    if let Some(name) = name.filter(|n| !n.is_empty()) {
+        crate::screens::project_acts::rename_and_restore(s, project, name);
     }
 }

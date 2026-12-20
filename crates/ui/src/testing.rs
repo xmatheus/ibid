@@ -62,6 +62,7 @@ pub fn state(screen: Screen) -> State {
         new_project: None,
         new_project_asks: Default::default(),
         colors: Default::default(),
+        projects: Default::default(),
         panel: None,
         viewer: None,
     }
@@ -767,6 +768,8 @@ mod slow_search {
             purge_message(id: MessageId, at: DateTime<Utc>) -> Result<Vec<String>, StoreError>;
             project_colors() -> Result<std::collections::HashMap<EntityId, ibid_core::model::ProjectColor>, StoreError>;
             rename_project(project: EntityId, name: &str, at: DateTime<Utc>) -> Result<(), StoreError>;
+            set_project_excluded(project: EntityId, excluded: bool, retractions: &[Retraction], at: DateTime<Utc>) -> Result<(), StoreError>;
+            excluded_projects() -> Result<Vec<(Entity, DateTime<Utc>)>, StoreError>;
         }
     }
 

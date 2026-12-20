@@ -290,6 +290,7 @@ fn delete_item_on_the_moved_copy_takes_the_item_out_of_both_projects_and_restore
         .map(|d| match d {
             crate::deleted::Deleted::Note(n) => n.projects,
             crate::deleted::Deleted::Item(i) => panic!("a single item: {i:?}"),
+            crate::deleted::Deleted::Project(p) => panic!("a project: {p:?}"),
         })
         .collect();
     assert_eq!(listed, [vec!["notas".to_string()]]);

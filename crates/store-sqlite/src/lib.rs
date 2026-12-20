@@ -27,7 +27,9 @@ const GITHUB: &str = include_str!("migrations/002_github.sql");
 const COLORS: &str = include_str!("migrations/003_project_colors.sql");
 /// Version 4.
 const NAMES: &str = include_str!("migrations/004_project_names.sql");
-const SCHEMA_VERSION: i64 = 4;
+/// Version 5.
+const EXCLUSIONS: &str = include_str!("migrations/005_project_exclusions.sql");
+const SCHEMA_VERSION: i64 = 5;
 /// Wait for a lock held by another connection.
 const BUSY: Duration = Duration::from_secs(5);
 /// Checkpoint done on the path of a write: does not hold the store waiting for a reader.
@@ -105,17 +107,24 @@ impl SqliteStore {
                 tx.execute_batch(GITHUB)?;
                 tx.execute_batch(COLORS)?;
                 tx.execute_batch(NAMES)?;
+                tx.execute_batch(EXCLUSIONS)?;
             }
             1 => {
                 tx.execute_batch(GITHUB)?;
                 tx.execute_batch(COLORS)?;
                 tx.execute_batch(NAMES)?;
+                tx.execute_batch(EXCLUSIONS)?;
             }
             2 => {
                 tx.execute_batch(COLORS)?;
                 tx.execute_batch(NAMES)?;
+                tx.execute_batch(EXCLUSIONS)?;
             }
-            3 => tx.execute_batch(NAMES)?,
+            3 => {
+                tx.execute_batch(NAMES)?;
+                tx.execute_batch(EXCLUSIONS)?;
+            }
+            4 => tx.execute_batch(EXCLUSIONS)?,
             SCHEMA_VERSION => {}
             v => return Err(newer(v).into()),
         }

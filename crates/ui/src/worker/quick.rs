@@ -6,16 +6,16 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 use ibid_core::card::Card;
-use ibid_core::ids::MessageId;
+use ibid_core::ids::{EntityId, MessageId};
 use ibid_core::mentions::Offer;
 use ibid_core::ports::{Repos, Store, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
-    ItemError, MoveError, answer, capture, card_of, create_person, create_project, dismiss,
-    edit_claim, guidance, inbox_or_new, mention_source, model, move_claim, oldest_read, provider,
-    purge, purge_preview, purge_touches, redo_message, reset_guidance, retract_item, retry,
-    save_collapsed, save_guidance, save_model, save_provider, save_sidebar_hidden,
-    set_project_color, sidebar, undo_message,
+    ItemError, MoveError, answer, capture, card_of, create_person, create_project, delete_project,
+    dismiss, edit_claim, guidance, inbox_or_new, mention_source, model, move_claim, oldest_read,
+    provider, purge, purge_preview, purge_touches, redo_message, rename_project, reset_guidance,
+    restore_project, retract_item, retry, save_collapsed, save_guidance, save_model, save_provider,
+    save_sidebar_hidden, set_project_color, sidebar, undo_message,
 };
 use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
 use pollster::block_on;
@@ -351,6 +351,24 @@ impl<D: Backend> Quick<'_, D> {
             Job::ProjectColor(project, color) => {
                 block_on(set_project_color(store, clock, project, color)).map_err(JobError::Store)
             }
+            Job::RenameProject(project, name) => {
+                block_on(rename_project(store, clock, project, &name))
+                    .map_err(JobError::Project)?;
+                self.redraw_project(project)?;
+                sidebar_now()
+            }
+            Job::DeleteProject(project) => {
+                block_on(delete_project(store, clock, project)).map_err(JobError::ProjectTrash)?;
+                self.redraw_project(project)?;
+                self.stale_again()?;
+                sidebar_now()
+            }
+            Job::RestoreProject(project) => {
+                block_on(restore_project(store, clock, project)).map_err(JobError::ProjectTrash)?;
+                self.redraw_project(project)?;
+                self.stale_again()?;
+                sidebar_now()
+            }
             Job::ItemAct(id, act) => {
                 let copy = block_on(store.claim(id))
                     .map_err(|e| JobError::Item(ItemError::Store(e)))?
@@ -398,6 +416,21 @@ impl<D: Backend> Quick<'_, D> {
         ids.sort_by_key(|m| m.0);
         ids.dedup();
         for m in ids.into_iter().filter(|m| *m != except) {
+            if let Some(c) = block_on(card_of(self.deps.store(), m)).map_err(JobError::Store)? {
+                (self.report)(Event::Changed(c));
+            }
+        }
+        Ok(())
+    }
+
+    /// The cards of the project's notes again: its name or its items changed.
+    fn redraw_project(&self, project: EntityId) -> Result<(), JobError> {
+        let claims =
+            block_on(self.deps.store().claims_of_entity(project)).map_err(JobError::Store)?;
+        let mut ids: Vec<MessageId> = claims.iter().map(|c| c.message).collect();
+        ids.sort_by_key(|m| m.0);
+        ids.dedup();
+        for m in ids {
             if let Some(c) = block_on(card_of(self.deps.store(), m)).map_err(JobError::Store)? {
                 (self.report)(Event::Changed(c));
             }

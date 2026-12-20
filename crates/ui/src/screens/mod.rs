@@ -8,6 +8,8 @@ pub mod new_project;
 pub mod palette;
 pub mod picker;
 pub mod project;
+pub mod project_acts;
+pub mod project_head;
 pub mod settings;
 pub mod viewer;
 pub mod width;

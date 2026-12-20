@@ -3,8 +3,11 @@
 use super::pages::one;
 use super::*;
 use crate::deleted::Deleted;
-use crate::model::ClaimKind;
-use crate::usecases::{delete_item, deleted, redo_message, restore_item, undo_message};
+use crate::model::{ClaimKind, RelationKind};
+use crate::usecases::{
+    ProjectTrashError, delete_item, delete_project, deleted, redo_message, restore_item,
+    restore_project, undo_message,
+};
 
 fn notas(store: &MemStore) -> EntityId {
     block_on(store.entity_by_name(EntityKind::Project, "notas"))
@@ -21,6 +24,7 @@ fn listed(store: &MemStore) -> Vec<(&'static str, String, Vec<String>)> {
         .map(|d| match d {
             Deleted::Note(n) => ("nota", n.message.text, n.projects),
             Deleted::Item(i) => ("item", i.line.claim.text, i.line.projects),
+            Deleted::Project(p) => ("projeto", p.project.name, vec![]),
         })
         .collect()
 }
@@ -93,5 +97,124 @@ fn a_single_item_of_a_note_that_still_holds_is_listed_alone() {
     assert_eq!(
         (got[0].0, got[0].1.as_str()),
         ("item", claims[0].text.as_str())
+    );
+}
+
+#[test]
+fn a_deleted_project_leaves_with_its_items_and_comes_back_with_them() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    clock.advance(60);
+    let other = block_on(crate::usecases::create_project(&store, &clock, "ação")).unwrap();
+    let old = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: Postgres",
+        &[n],
+        None,
+    );
+    let new = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Banco: SQLite",
+        &[n],
+        Some((RelationKind::Supersedes, old.id)),
+    );
+    one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Revisar a migração",
+        &[n],
+        None,
+    );
+    let kept = one(&store, &clock, ClaimKind::Fact, "Água viva", &[other], None);
+    // An item deleted before stays a single deleted item, apart from the project.
+    let gone = one(&store, &clock, ClaimKind::Idea, "Não é só isso", &[n], None);
+    clock.advance(60);
+    block_on(delete_item(&store, &clock, gone.id)).unwrap();
+    let before = current_of_notas(&store);
+    clock.advance(60);
+    assert_eq!(block_on(delete_project(&store, &clock, n)), Ok(()));
+    assert_eq!(
+        block_on(store.entity_by_name(EntityKind::Project, "notas")),
+        Ok(None)
+    );
+    // Its items, the superseded one too, are out of force; the other project's stay.
+    let ids = [old.id, new.id];
+    let st = block_on(crate::usecases::standing::standings(
+        &store,
+        &block_on(store.claims_of_entity(n)).unwrap(),
+    ))
+    .unwrap();
+    assert!(ids.iter().all(|id| st[id] == Standing::Retracted), "{st:?}");
+    let other_items = block_on(store.claims_of_entity(other)).unwrap();
+    assert_eq!(other_items, vec![kept]);
+    // «Excluídos»: the project as one row with the items that were in force, then the note.
+    let rows = block_on(deleted(&store)).unwrap();
+    match &rows[..] {
+        [Deleted::Project(p), Deleted::Note(n)] => {
+            assert_eq!((p.project.name.as_str(), p.items), ("notas", 2));
+            assert_eq!(n.message.text, "Não é só isso");
+        }
+        other => panic!("{other:?}"),
+    }
+    // Twice: already excluded.
+    assert_eq!(
+        block_on(delete_project(&store, &clock, n)),
+        Err(ProjectTrashError::Store(StoreError::Conflict))
+    );
+    clock.advance(60);
+    assert_eq!(block_on(restore_project(&store, &clock, n)), Ok(()));
+    assert_eq!(current_of_notas(&store), before);
+    assert_eq!(listed(&store).len(), 1);
+}
+
+#[test]
+fn restoring_a_project_whose_name_was_taken_says_so() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Revisar a migração",
+        &[n],
+        None,
+    );
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, n)).unwrap();
+    clock.advance(60);
+    block_on(crate::usecases::create_project(&store, &clock, "Notas")).unwrap();
+    assert_eq!(
+        block_on(restore_project(&store, &clock, n)),
+        Err(ProjectTrashError::Taken)
+    );
+    // Renamed, it comes back with its item.
+    block_on(crate::usecases::rename_project(
+        &store,
+        &clock,
+        n,
+        "notas antigas",
+    ))
+    .unwrap();
+    block_on(restore_project(&store, &clock, n)).unwrap();
+    assert_eq!(current_of_notas(&store), Vec::<String>::new());
+    let back = block_on(store.entity_by_name(EntityKind::Project, "notas antigas"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(back.id, n);
+}
+
+#[test]
+fn the_inbox_is_never_deleted() {
+    let (store, clock) = setup();
+    let inbox = crate::usecases::entities::new_inbox(clock.now());
+    block_on(store.add_entity(&inbox)).unwrap();
+    assert_eq!(
+        block_on(delete_project(&store, &clock, inbox.id)),
+        Err(ProjectTrashError::Inbox)
     );
 }

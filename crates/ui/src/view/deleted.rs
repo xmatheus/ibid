@@ -2,15 +2,16 @@
 //! first: the kind as a tag, the text, where it was and when it was deleted, «Restaurar» and, for a
 //! whole note, «Apagar definitivamente…». Loading, failed and empty with the existing pieces.
 
-use ibid_core::deleted::Deleted;
-use ibid_core::model::INBOX_NAME;
+use ibid_core::deleted::{Deleted, DeletedProject};
+use ibid_core::model::{ClaimKind, INBOX_NAME};
 use rune::{El, ScrollSpec, Tx, col, row, text};
 
 use super::actions::{busy, card_error};
-use super::parts::{Button, Tag, error_row, link, skeleton_row, tag};
+use super::parts::{Button, FieldLook, Tag, error_row, field_box, link, skeleton_row, tag};
 use super::project::row::start_of;
 use crate::i18n::{T, kind_name};
 use crate::screens::deleted::{self, DeletedScreen, LIST, row_key};
+use crate::screens::project_acts;
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 
@@ -125,6 +126,7 @@ fn one(s: &State, d: &Deleted, selected: bool, t: &Theme, tr: &T) -> El {
         }
     };
     let (kind, words, projects, when, message) = match d {
+        Deleted::Project(dp) => return project_row(s, dp, &key, selected, t, tr),
         Deleted::Note(n) => (
             tr.note_kind().to_owned(),
             n.message.text.clone(),
@@ -168,6 +170,7 @@ fn one(s: &State, d: &Deleted, selected: bool, t: &Theme, tr: &T) -> El {
                     .el(t),
             );
         }
+        Deleted::Project(_) => {}
         Deleted::Item(_) => {
             actions = actions
                 .child(
@@ -241,6 +244,146 @@ fn one(s: &State, d: &Deleted, selected: bool, t: &Theme, tr: &T) -> El {
         .focusable(true)
         .no_focus_ring()
         .on_press(move |s: &mut State, tx: &mut Tx| deleted::enter(s, tx, &open_d))
+        .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            if on && let crate::state::Screen::Deleted(p) = &mut s.screen {
+                p.selected = Some(focus_key.clone());
+            }
+        })
+}
+
+/// An excluded project: the tag, its name, how many items went with it and when, and «Restaurar».
+/// If another project took its name meanwhile, the refusal says so, with a field for a new name and
+/// «Renomear e restaurar».
+fn project_row(s: &State, dp: &DeletedProject, key: &str, selected: bool, t: &Theme, tr: &T) -> El {
+    let part = |p: &str| format!("{key}-{p}");
+    let tz = s.chat.shell.tz;
+    let today = s.chat.shell.now.with_timezone(&tz).date_naive();
+    let day = dp.at.with_timezone(&tz).date_naive();
+    let when = tr.undone_on(ClaimKind::Fact, day, today);
+    let id = dp.project.id;
+    let busy = project_acts::busy(s, id);
+    let taken = project_acts::name_taken(s, id);
+    let mut line = col()
+        .key(key.to_owned())
+        .py(space::S8)
+        .px(space::S8)
+        .mx(-space::S8)
+        .radius(radius::MD)
+        .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider)
+        .child(
+            row()
+                .items_center()
+                .gap(space::S8)
+                .child(tag(
+                    t,
+                    Tag::Neutral,
+                    &part("kind"),
+                    tr.deleted_project_kind().into(),
+                ))
+                .child(
+                    text(tr.deleted_project_meta(dp.items, &when))
+                        .key(part("meta"))
+                        .font(type_::SMALL)
+                        .color(t.text_muted)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                ),
+        )
+        .child(
+            text(dp.project.name.clone())
+                .key(part("text"))
+                .font(type_::BODY)
+                .color(t.text)
+                .mt(space::S4)
+                .max_lines(2)
+                .wrap_anywhere(),
+        );
+    if taken {
+        let field = match &s.screen {
+            crate::state::Screen::Deleted(p) => p.new_names.get(&id),
+            _ => None,
+        };
+        let empty = rune::TextEdit::new("");
+        let edit = field.unwrap_or(&empty);
+        let input = rune::text_input(edit, type_::BODY)
+            .key(part("new-name"))
+            .label(tr.project_name())
+            .color(t.text)
+            .w_full()
+            .on_edit_opt(move |s: &mut State| match &mut s.screen {
+                crate::state::Screen::Deleted(p) => Some(p.new_names.entry(id).or_default()),
+                _ => None,
+            });
+        line = line
+            .child(
+                text(tr.restore_taken(&dp.project.name))
+                    .key(part("taken"))
+                    .font(type_::SMALL)
+                    .color(t.danger_text)
+                    .mt(space::S8)
+                    .wrap(),
+            )
+            .child(
+                row()
+                    .mt(space::S8)
+                    .gap(space::S8)
+                    .items_center()
+                    .child(
+                        field_box(
+                            t,
+                            &part("new-name-box"),
+                            FieldLook {
+                                focused: edit.focused,
+                                ..FieldLook::default()
+                            },
+                            input,
+                        )
+                        .grow(1.0)
+                        .min_w(0.0),
+                    )
+                    .child(
+                        Button::new(&part("rename-restore"), tr.rename_and_restore())
+                            .loading(busy)
+                            .disabled(edit.text.trim().is_empty())
+                            .on_press(move |s: &mut State| deleted::rename_and_restore(s, id))
+                            .el(t),
+                    ),
+            );
+    } else {
+        let error = s.projects.refused.contains_key(&id).then(|| {
+            text(tr.create_no_answer())
+                .key(part("error"))
+                .font(type_::SMALL)
+                .color(t.danger_text)
+                .mt(space::S8)
+                .wrap()
+        });
+        line = line
+            .child(
+                row().key(part("actions")).mt(space::S8).child(
+                    Button::new(&part("restore"), tr.restore())
+                        .loading(busy)
+                        .on_press(move |s: &mut State| project_acts::restore(s, id))
+                        .el(t),
+                ),
+            )
+            .children(error);
+    }
+    line = if selected {
+        line.fill(t.tint_selected)
+    } else {
+        line.hover_fill(t.tint_hover)
+    };
+    let focus_key = key.to_owned();
+    line.role("listitem")
+        .label(format!(
+            "{}: {}",
+            tr.deleted_project_kind(),
+            dp.project.name
+        ))
+        .focusable(true)
+        .no_focus_ring()
         .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
             if on && let crate::state::Screen::Deleted(p) = &mut s.screen {
                 p.selected = Some(focus_key.clone());
@@ -361,5 +504,71 @@ mod tests {
         press(&mut rt, Key::Enter, Mods::default());
         assert!(rt.state.panel.is_some(), "the item opens");
         assert!(el(&rt, "item-panel").rect[2] > 0.0);
+    }
+
+    #[test]
+    fn an_excluded_project_is_one_row_restored_with_its_items() {
+        let (notes, _, _) = notes();
+        let api = crate::sample::project_id(&notes, "api");
+        notes.at("2026-12-18T15:00:00Z");
+        block_on(ibid_core::usecases::delete_project(
+            notes.store(),
+            notes.clock(),
+            api,
+        ))
+        .unwrap();
+        let (mut rt, _model) = with_model(&notes);
+        open_page(&mut rt);
+        let row = format!("deleted-project-{}", api.0);
+        assert_eq!(text_of(&rt, &format!("{row}-kind")), "Projeto");
+        assert_eq!(text_of(&rt, &format!("{row}-text")), "api");
+        assert_eq!(
+            text_of(&rt, &format!("{row}-meta")),
+            "1 item · Excluído em 18/12"
+        );
+        // Its item is not listed apart from it.
+        assert_eq!(chat_of(&rt).shell.deleted, 1);
+        click(&mut rt, &format!("{row}-restore"));
+        settle(&mut rt, "restaurado", |rt| chat_of(rt).shell.deleted == 0);
+        assert!(
+            chat_of(&rt).shell.projects.iter().any(|p| p.name == "api"),
+            "back in the sidebar"
+        );
+    }
+
+    #[test]
+    fn restoring_a_project_whose_name_was_taken_offers_a_new_name() {
+        let (notes, _, _) = notes();
+        let api = crate::sample::project_id(&notes, "api");
+        notes.at("2026-12-18T15:00:00Z");
+        block_on(ibid_core::usecases::delete_project(
+            notes.store(),
+            notes.clock(),
+            api,
+        ))
+        .unwrap();
+        notes.project("API");
+        let (mut rt, _model) = with_model(&notes);
+        open_page(&mut rt);
+        let row = format!("deleted-project-{}", api.0);
+        click(&mut rt, &format!("{row}-restore"));
+        settle(&mut rt, "a recusa", |rt| {
+            rt.find(&format!("{row}-taken")).is_some()
+        });
+        assert_eq!(
+            text_of(&rt, &format!("{row}-taken")),
+            "Já existe um projeto chamado api. Escolha outro nome para este e restaure."
+        );
+        click(&mut rt, &format!("{row}-new-name"));
+        crate::testing::typ(&mut rt, "api antiga");
+        click(&mut rt, &format!("{row}-rename-restore"));
+        settle(&mut rt, "restaurado", |rt| chat_of(rt).shell.deleted == 0);
+        assert!(
+            chat_of(&rt)
+                .shell
+                .projects
+                .iter()
+                .any(|p| p.name == "api antiga")
+        );
     }
 }

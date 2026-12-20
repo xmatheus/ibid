@@ -292,9 +292,10 @@ impl Store for SqliteStore {
             let all: Vec<Entity> = st
                 .query_map([word(&kind)?], entity_row)?
                 .collect::<Result<_, _>>()?;
+            let out = excluded_projects(c)?;
             Ok(all
                 .into_iter()
-                .filter(|e| merges.resolve(e.id) == e.id)
+                .filter(|e| merges.resolve(e.id) == e.id && !out.contains_key(&e.id))
                 .collect())
         })
     }
@@ -790,10 +791,8 @@ impl Store for SqliteStore {
             }
             let root = Merges::load(c)?.resolve(project);
             let current = load_entity(c, root)?.ok_or(StoreError::NotFound)?;
-            let elsewhere = entity_named(c, EntityKind::Project, name)?
-                .map(|id| Merges::load(c).map(|m| m.resolve(id)))
-                .transpose()?
-                .is_some_and(|id| id != root);
+            let elsewhere =
+                entity_named(c, EntityKind::Project, name)?.is_some_and(|id| id != root);
             if current.is_inbox() || elsewhere {
                 return Err(StoreError::Conflict.into());
             }
@@ -801,6 +800,52 @@ impl Store for SqliteStore {
                 insert_name(c, self.device, root, name, Some(at))?;
             }
             Ok(())
+        })
+    }
+
+    async fn set_project_excluded(
+        &self,
+        project: EntityId,
+        excluded: bool,
+        retractions: &[Retraction],
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| {
+            let is_project =
+                load_entity(c, project)?.is_some_and(|e| e.kind == EntityKind::Project);
+            if !is_project {
+                return Err(StoreError::NotFound.into());
+            }
+            let root = Merges::load(c)?.resolve(project);
+            let current = load_entity(c, root)?.ok_or(StoreError::NotFound)?;
+            let now_excluded = excluded_projects(c)?.contains_key(&root);
+            let taken = !excluded && entity_named(c, EntityKind::Project, &current.name)?.is_some();
+            if current.is_inbox() || now_excluded == excluded || taken {
+                return Err(StoreError::Conflict.into());
+            }
+            check_retractions(c, retractions, None)?;
+            for r in retractions {
+                insert_retraction(c, self.device, r)?;
+            }
+            c.execute(
+                "INSERT INTO project_exclusion_log (project_id, excluded, at, device_id) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![root.0, excluded, ts(at), self.device.0],
+            )?;
+            Ok(())
+        })
+    }
+
+    async fn excluded_projects(&self) -> Result<Vec<(Entity, DateTime<Utc>)>, StoreError> {
+        self.read(|c| {
+            let mut out = Vec::new();
+            for (id, at) in excluded_projects(c)? {
+                if let Some(e) = load_entity(c, id)? {
+                    out.push((e, at));
+                }
+            }
+            out.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+            Ok(out)
         })
     }
 }

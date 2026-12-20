@@ -439,6 +439,8 @@ pub struct State {
     pub viewer: Option<crate::screens::viewer::Viewer>,
     /// The colour popover of a project's icon and the colours asked to be saved.
     pub colors: crate::screens::color::Colors,
+    /// Renaming, excluding and restoring whole projects: the requests and the 8 s after excluding.
+    pub projects: crate::screens::project_acts::ProjectActs,
 }
 
 impl State {
@@ -509,6 +511,7 @@ pub fn start(
         new_project: None,
         new_project_asks: Default::default(),
         colors: Default::default(),
+        projects: Default::default(),
         panel: None,
         viewer: None,
     };

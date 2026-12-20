@@ -24,8 +24,8 @@ use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, HostError, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::{PageGroup, ProjectPage};
 use ibid_core::usecases::{
-    EditError, ImportError, ItemError, MoveError, NameError, PurgePreview, RepoRow, SidebarRow,
-    UndoError,
+    EditError, ImportError, ItemError, MoveError, NameError, ProjectTrashError, PurgePreview,
+    RepoRow, SidebarRow, UndoError,
 };
 use ibid_providers::Installed;
 
@@ -156,6 +156,12 @@ pub enum Job {
     ItemAct(ClaimId, ItemAction),
     /// Saves the colour of the project's icon (`Done` or `Failed`).
     ProjectColor(EntityId, ProjectColor),
+    /// Renames the project (`Done` or `Failed` with `JobError::Project`).
+    RenameProject(EntityId, String),
+    /// «Excluir projeto»: the project and its items to «Excluídos» (`Done` or `Failed`).
+    DeleteProject(EntityId),
+    /// «Restaurar» (or «Desfazer») of an excluded project (`Done` or `Failed`).
+    RestoreProject(EntityId),
 }
 
 /// Where «Mover» takes the item.
@@ -373,6 +379,8 @@ pub enum JobError {
     Item(ItemError),
     /// The item's new text was not saved.
     Edit(EditError),
+    /// The project was not excluded or restored.
+    ProjectTrash(ProjectTrashError),
 }
 
 /// How many recent messages `RetryStalled` looks at.

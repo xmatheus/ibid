@@ -842,3 +842,24 @@ fn a_cancelled_call_writes_nothing_and_leaves_the_note_waiting() {
     assert!(block_on(store.claims_of_message(id)).unwrap().is_empty());
     assert!(block_on(store.questions_of_message(id)).unwrap().is_empty());
 }
+
+#[test]
+fn a_note_is_never_filed_into_an_excluded_project() {
+    let (store, clock) = setup();
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap();
+    clock.advance(60);
+    block_on(crate::usecases::delete_project(&store, &clock, notas.id)).unwrap();
+    let reply = one_claim("decision", "Banco: SQLite na migração", Some("notas"));
+    let model = replying(&[Ok(&reply), Ok(&reply), Ok(&reply)]);
+    send(&store, &clock, "#notas Banco: SQLite na migração");
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    // The model is not offered the project, and its name does not reach it.
+    assert!(
+        !model.calls()[0].contains("(notas)"),
+        "{}",
+        model.calls()[0]
+    );
+    assert_eq!(block_on(store.claims_of_entity(notas.id)), Ok(vec![]));
+}
