@@ -14,3 +14,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "45ab7129ed9d948b3f8c3
 pollster = "1.0.3"
 chrono = "0.4.46"
 tempfile = "3.27.0"
+
+# Faster links for the edit-test loop: file and line in backtraces, no full debug info.
+[profile.dev]
+debug = "line-tables-only"
