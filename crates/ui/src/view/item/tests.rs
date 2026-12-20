@@ -119,7 +119,7 @@ fn board_item_01_on_the_project_page() {
     assert_eq!(text_of(&rt, "item-origin-see"), "Ver no chat");
     assert_eq!(panel.role, "complementary");
     // No primary button: only the three bordered ones, in the core's order.
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
     // The GitHub step says when the repository was read.
     let host: Vec<String> = (0..8)
         .filter_map(|i| {
@@ -258,12 +258,12 @@ fn a_completed_item_names_the_note_and_offers_to_reopen() {
 #[test]
 fn an_undone_item_offers_redo() {
     let (rt, _) = scene("item-desfeita", SIZE);
-    assert_eq!(text_of(&rt, "item-state"), "Desfeita em 14/12");
+    assert_eq!(text_of(&rt, "item-state"), "Excluída em 14/12");
     assert_eq!(
         text_of(&rt, "item-notice-text"),
-        "Você desfez este item. A nota continua no chat."
+        "Você excluiu este item. A nota continua no chat."
     );
-    assert_eq!(actions(&rt), ["Refazer"]);
+    assert_eq!(actions(&rt), ["Restaurar"]);
 }
 
 #[test]
@@ -298,7 +298,7 @@ fn a_long_item_scrolls_inside_and_keeps_the_bar_and_the_actions() {
             "the history stays at the bottom, scrolling"
         );
         assert_eq!(text_of(&rt, "item-history-count"), " · 30 passos");
-        assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
+        assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
         assert!(
             rt.find("item-origin-more").is_some(),
             "the long note with «Mostrar tudo»"
@@ -310,7 +310,7 @@ fn a_long_item_scrolls_inside_and_keeps_the_bar_and_the_actions() {
 fn eight_steps_count_in_the_title_newest_first() {
     let (rt, _) = scene("item-historico", SIZE);
     assert_eq!(text_of(&rt, "item-history-count"), " · 8 passos");
-    assert_eq!(text_of(&rt, "item-step-0-what"), "Refeita");
+    assert_eq!(text_of(&rt, "item-step-0-what"), "Restaurada");
     assert_eq!(text_of(&rt, "item-step-7-what"), "Nota escrita");
     assert!(rt.find("item-step-8").is_none());
 }
@@ -384,7 +384,7 @@ fn undo_within_eight_seconds_reopens_the_item() {
             })
     });
     assert_eq!(text_of(&rt, "item-state"), "aberta");
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn a_failed_completion_keeps_the_item_open_and_offers_to_try_again() {
     assert_eq!(text_of(&rt, "item-state"), "aberta");
     assert_eq!(
         actions(&rt),
-        ["Tentar de novo", "Mover", "Editar", "Desfazer"]
+        ["Tentar de novo", "Mover", "Editar", "Excluir"]
     );
     assert!(
         rt.state.chat.composer.send_error.is_none(),
@@ -869,7 +869,7 @@ fn after_undoing_the_move_the_item_is_open_where_it_was() {
     let (rt, _) = scene("item-movimento-desfeito", SIZE);
     assert_eq!(text_of(&rt, "item-state"), "aberta");
     assert!(rt.find("item-notice").is_none());
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
     let (rt, _) = scene("item-copia-movida", SIZE);
     assert_eq!(
         actions(&rt),
@@ -1048,7 +1048,7 @@ fn edit_saves_a_new_item_and_offers_to_undo_the_edit() {
     let mut rt = domain_on(&notes, notes.shared());
     let was = panel_id(&rt).unwrap();
     let old = page_of(&rt).line.claim.text;
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
     click(&mut rt, "item-act-edit");
     rt.frame(0.016);
     assert_eq!(focused(&rt).as_deref(), Some("item-edit-field"));

@@ -23,7 +23,7 @@ strings! {
     maybe_outdated: "Possivelmente vencido", "Possibly outdated";
     completed_by_the_note: "Concluída pela nota", "Completed by the note";
     completed_by_you_full: "Concluída por você.", "Completed by you.";
-    you_undid: "Você desfez este item. A nota continua no chat.", "You undid this item. The note is still in the chat.";
+    you_undid: "Você excluiu este item. A nota continua no chat.", "You deleted this item. The note is still in the chat.";
     answer_in_chat_cap: "Responder no chat", "Answer in chat";
     step_written: "Nota escrita", "Note written";
     who_you: "você", "you";
@@ -305,16 +305,16 @@ impl T {
     /// «Desfeita» / «Desfeito».
     pub fn step_undone(&self, k: ClaimKind) -> String {
         match self.0 {
-            Lang::Pt => format!("Desfeit{}", g(k)),
-            Lang::En => "Undone".into(),
+            Lang::Pt => format!("Excluíd{}", g(k)),
+            Lang::En => "Deleted".into(),
         }
     }
 
     /// «Refeita» / «Refeito».
     pub fn step_redone(&self, k: ClaimKind) -> String {
         match self.0 {
-            Lang::Pt => format!("Refeit{}", g(k)),
-            Lang::En => "Redone".into(),
+            Lang::Pt => format!("Restaurad{}", g(k)),
+            Lang::En => "Restored".into(),
         }
     }
 
@@ -524,7 +524,7 @@ mod tests {
         );
         assert_eq!(
             pt.ended(Ended::Undone, ClaimKind::Fact, None, today),
-            "Desfeito"
+            "Excluído"
         );
         assert_eq!(
             en.ended(Ended::Moved, ClaimKind::Task, Some(d), today),

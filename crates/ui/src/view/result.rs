@@ -104,7 +104,9 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
         foot = foot.border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider);
     }
     if card.undone {
-        // Board 07: "Desfeita às 14h06", what became valid again and "Refazer".
+        // Board 07: «Excluída às 14h06», what became valid again and «Restaurar»; with an error
+        // beside them, the foot wraps instead of pushing the button out.
+        foot = foot.flex_wrap();
         if let Some(at) = card.undone_at {
             foot = foot.child(
                 text(tr.undone_at(at.with_timezone(&chat.shell.tz).time()))
@@ -134,7 +136,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
             None => false,
         };
         foot = foot.child(
-            Button::new(&k("redo"), tr.redo())
+            Button::new(&k("redo"), tr.restore())
                 .on_press(move |s: &mut State| {
                     act(s, id, Job::Redo(id));
                 })
@@ -548,7 +550,7 @@ mod tests {
             rt.find(&key("result", new)).is_some(),
             "the card stays open"
         );
-        assert_eq!(text_of(&rt, &key("undone-at", new)), "Desfeita às 14h06");
+        assert_eq!(text_of(&rt, &key("undone-at", new)), "Excluída às 14h06");
         assert_eq!(
             text_of(&rt, &key("back", new)),
             "«Banco: Postgres» voltou a valer"
@@ -619,7 +621,7 @@ mod tests {
         settle(&mut rt, "o erro", |rt| {
             chat_of(rt).stream.card_errors.contains_key(&new)
         });
-        assert_eq!(text_of(&rt, &key("blocked", new)), "Não refeita");
+        assert_eq!(text_of(&rt, &key("blocked", new)), "Não restaurada");
         assert_eq!(
             text_of(&rt, &key("blocked-why", new)),
             "outra nota já substituiu o item que esta substituía"

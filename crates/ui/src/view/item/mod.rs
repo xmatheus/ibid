@@ -627,7 +627,7 @@ pub(crate) fn said_done(tr: &T, a: ItemAction, k: ClaimKind) -> String {
         ItemAction::Complete => tr.completed_now().into(),
         ItemAction::Reopen => tr.step_reopened(Reopened::Completion).into(),
         ItemAction::Unreplace => tr.step_reopened(Reopened::Replacement).into(),
-        ItemAction::Undo => tr.step_undone(k),
+        ItemAction::Undo => tr.item_deleted().into(),
         ItemAction::Redo => tr.step_redone(k),
         ItemAction::Move => tr.move_item().into(),
         ItemAction::Edit => tr.item_edited().into(),

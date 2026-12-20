@@ -77,7 +77,7 @@ fn board_projeto_01_the_top() {
     assert_eq!(text_of(&rt, "section-question-head-count"), "5");
     assert_eq!(text_of(&rt, "section-decision-replaced"), "3 substituídas");
     assert_eq!(text_of(&rt, "section-task-completed"), "9 concluídas");
-    assert_eq!(text_of(&rt, "section-task-undone"), "1 desfeita");
+    assert_eq!(text_of(&rt, "section-task-undone"), "1 excluída");
     assert_eq!(
         text_of(&rt, "page-open-on-host"),
         "4 issues e 2 PRs abertos"
@@ -203,7 +203,7 @@ fn past_rows_open_under_the_ones_in_effect_and_say_why() {
     let count = |t: &str| tags.iter().filter(|x| *x == t).count();
     assert_eq!(count("Concluída em 17/12"), 8, "{tags:?}");
     assert_eq!(count("Concluída em 14/12"), 1, "{tags:?}");
-    assert_eq!(count("Desfeita em 14/12"), 1, "{tags:?}");
+    assert_eq!(count("Excluída em 14/12"), 1, "{tags:?}");
     click_seen(&mut rt, "section-decision-hide");
     assert!(rt.find("section-decision-past").is_none());
 }

@@ -49,10 +49,10 @@ fn label(tr: &T, page: &ItemPage, a: ItemAction) -> &'static str {
         ItemAction::Complete => tr.act_complete(),
         ItemAction::Move => tr.move_item(),
         ItemAction::Edit => tr.edit_item(),
-        ItemAction::Undo => tr.undo(),
+        ItemAction::Undo => tr.delete_item(),
         ItemAction::Unreplace => tr.act_unreplace(),
         ItemAction::Reopen => tr.act_reopen(),
-        ItemAction::Redo => tr.redo(),
+        ItemAction::Redo => tr.restore(),
     }
 }
 
@@ -62,8 +62,9 @@ fn not_done(tr: &T, a: ItemAction) -> &'static str {
         ItemAction::Complete => tr.not_completed(),
         ItemAction::Move => tr.not_moved(),
         ItemAction::Edit => tr.edit_not_saved(),
-        ItemAction::Redo => tr.redo_not_done(),
-        ItemAction::Undo | ItemAction::Unreplace | ItemAction::Reopen => tr.undo_not_done(),
+        ItemAction::Redo => tr.item_not_restored(),
+        ItemAction::Undo => tr.item_not_deleted(),
+        ItemAction::Unreplace | ItemAction::Reopen => tr.undo_not_done(),
     }
 }
 

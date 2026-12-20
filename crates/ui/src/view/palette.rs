@@ -580,7 +580,7 @@ mod tests {
             [
                 "possivelmente vencido",
                 "Pendente",
-                "Desfeita",
+                "Excluída",
                 "Substituída"
             ]
         );

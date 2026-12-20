@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(text_of(&rt, &key("summary", empty)), "Guardada sem itens");
         // Board 07: the undone one opens dimmed, with "Refazer".
         assert!(rt.find(&key("result", undone)).is_some());
-        assert_eq!(text_of(&rt, &key("redo", undone)), "Refazer");
+        assert_eq!(text_of(&rt, &key("redo", undone)), "Restaurar");
         let notes2 = Notes::new();
         let older = notes2.note(
             "ideia: tema escuro",
@@ -430,7 +430,7 @@ mod tests {
             Some(Ok(reply(&[item("fact", "Bom dia", &[])], &[], None))),
         );
         let rt = chat_rt(notes2.chat());
-        assert_eq!(text_of(&rt, &key("summary", older)), "Desfeita");
+        assert_eq!(text_of(&rt, &key("summary", older)), "Excluída");
         assert_eq!(text_of(&rt, &key("open", older)), "abrir", "opens to redo");
     }
 

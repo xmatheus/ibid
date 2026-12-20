@@ -250,7 +250,7 @@ pub(crate) fn view(
         )
         .child(body);
     if chat.stream.menu == Some(id) {
-        msg = msg.child(dialog::menu(chat, t, tr, id));
+        msg = msg.child(dialog::menu(chat, card, t, tr));
     }
     msg
 }

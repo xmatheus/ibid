@@ -514,8 +514,7 @@ mod tests {
             (d[&a].field.text.clone(), d[&b].field.text.clone())
         };
         assert_eq!(drafts(&rt), ("só em api".into(), "também em notas".into()));
-        click(&mut rt, &key("more", a));
-        click(&mut rt, &key("menu-purge", a));
+        rt.update(move |s, _| crate::view::dialog::open(s, a));
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
                 .stream

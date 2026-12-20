@@ -1,6 +1,7 @@
 //! The "more" menu of each message and the delete-forever dialog (board 07): the app's only
 //! destructive action, done only by the dialog's destructive button.
 
+use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
 use rune::{Align, El, Side, Tx, col, row, text};
 
@@ -31,23 +32,38 @@ pub(crate) fn more(t: &Theme, tr: &T, id: MessageId, when: &str) -> El {
     })
 }
 
-/// The menu open below the "more" button, with "Apagar para sempre…" already focused; Esc or a
-/// click outside close it, and focus returns to the "more". With a request of this message in the
-/// way, the item is disabled: the dialog does not open.
-pub(crate) fn menu(chat: &Chat, t: &Theme, tr: &T, id: MessageId) -> El {
+/// What the "more" menu of a note offers: «Excluir a nota» while it has items in effect (the
+/// note's undo, kept in «Excluídos»); otherwise, an excluded note or one with no items, «Apagar
+/// definitivamente…».
+fn deletes(card: &Card) -> bool {
+    !card.undone && !card.lines.is_empty()
+}
+
+/// The menu open below the "more" button, with its one entry already focused; Esc or a click
+/// outside close it, and focus returns to the "more". With a request of this message in the way,
+/// the entry is disabled.
+pub(crate) fn menu(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
+    let id = card.message.id;
+    let delete = deletes(card);
+    let (key, label, color) = if delete {
+        (format!("menu-delete-{}", id.0), tr.delete_note(), t.text)
+    } else {
+        (
+            format!("menu-purge-{}", id.0),
+            tr.purge_menu(),
+            t.danger_text,
+        )
+    };
     let item = row()
-        .key(format!("menu-purge-{}", id.0))
+        .key(key)
         .role("menuitem")
         .h(size::ROW)
         .px(space::S8)
         .radius(radius::MD)
         .items_center();
     let item = if busy(chat, id) {
-        item.disabled(true).child(
-            text(tr.purge_menu())
-                .font(type_::SMALL)
-                .color(t.text_disabled),
-        )
+        item.disabled(true)
+            .child(text(label).font(type_::SMALL).color(t.text_disabled))
     } else {
         item.focusable(true)
             .press_on_return()
@@ -55,12 +71,15 @@ pub(crate) fn menu(chat: &Chat, t: &Theme, tr: &T, id: MessageId) -> El {
             .focus_ring(size::FOCUS_RING, 0.0, t.focus)
             .hover_fill(t.tint_hover)
             .press_fill(t.tint_pressed)
-            .child(
-                text(tr.purge_menu())
-                    .font(type_::SMALL)
-                    .color(t.danger_text),
-            )
-            .on_press(move |s: &mut State| open(s, id))
+            .child(text(label).font(type_::SMALL).color(color))
+            .on_press(move |s: &mut State| {
+                if delete {
+                    with_chat(s, |c| c.stream.menu = None);
+                    act(s, id, Job::Undo(id));
+                } else {
+                    open(s, id);
+                }
+            })
     };
     col()
         .key(format!("menu-{}", id.0))
@@ -79,7 +98,7 @@ pub(crate) fn menu(chat: &Chat, t: &Theme, tr: &T, id: MessageId) -> El {
 }
 
 /// "Apagar para sempre…": closes the menu, opens the dialog and asks the worker for the preview.
-fn open(s: &mut State, id: MessageId) {
+pub(crate) fn open(s: &mut State, id: MessageId) {
     with_chat(s, |c| {
         c.stream.menu = None;
         c.stream.purge = Some(PurgeDialog {
@@ -285,6 +304,8 @@ mod tests {
     #[test]
     fn the_dialog_opens_from_the_more_menu_by_keyboard_and_enter_on_open_cancels() {
         let (notes, _old, new) = replaced(true);
+        // Only an excluded note (or one with no items) offers the permanent delete.
+        notes.undo(new);
         let (mut rt, _model) = with_model(&notes);
         tab_to(&mut rt, &key("more", new));
         press(&mut rt, Key::Enter, Mods::default());
@@ -292,7 +313,10 @@ mod tests {
             el(&rt, &key("menu-purge", new)).focused,
             "the menu opens on the item"
         );
-        assert_eq!(text_of(&rt, &key("menu-purge", new)), "Apagar para sempre…");
+        assert_eq!(
+            text_of(&rt, &key("menu-purge", new)),
+            "Apagar definitivamente…"
+        );
         assert_eq!(
             el(&rt, &key("menu-purge", new)).radius,
             crate::theme::radius::MD
@@ -307,9 +331,15 @@ mod tests {
         });
         assert_eq!(
             text_of(&rt, "purge-title"),
-            "Apagar esta mensagem para sempre?"
+            "Apagar esta nota definitivamente?"
         );
-        assert_eq!(text_of(&rt, "purge-body"), SENTENCE);
+        assert!(
+            text_of(&rt, "purge-body").starts_with(
+                "A mensagem, a imagem anexada e os 2 itens que vieram dela saem do banco."
+            ),
+            "{}",
+            text_of(&rt, "purge-body")
+        );
         assert!(
             el(&rt, "purge-cancel").focused,
             "opens with focus on Cancelar"
@@ -320,8 +350,8 @@ mod tests {
         rt.frame(0.016);
         assert!(rt.find(&key("msg", new)).is_some(), "nothing was deleted");
 
-        click(&mut rt, &key("more", new));
-        click(&mut rt, &key("menu-purge", new));
+        rt.update(move |s, _| super::open(s, new));
+        rt.frame(0.016);
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
                 .stream
@@ -335,11 +365,35 @@ mod tests {
     }
 
     #[test]
+    fn a_live_note_offers_delete_and_an_excluded_one_the_permanent_delete() {
+        let (notes, _old, new) = replaced(false);
+        let (worker, inbox) = Worker::idle();
+        let mut rt = crate::testing::rt(crate::state::State {
+            worker: Some(worker),
+            ..crate::testing::chat_state(notes.chat())
+        });
+        click(&mut rt, &key("more", new));
+        assert_eq!(text_of(&rt, &key("menu-delete", new)), "Excluir a nota");
+        assert!(rt.find(&key("menu-purge", new)).is_none());
+        click(&mut rt, &key("menu-delete", new));
+        assert!(chat_of(&rt).stream.menu.is_none(), "the menu closes");
+        assert!(inbox.try_iter().any(|(_, j)| j == Job::Undo(new)));
+        notes.undo(new);
+        let mut rt = crate::testing::chat_rt(notes.chat());
+        click(&mut rt, &key("more", new));
+        assert_eq!(
+            text_of(&rt, &key("menu-purge", new)),
+            "Apagar definitivamente…"
+        );
+        assert!(rt.find(&key("menu-delete", new)).is_none());
+    }
+
+    #[test]
     fn the_destructive_button_removes_the_message_and_the_old_decision_holds_again() {
         let (notes, old, new) = replaced(true);
         let (mut rt, _model) = with_model(&notes);
-        click(&mut rt, &key("more", new));
-        click(&mut rt, &key("menu-purge", new));
+        rt.update(move |s, _| super::open(s, new));
+        rt.frame(0.016);
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
                 .stream
@@ -347,7 +401,7 @@ mod tests {
                 .as_ref()
                 .is_some_and(|d| d.preview.is_some())
         });
-        assert_eq!(text_of(&rt, "purge-confirm"), "Apagar para sempre");
+        assert_eq!(text_of(&rt, "purge-confirm"), "Apagar definitivamente");
         click(&mut rt, "purge-confirm");
         settle(&mut rt, "apagada", |rt| rt.find(&key("msg", new)).is_none());
         settle(&mut rt, "a antiga vale de novo", |rt| {
@@ -374,8 +428,8 @@ mod tests {
             c.lines[0].replaces.len()
         };
         assert_eq!(replaces(&rt), 1);
-        click(&mut rt, &key("more", old));
-        click(&mut rt, &key("menu-purge", old));
+        rt.update(move |s, _| super::open(s, old));
+        rt.frame(0.016);
         settle(&mut rt, "a prévia", |rt| {
             chat_of(rt)
                 .stream
@@ -399,6 +453,7 @@ mod tests {
     #[test]
     fn delete_by_keyboard_alone_with_tab_kept_inside_the_dialog_and_focus_back_in_the_field() {
         let (notes, _old, new) = replaced(true);
+        notes.undo(new);
         let (mut rt, _model) = with_model(&notes);
         tab_to(&mut rt, &key("more", new));
         press(&mut rt, Key::Enter, Mods::default());
@@ -505,8 +560,8 @@ mod tests {
             worker: Some(worker),
             ..crate::testing::chat_state(notes.chat())
         });
-        click(&mut rt, &key("more", new));
-        click(&mut rt, &key("menu-purge", new));
+        rt.update(move |s, _| super::open(s, new));
+        rt.frame(0.016);
         let (asked, _) = inbox
             .try_iter()
             .find(|(_, j)| *j == Job::Preview(new))
@@ -558,10 +613,10 @@ mod tests {
         press(&mut rt, Key::Escape, Mods::default());
         click(&mut rt, &key("more", new));
         assert!(
-            el(&rt, &key("menu-purge", new)).disabled,
+            el(&rt, &key("menu-delete", new)).disabled,
             "request on its way"
         );
-        click(&mut rt, &key("menu-purge", new));
+        click(&mut rt, &key("menu-delete", new));
         assert!(chat_of(&rt).stream.purge.is_none());
         assert_eq!(previews(&inbox), 0);
     }
@@ -581,7 +636,7 @@ mod tests {
             ),
         );
         let rt = crate::testing::chat_rt(chat);
-        assert_eq!(text_of(&rt, &key("blocked", new)), "Não refeita");
+        assert_eq!(text_of(&rt, &key("blocked", new)), "Não restaurada");
         assert_eq!(
             text_of(&rt, &key("blocked-why", new)),
             "a nota mudou; tente de novo"
@@ -627,8 +682,8 @@ mod tests {
             worker: Some(worker),
             ..crate::testing::chat_state(notes.chat())
         });
-        click(&mut rt, &key("more", new));
-        click(&mut rt, &key("menu-purge", new));
+        rt.update(move |s, _| super::open(s, new));
+        rt.frame(0.016);
         let jobs: Vec<_> = inbox.try_iter().collect();
         let (asked, _) = jobs
             .iter()

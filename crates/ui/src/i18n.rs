@@ -273,11 +273,11 @@ impl T {
         }
     }
 
-    /// "Desfeita em 14/12" / "Desfeito em 14/12" (fact) / "Undone on Dec 14".
+    /// "Excluída em 14/12" / "Excluído em 14/12" (fact) / "Deleted on Dec 14".
     pub fn undone_on(&self, k: ClaimKind, d: NaiveDate, today: NaiveDate) -> String {
         match self.0 {
-            Lang::Pt => format!("Desfeit{} em {}", gender(k), self.date(d, today)),
-            Lang::En => format!("Undone on {}", self.date(d, today)),
+            Lang::Pt => format!("Excluíd{} em {}", gender(k), self.date(d, today)),
+            Lang::En => format!("Deleted on {}", self.date(d, today)),
         }
     }
 
@@ -396,11 +396,11 @@ impl T {
         }
     }
 
-    /// "Desfeita às 14h06" / "Undone at 14:06".
+    /// "Excluída às 14h06" / "Deleted at 14:06".
     pub fn undone_at(&self, t: NaiveTime) -> String {
         match self.0 {
-            Lang::Pt => format!("Desfeita às {}", self.time(t)),
-            Lang::En => format!("Undone at {}", self.time(t)),
+            Lang::Pt => format!("Excluída às {}", self.time(t)),
+            Lang::En => format!("Deleted at {}", self.time(t)),
         }
     }
 
@@ -1216,7 +1216,7 @@ strings! {
     answer_in_text: "Responder com texto", "Answer with text";
     open_result: "abrir", "open";
     open_new: "ver a nova", "see the new one";
-    undone: "Desfeita", "Undone";
+    undone: "Excluída", "Deleted";
     dismiss: "Descartar", "Dismiss";
     answer_placeholder: "Escreva a resposta", "Write the answer";
     answer_send: "Responder", "Answer";
@@ -1224,26 +1224,31 @@ strings! {
     hint_back_to_options: "volta às opções", "back to the options";
     you_answered_label: "Você respondeu:", "You answered:";
     undo: "Desfazer", "Undo";
-    redo: "Refazer", "Redo";
+    restore: "Restaurar", "Restore";
+    delete_item: "Excluir", "Delete";
+    delete_note: "Excluir a nota", "Delete the note";
+    item_deleted: "Item excluído", "Item deleted";
+    item_not_deleted: "Não excluído", "Not deleted";
+    item_not_restored: "Não restaurado", "Not restored";
     ctrl_z: "Ctrl Z", "Ctrl Z";
     undo_not_done: "Não desfeita", "Not undone";
     see_note: "Ver a nota", "See the note";
     answer_not_saved: "Resposta não guardada", "Answer not saved";
     answer_no_answer: "o banco de notas não respondeu. A resposta continua no campo; Enter tenta de novo.", "the notes database did not respond. The answer stays in the field; Enter tries again.";
     nothing_to_undo: "não há o que desfazer", "there is nothing to undo";
-    nothing_to_redo: "não há o que refazer", "there is nothing to redo";
-    redo_not_done: "Não refeita", "Not redone";
+    nothing_to_redo: "não há o que restaurar", "there is nothing to restore";
+    redo_not_done: "Não restaurada", "Not restored";
     note_gone: "a nota não existe mais", "the note no longer exists";
     note_changed: "a nota mudou; tente de novo", "the note changed; try again";
     question_dismissed: "pergunta descartada", "question dismissed";
     preview_failed: "Não foi possível contar o que sai junto.", "Could not check what would be deleted with it.";
     more_actions: "Mais ações", "More actions";
-    purge_menu: "Apagar para sempre…", "Delete for good…";
-    purge_title: "Apagar esta mensagem para sempre?", "Delete this message for good?";
+    purge_menu: "Apagar definitivamente…", "Delete permanently…";
+    purge_title: "Apagar esta nota definitivamente?", "Delete this note permanently?";
     purge_reading: "Contando o que sai junto com a mensagem.", "Checking what will be deleted with it.";
     cancel: "Cancelar", "Cancel";
-    purge_confirm: "Apagar para sempre", "Delete for good";
-    not_purged: "Não apagada", "Not deleted";
+    purge_confirm: "Apagar definitivamente", "Delete permanently";
+    not_purged: "Não apagada", "Not deleted permanently";
     purge_no_answer: "o banco de notas não respondeu. A mensagem continua.", "the notes database did not respond. The message stays.";
     saved_no_items: "Guardada sem itens", "Saved with no items";
     jump_latest: "Ir para a última", "Jump to the latest";
@@ -2110,6 +2115,17 @@ mod tests {
             .chain(viewer::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
+            // The permanent state is «excluído» / "deleted"; «desfazer» / "undo" names only the
+            // immediate undo (the card's button, the 8 s after an action, the undo of a
+            // completion or of a replacement).
+            if !IMMEDIATE_UNDO.contains(&name.as_str()) {
+                for text in [&pt, &en] {
+                    let lower = text.to_lowercase();
+                    for word in UNDO_WORDS {
+                        assert!(!lower.contains(word), "{name}: «{text}» says «{word}»");
+                    }
+                }
+            }
             let lower = pt.to_lowercase();
             for word in FORBIDDEN.iter().chain(FORBIDDEN_VISIBLE) {
                 assert!(!lower.contains(word), "{name}: «{pt}» uses «{word}»");
@@ -2140,6 +2156,26 @@ mod tests {
             }
         }
     }
+
+    /// The words of undoing and redoing, which never name the permanent state.
+    const UNDO_WORDS: &[&str] = &["desfe", "desfaz", "refaz", "refeit", "undo", "redo"];
+
+    /// The texts of the immediate undo, which keep its words.
+    const IMMEDIATE_UNDO: &[&str] = &[
+        "undo",
+        "undo_not_done",
+        "nothing_to_undo",
+        "item_not_undone",
+        "undo_move",
+        "undo_edit",
+        "move_undone",
+        "move_undone_to",
+        "act_unreplace",
+        "act_reopen",
+        "step_reopened",
+        // «Não dá para desfazer.»: the permanent delete cannot be undone.
+        "purge_body",
+    ];
 
     /// The commands of the `ibid` command line (crates/cli).
     const IBID_SUBCOMMANDS: &[&str] = &[

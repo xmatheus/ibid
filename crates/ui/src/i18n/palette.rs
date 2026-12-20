@@ -40,8 +40,8 @@ impl T {
     /// «Desfeita» / «Desfeito» (a fact) / "Undone".
     pub fn tag_undone(&self, k: ibid_core::model::ClaimKind) -> String {
         match self.0 {
-            Lang::Pt => format!("Desfeit{}", super::gender(k)),
-            Lang::En => "Undone".into(),
+            Lang::Pt => format!("Excluíd{}", super::gender(k)),
+            Lang::En => "Deleted".into(),
         }
     }
 
@@ -114,9 +114,9 @@ mod tests {
         use ibid_core::model::ClaimKind::{Decision, Fact};
         let (pt, en) = (T(Lang::Pt), T(Lang::En));
         assert_eq!(pt.tag_replaced(Fact), "Substituído");
-        assert_eq!(pt.tag_undone(Fact), "Desfeito");
+        assert_eq!(pt.tag_undone(Fact), "Excluído");
         assert_eq!(pt.tag_replaced(Decision), "Substituída");
-        assert_eq!(pt.tag_undone(Decision), "Desfeita");
+        assert_eq!(pt.tag_undone(Decision), "Excluída");
         assert_eq!(en.tag_replaced(Fact), "Replaced");
     }
 

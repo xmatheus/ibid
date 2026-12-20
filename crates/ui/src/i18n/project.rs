@@ -178,8 +178,8 @@ impl T {
     /// "1 desfeita", "1 desfeito" / "1 undone".
     pub fn undone_n(&self, n: usize, k: ClaimKind) -> String {
         match self.0 {
-            Lang::Pt => format!("{n} {}", agree(k, n, "desfeit")),
-            Lang::En => format!("{n} undone"),
+            Lang::Pt => format!("{n} {}", agree(k, n, "excluíd")),
+            Lang::En => format!("{n} deleted"),
         }
     }
 
@@ -429,8 +429,8 @@ mod tests {
                 ("2 substituídos", "2 replaced"),
             ),
             (both(&|t| t.completed_n(9)), ("9 concluídas", "9 completed")),
-            (both(&|t| t.undone_n(1, Task)), ("1 desfeita", "1 undone")),
-            (both(&|t| t.undone_n(1, Fact)), ("1 desfeito", "1 undone")),
+            (both(&|t| t.undone_n(1, Task)), ("1 excluída", "1 deleted")),
+            (both(&|t| t.undone_n(1, Fact)), ("1 excluído", "1 deleted")),
             (both(&|t| t.hide_past().into()), ("Esconder", "Hide")),
             (
                 both(&|t| t.past_head().into()),
@@ -484,11 +484,11 @@ mod tests {
             ),
             (
                 both(&|t| t.undone_on(ibid_core::model::ClaimKind::Task, on(14), today)),
-                ("Desfeita em 14/12", "Undone on Dec 14"),
+                ("Excluída em 14/12", "Deleted on Dec 14"),
             ),
             (
                 both(&|t| t.undone_on(ibid_core::model::ClaimKind::Fact, on(14), today)),
-                ("Desfeito em 14/12", "Undone on Dec 14"),
+                ("Excluído em 14/12", "Deleted on Dec 14"),
             ),
             (
                 both(&|t| t.superseded_on(ibid_core::model::ClaimKind::Fact, on(18), today)),
