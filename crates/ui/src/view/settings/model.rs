@@ -5,7 +5,7 @@ use ibid_providers::{Installed, ProviderKind, kind_named, models};
 use rune::{El, FocusGroupAxis, col, el, icon, row, text};
 
 use super::super::parts::{
-    Button, Prompt, Tag, command_copy, error_row, link, spinner, tag, with_commands,
+    Button, Prompt, Tag, command_copy, error_row, spinner, tag, with_commands,
 };
 use super::{group_head, section};
 use crate::health::ProviderHealth;
@@ -82,7 +82,11 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
                 .items_center()
                 .children(set.looking.then(|| spinner(t, "look-again-spin")))
                 // Stays focusable while searching: `detect` ignores a second press.
-                .child(link(t, "look-again", tr.look_again().into(), false).on_press(detect));
+                .child(
+                    Button::new("look-again", tr.look_again())
+                        .on_press(detect)
+                        .el(t),
+                );
             let rows = list.iter().map(|i| program(t, tr, i, saved));
             sec = sec
                 .child(group_head(

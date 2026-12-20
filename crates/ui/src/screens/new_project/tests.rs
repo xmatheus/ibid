@@ -326,6 +326,7 @@ fn board_novo_projeto_the_repo_list() {
     // The one with the same name as a project says which and offers to link to it.
     assert_eq!(text_of(&rt, "np-row-3-meta"), "já existe o projeto «api»");
     assert_eq!(text_of(&rt, "np-row-3-link"), "Ligar a api");
+    assert_eq!(el(&rt, "np-row-3-link").role, "button", "it acts: a button");
     // The chosen row: only the background (after the transition).
     rt.frame(0.5);
     let sel = el(&rt, "np-row-1");

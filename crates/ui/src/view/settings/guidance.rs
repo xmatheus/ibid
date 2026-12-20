@@ -4,7 +4,7 @@
 use ibid_core::prompt::DEFAULT_GUIDANCE;
 use rune::{El, Tx, auto_grow, icon, row, text, text_input};
 
-use super::super::parts::{Button, FieldLook, Kind, error_row, field_box, link, spinner};
+use super::super::parts::{Button, FieldLook, Kind, error_row, field_box, spinner};
 use super::section;
 use crate::i18n::T;
 use crate::icons;
@@ -172,8 +172,9 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T, narrow: bool) -> 
         .child(rune::el().grow(1.0));
     if g.field.text != DEFAULT_GUIDANCE {
         bar = bar.child(
-            link(t, "guidance-restore", tr.restore_default().into(), false)
-                .on_press(restore_default),
+            Button::new("guidance-restore", tr.restore_default())
+                .on_press(restore_default)
+                .el(t),
         );
     }
     sec.child(area).children(empty_says).child(bar.child(save))

@@ -9,7 +9,7 @@ use rune::{El, ScrollSpec, Tx, col, icon, row, text, text_input};
 
 use super::super::button::Button;
 use super::super::parts::{
-    Prompt, command_copies, command_copy, error_row, key_hints, link, skeleton_row, spinner,
+    Prompt, command_copies, command_copy, error_row, key_hints, skeleton_row, spinner,
     with_commands,
 };
 use crate::health::retry_helps;
@@ -557,11 +557,12 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
     if let (Purpose::Create, Some(Taken::Name { project, name })) = (&n.purpose, &r.taken) {
         let (project, name, repo) = (*project, name.clone(), r.repo.clone());
         line = line.child(
-            link(t, &format!("{key}-link"), tr.link_to(&name), busy).on_press(
-                move |s: &mut State, tx: &mut Tx| {
+            Button::new(&format!("{key}-link"), &tr.link_to(&name))
+                .disabled(busy)
+                .on_press(move |s: &mut State, tx: &mut Tx| {
                     new_project::link_to(s, tx, project, name.clone(), repo.clone())
-                },
-            ),
+                })
+                .el(t),
         );
         return line;
     }

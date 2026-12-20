@@ -274,7 +274,7 @@ fn restore_default_fills_the_field_and_does_not_save() {
         rt.state.settings.guidance.saved.as_deref(),
         Some(DEFAULT_GUIDANCE)
     );
-    assert!(rt.find("guidance-restore").is_some());
+    assert_eq!(el(&rt, "guidance-restore").role, "button");
     click(&mut rt, "guidance-restore");
     assert_eq!(field_text(&rt), DEFAULT_GUIDANCE);
     assert!(rt.find("guidance-restore").is_none(), "already the default");
@@ -380,6 +380,8 @@ fn opening_settings_looks_for_the_programs_once_and_look_again_looks_again() {
     tell(&mut rt, Event::Installed(crate::sample::programs(true)));
     assert!(rt.find("programs-looking").is_none());
     assert!(rt.find("program-claude").is_some());
+    // What acts is a bordered button, never a link (C6).
+    assert_eq!(el(&rt, "look-again").role, "button");
     click(&mut rt, "look-again");
     assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::Detect));
     assert!(rt.find("look-again-spin").is_some(), "searching");
