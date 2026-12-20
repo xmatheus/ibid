@@ -283,3 +283,133 @@ fn it_does_not_open_under_a_dialog() {
     rt.update(move |s, tx| super::open(s, tx, id, 0));
     assert!(rt.state.viewer.is_none());
 }
+
+/// The loading block has the shape the picture will have: it takes the thumbnail's aspect and the
+/// final image's box rules, so nothing changes size when the pixels arrive.
+#[test]
+fn the_loading_block_is_the_size_the_picture_arrives_at() {
+    for size in [(1280.0, 800.0), (720.0, 480.0)] {
+        for (w, h) in [(1000u32, 3000u32), (3000, 1000), (40, 30)] {
+            let notes = Notes::new();
+            let png = print_png(w, h);
+            let id = notes.note_with(
+                "print da água",
+                vec![("image/png".into(), png.clone())],
+                None,
+            );
+            let mut state = crate::testing::chat_state(notes.chat());
+            let sha = state.chat.stream.cards[0].message.attachments[0]
+                .sha256
+                .clone();
+            state
+                .chat
+                .stream
+                .thumbs
+                .insert(sha.clone(), crate::attach::thumb(&png));
+            let mut rt = rt_sized(state, size, false);
+            rt.update(move |s, tx| super::open(s, tx, id, 0));
+            rt.frame(0.016);
+            let block = el(&rt, "viewer-loading").rect;
+            tell(&mut rt, Event::Picture(sha, crate::attach::full(&png)));
+            rt.frame(0.016);
+            let image = el(&rt, "viewer-image").rect;
+            assert!(
+                (block[2] - image[2]).abs() <= 2.0 && (block[3] - image[3]).abs() <= 2.0,
+                "{w}×{h} in {size:?}: block {}×{}, image {}×{}",
+                block[2],
+                block[3],
+                image[2],
+                image[3]
+            );
+        }
+    }
+}
+
+/// Without a thumbnail (the icon stayed), the block keeps its fixed size.
+#[test]
+fn the_loading_block_without_a_thumbnail_keeps_its_fixed_size() {
+    let (mut rt, id, _, _) = window(1);
+    rt.update(|s, _| s.chat.stream.thumbs.clear());
+    rt.update(move |s, tx| {
+        super::open(s, tx, id, 0);
+        // The worker's answer has not arrived: the block stays.
+        let v = s.viewer.as_mut().unwrap();
+        v.pics.clear();
+        v.pics.insert(v.images[0].clone(), Pic::Loading);
+    });
+    rt.frame(0.016);
+    assert_eq!(el(&rt, "viewer-loading").rect[2..], [480.0, 320.0]);
+}
+
+/// Only the shown image and its two neighbours stay decoded.
+#[test]
+fn walking_keeps_only_the_image_and_its_two_neighbours_decoded() {
+    let (mut rt, id, shas, _) = window(6);
+    crate::testing::click(&mut rt, &thumb_key(id, 0));
+    for step in 0..shas.len() + 2 {
+        ready(&mut rt);
+        let v = rt.state.viewer.as_ref().unwrap();
+        let n = shas.len();
+        let keep: Vec<&String> = [(v.at + n - 1) % n, v.at, (v.at + 1) % n]
+            .iter()
+            .map(|i| &shas[*i])
+            .collect();
+        assert!(
+            v.pics.keys().all(|k| keep.contains(&k)),
+            "step {step}, at {}: {} decoded",
+            v.at,
+            v.pics.len()
+        );
+        assert!(v.pics.len() <= 3);
+        press(&mut rt, Key::Right, Mods::default());
+    }
+}
+
+/// The screen reader hears «Imagem 2 de 3», changing with the arrows; one image has no counter.
+#[test]
+fn the_image_says_which_one_it_is_and_a_single_one_says_nothing_of_a_count() {
+    let (mut rt, id, _, _) = window(3);
+    crate::testing::click(&mut rt, &thumb_key(id, 1));
+    ready(&mut rt);
+    rt.frame(0.016);
+    assert_eq!(
+        el(&rt, "viewer-image").label.as_deref(),
+        Some("Imagem 2 de 3")
+    );
+    press(&mut rt, Key::Right, Mods::default());
+    ready(&mut rt);
+    rt.frame(0.016);
+    assert_eq!(
+        el(&rt, "viewer-image").label.as_deref(),
+        Some("Imagem 3 de 3")
+    );
+
+    let (mut one, id, _, _) = window(1);
+    assert_eq!(
+        el(&one, &thumb_key(id, 0)).label.as_deref(),
+        Some("Abrir a imagem"),
+        "no «1 de 1»"
+    );
+    crate::testing::click(&mut one, &thumb_key(id, 0));
+    ready(&mut one);
+    one.frame(0.016);
+    assert_eq!(el(&one, "viewer-image").label.as_deref(), Some("Imagem"));
+}
+
+/// The note that is open in the viewer is deleted: the viewer closes and the focus goes home.
+#[test]
+fn deleting_the_note_of_the_open_image_closes_the_viewer_and_the_focus_goes_home() {
+    let (mut rt, id, _, _) = window(2);
+    crate::testing::click(&mut rt, &thumb_key(id, 1));
+    assert!(rt.state.viewer.is_some());
+    tell(&mut rt, Event::Removed(id));
+    assert!(rt.state.viewer.is_none(), "closed");
+    assert!(rt.find("viewer-dialog").is_none());
+    assert_eq!(focused(&rt).as_deref(), Some("field"), "focus_home");
+
+    // Another note's removal leaves it alone.
+    let (mut rt, id, _, _) = window(2);
+    crate::testing::click(&mut rt, &thumb_key(id, 0));
+    tell(&mut rt, Event::Removed(MessageId::new(chrono::Utc::now())));
+    assert!(rt.state.viewer.is_some());
+}

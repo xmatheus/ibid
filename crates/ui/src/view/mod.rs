@@ -56,10 +56,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Owner's call: the pointing hand over everything that can be pressed.
     cx.press_cursor(Cursor::Pointer);
     let tr = T(s.lang);
-    // Below 960 (or with the sidebar hidden), the top strip in place of the sidebar, which opens on
-    // top. The open
-    // bar is only drawn here; on leaving (closing or widening) its `on_unmount` zeroes
-    // `chat.drawer`, which is what `undo_key_acts` reads: both say the same thing.
+    // Below 960, the top strip in place of the sidebar, which opens on top, and the narrow content.
+    // The open bar is only drawn here; on leaving (closing or widening) its `on_unmount` zeroes
+    // `chat.drawer`, which is what `undo_key_acts` reads: both say the same thing. A wide window
+    // with the sidebar hidden has the strip too, but keeps the wide content.
     let narrow = s.narrow(cx.window_width());
     let sidebar_out = s.sidebar_out(cx.window_width());
     let screen = match &s.screen {
@@ -119,7 +119,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         // Last: above everything else.
         if let Some(v) = &s.viewer {
-            root = root.child(viewer::view(v, cx.window_size(), &t, &tr));
+            root = root.child(viewer::view(
+                v,
+                &s.chat.stream.thumbs,
+                cx.window_size(),
+                &t,
+                &tr,
+            ));
         }
     }
     root

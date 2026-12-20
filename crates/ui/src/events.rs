@@ -249,6 +249,9 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     };
     // The sentence of a renamed repository names its project: the links as they are now.
     let relink = matches!(ev, Event::Host(crate::health::HostHealth::Failed { .. }));
+    if let Event::Removed(id) = &ev {
+        crate::screens::viewer::note_removed(s, tx, *id);
+    }
     let tr = crate::i18n::T(s.lang);
     let c = &mut s.chat;
     let before = Heard::of(c);

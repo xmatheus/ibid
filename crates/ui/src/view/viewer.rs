@@ -2,7 +2,9 @@
 //! toolbar (counter, previous, next, close) above the image, fitted inside the window with a
 //! margin and never drawn larger than its own pixels.
 
-use rune::{El, SurfaceFit, Tx, col, el, row, text};
+use std::collections::HashMap;
+
+use rune::{El, Pixels, SurfaceFit, Tx, col, el, row, text};
 
 use super::button::{Button, Kind, Size};
 use super::parts::{icon_button, scrim, spinner};
@@ -13,7 +15,7 @@ use crate::theme::{Theme, radius, shadow, size, space, type_};
 
 /// What stays between the dialog and the window's edge.
 const MARGIN: f32 = space::S24;
-/// The loading block, before the image's own size is known.
+/// The loading block when there is no thumbnail to take the shape from.
 const LOADING_W: f32 = 480.0;
 const LOADING_H: f32 = 320.0;
 
@@ -32,7 +34,29 @@ pub(crate) fn room(window: (f32, f32)) -> (f32, f32) {
     )
 }
 
-pub(crate) fn view(v: &Viewer, window: (f32, f32), t: &Theme, tr: &T) -> El {
+/// The size of the block that stands in for an image still being read: the thumbnail's aspect under
+/// the final image's box rules. A thumbnail smaller than its box (`THUMB_PX`) is the image itself,
+/// never upscaled; a full-size one stands for an image that fills the room. An image in between
+/// arrives smaller than the block: the thumbnail does not say by how much.
+fn loading_size(thumb: Option<&Pixels>, room: (f32, f32)) -> (f32, f32) {
+    let Some(px) = thumb else {
+        return (LOADING_W.min(room.0), LOADING_H.min(room.1));
+    };
+    let (w, h) = px.size();
+    if w.max(h) < crate::attach::THUMB_PX {
+        return fitted((w, h), room);
+    }
+    let k = (room.0 / w as f32).min(room.1 / h as f32);
+    (w as f32 * k, h as f32 * k)
+}
+
+pub(crate) fn view(
+    v: &Viewer,
+    thumbs: &HashMap<String, Option<Pixels>>,
+    window: (f32, f32),
+    t: &Theme,
+    tr: &T,
+) -> El {
     let room = room(window);
     let total = v.images.len();
     let body = match v.current() {
@@ -40,7 +64,7 @@ pub(crate) fn view(v: &Viewer, window: (f32, f32), t: &Theme, tr: &T) -> El {
             let (w, h) = fitted(px.size(), room);
             el().key("viewer-image")
                 .role("img")
-                .label(tr.image())
+                .label(tr.image_n(v.at + 1, total))
                 .w(w)
                 .h(h)
                 .radius(radius::MD)
@@ -49,14 +73,22 @@ pub(crate) fn view(v: &Viewer, window: (f32, f32), t: &Theme, tr: &T) -> El {
         }
         Some(Pic::Unreadable) => unreadable(t, tr),
         // Still reading, or nothing yet: a block in the image's place.
-        _ => row()
-            .key("viewer-loading")
-            .w(LOADING_W.min(room.0))
-            .h(LOADING_H.min(room.1))
-            .radius(radius::MD)
-            .fill(t.fill_2)
-            .center()
-            .child(spinner(t, "viewer-spin")),
+        _ => {
+            let thumb = v
+                .images
+                .get(v.at)
+                .and_then(|sha| thumbs.get(sha))
+                .and_then(Option::as_ref);
+            let (w, h) = loading_size(thumb, room);
+            row()
+                .key("viewer-loading")
+                .w(w)
+                .h(h)
+                .radius(radius::MD)
+                .fill(t.fill_2)
+                .center()
+                .child(spinner(t, "viewer-spin"))
+        }
     };
     let mut bar = row()
         .key("viewer-bar")

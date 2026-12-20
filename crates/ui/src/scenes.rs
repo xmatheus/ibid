@@ -473,8 +473,8 @@ fn fechando(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// Board 12: the wide window with the sidebar the person hid, in the narrow layout; the strip's
-/// button brings it back.
+/// Board 12: the wide window with the sidebar the person hid: the strip in place of the column,
+/// the content still wide; the strip's button brings the column back.
 fn barra_recolhida(s: &mut State) {
     padrao(s);
     s.chat.shell.sidebar_hidden = true;
@@ -914,6 +914,7 @@ fn open_viewer(s: &mut State, at: usize, pngs: &[Vec<u8>]) {
         .collect();
     let pic = crate::attach::full(&pngs[at]).map_or(Pic::Unreadable, Pic::Ready);
     s.viewer = Some(Viewer {
+        note: card.message.id,
         pics: [(images[at].clone(), pic)].into(),
         back_to: thumb_key(card.message.id, at),
         images,

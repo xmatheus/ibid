@@ -2024,7 +2024,10 @@ mod tests {
         add("project_exists", &|t| t.project_exists("api"));
         add("go_to", &|t| t.go_to("api"));
         add("n_of", &|t| t.n_of(2, 81));
-        add("open_image", &|t| t.open_image(2, 3));
+        for (n, total) in [(2, 3), (1, 1)] {
+            add("open_image", &|t| t.open_image(n, total));
+            add("image_n", &|t| t.image_n(n, total));
+        }
         add("no_repo_with", &|t| t.no_repo_with("sede-nova"));
         add("tried_at", &|t| {
             t.tried_at(NaiveTime::from_hms_opt(14, 20, 0).unwrap())

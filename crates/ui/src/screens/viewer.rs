@@ -29,6 +29,8 @@ pub enum Pic {
 }
 
 pub struct Viewer {
+    /// The note the images belong to: its removal closes the viewer.
+    pub note: MessageId,
     /// The sha256 of each image of the note, in order.
     pub images: Vec<String>,
     pub at: usize,
@@ -67,6 +69,7 @@ pub fn open(s: &mut State, tx: &mut Tx, id: MessageId, at: usize) {
         return;
     }
     s.viewer = Some(Viewer {
+        note: id,
         images,
         at,
         pics: HashMap::new(),
@@ -98,9 +101,13 @@ pub fn step(s: &mut State, forward: bool) {
     ask(s);
 }
 
-/// Asks the worker for the shown image, once.
+/// Asks the worker for the shown image, once, and lets go of every decoded image but it and its
+/// two neighbours.
 fn ask(s: &mut State) {
     let Some(v) = &mut s.viewer else { return };
+    let n = v.images.len();
+    let keep = [(v.at + n - 1) % n, v.at, (v.at + 1) % n].map(|i| v.images[i].clone());
+    v.pics.retain(|sha, _| keep.contains(sha));
     let sha = v.images[v.at].clone();
     if v.pics.contains_key(&sha) {
         return;
@@ -110,6 +117,15 @@ fn ask(s: &mut State) {
         && w.send(Job::Image(sha.clone())).is_err()
     {
         v.pics.insert(sha, Pic::Unreadable);
+    }
+}
+
+/// The note `id` was removed: if the viewer shows its images it closes, and the focus goes home (the
+/// thumbnail it would go back to is gone).
+pub fn note_removed(s: &mut State, tx: &mut Tx, id: MessageId) {
+    if s.viewer.as_ref().is_some_and(|v| v.note == id) {
+        s.viewer = None;
+        crate::nav::focus_home(s, tx);
     }
 }
 

@@ -126,6 +126,7 @@ fn ctrl_b_does_nothing_under_the_search_or_the_image_viewer() {
     let sha = "a".repeat(64);
     rt.update(|s, _| {
         s.viewer = Some(crate::screens::viewer::Viewer {
+            note: ibid_core::ids::MessageId::new(chrono::Utc::now()),
             images: vec![sha.clone()],
             at: 0,
             pics: [(sha, crate::screens::viewer::Pic::Unreadable)].into(),
