@@ -10,7 +10,7 @@ pub(super) mod model;
 use rune::{El, FocusGroupAxis, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::parts::{Button, error_row, key_hints, strong};
-use crate::health::HostHealth;
+use crate::health::{HostHealth, ProviderHealth};
 use crate::i18n::T;
 use crate::icons;
 use crate::screens::settings::{Section, SettingsScreen, choose_section, refresh};
@@ -126,6 +126,9 @@ fn attention(s: &State, sec: Section, tr: &T) -> Option<String> {
         Section::Guidance => (s.settings.guidance.status == crate::state::GuidanceStatus::NotSaved)
             .then(|| tr.guidance_not_saved().into()),
         Section::Model => {
+            if matches!(s.chat.shell.health, ProviderHealth::LoggedOut { .. }) {
+                return Some(tr.logged_out_tag().into());
+            }
             let list = s.settings.installed.as_ref()?;
             (!list.iter().any(|i| i.found && i.usable)).then(|| tr.none_installed().into())
         }

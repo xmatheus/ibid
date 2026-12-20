@@ -246,6 +246,12 @@ fn modelo_warns_when_no_program_can_be_used() {
     );
     let (rt, _) = scene("ajustes-modelo");
     assert!(rt.find("settings-sec-model-attn").is_none());
+    // Logged out: the notes are not being organized either (C12).
+    let (rt, _) = scene("ajustes-deslogado");
+    assert_eq!(
+        el(&rt, "settings-sec-model-attn").label.as_deref(),
+        Some("Deslogado")
+    );
 }
 
 #[test]

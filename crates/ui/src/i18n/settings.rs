@@ -23,6 +23,7 @@ strings! {
         "Vale a partir da próxima nota; também muda no campo de escrever.",
         "Applies from the next note on; also changes in the writing field.";
     none_installed: "Nenhum instalado", "None installed";
+    logged_out_tag: "Deslogado", "Logged out";
     none_installed_body:
         "As notas ficam guardadas, sem organizar, até o Claude Code ser instalado.",
         "Notes are saved, not organized, until Claude Code is installed.";
