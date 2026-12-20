@@ -1,0 +1,38 @@
+# Changelog
+
+What changed for the person using ibid, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/); while ibid is at 0.x, a new minor version
+may change behaviour.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-20
+
+The first release.
+
+### Added
+
+- The chat: write a note, attach images, tag projects with `#` and people with `@`.
+- Notes are organized into decisions, tasks, open questions, facts and ideas by the
+  model of a command-line assistant you already use: Claude Code, OpenCode or Cursor.
+- A card under each note shows what was made of it, with the replaced line struck out
+  when a note changes an earlier decision.
+- A question with answer buttons when a note is ambiguous.
+- Projects: created by hand or from GitHub repositories you choose; a page per project
+  with its items by kind or by date, an icon colour of your choice, rename and delete.
+- GitHub, read-only, through `gh`: open issues and pull requests on the project page,
+  mentions in notes, and a warning when an item points at something already closed.
+- The item panel, beside the list or as a page: its history, where it came from, edit,
+  move to another project, complete, delete.
+- «Deleted»: what you delete waits there and can be restored or removed for good.
+- Undo and redo for everything, with `Ctrl Z` and `Ctrl Shift Z`.
+- Search with `Ctrl K`.
+- Settings inside the app: provider, model, guidance for the model, GitHub, where an
+  item opens.
+- A collapsible sidebar and a content column you can resize.
+- Light and dark themes; Portuguese and English.
+- `ibid`, the command-line program, over the same notes file.
+
+[Unreleased]: https://github.com/xmatheus/ibid/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/xmatheus/ibid/releases/tag/v0.1.0

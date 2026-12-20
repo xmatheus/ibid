@@ -1,0 +1,40 @@
+name: release
+
+# Pushing a tag `vX.Y.Z` builds the Linux programs and publishes the release, with that
+# version's section of CHANGELOG.md as its notes.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: The tag matches the version in the crates
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for c in ui cli; do
+            grep -qx "version = \"$v\"" "crates/$c/Cargo.toml" || { echo "crates/$c is not at $v"; exit 1; }
+          done
+          grep -q "^## \[$v\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
+      - run: cargo test --workspace
+      - run: cargo build --release -p ibid-ui -p ibid-cli
+      - name: Pack
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          dir="ibid-$v-x86_64-linux"
+          mkdir "$dir"
+          cp target/release/ibid-ui target/release/ibid README.md LICENSE CHANGELOG.md "$dir/"
+          cp crates/ui/assets/fonts/OFL.txt "$dir/OFL.txt"
+          tar czf "$dir.tar.gz" "$dir"
+          sha256sum "$dir.tar.gz" > "$dir.tar.gz.sha256"
+          awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ibid-*.tar.gz ibid-*.sha256 --title "ibid ${GITHUB_REF_NAME#v}" --notes-file notes.md
