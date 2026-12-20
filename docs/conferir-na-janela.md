@@ -67,16 +67,20 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 
 - Abra um item e feche com Esc: o foco volta para a linha que o abriu.
 - Com o painel aberto, ↑ ↓ na lista: o painel acompanha o item escolhido.
-- «Concluir» e depois «Desfazer a conclusão» dentro de 8 s, ou Ctrl Z nesses 8 s: o item volta a «aberta».
+- As ações ficam logo abaixo do texto, numa linha só: «Concluir», «Editar», «Mover de projeto» e, no fim, «Excluir». No painel estreito, os últimos ficam só com o ícone; passe o mouse para ver o nome.
+- «Concluir»: no pé do painel aparece a faixa «Concluída agora · Desfazer · some em 8 s». «Desfazer» ou Ctrl Z nesses 8 s: o item volta a «Aberta».
+- Passe o mouse no estado (a etiqueta ao lado do tipo): uma frase diz o que ele quer dizer.
+- «Excluir»: o leitor de tela diz «Item excluído», o texto fica riscado e a faixa «Item excluído · Desfazer» aparece por 8 s. Desfazer traz o item de volta; sem desfazer, ele vai para «Excluídos».
 - Num item que cita um PR já mesclado: o histórico diz «lido do GitHub às …» com a hora da última leitura.
 
 ## Editar um item
 
-- Num item valendo, aperte «Editar»: o texto vira um campo com o cursor no fim, e as outras ações somem. «Guardar» só acende quando o texto muda.
+- Num item valendo, clique no próprio texto (o cursor vira o de texto e aparece uma borda leve ao passar o mouse; nada se mexe), ou aperte «Editar», ou Tab até o texto e Enter: o texto vira um campo com o cursor no fim, e as outras ações somem. «Guardar» só acende quando o texto muda.
+- Num item substituído, pendente ou excluído, clicar no texto não abre nada: dá para selecionar e copiar.
 - Escreva um texto longo: o campo cresce até umas 8 linhas e depois rola por dentro; nada mais no painel muda de tamanho.
-- Aperte Ctrl ↵: o painel mostra o texto novo, «Editada por você às …» embaixo dele e, no histórico, «Editada. Antes: «…»». No card do chat, «Desfazer a edição» aparece por 8 s no lugar de «Mover».
+- Aperte Ctrl ↵: o painel mostra o texto novo, «Editada por você às …» embaixo dele e, no histórico, «Editada. Antes: «…»». No pé do painel, a faixa «Item editado · Desfazer» por 8 s; no card do chat, «Desfazer a edição» no lugar de «Mover».
 - Esc com o campo aberto fecha só a edição, sem guardar; o segundo Esc fecha o painel.
-- «Desfazer a edição» (no card ou no painel): o texto anterior volta a valer, uma vez só na página do projeto e na busca.
+- «Desfazer» (na faixa ou no card): o texto anterior volta a valer, uma vez só na página do projeto e na busca. Depois dos 8 s não há botão permanente para desfazer a edição: edite de novo.
 
 ## Abrir um item em página
 
@@ -86,7 +90,8 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Em página, siga um link para outro item (por exemplo, «No lugar dela») e aperte «Voltar»: volta para a página de onde o primeiro item foi aberto, não para o item anterior.
 - Com «Ao lado», o botão de setas para fora na barra do painel abre o item em página só desta vez; «Mostrar ao lado» volta ao painel, com o foco no mesmo botão. Em Ajustes, a escolha continua «Ao lado».
 - Em página, «Editar» funciona como no painel: Esc fecha a edição primeiro, depois a página.
-- Na janela estreita (720): «Ao lado» continua por cima da lista, com o fundo escurecido; «Em página» é igual à janela larga.
+- Na janela larga, o item em página usa toda a largura do conteúdo, em duas colunas: à esquerda o texto grande, as ações e «De onde veio»; à direita, depois de uma linha fina, Estado, Projeto (clique leva ao projeto), Tipo, Criada e o Histórico. Tudo rola junto.
+- Na janela estreita (720): «Ao lado» continua por cima da lista, com o fundo escurecido; «Em página» vira uma coluna só (texto, ações, Projeto, De onde veio, Histórico).
 
 ## Largura do conteúdo
 
@@ -104,6 +109,16 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 ## Mover um item
 
 - Em «escolher projeto» de um item, digite parte do nome e aperte Enter: o item muda de projeto e aparece «Desfazer o movimento» por 8 s (o botão não tem tecla).
+- Pelo painel, «Mover de projeto»: o painel segue o item e a faixa «Movido para … · Desfazer» aparece no pé por 8 s (Ctrl Z também desfaz).
+
+## Excluídos
+
+- Na barra lateral, embaixo dos projetos, a linha «Excluídos» com a lixeira está sempre lá; o número só aparece quando há algo excluído.
+- Exclua uma nota pelo «…» do card («Excluir a nota») e um item pelo painel. Abra «Excluídos»: a nota e o item aparecem, o mais novo em cima, com o tipo, o texto, o projeto e quando foi excluído.
+- ↑ ↓ andam pelas linhas; Enter abre o item (ao lado ou em página, como estiver em Ajustes); Esc volta.
+- «Restaurar» numa nota e num item: eles voltam aos projetos e somem da lista; o número da barra lateral diminui.
+- «Apagar definitivamente…» só existe na nota inteira e abre a mesma confirmação de antes. Um item sozinho só tem «Restaurar» e diz «Só a nota inteira pode ser apagada definitivamente.», com «Ver no chat».
+- Sem nada excluído, a página diz «Nada excluído.».
 - Num item em dois projetos, escolha de qual ele sai e digite o nome desse mesmo projeto: a lista diz «O item já sai de …».
 - Feche a lista com Esc: o foco volta ao link «escolher projeto».
 
@@ -162,6 +177,10 @@ Cada uma diz o que acontece hoje e a alternativa. Nenhuma foi mudada sem você.
 - **Item pendente.** Hoje: sem ações no painel, só «Responder no chat». Alternativa: permitir Mover e Desfazer (muda regras do core).
 - **Clique na linha do projeto.** Hoje: clicar numa linha de item na página do projeto abre o painel. Alternativa: abrir só pelo texto do item.
 - **Botão direito na barra lateral.** Hoje: abre a escolha de cor do projeto. Alternativa: um menu com mais ações.
+- **Excluir um item só, para sempre.** Hoje: «Apagar definitivamente» só apaga a nota inteira (o core apaga mensagens, não itens); um item excluído sozinho só pode ser restaurado. Alternativa: apagar um item só (muda a regra do banco).
+- **Desfazer um movimento ou uma edição depois dos 8 s.** Hoje: não há mais botão permanente; move-se ou edita-se de novo, e o histórico guarda os dois. Alternativa: voltar a ter «Desfazer o movimento» / «Desfazer a edição» no painel.
+- **Excluir um item movido ou editado.** Hoje: «Excluir» tira o item e as versões anteriores dele (de todos os projetos por onde passou); «Restaurar» traz tudo de volta. Alternativa: excluir só a última versão (era o que «Desfazer» fazia, e trazia a anterior de volta).
+- **Onde clicar para pôr o cursor.** Hoje: clicar no texto abre «Editar» com o cursor no fim, não no ponto do clique (o Rune não diz onde foi o clique). Alternativa: quando o Rune disser, pôr o cursor no ponto.
 - **«Restaurar o padrão» nas orientações.** Hoje: põe o texto padrão no campo e não guarda; é preciso apertar «Guardar». Alternativa: guardar na hora.
 - **«Lido pelo gh».** Hoje: Ajustes › GitHub não diz o nome da conta. Alternativa: perguntar ao `gh` qual conta (uma chamada nova ao `gh`).
 - **Ajustes na janela estreita.** Hoje: abaixo de 960 px as seções viram abas no topo. Alternativa: uma lista que abre por cima.

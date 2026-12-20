@@ -75,6 +75,7 @@ cargo test --workspace
 | Editing an item's text by hand (`usecases/edit_claim.rs`: a new item by the person plus `Supersedes`, like `move_claim`; `item_page::is_edit`) | `core` |
 | Where an item opens, beside or as a page (`usecases/settings.rs::ItemOpening`); the item as a page is `ItemPanel.as_page`, drawn by `view/shell.rs` in place of the content, which stays mounted with `.hidden(true)` | `core` (setting), `ui` (page) |
 | The colour of a project's icon (`Store::set_project_color`, rule `model::colors_in_force`) | `core` (port), `store-sqlite` (table) |
+| «Excluídos» (the trash): the read model (`deleted.rs`, `usecases::deleted`), deleting an item with its copy lineage (`usecases::delete_item`); the page and the sidebar row (`screens/deleted.rs`, `view/deleted.rs`); purge stays whole-message only | `core` (read, use case), `ui` (page) |
 | State and keys of each screen and overlay (`ui/src/screens/<screen>.rs`); a screen reads another only through the functions it exports | `ui` |
 | Drawing of each screen (`ui/src/view/<screen>…`); shared pieces (buttons, tags, skeleton rows) in `ui/src/view/parts.rs` | `ui` |
 | Changing the current screen (`State::screen` is assigned only here) and `Esc` order | `ui/src/nav.rs` |
