@@ -7,7 +7,7 @@ use rune::{Cx, El, col, row};
 use super::{banner, composer, sidebar};
 use crate::i18n::T;
 use crate::state::{Screen, State};
-use crate::theme::{Theme, size, space};
+use crate::theme::{Theme, space};
 
 /// How many characters of the project name the field's hint shows: with the sentence, it fits on
 /// one line of the field in the narrowest window (720).

@@ -309,6 +309,27 @@ fn the_hidden_sidebar_and_the_item_panel_change_what_fits() {
     rt.frame(0.016);
 }
 
+/// The sidebar the person hid in a wide window counts as absent, and the item panel beside the page
+/// still counts: the maximum is the window less the panel and the margins.
+#[test]
+fn a_hidden_sidebar_with_the_item_panel_beside_counts_only_the_panel() {
+    let (mut rt, _) = scene("item", WIDE);
+    rt.update(|s, _| {
+        s.chat.shell.sidebar_hidden = true;
+        s.chat.shell.content_width = Some(1100.0);
+    });
+    rt.frame(0.016);
+    let room = 1280.0 - PANEL - 48.0;
+    assert_eq!(
+        crate::screens::width::room(&rt.state, 1280.0),
+        room,
+        "no sidebar, the panel counted"
+    );
+    assert_eq!(composer(&rt)[2], room, "the column takes what fits");
+    drag(&mut rt, RIGHT, 2000.0);
+    assert_eq!(composer(&rt)[2], room);
+}
+
 #[test]
 fn every_page_of_the_column_follows_the_width() {
     for (name, column) in [("projeto", "page-col"), ("item-pagina", "item-bar")] {
@@ -330,6 +351,7 @@ fn no_handles_in_settings_or_under_the_viewer() {
     let sha = "a".repeat(64);
     rt.update(|s, _| {
         s.viewer = Some(crate::screens::viewer::Viewer {
+            note: ibid_core::ids::MessageId::new(chrono::Utc::now()),
             images: vec![sha.clone()],
             at: 0,
             pics: [(sha, crate::screens::viewer::Pic::Unreadable)].into(),

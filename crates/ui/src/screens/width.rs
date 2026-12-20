@@ -87,7 +87,11 @@ pub fn reset(s: &mut State) {
 /// The room the column has in a window `window` wide: less the sidebar (when shown in place), the
 /// item panel beside the page, and the 24 on each side.
 pub fn room(s: &State, window: f32) -> f32 {
-    let sidebar = if s.narrow(window) { 0.0 } else { size::SIDEBAR };
+    let sidebar = if s.sidebar_out(window) {
+        0.0
+    } else {
+        size::SIDEBAR
+    };
     let panel = if !s.narrow(window) && s.panel.as_ref().is_some_and(|p| !p.as_page) {
         size::PANEL
     } else {
