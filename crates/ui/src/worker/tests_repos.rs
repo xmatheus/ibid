@@ -145,7 +145,7 @@ fn importing_three_where_the_second_fails_makes_two_in_order_and_nothing_for_it(
     });
     assert_eq!(got, seq);
     let names: Vec<&str> = made.iter().map(|(_, n)| n.as_str()).collect();
-    assert_eq!(names, ["acao-social", "agua-viva"], "na ordem marcada");
+    assert_eq!(names, ["acao-social", "agua-viva"], "in the order marked");
     assert_eq!(made[0].0, named(&store, "acao-social").unwrap());
     assert_eq!(not_made, [(b, ImportError::Read(HostError::Offline))]);
     assert_eq!(named(&store, "migracao"), None, "nothing created for it");

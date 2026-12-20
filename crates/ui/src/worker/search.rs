@@ -121,7 +121,7 @@ mod tests {
                 ev => panic!("expected Found, got {}", name(&ev)),
             })
             .collect();
-        assert_eq!(seqs, [first, last], "a primeira e a última, só");
+        assert_eq!(seqs, [first, last], "only the first and the last");
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
         assert_eq!(
             *slow.asked.lock().unwrap(),

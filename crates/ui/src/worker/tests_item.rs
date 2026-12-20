@@ -119,7 +119,7 @@ fn acted(r: &Rig, id: ClaimId, a: ItemAction) -> Card {
             ev => panic!("inesperado: {}", super::tests::name(&ev)),
         }
     }
-    assert!(sidebar, "a barra lateral conta de novo");
+    assert!(sidebar, "the sidebar counts again");
     card
 }
 

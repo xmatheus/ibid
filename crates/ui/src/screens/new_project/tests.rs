@@ -285,7 +285,7 @@ fn creating_opens_the_new_project() {
         .iter()
         .filter(|p| p.name == "reforma da sede")
         .collect();
-    assert_eq!(names.len(), 1, "um projeto só");
+    assert_eq!(names.len(), 1, "one project only");
     assert_eq!(focused(&rt).as_deref(), Some("field"));
 }
 
@@ -473,7 +473,7 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
             not_made: vec![(b.clone(), ImportError::NameTaken)],
         },
     );
-    assert!(rt.state.new_project.is_some(), "o diálogo fica");
+    assert!(rt.state.new_project.is_some(), "the dialog stays");
     assert_eq!(
         text_of(&rt, "np-row-1-meta"),
         "já ligado a portal-transparencia-coopsul"
@@ -723,7 +723,7 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
         dialog(&rt).purpose,
         Purpose::Link { project, .. } if project == id
     ));
-    assert!(rt.find("np-ways").is_none(), "só a lista");
+    assert!(rt.find("np-ways").is_none(), "only the list");
     assert_eq!(text_of(&rt, "np-title"), "Ligar repositórios");
     assert_eq!(
         text_of(&rt, "np-intro"),
@@ -763,7 +763,7 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
             read: read_of(vec![]),
         },
     );
-    assert!(rt.state.new_project.is_none(), "ligado: fecha");
+    assert!(rt.state.new_project.is_none(), "linked: closes");
     assert!(
         asked(&inbox).iter().any(|(_, j)| *j == Job::Project(id)),
         "a página é pedida de novo"
@@ -780,7 +780,7 @@ fn a_repo_named_like_a_project_links_to_it() {
     assert!(
         matches!(&n.purpose, Purpose::Link { project, name } if *project == api && name == "api")
     );
-    assert_eq!(n.marked, [repo("cooperativa-sul/api")], "já marcado");
+    assert_eq!(n.marked, [repo("cooperativa-sul/api")], "already marked");
     assert!(matches!(&asked(&inbox)[..], [(_, Job::Repos(Some(p)))] if *p == api));
 }
 
@@ -1180,7 +1180,7 @@ fn a_repo_named_like_a_project_or_reserved_is_drawn_unmarked() {
     listed(&mut rt, &inbox);
     // 3: «cooperativa-sul/api», with the name of project api.
     assert!(!row_is_on(&rt, 3), "linked to nothing: no check");
-    assert!(row_is_on(&rt, 0), "o já ligado fica marcado");
+    assert!(row_is_on(&rt, 0), "the already linked one stays marked");
 }
 
 #[test]

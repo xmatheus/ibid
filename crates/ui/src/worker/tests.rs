@@ -604,7 +604,7 @@ fn slow_detection() -> (
 fn loading_and_storing_do_not_wait_for_the_model_to_be_found() {
     let (worker, events, release, replies, _store) = slow_detection();
     worker.send(Job::Reload).unwrap();
-    assert!(matches!(next(&events), Event::Loaded(_)), "o chat primeiro");
+    assert!(matches!(next(&events), Event::Loaded(_)), "the chat first");
     send(&worker, "guardada antes de achar o modelo: ação");
     let a = match next(&events) {
         Event::Captured(_, c) => c.message.id,

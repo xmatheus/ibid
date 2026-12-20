@@ -188,7 +188,7 @@ fn a_cancelled_call_does_not_change_the_provider_health() {
     r.answer(task("Água viva"));
     let done = wait(&r).expect_err("Finished");
     assert_eq!((done.message.id, done.state), (c, MessageState::Structured));
-    assert!(health.is_empty(), "a saúde mudou: {health:?}");
+    assert!(health.is_empty(), "the health changed: {health:?}");
 }
 
 /// The fake `claude`: records its own pid and a grandchild's, ignores SIGTERM and sleeps 30 s.
@@ -250,8 +250,8 @@ fn closing_during_a_call_leaves_the_note_waiting_and_no_process() {
     while (alive(&child) || alive(&grandchild)) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(!alive(&child), "o modelo {child} sobrou");
-    assert!(!alive(&grandchild), "o neto {grandchild} sobrou");
+    assert!(!alive(&child), "the model {child} was left behind");
+    assert!(!alive(&grandchild), "the grandchild {grandchild} was left behind");
     assert_eq!(
         block_on(store.message_state(a)).unwrap(),
         MessageState::Waiting,
