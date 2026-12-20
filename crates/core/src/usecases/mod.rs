@@ -46,7 +46,7 @@ pub use settings::{
 };
 pub(crate) use sidebar::sidebar_row;
 pub use sidebar::{SidebarRow, mention_source, sidebar};
-pub(crate) use standing::{restore_conflict, standings};
+pub(crate) use standing::{in_force, restore_conflict, standings, standings_with};
 pub use structure::{
     DETAIL_CAP, FailureDetail, StructureOutcome, retry, retryable, structure_message,
     structure_next,

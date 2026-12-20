@@ -4,10 +4,10 @@ use crate::fold::fold;
 use crate::host::{HostItem, HostState, RepoRef};
 use crate::ids::EntityId;
 use crate::mentions::MentionSource;
-use crate::model::{ClaimKind, Entity, EntityKind, INBOX_NAME, ProjectColor};
+use crate::model::{ClaimKind, Entity, EntityKind, INBOX_NAME, ProjectColor, Retraction};
 use crate::ports::{Repos, Store, StoreError};
 use crate::state::Standing;
-use crate::usecases::standings;
+use crate::usecases::{in_force, standings_with};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,8 +43,9 @@ async fn projects_and_repos<S: Store + Repos>(
     let mut rows = Vec::new();
     let mut linked = Vec::new();
     let colors = store.project_colors().await?;
+    let active = in_force(store).await?;
     for e in store.entities(EntityKind::Project).await? {
-        let (row, repos) = row_and_repos(store, &e, &colors).await?;
+        let (row, repos) = row_and_repos(store, &e, &colors, &active).await?;
         if Some(e.id) == inbox_id {
             inbox = row.open;
         } else {
@@ -56,13 +57,15 @@ async fn projects_and_repos<S: Store + Repos>(
     Ok((inbox, rows, linked))
 }
 
-/// A project's line in the sidebar; `colors` as `Store::project_colors` gives them.
+/// A project's line in the sidebar; `colors` as `Store::project_colors` gives them, `active` as
+/// `in_force` gives them.
 pub(crate) async fn sidebar_row<S: Store + Repos>(
     store: &S,
     e: &Entity,
     colors: &HashMap<EntityId, ProjectColor>,
+    active: &[Retraction],
 ) -> Result<SidebarRow, StoreError> {
-    Ok(row_and_repos(store, e, colors).await?.0)
+    Ok(row_and_repos(store, e, colors, active).await?.0)
 }
 
 /// A project's line and the repositories linked to it.
@@ -70,10 +73,11 @@ async fn row_and_repos<S: Store + Repos>(
     store: &S,
     e: &Entity,
     colors: &HashMap<EntityId, ProjectColor>,
+    active: &[Retraction],
 ) -> Result<(SidebarRow, Vec<RepoRef>), StoreError> {
     // As `load_project` counts tasks and questions, without reading the project's issues and PRs.
     let claims = store.claims_of_entity(e.id).await?;
-    let st = standings(store, &claims).await?;
+    let st = standings_with(store, &claims, active).await?;
     let open = claims
         .iter()
         .filter(|c| matches!(c.kind, ClaimKind::Task | ClaimKind::Question))

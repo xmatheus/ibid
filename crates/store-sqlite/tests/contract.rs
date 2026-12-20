@@ -536,7 +536,7 @@ fn ten_thousand_claims_search_under_50_ms() {
 
 #[test]
 #[ignore = "performance; run with --ignored --nocapture"]
-fn the_sidebar_of_300_projects_and_100_merges_with_colours() {
+fn the_sidebar_of_300_projects_with_items_retractions_and_100_merges() {
     let dir = tempfile::tempdir().unwrap();
     let s = SqliteStore::open(&dir.path().join("ibid.db")).unwrap();
     block_on(async {
@@ -553,6 +553,35 @@ fn the_sidebar_of_300_projects_and_100_merges_with_colours() {
             s.set_project_color(e.id, c, base).await.unwrap();
             ids.push(e.id);
         }
+        // Ten tasks per project (the merged ones too), and about a thousand of them undone.
+        let mut retractions = vec![];
+        for (i, &p) in ids.iter().enumerate() {
+            let sent = base + chrono::Duration::minutes(10 + i as i64);
+            let m = Message {
+                id: MessageId::new(sent),
+                device: s.device(),
+                text: format!("tarefas da migração {i}"),
+                sent_at: sent,
+                attachments: vec![],
+            };
+            s.add_message(&m, &[]).await.unwrap();
+            let claims: Vec<Claim> = (0..10)
+                .map(|j| Claim {
+                    id: ClaimId::new(sent),
+                    ..claim(&s, &m, &format!("ação {j} não é só"), vec![p])
+                })
+                .collect();
+            for c in claims.iter().take(if i < 100 { 10 } else { 0 }) {
+                retractions.push(Retraction {
+                    id: RetractionId::new(sent),
+                    target: RetractionTarget::Claim(c.id),
+                    at: sent,
+                    author: Author::User,
+                });
+            }
+            s.commit_batch(&batch(&m, claims)).await.unwrap();
+        }
+        s.add_retractions(&retractions).await.unwrap();
         for i in 0..100 {
             s.merge_entities(ids[300 + i], ids[i], base).await.unwrap();
         }
@@ -560,7 +589,13 @@ fn the_sidebar_of_300_projects_and_100_merges_with_colours() {
         let (_, rows) = ibid_core::usecases::sidebar(&s).await.unwrap();
         let took = start.elapsed();
         assert_eq!(rows.len(), 300);
-        println!("sidebar of 300 projects and 100 merges: {took:?}");
+        assert_eq!(rows.iter().map(|r| r.open).sum::<usize>(), 3000);
+        println!(
+            "sidebar of 300 projects, 4 000 items, 1 000 retractions and 100 merges: {took:?}"
+        );
+        // Debug build: reading the retractions once per project took 3.4 s here; once per sidebar,
+        // 0.48 s.
+        assert!(took.as_millis() < 1000, "{took:?}");
     });
 }
 

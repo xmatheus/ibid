@@ -1,8 +1,8 @@
 //! What the project page, the item panel and the palette search read.
 
 use super::{
-    ItemError, conclude_plan, item_lines, reopen_plan, restore_plan, retract_plan, sidebar_row,
-    standings, unreplace_plan,
+    ItemError, conclude_plan, in_force, item_lines, reopen_plan, restore_plan, retract_plan,
+    sidebar_row, standings, unreplace_plan,
 };
 use crate::fold::fold;
 use crate::host::{HostState, item_ref_of, stale};
@@ -324,8 +324,9 @@ async fn projects<S: Store + Repos>(
     hits.retain(|e| Some(e.id) != inbox);
     let mut rows = Vec::new();
     let colors = store.project_colors().await?;
+    let active = in_force(store).await?;
     for e in hits.iter().take(PALETTE_NAMES) {
-        rows.push(sidebar_row(store, e, &colors).await?);
+        rows.push(sidebar_row(store, e, &colors, &active).await?);
     }
     Ok(rows)
 }

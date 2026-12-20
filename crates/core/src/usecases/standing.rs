@@ -13,6 +13,21 @@ pub(crate) async fn standings<S: Store>(
     store: &S,
     claims: &[Claim],
 ) -> Result<HashMap<ClaimId, Standing>, StoreError> {
+    standings_with(store, claims, &in_force(store).await?).await
+}
+
+/// The retractions in force: read once for a use case that judges many groups of items.
+pub(crate) async fn in_force<S: Store>(store: &S) -> Result<Vec<Retraction>, StoreError> {
+    let all = store.retractions().await?;
+    Ok(active_retractions(&all).into_iter().cloned().collect())
+}
+
+/// `standings` with `active` as `in_force` gives it.
+pub(crate) async fn standings_with<S: Store>(
+    store: &S,
+    claims: &[Claim],
+    active: &[Retraction],
+) -> Result<HashMap<ClaimId, Standing>, StoreError> {
     let mut pool = claims.to_vec();
     let ids: Vec<ClaimId> = pool.iter().map(|c| c.id).collect();
     let relations = store.relations_touching(&ids).await?;
@@ -27,7 +42,19 @@ pub(crate) async fn standings<S: Store>(
             }
         }
     }
-    Ok(standing(&pool, &relations, &store.retractions().await?))
+    // Only those that touch these items: no retraction in force is the target of another one in
+    // force, so the subset gives the same states for less work.
+    let rels: HashSet<RelationId> = relations.iter().map(|r| r.id).collect();
+    let mine: Vec<Retraction> = active
+        .iter()
+        .filter(|r| match r.target {
+            RetractionTarget::Claim(c) => known.contains(&c),
+            RetractionTarget::Relation(id) => rels.contains(&id),
+            RetractionTarget::Retraction(_) => false,
+        })
+        .cloned()
+        .collect();
+    Ok(standing(&pool, &relations, &mine))
 }
 
 /// The item that prevents `plan` (retractions of retractions, from `restore_item` or
