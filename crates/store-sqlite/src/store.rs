@@ -379,6 +379,50 @@ impl Store for SqliteStore {
         })
     }
 
+    async fn claims_of_entity_before(
+        &self,
+        e: EntityId,
+        before: DateTime<Utc>,
+        skip: usize,
+        limit: usize,
+    ) -> Result<Vec<Claim>, StoreError> {
+        let (skip, limit) = (
+            i64::try_from(skip).unwrap_or(i64::MAX),
+            i64::try_from(limit).unwrap_or(i64::MAX),
+        );
+        self.read(|c| {
+            let ids = hex_list(entity_ids_of(c, e)?.into_iter().map(|id| id.0));
+            // An entity in few of the items is read from its own index and sorted; one in many,
+            // by walking the messages from the newest until the page is full. Counting stops
+            // where the choice is made.
+            let total: i64 = c
+                .prepare_cached("SELECT coalesce(max(rowid), 0) FROM claims")?
+                .query_row([], |r| r.get(0))?;
+            let sparse_up_to = total / SPARSE;
+            let found: i64 = c
+                .prepare_cached(
+                    "SELECT count(*) FROM (SELECT 1 FROM claim_entities \
+                     WHERE entity_id IN (SELECT unhex(value) FROM json_each(?1)) LIMIT ?2)",
+                )?
+                .query_row(params![ids, sparse_up_to + 1], |r| r.get(0))?;
+            let tail = if found <= sparse_up_to {
+                "JOIN messages m ON m.id = c.message_id WHERE c.rowid IN ( \
+                 SELECT DISTINCT c2.rowid FROM claim_entities ce \
+                 CROSS JOIN claims c2 ON c2.id = ce.claim_id \
+                 CROSS JOIN messages m2 ON m2.id = c2.message_id \
+                 WHERE ce.entity_id IN (SELECT unhex(value) FROM json_each(?1)) \
+                 AND m2.sent_at < ?2 ORDER BY m2.sent_at DESC, c2.rowid LIMIT ?3 OFFSET ?4) \
+                 ORDER BY m.sent_at DESC, c.rowid"
+            } else {
+                "JOIN messages m ON m.id = c.message_id WHERE m.sent_at < ?2 \
+                 AND EXISTS (SELECT 1 FROM claim_entities ce WHERE ce.claim_id = c.id \
+                 AND ce.entity_id IN (SELECT unhex(value) FROM json_each(?1))) \
+                 ORDER BY m.sent_at DESC, c.rowid LIMIT ?3 OFFSET ?4"
+            };
+            claims(c, tail, params![ids, ts(before), limit, skip])
+        })
+    }
+
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
         self.read(|c| Ok(claims(c, "WHERE c.id = ?1", [id.0])?.pop()))
     }
@@ -425,27 +469,38 @@ impl Store for SqliteStore {
 
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError> {
         self.read(|c| {
-            let mut st = c.prepare(
+            let mut st = c.prepare_cached(
                 "SELECT id, target_kind, target_id, at, author_provider, author_model \
                  FROM retractions ORDER BY rowid",
             )?;
             let out = st
-                .query_map([], |r| {
-                    let kind: String = r.get(1)?;
-                    let id: Uuid = r.get(2)?;
-                    let target = match kind.as_str() {
-                        "claim" => RetractionTarget::Claim(ClaimId(id)),
-                        "relation" => RetractionTarget::Relation(RelationId(id)),
-                        "retraction" => RetractionTarget::Retraction(RetractionId(id)),
-                        _ => return Err(rusqlite::Error::InvalidColumnType(1, kind, Type::Text)),
-                    };
-                    Ok(Retraction {
-                        id: RetractionId(r.get(0)?),
-                        target,
-                        at: get_ts(r, 3)?,
-                        author: get_author(r, 4)?,
-                    })
-                })?
+                .query_map([], retraction_row)?
+                .collect::<Result<_, _>>()?;
+            Ok(out)
+        })
+    }
+
+    async fn retractions_touching(
+        &self,
+        claims: &[ClaimId],
+        relations: &[RelationId],
+    ) -> Result<Vec<Retraction>, StoreError> {
+        let claims = hex_list(claims.iter().map(|x| x.0));
+        let relations = hex_list(relations.iter().map(|x| x.0));
+        self.read(|c| {
+            let mut st = c.prepare_cached(
+                "WITH RECURSIVE hit(id) AS ( \
+                   SELECT id FROM retractions WHERE target_kind = 'claim' \
+                     AND target_id IN (SELECT unhex(value) FROM json_each(?1)) \
+                   UNION SELECT id FROM retractions WHERE target_kind = 'relation' \
+                     AND target_id IN (SELECT unhex(value) FROM json_each(?2)) \
+                   UNION SELECT r.id FROM retractions r JOIN hit ON r.target_id = hit.id \
+                     WHERE r.target_kind = 'retraction') \
+                 SELECT id, target_kind, target_id, at, author_provider, author_model \
+                 FROM retractions WHERE id IN hit ORDER BY rowid",
+            )?;
+            let out = st
+                .query_map([claims, relations], retraction_row)?
                 .collect::<Result<_, _>>()?;
             Ok(out)
         })
@@ -507,8 +562,10 @@ impl Store for SqliteStore {
         self.read(|c| {
             claims(
                 c,
+                // The search row is written with its item, in the same order: ordering by it lets
+                // the index stop at the limit instead of sorting every match.
                 "JOIN search ON search.rowid = c.search_rowid WHERE search MATCH ?1 \
-                 ORDER BY c.rowid DESC LIMIT ?2",
+                 ORDER BY search.rowid DESC LIMIT ?2",
                 params![expr, limit],
             )
         })
@@ -868,4 +925,46 @@ impl Store for SqliteStore {
             Ok(out)
         })
     }
+}
+
+fn retraction_row(r: &rusqlite::Row) -> rusqlite::Result<Retraction> {
+    let kind: String = r.get(1)?;
+    let id: Uuid = r.get(2)?;
+    let target = match kind.as_str() {
+        "claim" => RetractionTarget::Claim(ClaimId(id)),
+        "relation" => RetractionTarget::Relation(RelationId(id)),
+        "retraction" => RetractionTarget::Retraction(RetractionId(id)),
+        _ => return Err(rusqlite::Error::InvalidColumnType(1, kind, Type::Text)),
+    };
+    Ok(Retraction {
+        id: RetractionId(r.get(0)?),
+        target,
+        at: get_ts(r, 3)?,
+        author: get_author(r, 4)?,
+    })
+}
+
+/// An entity in fewer than one item in this many is read from its own index, not by walking the
+/// messages (`claims_of_entity_before`).
+const SPARSE: i64 = 50;
+
+/// A JSON array of these ids in hex: one parameter (`unhex(value)` over `json_each`), however
+/// many there are.
+fn hex_list(ids: impl Iterator<Item = Uuid>) -> String {
+    serde_json::Value::from(ids.map(|id| id.simple().to_string()).collect::<Vec<_>>()).to_string()
+}
+
+/// The entity ids that resolve to the same survivor as `e` (itself included).
+fn entity_ids_of(c: &Connection, e: EntityId) -> R<Vec<EntityId>> {
+    let merges = Merges::load(c)?;
+    let target = merges.resolve(e);
+    let mut st = c.prepare_cached("SELECT id FROM entities")?;
+    let ids = st
+        .query_map([], |r| r.get::<_, Uuid>(0))?
+        .collect::<Result<Vec<Uuid>, _>>()?
+        .into_iter()
+        .map(EntityId)
+        .filter(|&id| merges.resolve(id) == target)
+        .collect();
+    Ok(ids)
 }

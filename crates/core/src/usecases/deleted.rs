@@ -1,7 +1,7 @@
 //! What «Excluídos» lists: the deleted notes and single items, newest first.
 
 use super::lines::parts_of;
-use super::project_trash::{held_by_exclusions, items_at_exclusion};
+use super::project_trash::items_at_exclusion;
 use super::timeline::card_with;
 use crate::card::card_lines;
 use crate::deleted::{Deleted, DeletedItem, DeletedNote, DeletedProject, deleted_items};
@@ -16,13 +16,17 @@ use crate::state::active_retractions;
 pub async fn deleted<S: Store>(store: &S) -> Result<Vec<Deleted>, StoreError> {
     let excluded = store.excluded_projects().await?;
     // What a project's exclusion retracted is listed as the project, not item by item.
-    let held = held_by_exclusions(store).await?;
-    let all = super::standing::retractions_seen(store).await?;
+    let (all, held) = super::standing::seen_and_held(store).await?;
     let mut retractions = all.clone();
     retractions.retain(|r| !held.contains(&r.id));
     let mut out = Vec::new();
+    let active = if excluded.is_empty() {
+        Vec::new()
+    } else {
+        super::standing::in_force(store).await?
+    };
     for (project, at) in excluded {
-        let items = items_at_exclusion(store, project.id, at).await?;
+        let items = items_at_exclusion(store, project.id, at, &active).await?;
         out.push(Deleted::Project(DeletedProject { project, items, at }));
     }
     let mut messages: Vec<MessageId> = Vec::new();
@@ -77,7 +81,7 @@ pub async fn deleted<S: Store>(store: &S) -> Result<Vec<Deleted>, StoreError> {
             .iter()
             .filter_map(|(id, _)| own.iter().find(|c| c.id == *id).cloned())
             .collect();
-        let lines = card_lines(&parts_of(store, claims, all.clone()).await?);
+        let lines = card_lines(&parts_of(store, claims, &all).await?);
         out.extend(
             lines
                 .into_iter()

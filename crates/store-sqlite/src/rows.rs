@@ -80,7 +80,7 @@ pub(crate) const CLAIM: &str = "SELECT c.id, c.device_id, c.message_id, c.kind, 
 
 /// Items in the order of `tail`, each with its entities in the original order.
 pub(crate) fn claims(c: &Connection, tail: &str, p: impl Params) -> R<Vec<Claim>> {
-    let mut st = c.prepare(&format!("{CLAIM} {tail}"))?;
+    let mut st = c.prepare_cached(&format!("{CLAIM} {tail}"))?;
     let mut out: Vec<Claim> = st
         .query_map(p, |r| {
             let due: Option<String> = r.get(6)?;

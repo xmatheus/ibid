@@ -792,6 +792,8 @@ mod slow_search {
             survivor(id: EntityId) -> Result<Option<EntityId>, StoreError>;
             merge_entities(from: EntityId, into: EntityId, at: DateTime<Utc>) -> Result<(), StoreError>;
             claims_of_entity(e: EntityId) -> Result<Vec<Claim>, StoreError>;
+            claims_of_entity_before(e: EntityId, before: DateTime<Utc>, skip: usize, limit: usize) -> Result<Vec<Claim>, StoreError>;
+            retractions_touching(claims: &[ClaimId], relations: &[ibid_core::ids::RelationId]) -> Result<Vec<Retraction>, StoreError>;
             claim(id: ClaimId) -> Result<Option<Claim>, StoreError>;
             relations_touching(claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
             retractions() -> Result<Vec<Retraction>, StoreError>;
@@ -817,6 +819,7 @@ mod slow_search {
             linked_repos() -> Result<Vec<RepoRef>, StoreError>;
             put_host_items(items: &[HostItem]) -> Result<(), StoreError>;
             host_items(repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
+            host_items_sharing(repos: &[RepoRef], words: &std::collections::HashSet<String>, limit: usize) -> Result<(Vec<HostItem>, ibid_core::host::TitleStats), StoreError>;
             host_item(at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
             forget_host_items(items: &[ItemRef]) -> Result<(), StoreError>;
             last_read(repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;

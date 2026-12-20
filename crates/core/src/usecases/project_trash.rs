@@ -184,12 +184,17 @@ pub async fn rename_and_restore_project<S: Store, C: Clock>(
 pub(crate) async fn held_by_exclusions<S: Store>(
     store: &S,
 ) -> Result<HashSet<RetractionId>, StoreError> {
+    let excluded = store.excluded_projects().await?;
+    if excluded.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let active = in_force(store).await?;
     let mut out = HashSet::new();
-    for (p, at) in store.excluded_projects().await? {
+    for (p, at) in excluded {
         out.extend(
-            exclusion_retractions(store, p.id, at)
+            written_by(store, p.id, at, &active)
                 .await?
-                .into_iter()
+                .iter()
                 .map(|r| r.id),
         );
     }
@@ -202,39 +207,73 @@ pub(crate) async fn exclusion_retractions<S: Store>(
     project: EntityId,
     at: DateTime<Utc>,
 ) -> Result<Vec<Retraction>, StoreError> {
-    let mine: Vec<ClaimId> = store
+    let active = in_force(store).await?;
+    Ok(written_by(store, project, at, &active)
+        .await?
+        .into_iter()
+        .cloned()
+        .collect())
+}
+
+/// Of `active`, those the project's exclusion at `at` wrote on its items.
+async fn written_by<'a, S: Store>(
+    store: &S,
+    project: EntityId,
+    at: DateTime<Utc>,
+    active: &'a [Retraction],
+) -> Result<Vec<&'a Retraction>, StoreError> {
+    let mine: HashSet<ClaimId> = store
         .claims_of_entity(project)
         .await?
         .iter()
         .map(|c| c.id)
         .collect();
-    Ok(in_force(store)
-        .await?
-        .into_iter()
-        .filter(|r| r.at == at && r.author == Author::User)
-        .filter(|r| matches!(r.target, RetractionTarget::Claim(c) if mine.contains(&c)))
-        .collect())
+    Ok(written_on(&mine, at, active))
+}
+
+/// Of `active`, those an exclusion at `at` wrote on these items.
+pub(crate) fn written_on<'a>(
+    mine: &HashSet<ClaimId>,
+    at: DateTime<Utc>,
+    active: &'a [Retraction],
+) -> Vec<&'a Retraction> {
+    active
+        .iter()
+        .filter(|r| {
+            r.at == at
+                && r.author == Author::User
+                && matches!(r.target, RetractionTarget::Claim(c) if mine.contains(&c))
+        })
+        .collect()
 }
 
 /// How many of the project's items were in force before its exclusion at `at` and left with it.
+/// `active` is what `in_force` gives.
 pub(crate) async fn items_at_exclusion<S: Store>(
     store: &S,
     project: EntityId,
     at: DateTime<Utc>,
+    active: &[Retraction],
 ) -> Result<usize, StoreError> {
     let claims = store.claims_of_entity(project).await?;
-    let held = exclusion_retractions(store, project, at).await?;
-    let before: Vec<Retraction> = in_force(store)
-        .await?
-        .into_iter()
-        .filter(|r| !held.contains(r))
+    let mine: HashSet<ClaimId> = claims.iter().map(|c| c.id).collect();
+    let held: HashSet<RetractionId> = written_on(&mine, at, active).iter().map(|r| r.id).collect();
+    let before: Vec<Retraction> = active
+        .iter()
+        .filter(|r| !held.contains(&r.id))
+        .cloned()
         .collect();
     let st = standings_with(store, &claims, &before).await?;
     // Only those that left with it: an item shared with a live project stayed there.
-    let left = |c: &Claim| {
-        held.iter()
-            .any(|r| r.target == RetractionTarget::Claim(c.id))
-    };
+    let gone: HashSet<ClaimId> = active
+        .iter()
+        .filter(|r| held.contains(&r.id))
+        .filter_map(|r| match r.target {
+            RetractionTarget::Claim(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    let left = |c: &Claim| gone.contains(&c.id);
     Ok(claims
         .iter()
         .filter(|c| st[&c.id] == Standing::Current && left(c))

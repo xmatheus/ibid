@@ -492,7 +492,7 @@ fn opening_a_newer_schema_is_an_error() {
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
             found: 99,
-            supported: 6
+            supported: 7
         })
     );
 }
@@ -1070,7 +1070,7 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
     let path = dir.path().join("ibid.db");
     let (m, p) = v1_database(&path);
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 6);
+    assert_eq!(user_version(&path), 7);
     block_on(async {
         assert_eq!(s.message(m).await.unwrap().text, "migração não é só ação");
         assert_eq!(s.entity(p).await.unwrap().unwrap().name, "Migração");
@@ -1092,20 +1092,20 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
 }
 
 #[test]
-fn a_v7_database_is_refused() {
+fn a_v8_database_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");
     drop(SqliteStore::open(&path).unwrap());
     rusqlite::Connection::open(&path)
         .unwrap()
-        .pragma_update(None, "user_version", 7)
+        .pragma_update(None, "user_version", 8)
         .unwrap();
     let before = std::fs::read(&path).unwrap();
     assert_eq!(
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
-            found: 7,
-            supported: 6
+            found: 8,
+            supported: 7
         })
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1134,7 +1134,7 @@ fn a_v5_database_gets_read_caps_and_keeps_its_cache() {
         c.pragma_update(None, "user_version", 5).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 6);
+    assert_eq!(user_version(&path), 7);
     assert_eq!(
         block_on(s.last_read(&repo("acme/site"))).unwrap(),
         Some(t("2026-12-18T14:00:00Z"))
@@ -1145,6 +1145,60 @@ fn a_v5_database_gets_read_caps_and_keeps_its_cache() {
     drop(s);
     let s = SqliteStore::open(&path).unwrap();
     assert_eq!(block_on(s.read_cap(&repo("acme/site"))).unwrap(), Some(cap));
+}
+
+#[test]
+fn a_v6_database_gets_the_words_of_its_cached_titles_and_the_retraction_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let _ = v1_database(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        for m in [
+            include_str!("../src/migrations/002_github.sql"),
+            include_str!("../src/migrations/003_project_colors.sql"),
+            include_str!("../src/migrations/004_project_names.sql"),
+            include_str!("../src/migrations/005_project_exclusions.sql"),
+            include_str!("../src/migrations/006_host_caps.sql"),
+        ] {
+            c.execute_batch(m).unwrap();
+        }
+        for (n, title, state) in [
+            (1, "Migração do servidor quebrou", "open"),
+            (2, "Ação de exportar some", "open"),
+            (3, "Migração antiga", "closed"),
+        ] {
+            c.execute(
+                "INSERT INTO host_item (repo, number, kind, title, state, url, updated_at) \
+                 VALUES ('acme/site', ?1, 'issue', ?2, ?3, 'https://github.com/acme/site/issues/1', \
+                 '2026-12-18T14:00:00.000000000Z')",
+                rusqlite::params![n, title, state],
+            )
+            .unwrap();
+        }
+        c.pragma_update(None, "user_version", 6).unwrap();
+    }
+    let words: std::collections::HashSet<String> = ibid_core::host::title_words("a migração");
+    for _ in 0..2 {
+        // Opening again changes nothing.
+        let s = SqliteStore::open(&path).unwrap();
+        assert_eq!(user_version(&path), 7);
+        let (top, stats) =
+            block_on(s.host_items_sharing(&[repo("acme/site")], &words, 10)).unwrap();
+        let numbers: Vec<u64> = top.iter().map(|i| i.at.number).collect();
+        assert_eq!(numbers, [1], "only the open title with the word");
+        assert_eq!(stats.items, 3);
+        assert_eq!(stats.titles_with.get("migracao"), Some(&2));
+    }
+    let c = rusqlite::Connection::open(&path).unwrap();
+    let plan: String = c
+        .query_row(
+            "EXPLAIN QUERY PLAN SELECT id FROM retractions WHERE target_id = x'00'",
+            [],
+            |r| r.get(3),
+        )
+        .unwrap();
+    assert!(plan.contains("retractions_target"), "{plan}");
 }
 
 #[test]
@@ -1163,7 +1217,7 @@ fn two_opens_at_once_migrate_once() {
     for d in devices {
         assert_eq!(d, Ok(first));
     }
-    assert_eq!(user_version(&path), 6);
+    assert_eq!(user_version(&path), 7);
     let s = SqliteStore::open(&path).unwrap();
     block_on(s.set_repo_link(p, &repo("acme/site"), true, t("2026-12-18T15:00:00Z"))).unwrap();
 }
@@ -1186,7 +1240,7 @@ fn a_v2_database_gets_project_colors_and_keeps_its_links() {
         c.pragma_update(None, "user_version", 2).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 6);
+    assert_eq!(user_version(&path), 7);
     assert_eq!(
         block_on(s.repos_of_project(p)).unwrap(),
         vec![repo("acme/site")]
@@ -1212,7 +1266,7 @@ fn a_v3_database_gets_project_names_and_frees_a_renamed_away_name() {
         c.pragma_update(None, "user_version", 3).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 6);
+    assert_eq!(user_version(&path), 7);
     block_on(s.rename_project(p, "Migração antiga", t("2026-12-18T15:00:00Z"))).unwrap();
     // The old key stays in `entities`; a new project may still take the name.
     let q = Entity {
@@ -1252,7 +1306,7 @@ fn a_v4_database_gets_project_exclusions() {
         c.pragma_update(None, "user_version", 4).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 6);
+    assert_eq!(user_version(&path), 7);
     block_on(s.set_project_excluded(p, true, &[], t("2026-12-18T15:00:00Z"))).unwrap();
     drop(s);
     let s = SqliteStore::open(&path).unwrap();
@@ -1401,4 +1455,66 @@ fn a_failed_migration_leaves_the_v1_database_as_it_was() {
         })
         .unwrap();
     assert_eq!(text, "migração não é só ação");
+}
+
+/// The open titles that share the most weight, read from the words of the cache, rank as the rule
+/// ranks the whole cache.
+#[test]
+fn ranking_from_the_title_words_picks_what_the_whole_cache_picks() {
+    use ibid_core::host::{HOST_ITEM_CAP, pick_host_items, rank_host_items, title_words};
+    let s = SqliteStore::in_memory().unwrap();
+    let words = [
+        "migração",
+        "ação",
+        "orçamento",
+        "revisão",
+        "domínio",
+        "relatório",
+        "lançamento",
+        "reunião",
+    ];
+    let mut items = Vec::new();
+    for (r, count) in [("acme/site", 600u64), ("acme/api", 150)] {
+        for i in 1..=count {
+            let w = |k: u64| words[((i * k) % words.len() as u64) as usize];
+            items.push(HostItem {
+                at: format!("{r}#{i}").parse().unwrap(),
+                kind: HostItemKind::Issue,
+                title: format!("{} do portal e {} no caso {i}", w(1), w(3)),
+                state: if i % 3 == 0 {
+                    HostState::Closed
+                } else {
+                    HostState::Open
+                },
+                url: format!("https://github.com/{r}/issues/{i}"),
+                updated_at: t("2026-12-18T14:00:00Z") + chrono::Duration::minutes((i % 17) as i64),
+                closed_at: None,
+            });
+        }
+    }
+    block_on(s.put_host_items(&items)).unwrap();
+    for (note, repos) in [
+        ("a migração do portal", vec!["acme/site"]),
+        (
+            "revisão e orçamento do domínio",
+            vec!["acme/site", "acme/api"],
+        ),
+        ("o lançamento", vec!["acme/api"]),
+        ("portal", vec!["acme/site", "acme/api"]),
+        ("nada a ver", vec!["acme/site"]),
+    ] {
+        let repos: Vec<RepoRef> = repos.into_iter().map(repo).collect();
+        let mut all = Vec::new();
+        for r in &repos {
+            all.extend(block_on(s.host_items(r)).unwrap());
+        }
+        let want = pick_host_items(all, &[], note, HOST_ITEM_CAP);
+        let w = title_words(note);
+        let (top, stats) = block_on(s.host_items_sharing(&repos, &w, 2 * HOST_ITEM_CAP)).unwrap();
+        assert_eq!(
+            rank_host_items(top, &[], &w, HOST_ITEM_CAP, &stats),
+            want,
+            "{note}"
+        );
+    }
 }

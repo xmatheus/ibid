@@ -31,7 +31,9 @@ const NAMES: &str = include_str!("migrations/004_project_names.sql");
 const EXCLUSIONS: &str = include_str!("migrations/005_project_exclusions.sql");
 /// Version 6.
 const CAPS: &str = include_str!("migrations/006_host_caps.sql");
-const SCHEMA_VERSION: i64 = 6;
+/// Version 7; the words of the titles already cached are written by `repos::fill_title_words`.
+const BOUNDED: &str = include_str!("migrations/007_bounded_reads.sql");
+const SCHEMA_VERSION: i64 = 7;
 /// Wait for a lock held by another connection.
 const BUSY: Duration = Duration::from_secs(5);
 /// Checkpoint done on the path of a write: does not hold the store waiting for a reader.
@@ -69,6 +71,8 @@ impl SqliteStore {
 
     fn setup(mut conn: Connection, files: PathBuf, in_memory: bool) -> R<Self> {
         conn.busy_timeout(BUSY)?;
+        // The reads keep their statements prepared between calls.
+        conn.set_prepared_statement_cache_capacity(64);
         // First read: a file that is not a database fails here, before any write.
         // In a single query (one instant): the version and how many objects (tables, views,
         // indexes) the file already has.
@@ -99,44 +103,31 @@ impl SqliteStore {
         // the version and moves on. Schema, migrations and the new version in a single transaction.
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let found = user_version(&tx)?;
-        match found {
-            0 => {
-                tx.execute_batch(SCHEMA)?;
-                tx.execute(
-                    "INSERT INTO device (id) VALUES (?1)",
-                    [DeviceId::new(Utc::now()).0],
-                )?;
-                tx.execute_batch(GITHUB)?;
-                tx.execute_batch(COLORS)?;
-                tx.execute_batch(NAMES)?;
-                tx.execute_batch(EXCLUSIONS)?;
-                tx.execute_batch(CAPS)?;
+        if found > SCHEMA_VERSION {
+            return Err(newer(found).into());
+        }
+        if found == 0 {
+            tx.execute_batch(SCHEMA)?;
+            tx.execute(
+                "INSERT INTO device (id) VALUES (?1)",
+                [DeviceId::new(Utc::now()).0],
+            )?;
+        }
+        // Each version's migration, in order, from the one after the file's.
+        for (version, sql) in [
+            (2, GITHUB),
+            (3, COLORS),
+            (4, NAMES),
+            (5, EXCLUSIONS),
+            (6, CAPS),
+            (7, BOUNDED),
+        ] {
+            if found < version {
+                tx.execute_batch(sql)?;
             }
-            1 => {
-                tx.execute_batch(GITHUB)?;
-                tx.execute_batch(COLORS)?;
-                tx.execute_batch(NAMES)?;
-                tx.execute_batch(EXCLUSIONS)?;
-                tx.execute_batch(CAPS)?;
-            }
-            2 => {
-                tx.execute_batch(COLORS)?;
-                tx.execute_batch(NAMES)?;
-                tx.execute_batch(EXCLUSIONS)?;
-                tx.execute_batch(CAPS)?;
-            }
-            3 => {
-                tx.execute_batch(NAMES)?;
-                tx.execute_batch(EXCLUSIONS)?;
-                tx.execute_batch(CAPS)?;
-            }
-            4 => {
-                tx.execute_batch(EXCLUSIONS)?;
-                tx.execute_batch(CAPS)?;
-            }
-            5 => tx.execute_batch(CAPS)?,
-            SCHEMA_VERSION => {}
-            v => return Err(newer(v).into()),
+        }
+        if found < 7 {
+            repos::fill_title_words(&tx)?;
         }
         if found != SCHEMA_VERSION {
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;

@@ -57,6 +57,7 @@ fn state(store: &MemStore, id: MessageId) -> MessageState {
     block_on(store.message_state(id)).unwrap()
 }
 
+mod bounded;
 mod capture;
 mod delete;
 mod deleted;
@@ -121,6 +122,8 @@ struct SpyStore {
     host_writes_fail: std::sync::atomic::AtomicBool,
     /// How many times `claims_of_entity` was read.
     entity_reads: std::sync::atomic::AtomicUsize,
+    /// How many items, retractions and cached issues the reads returned.
+    rows_read: std::sync::atomic::AtomicUsize,
 }
 
 impl SpyStore {
@@ -135,12 +138,22 @@ impl SpyStore {
             hide_inbox_once: Default::default(),
             host_writes_fail: Default::default(),
             entity_reads: Default::default(),
+            rows_read: Default::default(),
         }
     }
 
     fn sneaking_in(self, e: Entity) -> Self {
         *self.sneak_in.lock().unwrap() = Some(e);
         self
+    }
+
+    /// Adds what a read returned to `rows_read`.
+    fn count<T>(&self, read: Result<Vec<T>, StoreError>) -> Result<Vec<T>, StoreError> {
+        if let Ok(v) = &read {
+            self.rows_read
+                .fetch_add(v.len(), std::sync::atomic::Ordering::SeqCst);
+        }
+        read
     }
 
     fn searches(&self) -> Vec<String> {
@@ -174,7 +187,16 @@ impl Repos for SpyStore {
         self.inner.put_host_items(items).await
     }
     async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError> {
-        self.inner.host_items(repo).await
+        self.count(self.inner.host_items(repo).await)
+    }
+    async fn host_items_sharing(
+        &self,
+        repos: &[RepoRef],
+        words: &std::collections::HashSet<String>,
+        limit: usize,
+    ) -> Result<(Vec<HostItem>, crate::host::TitleStats), StoreError> {
+        let (items, stats) = self.inner.host_items_sharing(repos, words, limit).await?;
+        Ok((self.count(Ok(items))?, stats))
     }
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError> {
         self.inner.host_item(at).await
@@ -335,16 +357,36 @@ impl Store for SpyStore {
     async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError> {
         self.entity_reads
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.inner.claims_of_entity(e).await
+        self.count(self.inner.claims_of_entity(e).await)
+    }
+    async fn claims_of_entity_before(
+        &self,
+        e: EntityId,
+        before: DateTime<Utc>,
+        skip: usize,
+        limit: usize,
+    ) -> Result<Vec<Claim>, StoreError> {
+        self.count(
+            self.inner
+                .claims_of_entity_before(e, before, skip, limit)
+                .await,
+        )
     }
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError> {
-        self.inner.claims_of_message(m).await
+        self.count(self.inner.claims_of_message(m).await)
     }
     async fn relations_touching(&self, claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError> {
         self.inner.relations_touching(claims).await
     }
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError> {
-        self.inner.retractions().await
+        self.count(self.inner.retractions().await)
+    }
+    async fn retractions_touching(
+        &self,
+        claims: &[ClaimId],
+        relations: &[crate::ids::RelationId],
+    ) -> Result<Vec<Retraction>, StoreError> {
+        self.count(self.inner.retractions_touching(claims, relations).await)
     }
     async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError> {
         self.inner.add_retractions(rs).await
@@ -357,7 +399,7 @@ impl Store for SpyStore {
     ) -> Result<Vec<Claim>, StoreError> {
         self.searches.lock().unwrap().push(query.to_owned());
         self.search_limits.lock().unwrap().push(limit);
-        self.inner.search_text(query, mode, limit).await
+        self.count(self.inner.search_text(query, mode, limit).await)
     }
     async fn question(&self, id: QuestionId) -> Result<Question, StoreError> {
         self.inner.question(id).await

@@ -1,6 +1,5 @@
 //! The card timeline and the preview of what deleting a message does.
 
-use super::project_trash::held_by_exclusions;
 use super::standings;
 use crate::card::{Card, card};
 use crate::ids::{ClaimId, MessageId, RetractionId};
@@ -16,8 +15,7 @@ pub async fn timeline<S: Store>(
     before: Option<MessageId>,
     limit: usize,
 ) -> Result<Vec<Card>, StoreError> {
-    let retractions = super::standing::retractions_seen(store).await?;
-    let held = held_by_exclusions(store).await?;
+    let (retractions, held) = super::standing::seen_and_held(store).await?;
     let mut out = Vec::new();
     for m in store.messages_before(before, limit).await? {
         out.push(build(store, m, &retractions, &held).await?);
@@ -27,8 +25,7 @@ pub async fn timeline<S: Store>(
 
 /// A message's card; None if it does not exist.
 pub async fn card_of<S: Store>(store: &S, id: MessageId) -> Result<Option<Card>, StoreError> {
-    let retractions = super::standing::retractions_seen(store).await?;
-    let held = held_by_exclusions(store).await?;
+    let (retractions, held) = super::standing::seen_and_held(store).await?;
     card_with(store, id, &retractions, &held).await
 }
 
@@ -55,9 +52,14 @@ async fn build<S: Store>(
 ) -> Result<Card, StoreError> {
     let state = store.message_state(message.id).await?;
     let claims = store.claims_of_message(message.id).await?;
-    let mut parts = super::lines::parts_of(store, claims, retractions.to_vec()).await?;
+    let mut parts = super::lines::parts_of(store, claims, retractions).await?;
     parts.questions = store.questions_of_message(message.id).await?;
-    parts.held = held.clone();
+    parts.held = parts
+        .retractions
+        .iter()
+        .map(|r| r.id)
+        .filter(|id| held.contains(id))
+        .collect();
     let mut c = card(message, state, parts);
     if c.undone {
         let back: Vec<Claim> = c

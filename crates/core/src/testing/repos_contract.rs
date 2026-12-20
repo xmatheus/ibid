@@ -26,6 +26,7 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     cache_overwrites_by_repo_and_number(make());
     host_item_is_none_when_absent(make());
     forget_removes_only_the_items_named(make());
+    sharing_ranks_open_titles_by_the_weight_of_shared_words(make());
     last_read_round_trips(make());
     read_cap_round_trips(make());
 }
@@ -458,6 +459,90 @@ fn read_cap_round_trips<R: Repos + Store>(s: R) {
     assert_eq!(block_on(s.read_cap(&site)).unwrap(), None);
     // Clearing what was never set is fine.
     block_on(s.set_read_cap(&site, None)).unwrap();
+}
+
+/// Counts over every item of the repositories asked (closed ones too, others' not); the open ones
+/// that share a word, rarer words first, then the most recently updated; a rewritten or forgotten
+/// title moves with its item.
+fn sharing_ranks_open_titles_by_the_weight_of_shared_words<R: Repos + Store>(s: R) {
+    block_on(s.put_host_items(&[
+        item(
+            "acme/site",
+            1,
+            "Migração do banco",
+            HostState::Open,
+            "2026-12-18T10:00:00Z",
+        ),
+        item(
+            "acme/site",
+            2,
+            "Migração da ação",
+            HostState::Open,
+            "2026-12-18T11:00:00Z",
+        ),
+        item(
+            "acme/site",
+            3,
+            "Exportação lenta",
+            HostState::Open,
+            "2026-12-18T12:00:00Z",
+        ),
+        item(
+            "acme/site",
+            4,
+            "Migração antiga",
+            HostState::Closed,
+            "2026-12-18T13:00:00Z",
+        ),
+        item(
+            "acme/site",
+            5,
+            "Ação que some",
+            HostState::Open,
+            "2026-12-18T09:00:00Z",
+        ),
+        item(
+            "acme/api",
+            1,
+            "Ação na API",
+            HostState::Open,
+            "2026-12-18T14:00:00Z",
+        ),
+    ]))
+    .unwrap();
+    let words = crate::host::title_words("a migração e a ação");
+    let site = [repo("acme/site")];
+    let numbers = |v: &[HostItem]| v.iter().map(|i| i.at.number).collect::<Vec<_>>();
+    let (top, stats) = block_on(s.host_items_sharing(&site, &words, 10)).unwrap();
+    assert_eq!(stats.items, 5);
+    assert_eq!(stats.titles_with.get("migracao"), Some(&3));
+    assert_eq!(stats.titles_with.get("acao"), Some(&2));
+    // #2 has both words; «ação» (2 titles) weighs more than «migração» (3): #5, then #1.
+    assert_eq!(numbers(&top), [2, 5, 1]);
+    let (top, _) = block_on(s.host_items_sharing(&site, &words, 2)).unwrap();
+    assert_eq!(numbers(&top), [2, 5]);
+    let (top, stats) =
+        block_on(s.host_items_sharing(&[repo("acme/site"), repo("acme/api")], &words, 10)).unwrap();
+    assert_eq!(stats.items, 6);
+    // Same weight as #5: the most recently updated first.
+    assert_eq!(numbers(&top), [2, 1, 1, 5]);
+    assert_eq!(top[1].at.repo, repo("acme/api"));
+    block_on(s.put_host_items(&[item(
+        "acme/site",
+        2,
+        "Exportação do banco",
+        HostState::Open,
+        "2026-12-18T11:00:00Z",
+    )]))
+    .unwrap();
+    block_on(s.forget_host_items(&["acme/site#5".parse().unwrap()])).unwrap();
+    let (top, stats) = block_on(s.host_items_sharing(&site, &words, 10)).unwrap();
+    assert_eq!(numbers(&top), [1]);
+    assert_eq!(stats.items, 4);
+    assert_eq!(stats.titles_with.get("acao"), None);
+    let (top, stats) = block_on(s.host_items_sharing(&[], &words, 10)).unwrap();
+    assert!(top.is_empty());
+    assert_eq!(stats.items, 0);
 }
 
 #[cfg(test)]

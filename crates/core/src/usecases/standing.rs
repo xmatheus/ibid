@@ -1,19 +1,93 @@
 //! The state of loose graph items, with whoever superseded or completed them loaded alongside.
 
-use crate::ids::{ClaimId, RelationId, RetractionId};
+use crate::ids::{ClaimId, EntityId, RelationId, RetractionId};
 use crate::item_page::is_copy;
 use crate::model::{Claim, EntityKind, Relation, RelationKind, Retraction, RetractionTarget};
 use crate::ports::{Store, StoreError};
 use crate::state::{Standing, active_retractions, orphan_holds, standing};
+use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
 
 /// State of each given item. `standing` ignores a relation whose `from` it does not know: load
 /// beforehand whoever superseded or completed, even if from another message or another project.
+/// Reads only the retractions that touch these items and the holds of their exclusions: it costs
+/// the same in a large file.
 pub(crate) async fn standings<S: Store>(
     store: &S,
     claims: &[Claim],
 ) -> Result<HashMap<ClaimId, Standing>, StoreError> {
-    standings_with(store, claims, &in_force(store).await?).await
+    let (pool, relations) = with_relations(store, claims).await?;
+    let ids: Vec<ClaimId> = pool.iter().map(|c| c.id).collect();
+    let rels: Vec<RelationId> = relations.iter().map(|r| r.id).collect();
+    let touching = store.retractions_touching(&ids, &rels).await?;
+    let mut active: Vec<Retraction> = active_retractions(&touching).into_iter().cloned().collect();
+    let holds = holds_of(store, &pool, &active).await?;
+    active.extend(holds);
+    Ok(standing(&pool, &relations, &active))
+}
+
+/// The orphan holds (`state::orphan_holds`) that fall on `pool`: an item's hold depends only on
+/// its own projects, so the excluded projects' other items need not be read.
+async fn holds_of<S: Store>(
+    store: &S,
+    pool: &[Claim],
+    active: &[Retraction],
+) -> Result<Vec<Retraction>, StoreError> {
+    let excluded = store.excluded_projects().await?;
+    let Some(((first, at), rest)) = excluded.split_first() else {
+        return Ok(Vec::new());
+    };
+    // Every item of the pool listed once, under any excluded project: the rule looks at each
+    // item's own projects, not at the list it came in.
+    let mut lists = vec![(first.id, *at, pool.to_vec())];
+    lists.extend(rest.iter().map(|(p, at)| (p.id, *at, Vec::new())));
+    let survivor = project_survivors(store, pool).await?;
+    let active: Vec<&Retraction> = active.iter().collect();
+    Ok(orphan_holds(&lists, &survivor, &active))
+}
+
+/// The survivor of each project entity the items mention.
+async fn project_survivors<S: Store>(
+    store: &S,
+    claims: &[Claim],
+) -> Result<HashMap<EntityId, EntityId>, StoreError> {
+    let mut survivor = HashMap::new();
+    let mut seen = HashSet::new();
+    for e in claims.iter().flat_map(|c| &c.entities) {
+        if !seen.insert(*e) {
+            continue;
+        }
+        if let Some(x) = store.entity(*e).await?
+            && x.kind == EntityKind::Project
+            && let Some(s) = store.survivor(*e).await?
+        {
+            survivor.insert(*e, s);
+        }
+    }
+    Ok(survivor)
+}
+
+/// The items and the relations that touch them, with the items of the notes those relations come
+/// from (whoever superseded or completed them).
+async fn with_relations<S: Store>(
+    store: &S,
+    claims: &[Claim],
+) -> Result<(Vec<Claim>, Vec<Relation>), StoreError> {
+    let mut pool = claims.to_vec();
+    let ids: Vec<ClaimId> = pool.iter().map(|c| c.id).collect();
+    let relations = store.relations_touching(&ids).await?;
+    let mut known: HashSet<ClaimId> = ids.into_iter().collect();
+    let mut loaded = HashSet::new();
+    for r in &relations {
+        if !known.contains(&r.from) && loaded.insert(r.message) {
+            for c in store.claims_of_message(r.message).await? {
+                if known.insert(c.id) {
+                    pool.push(c);
+                }
+            }
+        }
+    }
+    Ok((pool, relations))
 }
 
 /// The retractions in force, with the holds orphans of the exclusions stand for
@@ -38,32 +112,92 @@ pub(crate) async fn retractions_seen<S: Store>(store: &S) -> Result<Vec<Retracti
     Ok(all)
 }
 
+/// The retractions aimed at these items or relations and, transitively, those aimed at them, in
+/// the order given. A retraction is in force by what targets it, so `active_retractions` judges
+/// each of these the same on this subset as on the whole list.
+pub(crate) fn touching(
+    all: &[Retraction],
+    claims: &HashSet<ClaimId>,
+    relations: &HashSet<RelationId>,
+) -> Vec<Retraction> {
+    let mut by_target: HashMap<RetractionId, Vec<&Retraction>> = HashMap::new();
+    for r in all {
+        if let RetractionTarget::Retraction(t) = r.target {
+            by_target.entry(t).or_default().push(r);
+        }
+    }
+    let mut stack: Vec<&Retraction> = all
+        .iter()
+        .filter(|r| match r.target {
+            RetractionTarget::Claim(c) => claims.contains(&c),
+            RetractionTarget::Relation(id) => relations.contains(&id),
+            RetractionTarget::Retraction(_) => false,
+        })
+        .collect();
+    let mut kept = HashSet::new();
+    while let Some(r) = stack.pop() {
+        if kept.insert(r.id) {
+            stack.extend(by_target.get(&r.id).into_iter().flatten());
+        }
+    }
+    all.iter()
+        .filter(|r| kept.contains(&r.id))
+        .cloned()
+        .collect()
+}
+
 /// Loads what `state::orphan_holds` needs: nothing past one read with no project excluded.
 pub(crate) async fn orphan_holds_of<S: Store>(
     store: &S,
     active: &[Retraction],
 ) -> Result<Vec<Retraction>, StoreError> {
+    let excluded = excluded_with_items(store).await?;
+    holds_over(store, &excluded, active).await
+}
+
+/// Each excluded project with the instant of its exclusion and its items.
+type Excluded = Vec<(EntityId, DateTime<Utc>, Vec<Claim>)>;
+
+async fn excluded_with_items<S: Store>(store: &S) -> Result<Excluded, StoreError> {
     let mut excluded = Vec::new();
     for (p, at) in store.excluded_projects().await? {
         excluded.push((p.id, at, store.claims_of_entity(p.id).await?));
     }
-    let mut survivor = HashMap::new();
-    for e in excluded
-        .iter()
-        .flat_map(|(_, _, cs)| cs.iter().flat_map(|c| &c.entities))
-    {
-        if survivor.contains_key(e) {
-            continue;
-        }
-        if let Some(x) = store.entity(*e).await?
-            && x.kind == EntityKind::Project
-            && let Some(s) = store.survivor(*e).await?
-        {
-            survivor.insert(*e, s);
-        }
-    }
+    Ok(excluded)
+}
+
+async fn holds_over<S: Store>(
+    store: &S,
+    excluded: &Excluded,
+    active: &[Retraction],
+) -> Result<Vec<Retraction>, StoreError> {
+    let all: Vec<Claim> = excluded.iter().flat_map(|(_, _, cs)| cs.clone()).collect();
+    let survivor = project_survivors(store, &all).await?;
     let active: Vec<&Retraction> = active.iter().collect();
-    Ok(orphan_holds(&excluded, &survivor, &active))
+    Ok(orphan_holds(excluded, &survivor, &active))
+}
+
+/// `retractions_seen` and `project_trash::held_by_exclusions` together, reading the excluded
+/// projects' items once, for reads that need both.
+pub(crate) async fn seen_and_held<S: Store>(
+    store: &S,
+) -> Result<(Vec<Retraction>, HashSet<RetractionId>), StoreError> {
+    let mut all = store.retractions().await?;
+    let mut active: Vec<Retraction> = active_retractions(&all).into_iter().cloned().collect();
+    let excluded = excluded_with_items(store).await?;
+    let holds = holds_over(store, &excluded, &active).await?;
+    all.extend(holds.iter().cloned());
+    active.extend(holds);
+    let mut held = HashSet::new();
+    for (_, at, items) in &excluded {
+        let mine: HashSet<ClaimId> = items.iter().map(|c| c.id).collect();
+        held.extend(
+            super::project_trash::written_on(&mine, *at, &active)
+                .iter()
+                .map(|r| r.id),
+        );
+    }
+    Ok((all, held))
 }
 
 /// `standings` with `active` as `in_force` gives it.
@@ -72,20 +206,8 @@ pub(crate) async fn standings_with<S: Store>(
     claims: &[Claim],
     active: &[Retraction],
 ) -> Result<HashMap<ClaimId, Standing>, StoreError> {
-    let mut pool = claims.to_vec();
-    let ids: Vec<ClaimId> = pool.iter().map(|c| c.id).collect();
-    let relations = store.relations_touching(&ids).await?;
-    let mut known: HashSet<ClaimId> = ids.into_iter().collect();
-    let mut loaded = HashSet::new();
-    for r in &relations {
-        if !known.contains(&r.from) && loaded.insert(r.message) {
-            for c in store.claims_of_message(r.message).await? {
-                if known.insert(c.id) {
-                    pool.push(c);
-                }
-            }
-        }
-    }
+    let (pool, relations) = with_relations(store, claims).await?;
+    let known: HashSet<ClaimId> = pool.iter().map(|c| c.id).collect();
     // Only those that touch these items: no retraction in force is the target of another one in
     // force, so the subset gives the same states for less work.
     let rels: HashSet<RelationId> = relations.iter().map(|r| r.id).collect();
@@ -250,4 +372,64 @@ fn live(
         })
         .map(|r| r.id)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::touching;
+    use crate::ids::{ClaimId, RelationId, RetractionId};
+    use crate::model::{Author, Retraction, RetractionTarget};
+    use crate::state::active_retractions;
+    use chrono::{DateTime, Duration, Utc};
+    use std::collections::HashSet;
+
+    fn at(minute: i64) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339("2026-12-18T14:00:00Z")
+            .unwrap()
+            .to_utc()
+            + Duration::minutes(minute)
+    }
+
+    fn retract(target: RetractionTarget, minute: i64) -> Retraction {
+        Retraction {
+            id: RetractionId::new(at(minute)),
+            target,
+            at: at(minute),
+            author: Author::User,
+        }
+    }
+
+    #[test]
+    fn touching_keeps_the_chain_aimed_at_the_items_and_judges_it_the_same() {
+        let (mine, other) = (ClaimId::new(at(0)), ClaimId::new(at(1)));
+        let link = RelationId::new(at(2));
+        let first = retract(RetractionTarget::Claim(mine), 10);
+        let elsewhere = retract(RetractionTarget::Claim(other), 11);
+        let undo = retract(RetractionTarget::Retraction(first.id), 12);
+        let on_link = retract(RetractionTarget::Relation(link), 13);
+        let redo = retract(RetractionTarget::Retraction(undo.id), 14);
+        let undo_elsewhere = retract(RetractionTarget::Retraction(elsewhere.id), 15);
+        let all = vec![
+            first.clone(),
+            elsewhere,
+            undo.clone(),
+            on_link.clone(),
+            redo.clone(),
+            undo_elsewhere,
+        ];
+        let kept = touching(&all, &HashSet::from([mine]), &HashSet::from([link]));
+        assert_eq!(
+            kept,
+            vec![first, undo, on_link, redo],
+            "chain kept, in order"
+        );
+        let active = |list: &[Retraction]| -> Vec<RetractionId> {
+            active_retractions(list)
+                .into_iter()
+                .map(|r| r.id)
+                .filter(|id| kept.iter().any(|k| k.id == *id))
+                .collect()
+        };
+        assert_eq!(active(&kept), active(&all), "same retractions in force");
+    }
 }

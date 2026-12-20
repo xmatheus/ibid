@@ -2,7 +2,9 @@ use super::batch::to_batch;
 use super::gather::gather_candidates;
 use super::question::pending_retractions;
 use super::standings;
-use crate::host::{HOST_ITEM_CAP, HostItem, ItemRef, MENTION_READ_CAP, pick_host_items};
+use crate::host::{
+    HOST_ITEM_CAP, HostItem, ItemRef, MENTION_READ_CAP, TitleStats, rank_host_items, title_words,
+};
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use crate::model::{
     Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, StructureFailure,
@@ -494,7 +496,8 @@ async fn mentioned_items<S: Store + Repos>(
 
 /// What the model sees of the cache: the items of the repositories of the tagged projects (with no
 /// tagged project, of all linked ones) and those cited in the text, passed through
-/// `pick_host_items`.
+/// `rank_host_items`. Reads of the repositories only the open items that can make the cut (twice
+/// `HOST_ITEM_CAP`, for slack: the rule ranks them again) and the counts the weights need.
 async fn listed_host_items<S: Store + Repos>(
     store: &S,
     tagged: &[Entity],
@@ -510,19 +513,30 @@ async fn listed_host_items<S: Store + Repos>(
         }
     }
     if !tagged.iter().any(|e| e.kind == EntityKind::Project) {
-        // shortcut: with no tagged project, reads from the cache all items of all linked
-        // repositories before the cap; swap for a query with a limit on the port if the cache
-        // grows.
         repos = store.linked_repos().await?;
     }
-    let mut cached = Vec::new();
-    for r in &repos {
-        cached.extend(store.host_items(r).await?);
+    let note = title_words(text);
+    let (mut cached, mut stats) = store
+        .host_items_sharing(&repos, &note, 2 * HOST_ITEM_CAP)
+        .await?;
+    let mut outside = Vec::new();
+    for at in mentioned {
+        if repos.contains(&at.repo) {
+            // In a listed repository: counted already, and read here in any state.
+            cached.extend(store.host_item(at).await?);
+        } else {
+            outside.extend(store.host_item(at).await?);
+        }
     }
-    for at in mentioned.iter().filter(|at| !repos.contains(&at.repo)) {
-        cached.extend(store.host_item(at).await?);
-    }
-    Ok(pick_host_items(cached, mentioned, text, HOST_ITEM_CAP))
+    stats.add(&TitleStats::of(&outside, &note));
+    cached.extend(outside);
+    Ok(rank_host_items(
+        cached,
+        mentioned,
+        &note,
+        HOST_ITEM_CAP,
+        &stats,
+    ))
 }
 
 /// `#project` and `@person` tags, as `tag_spans` finds them, with the name without the sign and

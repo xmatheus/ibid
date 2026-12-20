@@ -1,14 +1,14 @@
 #![allow(async_fn_in_trait)]
 
-use crate::host::{Capped, HostItem, ItemRef, RepoRef};
-use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
+use crate::host::{Capped, HostItem, ItemRef, RepoRef, TitleStats};
+use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId};
 use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
     Relation, Retraction,
 };
 use crate::state::Standing;
 use chrono::{DateTime, NaiveDate, Utc};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -231,13 +231,31 @@ pub trait Store {
         into: EntityId,
         at: DateTime<Utc>,
     ) -> Result<(), StoreError>;
-    /// Already resolving merges.
+    /// Already resolving merges; in recording order.
     async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError>;
+    /// The items of `claims_of_entity(e)` whose message was sent before `before`, from the most
+    /// recently sent message to the oldest (tie: the order of `claims_of_entity`), skipping the
+    /// first `skip`, at most `limit`: the newest of a large project, read a page at a time.
+    async fn claims_of_entity_before(
+        &self,
+        e: EntityId,
+        before: DateTime<Utc>,
+        skip: usize,
+        limit: usize,
+    ) -> Result<Vec<Claim>, StoreError>;
     /// By id; None if it does not exist.
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError>;
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError>;
     async fn relations_touching(&self, claims: &[ClaimId]) -> Result<Vec<Relation>, StoreError>;
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError>;
+    /// The retractions that target these items or relations, and those that target them, and so
+    /// on: enough to tell which of them are in force without reading every retraction. In
+    /// recording order, without repeats.
+    async fn retractions_touching(
+        &self,
+        claims: &[ClaimId],
+        relations: &[RelationId],
+    ) -> Result<Vec<Retraction>, StoreError>;
     /// One transaction: Conflict, writing nothing, if any id already exists or repeats in the list;
     /// NotFound if any target is not recorded.
     async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError>;
@@ -397,6 +415,16 @@ pub trait Repos {
     async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError>;
     /// Items of the repository in the cache, from the last updated to the first.
     async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
+    /// Over the cached items of `repos`: their `TitleStats` for `words`, and the `limit` open ones
+    /// whose title (`host::title_words`) shares the most weight (`TitleStats::weight`, summed and
+    /// rounded to `host::SCORE_DIGITS` places) with `words`, ties by `updated_at` descending, then
+    /// number descending, then the order of `repos`. An item that shares no word does not enter.
+    async fn host_items_sharing(
+        &self,
+        repos: &[RepoRef],
+        words: &HashSet<String>,
+        limit: usize,
+    ) -> Result<(Vec<HostItem>, TitleStats), StoreError>;
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
     /// Cache: removes these items (those not there are ignored). One transaction.
     async fn forget_host_items(&self, items: &[ItemRef]) -> Result<(), StoreError>;

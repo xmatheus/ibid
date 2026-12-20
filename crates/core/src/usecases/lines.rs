@@ -15,15 +15,16 @@ pub async fn item_lines<S: Store>(
 ) -> Result<Vec<CardLine>, StoreError> {
     let retractions = super::standing::retractions_seen(store).await?;
     Ok(card_lines(
-        &parts_of(store, claims.to_vec(), retractions).await?,
+        &parts_of(store, claims.to_vec(), &retractions).await?,
     ))
 }
 
-/// What `card_lines` needs to judge the given items (without the questions).
+/// What `card_lines` needs to judge the given items (without the questions); of `retractions`, only
+/// those that touch them.
 pub(super) async fn parts_of<S: Store>(
     store: &S,
     claims: Vec<Claim>,
-    retractions: Vec<Retraction>,
+    retractions: &[Retraction],
 ) -> Result<CardParts, StoreError> {
     let ids: HashSet<ClaimId> = claims.iter().map(|c| c.id).collect();
     let mut list: Vec<ClaimId> = claims.iter().map(|c| c.id).collect();
@@ -67,6 +68,14 @@ pub(super) async fn parts_of<S: Store>(
             sources.extend(store.claims_of_message(r.message).await?);
         }
     }
+    let judged: HashSet<ClaimId> = claims
+        .iter()
+        .chain(&targets)
+        .chain(&sources)
+        .map(|c| c.id)
+        .collect();
+    let rels = relations.iter().map(|r| r.id).collect();
+    let retractions = super::standing::touching(retractions, &judged, &rels);
     Ok(CardParts {
         claims,
         relations,

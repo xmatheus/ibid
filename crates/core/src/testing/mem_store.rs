@@ -1,5 +1,5 @@
-use crate::host::{Capped, HostItem, ItemRef, RepoRef};
-use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RetractionId};
+use crate::host::{Capped, HostItem, ItemRef, RepoRef, TitleStats, rank_host_items};
+use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId, RetractionId};
 use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
     Relation, RelationKind, Retraction, RetractionTarget,
@@ -584,6 +584,31 @@ impl Store for MemStore {
             .collect())
     }
 
+    async fn claims_of_entity_before(
+        &self,
+        e: EntityId,
+        before: DateTime<Utc>,
+        skip: usize,
+        limit: usize,
+    ) -> Result<Vec<Claim>, StoreError> {
+        let db = self.db();
+        let target = db.resolve(e);
+        let sent = |m: MessageId| db.messages.iter().find(|x| x.id == m).map(|x| x.sent_at);
+        let mut v: Vec<(DateTime<Utc>, &Claim)> = db
+            .claims
+            .iter()
+            .filter(|c| c.entities.iter().any(|&x| db.resolve(x) == target))
+            .filter_map(|c| sent(c.message).filter(|at| *at < before).map(|at| (at, c)))
+            .collect();
+        // Stable: a tie keeps the recording order.
+        v.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        Ok(v.into_iter()
+            .skip(skip)
+            .take(limit)
+            .map(|(_, c)| c.clone())
+            .collect())
+    }
+
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError> {
         Ok(self
             .db()
@@ -606,6 +631,38 @@ impl Store for MemStore {
 
     async fn retractions(&self) -> Result<Vec<Retraction>, StoreError> {
         Ok(self.db().retractions.clone())
+    }
+
+    async fn retractions_touching(
+        &self,
+        claims: &[ClaimId],
+        relations: &[RelationId],
+    ) -> Result<Vec<Retraction>, StoreError> {
+        let db = self.db();
+        let mut hit: HashSet<RetractionId> = HashSet::new();
+        // Each pass takes those that target an item, a relation or a retraction already taken.
+        loop {
+            let before = hit.len();
+            for r in &db.retractions {
+                let takes = match r.target {
+                    RetractionTarget::Claim(c) => claims.contains(&c),
+                    RetractionTarget::Relation(x) => relations.contains(&x),
+                    RetractionTarget::Retraction(x) => hit.contains(&x),
+                };
+                if takes {
+                    hit.insert(r.id);
+                }
+            }
+            if hit.len() == before {
+                break;
+            }
+        }
+        Ok(db
+            .retractions
+            .iter()
+            .filter(|r| hit.contains(&r.id))
+            .cloned()
+            .collect())
     }
 
     async fn add_retractions(&self, rs: &[Retraction]) -> Result<(), StoreError> {
@@ -983,6 +1040,26 @@ impl Repos for MemStore {
         Ok(v)
     }
 
+    async fn host_items_sharing(
+        &self,
+        repos: &[RepoRef],
+        words: &HashSet<String>,
+        limit: usize,
+    ) -> Result<(Vec<HostItem>, TitleStats), StoreError> {
+        let mut items: Vec<HostItem> = self
+            .db()
+            .host_items
+            .values()
+            .filter(|i| repos.contains(&i.at.repo))
+            .cloned()
+            .collect();
+        // A full tie goes to the repository asked first.
+        items.sort_by_key(|i| repos.iter().position(|r| *r == i.at.repo));
+        let stats = TitleStats::of(&items, words);
+        let top = rank_host_items(items, &[], words, limit, &stats);
+        Ok((top, stats))
+    }
+
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError> {
         Ok(self.db().host_items.get(at).cloned())
     }
@@ -1026,6 +1103,11 @@ mod tests {
     #[test]
     fn mem_store_passes_contract() {
         store_contract(|| MemStore::new(DeviceId::new(Utc::now())));
+    }
+
+    #[test]
+    fn mem_store_passes_repos_contract() {
+        crate::testing::repos_contract::run(|| MemStore::new(DeviceId::new(Utc::now())));
     }
 
     #[test]

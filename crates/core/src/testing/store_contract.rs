@@ -24,6 +24,8 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     the_inbox_is_never_merged(make());
     claims_of_entity_includes_merged_ones(make());
     claim_with_two_projects_shows_in_both(make());
+    claims_of_entity_before_pages_from_the_newest_message(make());
+    retractions_touching_follows_retractions_of_retractions(make());
     search_finds_by_word_and_by_accentless_word(make());
     search_survives_fts_syntax(make());
     search_returns_the_newest_first_and_all_needs_every_word(make());
@@ -785,6 +787,142 @@ fn claim_with_two_projects_shows_in_both<S: Store>(s: S) {
         s.commit_batch(&batch(&m, vec![c.clone()])).await.unwrap();
         assert_eq!(s.claims_of_entity(notas.id).await, Ok(vec![c.clone()]));
         assert_eq!(s.claims_of_entity(ibid.id).await, Ok(vec![c]));
+    })
+}
+
+/// Merged ones too, only messages sent before the instant, newest message first; a tie keeps the
+/// recording order; `skip` and `limit` page.
+fn claims_of_entity_before_pages_from_the_newest_message<S: Store>(s: S) {
+    block_on(async {
+        let notas = entity(EntityKind::Project, "notas");
+        let mut nota = entity(EntityKind::Project, "Nota");
+        nota.id = EntityId::new(t("2026-12-18T14:00:01Z"));
+        let ibid = entity(EntityKind::Project, "ibid");
+        for e in [&notas, &nota, &ibid] {
+            s.add_entity(e).await.unwrap();
+        }
+        // Recorded out of sending order: «antes» was sent first but recorded last.
+        let m2 = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![]);
+        let m3 = msg(&s, "migração", "2026-12-18T14:04:00Z", vec![]);
+        let m1 = msg(&s, "antes", "2026-12-18T14:02:00Z", vec![]);
+        let m4 = msg(&s, "depois", "2026-12-18T14:05:00Z", vec![]);
+        let mut made = Vec::new();
+        for (m, ents) in [
+            (&m2, vec![vec![notas.id], vec![nota.id, notas.id]]),
+            (&m3, vec![vec![ibid.id]]),
+            (&m1, vec![vec![nota.id]]),
+            (&m4, vec![vec![notas.id]]),
+        ] {
+            s.add_message(m, &[]).await.unwrap();
+            let mut cs = Vec::new();
+            for (i, e) in ents.into_iter().enumerate() {
+                let mut c = claim(&s, m, &format!("ação {i}"), e);
+                c.id = ClaimId::new(m.sent_at + chrono::Duration::seconds(i as i64));
+                cs.push(c);
+            }
+            s.commit_batch(&batch(m, cs.clone())).await.unwrap();
+            made.push(cs);
+        }
+        s.merge_entities(nota.id, notas.id, t("2026-12-18T14:06:00Z"))
+            .await
+            .unwrap();
+        let ids = |v: Vec<Claim>| v.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        let (a, b, early) = (made[0][0].id, made[0][1].id, made[2][0].id);
+        // Twice: as a large part of the items, then as a small one (an adapter may read a rare
+        // entity another way).
+        for round in 0..2 {
+            if round == 1 {
+                let filler = msg(&s, "outro projeto", "2026-12-18T14:01:00Z", vec![]);
+                s.add_message(&filler, &[]).await.unwrap();
+                let cs: Vec<Claim> = (0..400)
+                    .map(|i| {
+                        let mut c = claim(
+                            &s,
+                            &filler,
+                            &format!("ação de outro projeto {i}"),
+                            vec![ibid.id],
+                        );
+                        c.id = ClaimId::new(filler.sent_at + chrono::Duration::milliseconds(i));
+                        c
+                    })
+                    .collect();
+                s.commit_batch(&batch(&filler, cs)).await.unwrap();
+            }
+            // m4 is not before 14:05; m3 and the filler are another project's.
+            let before = t("2026-12-18T14:05:00Z");
+            for e in [notas.id, nota.id] {
+                assert_eq!(
+                    ids(s.claims_of_entity_before(e, before, 0, 10).await.unwrap()),
+                    vec![a, b, early]
+                );
+                assert_eq!(
+                    ids(s.claims_of_entity_before(e, before, 1, 1).await.unwrap()),
+                    vec![b]
+                );
+                assert_eq!(
+                    ids(s.claims_of_entity_before(e, before, 3, 10).await.unwrap()),
+                    vec![]
+                );
+            }
+            assert_eq!(
+                ids(s
+                    .claims_of_entity_before(notas.id, t("2026-12-18T14:02:00Z"), 0, 10)
+                    .await
+                    .unwrap()),
+                vec![]
+            );
+            assert_eq!(
+                ids(s
+                    .claims_of_entity_before(notas.id, t("2026-12-18T15:00:00Z"), 0, 1)
+                    .await
+                    .unwrap()),
+                vec![made[3][0].id]
+            );
+        }
+    })
+}
+
+/// The retractions of the given items and relations, with every retraction of those, in recording
+/// order; nothing of the others.
+fn retractions_touching_follows_retractions_of_retractions<S: Store>(s: S) {
+    block_on(async {
+        let m = msg(&s, "migração do banco", "2026-12-18T14:01:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let c = claim(&s, &m, "migração do banco", vec![]);
+        let mut other = claim(&s, &m, "não é só", vec![]);
+        other.id = ClaimId::new(t("2026-12-18T14:01:01Z"));
+        let mut b = batch(&m, vec![c.clone(), other.clone()]);
+        let rel = relation(RelationKind::Relates, c.id, other.id, &m);
+        b.relations = vec![rel.clone()];
+        s.commit_batch(&b).await.unwrap();
+        let at = |n: i64| t("2026-12-18T14:02:00Z") + chrono::Duration::seconds(n);
+        let r = |n: i64, target| Retraction {
+            id: RetractionId::new(at(n)),
+            target,
+            at: at(n),
+            author: Author::User,
+        };
+        let on_c = r(0, RetractionTarget::Claim(c.id));
+        let on_other = r(1, RetractionTarget::Claim(other.id));
+        let on_rel = r(2, RetractionTarget::Relation(rel.id));
+        let undo = r(3, RetractionTarget::Retraction(on_c.id));
+        let redo = r(4, RetractionTarget::Retraction(undo.id));
+        for x in [&on_c, &on_other, &on_rel, &undo, &redo] {
+            s.add_retractions(std::slice::from_ref(x)).await.unwrap();
+        }
+        assert_eq!(
+            s.retractions_touching(&[c.id], &[]).await,
+            Ok(vec![on_c.clone(), undo.clone(), redo.clone()])
+        );
+        assert_eq!(
+            s.retractions_touching(&[], &[rel.id]).await,
+            Ok(vec![on_rel.clone()])
+        );
+        assert_eq!(
+            s.retractions_touching(&[other.id, c.id], &[rel.id]).await,
+            Ok(vec![on_c, on_other, on_rel, undo, redo])
+        );
+        assert_eq!(s.retractions_touching(&[], &[]).await, Ok(vec![]));
     })
 }
 

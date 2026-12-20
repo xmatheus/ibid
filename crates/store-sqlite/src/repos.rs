@@ -5,12 +5,41 @@ use crate::codec::*;
 use crate::merges::Merges;
 use crate::rows::load_entity;
 use chrono::{DateTime, Utc};
-use ibid_core::host::{Capped, HostItem, ItemRef, RepoRef};
+use ibid_core::host::{Capped, HostItem, ItemRef, RepoRef, SCORE_DIGITS, TitleStats, title_words};
 use ibid_core::ids::EntityId;
 use ibid_core::model::EntityKind;
 use ibid_core::ports::{Repos, StoreError};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::collections::HashSet;
+
+/// A JSON array of these strings: one parameter, however many there are.
+fn json_list<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
+    serde_json::Value::from(items.into_iter().collect::<Vec<_>>()).to_string()
+}
+
+/// Rewrites the words of one cached title (`host_item_word`).
+fn put_title_words(c: &Connection, repo: &str, number: i64, title: &str) -> R<()> {
+    c.prepare_cached("DELETE FROM host_item_word WHERE repo = ?1 AND number = ?2")?
+        .execute(params![repo, number])?;
+    let mut st =
+        c.prepare_cached("INSERT INTO host_item_word (word, repo, number) VALUES (?1, ?2, ?3)")?;
+    for w in title_words(title) {
+        st.execute(params![w, repo, number])?;
+    }
+    Ok(())
+}
+
+/// Writes the words of every title already cached: the migration to version 7.
+pub(crate) fn fill_title_words(c: &Connection) -> R<()> {
+    let mut st = c.prepare("SELECT repo, number, title FROM host_item")?;
+    let rows: Vec<(String, i64, String)> = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (repo, number, title) in rows {
+        put_title_words(c, &repo, number, &title)?;
+    }
+    Ok(())
+}
 
 const ITEM: &str = "SELECT repo, number, kind, title, state, url, updated_at, closed_at \
                     FROM host_item";
@@ -124,6 +153,7 @@ impl Repos for SqliteStore {
                  closed_at = excluded.closed_at",
             )?;
             for i in items {
+                put_title_words(c, &i.at.repo.to_string(), number(i.at.number)?, &i.title)?;
                 st.execute(params![
                     i.at.repo.to_string(),
                     number(i.at.number)?,
@@ -151,6 +181,64 @@ impl Repos for SqliteStore {
         })
     }
 
+    async fn host_items_sharing(
+        &self,
+        repos: &[RepoRef],
+        words: &HashSet<String>,
+        limit: usize,
+    ) -> Result<(Vec<HostItem>, TitleStats), StoreError> {
+        let repo_names: Vec<String> = repos.iter().map(ToString::to_string).collect();
+        let repos_json = json_list(repo_names.iter().map(String::as_str));
+        let words_json = json_list(words.iter().map(String::as_str));
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.read(|c| {
+            let items: i64 = c
+                .prepare_cached(
+                    "SELECT count(*) FROM host_item \
+                     WHERE repo IN (SELECT value FROM json_each(?1))",
+                )?
+                .query_row([&repos_json], |r| r.get(0))?;
+            let mut stats = TitleStats {
+                items: usize::try_from(items).unwrap_or(0),
+                ..TitleStats::default()
+            };
+            let mut st = c.prepare_cached(
+                "SELECT word, count(*) FROM host_item_word \
+                 WHERE word IN (SELECT value FROM json_each(?1)) \
+                 AND repo IN (SELECT value FROM json_each(?2)) GROUP BY word",
+            )?;
+            for row in st.query_map([&words_json, &repos_json], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            })? {
+                let (w, n) = row?;
+                stats.titles_with.insert(w, usize::try_from(n).unwrap_or(0));
+            }
+            // Each shared word's weight goes in as a JSON object; SQLite sums and orders.
+            let weights: serde_json::Map<String, serde_json::Value> = stats
+                .titles_with
+                .keys()
+                .map(|w| (w.clone(), stats.weight(w).into()))
+                .collect();
+            let weights = serde_json::Value::Object(weights).to_string();
+            let mut st = c.prepare_cached(&format!(
+                "SELECT h.repo, h.number, h.kind, h.title, h.state, h.url, h.updated_at, \
+                 h.closed_at FROM host_item_word w \
+                 JOIN json_each(?1) j ON j.key = w.word \
+                 JOIN host_item h ON h.repo = w.repo AND h.number = w.number \
+                 WHERE w.repo IN (SELECT value FROM json_each(?2)) AND h.state = ?3 \
+                 GROUP BY h.repo, h.number \
+                 ORDER BY round(sum(j.value), {SCORE_DIGITS}) DESC, h.updated_at DESC, \
+                 h.number DESC, \
+                 (SELECT r.key FROM json_each(?2) r WHERE r.value = h.repo) LIMIT ?4"
+            ))?;
+            let open = word(&ibid_core::host::HostState::Open)?;
+            let top = st
+                .query_map(params![weights, repos_json, open, limit], item_row)?
+                .collect::<Result<_, _>>()?;
+            Ok((top, stats))
+        })
+    }
+
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError> {
         self.read(|c| {
             let mut st = c.prepare_cached(&format!("{ITEM} WHERE repo = ?1 AND number = ?2"))?;
@@ -164,8 +252,11 @@ impl Repos for SqliteStore {
         self.write(|c| {
             let mut st =
                 c.prepare_cached("DELETE FROM host_item WHERE repo = ?1 AND number = ?2")?;
+            let mut words =
+                c.prepare_cached("DELETE FROM host_item_word WHERE repo = ?1 AND number = ?2")?;
             for at in items {
                 st.execute(params![at.repo.to_string(), number(at.number)?])?;
+                words.execute(params![at.repo.to_string(), number(at.number)?])?;
             }
             Ok(())
         })

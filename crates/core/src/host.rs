@@ -3,6 +3,7 @@
 use crate::model::{Entity, EntityKind};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::str::FromStr;
 
@@ -195,8 +196,8 @@ const STOPWORDS: &[&str] = &[
 ];
 
 /// The words of a text that can match: runs of letters, lowercase, accents folded, ≥3 letters,
-/// minus the stopwords.
-fn words(text: &str) -> std::collections::HashSet<String> {
+/// minus the stopwords. A store that keeps the words of each cached title keeps these.
+pub fn title_words(text: &str) -> HashSet<String> {
     let folded: String = text
         .chars()
         // Combining accents (NFD text): the letter before them stays.
@@ -220,6 +221,56 @@ fn words(text: &str) -> std::collections::HashSet<String> {
         .collect()
 }
 
+/// What the weight of a shared word depends on: how many cached items there are, and how many of
+/// them have each word in their title (`title_words`; a word missing from `titles_with` is in none).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TitleStats {
+    pub items: usize,
+    pub titles_with: HashMap<String, usize>,
+}
+
+impl TitleStats {
+    /// Over these items, counting each item once (by `at`), for the given words only.
+    pub fn of<'a>(items: impl IntoIterator<Item = &'a HostItem>, words: &HashSet<String>) -> Self {
+        let mut seen = HashSet::new();
+        let mut stats = Self::default();
+        for i in items {
+            if !seen.insert(&i.at) {
+                continue;
+            }
+            stats.items += 1;
+            for w in title_words(&i.title).intersection(words) {
+                *stats.titles_with.entry(w.clone()).or_default() += 1;
+            }
+        }
+        stats
+    }
+
+    /// Adds the counts of `other`, items no other part counted.
+    pub fn add(&mut self, other: &TitleStats) {
+        self.items += other.items;
+        for (w, n) in &other.titles_with {
+            *self.titles_with.entry(w.clone()).or_default() += n;
+        }
+    }
+
+    /// The weight of a shared word, smoothed idf: always > 0, larger for rarer words.
+    pub fn weight(&self, word: &str) -> f64 {
+        let n = self.items as f64;
+        let df = self.titles_with.get(word).copied().unwrap_or(0) as f64;
+        ((1.0 + n) / (1.0 + df)).ln() + 1.0
+    }
+}
+
+/// A title's score: the weights of the words it shares, rounded so the order of the sum never
+/// decides a tie (the same rounding a store that ranks by weight uses: `SCORE_DIGITS`).
+fn score(shared: impl Iterator<Item = f64>) -> i64 {
+    (shared.sum::<f64>() * 10f64.powi(SCORE_DIGITS)).round() as i64
+}
+
+/// Decimal places a score keeps.
+pub const SCORE_DIGITS: i32 = 9;
+
 /// The items for the prompt: first those mentioned in the text (`mentioned`, in their order, any
 /// state), then up to `cap` open ones whose title shares words with `note_text`, each shared word
 /// weighing more the fewer cached titles have it; ties go to the most recently updated. An item
@@ -230,20 +281,27 @@ pub fn pick_host_items(
     note_text: &str,
     cap: usize,
 ) -> Vec<HostItem> {
-    let mut seen = std::collections::HashSet::new();
-    let cached: Vec<HostItem> = cached
-        .into_iter()
-        .filter(|i| seen.insert(i.at.clone()))
-        .collect();
-    let titles: Vec<_> = cached.iter().map(|i| words(&i.title)).collect();
-    let mut df: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for w in titles.iter().flatten() {
-        *df.entry(w.as_str()).or_default() += 1;
-    }
-    let n = cached.len() as f64;
-    let note = words(note_text);
+    let note = title_words(note_text);
+    let stats = TitleStats::of(&cached, &note);
+    rank_host_items(cached, mentioned, &note, cap, &stats)
+}
+
+/// `pick_host_items` for the note's `title_words`, with the weights of `stats` (computed over every
+/// cached item, even those not in `cached`): `cached` may then hold only the mentioned items and
+/// the open ones that share a word, which is all the choice can take.
+pub fn rank_host_items(
+    cached: Vec<HostItem>,
+    mentioned: &[ItemRef],
+    note: &HashSet<String>,
+    cap: usize,
+    stats: &TitleStats,
+) -> Vec<HostItem> {
+    let mut seen = HashSet::new();
     let (mut first, mut ranked) = (Vec::new(), Vec::new());
-    for (item, title) in cached.into_iter().zip(&titles) {
+    for item in cached {
+        if !seen.insert(item.at.clone()) {
+            continue;
+        }
         if let Some(at) = mentioned.iter().position(|m| *m == item.at) {
             first.push((at, item));
             continue;
@@ -251,18 +309,15 @@ pub fn pick_host_items(
         if item.state != HostState::Open {
             continue;
         }
-        // Smoothed idf: always > 0, larger for rarer words.
-        let score: f64 = title
-            .intersection(&note)
-            .map(|w| ((1.0 + n) / (1.0 + df[w.as_str()] as f64)).ln() + 1.0)
-            .sum();
-        if score > 0.0 {
+        let title = title_words(&item.title);
+        let score = score(title.intersection(note).map(|w| stats.weight(w)));
+        if score > 0 {
             ranked.push((score, item));
         }
     }
     first.sort_by_key(|(at, _)| *at);
     ranked.sort_by(|(a, x), (b, y)| {
-        b.total_cmp(a)
+        b.cmp(a)
             .then(y.updated_at.cmp(&x.updated_at))
             .then(y.at.number.cmp(&x.at.number))
     });
