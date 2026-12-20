@@ -393,6 +393,8 @@ pub struct State {
     pub new_project_asks: std::collections::BTreeSet<Seq>,
     /// The panel of the item open beside the screen (or on top, on the narrow window).
     pub panel: Option<crate::screens::item::ItemPanel>,
+    /// The image viewer open over the window.
+    pub viewer: Option<crate::screens::viewer::Viewer>,
     /// The colour popover of a project's icon and the colours asked to be saved.
     pub colors: crate::screens::color::Colors,
 }
@@ -453,6 +455,7 @@ pub fn start(
         new_project_asks: Default::default(),
         colors: Default::default(),
         panel: None,
+        viewer: None,
     };
     if !tooling {
         open_chat(&mut s);

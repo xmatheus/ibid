@@ -62,6 +62,8 @@ mod tests {
                 "campo-imagens",
                 "campo-soltar",
                 "imagem-enviada",
+                "imagem-aberta",
+                "imagem-aberta-varias",
                 "pergunta",
                 "pergunta-texto",
                 "desfeita",

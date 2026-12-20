@@ -25,6 +25,7 @@ pub(crate) mod settings;
 pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub mod stream;
+pub(crate) mod viewer;
 
 use rune::{Cursor, Cx, El, HelpLook, col, memo};
 
@@ -102,6 +103,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         if let Some(n) = &s.new_project {
             root = root.child(new_project::view(s, n, &t, &tr));
+        }
+        // Last: above everything else.
+        if let Some(v) = &s.viewer {
+            root = root.child(viewer::view(v, cx.window_size(), &t, &tr));
         }
     }
     root

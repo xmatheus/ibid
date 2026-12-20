@@ -242,6 +242,35 @@ fn board_04_without_network() {
 }
 
 #[test]
+fn board_12_the_image_viewer() {
+    let bar = [
+        "viewer-dialog",
+        "viewer-bar",
+        "viewer-close",
+        "viewer-image",
+    ];
+    for dark in [false, true] {
+        for size in [SIZE, MIN_WINDOW] {
+            let rt = scene("imagem-aberta", Lang::Pt, size, dark);
+            board(
+                &rt,
+                size,
+                &bar,
+                &["viewer-prev", "viewer-next", "viewer-count", "viewer-error"],
+            );
+            let rt = scene("imagem-aberta-varias", Lang::En, size, dark);
+            board(
+                &rt,
+                size,
+                &[&bar[..], &["viewer-prev", "viewer-next", "viewer-count"]].concat(),
+                &["viewer-error"],
+            );
+            assert_eq!(text_of(&rt, "viewer-count"), "2 of 3");
+        }
+    }
+}
+
+#[test]
 fn board_05_the_narrow_window() {
     for dark in [false, true] {
         let rt = scene("padrao", Lang::Pt, MIN_WINDOW, dark);

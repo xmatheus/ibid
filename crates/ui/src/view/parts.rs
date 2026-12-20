@@ -2,8 +2,8 @@
 
 use rune::tok::TextStyle;
 use rune::{
-    El, LoopSpec, PillStyle, Pixels, Span, SurfaceFit, TextDecoration, Tx, col, el, icon, rich,
-    row, text,
+    El, IntoPressHandler, LoopSpec, PillStyle, Pixels, Span, SurfaceFit, TextDecoration, Tx, col,
+    el, icon, rich, row, text,
 };
 
 pub(crate) use super::button::{Button, Kind, Size};
@@ -457,6 +457,24 @@ pub(crate) fn thumb(t: &Theme, key: &str, label: &str, pixels: Option<&Pixels>) 
         ),
         None => b.child(icon(&icons::IMAGE, size::ICON).color(t.text_muted)),
     }
+}
+
+/// `.thumb` of a sent image: the same thumbnail as a button that opens it (Enter and Space press, the
+/// ring only from the keyboard); `label` is its name.
+pub(crate) fn thumb_button<M>(
+    t: &Theme,
+    key: &str,
+    label: &str,
+    pixels: Option<&Pixels>,
+    on_press: impl IntoPressHandler<M>,
+) -> El {
+    tab_stop(thumb(t, key, label, pixels))
+        .role("button")
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+        .hover_border(t.border_hover)
+        .on_press(on_press)
 }
 
 /// `.spin`: the spinning ring, in the color of the text beside it, at 70 %.

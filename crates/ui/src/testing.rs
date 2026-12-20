@@ -63,6 +63,7 @@ pub fn state(screen: Screen) -> State {
         new_project_asks: Default::default(),
         colors: Default::default(),
         panel: None,
+        viewer: None,
     }
 }
 

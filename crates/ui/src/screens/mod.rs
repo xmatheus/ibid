@@ -8,3 +8,4 @@ pub mod palette;
 pub mod picker;
 pub mod project;
 pub mod settings;
+pub mod viewer;

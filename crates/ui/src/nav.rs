@@ -158,6 +158,11 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     if !s.screen.live() {
         return false;
     }
+    // The image viewer closes before everything else; it never opens under another overlay.
+    if s.viewer.is_some() {
+        crate::screens::viewer::close(s, tx);
+        return true;
+    }
     // The project list closes before everything else (or goes back to the first step).
     if s.picker.is_some() {
         return crate::screens::picker::escape(s, tx);
@@ -218,6 +223,10 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
 /// `Ctrl K` and those of the open search; with the search closed, `Ctrl Z` and `Ctrl Shift Z`,
 /// `Ctrl S` in the settings, ↑ ↓ and Enter on a project page; then `Esc`.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // With the image viewer open, only its keys.
+    if s.viewer.is_some() {
+        return crate::screens::viewer::on_key(s, ev, tx);
+    }
     // With the project list open, no key reaches the page behind it.
     if s.picker.is_some() {
         return crate::screens::picker::on_key(s, ev, tx);

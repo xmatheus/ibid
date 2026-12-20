@@ -1097,6 +1097,7 @@ mod palette;
 mod picker;
 mod project;
 mod settings;
+mod viewer;
 
 /// A backtick written by `gh`, not by the ibid: `parts::with_commands` shows it as it came, without
 /// opening a command. Only inside the sentences of the GitHub read.
@@ -1375,6 +1376,7 @@ mod tests {
             .chain(item::ALL)
             .chain(settings::ALL)
             .chain(color::ALL)
+            .chain(viewer::ALL)
         {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),
@@ -1397,6 +1399,7 @@ mod tests {
                     .chain(item::ALL)
                     .chain(settings::ALL)
                     .chain(color::ALL)
+                    .chain(viewer::ALL)
                     .any(|(n, _, _)| n == name),
                 "SAME cites {name}, which does not exist"
             );
@@ -1998,6 +2001,7 @@ mod tests {
         add("project_exists", &|t| t.project_exists("api"));
         add("go_to", &|t| t.go_to("api"));
         add("n_of", &|t| t.n_of(2, 81));
+        add("open_image", &|t| t.open_image(2, 3));
         add("no_repo_with", &|t| t.no_repo_with("sede-nova"));
         add("tried_at", &|t| {
             t.tried_at(NaiveTime::from_hms_opt(14, 20, 0).unwrap())
@@ -2077,6 +2081,7 @@ mod tests {
             .chain(item::ALL)
             .chain(settings::ALL)
             .chain(color::ALL)
+            .chain(viewer::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
             let lower = pt.to_lowercase();

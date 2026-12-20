@@ -34,6 +34,10 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("imagem-enviada", imagem_enviada),
     #[cfg(any(test, feature = "scenes"))]
+    ("imagem-aberta", imagem_aberta),
+    #[cfg(any(test, feature = "scenes"))]
+    ("imagem-aberta-varias", imagem_aberta_varias),
+    #[cfg(any(test, feature = "scenes"))]
     ("pergunta", pergunta),
     #[cfg(any(test, feature = "scenes"))]
     ("pergunta-texto", pergunta_texto),
@@ -783,6 +787,71 @@ fn imagem_enviada(s: &mut State) {
     chat.stream.images_not_read.insert(id);
     s.screen = Screen::Chat;
     s.chat = chat;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board chat/12: the viewer over the note with the error screenshot (one image: no arrows, no
+/// counter).
+fn imagem_aberta(s: &mut State) {
+    imagem_enviada(s);
+    let png = crate::sample::print_png(1280, 800);
+    open_viewer(s, 0, &[png]);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board chat/12: three images in one note, the second one open.
+fn imagem_aberta_varias(s: &mut State) {
+    use crate::sample::{Notes, print_png};
+    let notes = Notes::new();
+    notes.project("notas");
+    notes.at("2026-12-18T16:52:00Z");
+    let pngs = [
+        print_png(1280, 800),
+        print_png(900, 1200),
+        print_png(640, 400),
+    ];
+    notes.note_with(
+        "prints do erro do deploy na Fly #notas",
+        pngs.iter()
+            .map(|p| ("image/png".into(), p.clone()))
+            .collect(),
+        None,
+    );
+    let mut chat = notes.chat();
+    for (a, p) in chat
+        .stream
+        .cards
+        .iter()
+        .flat_map(|c| &c.message.attachments)
+        .zip(&pngs)
+    {
+        chat.stream
+            .thumbs
+            .insert(a.sha256.clone(), crate::attach::thumb(p));
+    }
+    s.screen = Screen::Chat;
+    s.chat = chat;
+    open_viewer(s, 1, &pngs);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The viewer open on image `at` of the newest note, with that image already decoded from `pngs`.
+fn open_viewer(s: &mut State, at: usize, pngs: &[Vec<u8>]) {
+    use crate::screens::viewer::{Pic, Viewer, thumb_key};
+    let card = s.chat.stream.cards.last().expect("the note");
+    let images: Vec<String> = card
+        .message
+        .attachments
+        .iter()
+        .map(|a| a.sha256.clone())
+        .collect();
+    let pic = crate::attach::full(&pngs[at]).map_or(Pic::Unreadable, Pic::Ready);
+    s.viewer = Some(Viewer {
+        pics: [(images[at].clone(), pic)].into(),
+        back_to: thumb_key(card.message.id, at),
+        images,
+        at,
+    });
 }
 
 #[cfg(any(test, feature = "scenes"))]

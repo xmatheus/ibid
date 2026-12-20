@@ -5,11 +5,11 @@ use std::ops::Range;
 use ibid_core::card::Card;
 use ibid_core::model::{MessageState, StructureFailure};
 use ibid_core::tags::{TagKind, tag_name, tag_spans};
-use rune::{El, col, row, text};
+use rune::{El, Tx, col, row, text};
 
 use ibid_core::ids::MessageId;
 
-use super::parts::{Button, Tag, chip, error_row, link, spinner, tag, thumb};
+use super::parts::{Button, Tag, chip, error_row, link, spinner, tag, thumb_button};
 use super::{ask, dialog, result};
 use crate::health::ProviderHealth;
 use crate::i18n::T;
@@ -125,9 +125,18 @@ pub(crate) fn view(
     let images = &card.message.attachments;
     if !images.is_empty() {
         // `.msg .attach`: the thumbnails, between the text and what happened.
+        let total = images.len();
         let shown = images.iter().enumerate().map(|(i, a)| {
             let px = chat.stream.thumbs.get(&a.sha256).and_then(Option::as_ref);
-            thumb(t, &format!("{}-{i}", k("msg-thumb")), tr.image(), px)
+            let name = tr.open_image(i + 1, total);
+            // A sent image opens in the viewer; the ones still in the field only have their ×.
+            thumb_button(
+                t,
+                &crate::screens::viewer::thumb_key(id, i),
+                &name,
+                px,
+                move |s: &mut State, tx: &mut Tx| crate::screens::viewer::open(s, tx, id, i),
+            )
         });
         let mut row_ = row().flex_wrap().gap(space::S8).children(shown);
         if !full.is_empty() {
