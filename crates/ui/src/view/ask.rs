@@ -309,7 +309,7 @@ mod tests {
         let (notes, id) = asking();
         let (mut rt, model) = with_model(&notes);
         click(&mut rt, &format!("{}-0", key("option", id)));
-        settle(&mut rt, "a resposta guardada", |rt| {
+        settle(&mut rt, "a resposta salva", |rt| {
             state_of(rt, id) == MessageState::Waiting
         });
         assert!(text_of(&rt, &key("said", id)).contains("«Muda só em api»"));
@@ -319,7 +319,7 @@ mod tests {
         });
         assert_eq!(
             text_of(&rt, &key("summary", id)),
-            "Guardada como decisão em api · você respondeu «Muda só em api»"
+            "Salva como decisão em api · você respondeu «Muda só em api»"
         );
         assert!(rt.find(&key("ask", id)).is_none());
     }
@@ -382,7 +382,7 @@ mod tests {
         assert_eq!(chat_of(&rt).stream.drafts[&id].field.text, typed);
         assert!(!chat_of(&rt).stream.cards.iter().any(|c| c.undone));
         press(&mut rt, Key::Enter, Mods::default());
-        settle(&mut rt, "a resposta guardada", |rt| {
+        settle(&mut rt, "a resposta salva", |rt| {
             state_of(rt, id) == MessageState::Waiting
         });
         assert!(
@@ -407,7 +407,7 @@ mod tests {
         let (notes, id) = asking();
         let (mut rt, model) = with_model(&notes);
         click(&mut rt, &format!("{}-1", key("option", id)));
-        settle(&mut rt, "a resposta guardada", |rt| {
+        settle(&mut rt, "a resposta salva", |rt| {
             state_of(rt, id) == MessageState::Waiting
         });
         // Took too long (offline, it would be "Na fila" with the strip: see `banner`).
@@ -448,7 +448,7 @@ mod tests {
         });
         assert_eq!(
             text_of(&rt, &key("summary", id)),
-            "Guardada sem itens · pergunta descartada"
+            "Salva sem itens · pergunta descartada"
         );
         assert!(rt.find(&key("redo", id)).is_none(), "nothing to redo");
         assert!(rt.find(&key("undone-at", id)).is_none());
@@ -557,7 +557,7 @@ mod tests {
         fail(&mut rt, StoreError::Backend("disco cheio".into()));
         assert_eq!(
             text_of(&rt, &key("card-error", id)),
-            "Resposta não guardada"
+            "Resposta não salva"
         );
         assert_eq!(
             text_of(&rt, &key("card-error-why", id)),
@@ -618,7 +618,7 @@ mod tests {
         );
         assert_eq!(
             text_of(&rt, &key("card-error", id)),
-            "Resposta não guardada"
+            "Resposta não salva"
         );
         assert!(text_of(&rt, &key("card-error-why", id)).contains("A resposta continua no campo"));
         assert_eq!(

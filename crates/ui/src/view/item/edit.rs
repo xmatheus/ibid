@@ -1,5 +1,5 @@
 //! «Editar»: the item's text becomes a field that grows with it (up to `MAX_LINES`, then scrolls),
-//! with «Guardar» (`Ctrl ↵`) and «Cancelar» (`Esc`) under it; the panel's other actions are hidden
+//! with «Salvar» (`Ctrl ↵`) and «Cancelar» (`Esc`) under it; the panel's other actions are hidden
 //! while it is open.
 
 use rune::{El, Tx, auto_grow, col, row, text, text_input};

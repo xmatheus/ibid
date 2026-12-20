@@ -869,7 +869,7 @@ mod tests {
         });
         assert_eq!(
             text_of(&rt, &key("not-read", id)),
-            "A imagem ficou guardada; o modelo não a leu."
+            "A imagem foi salva; o modelo não a leu."
         );
     }
 
@@ -899,7 +899,7 @@ mod tests {
         assert!(rt.find(&key("not-read", failed)).is_none(), "not organized");
         assert_eq!(
             text_of(&rt, &key("not-read", two)),
-            "As imagens ficaram guardadas; o modelo não as leu."
+            "As imagens foram salvas; o modelo não as leu."
         );
     }
 

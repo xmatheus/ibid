@@ -262,7 +262,7 @@ fn a_choice_the_database_refuses_goes_back_and_says_so_in_the_same_height() {
     });
     rt.frame(0.016);
     assert_eq!(rt.state.chat.shell.item_opening, ItemOpening::Beside);
-    assert_eq!(text_of(&rt, "settings-opening-error"), "Não guardado");
+    assert_eq!(text_of(&rt, "settings-opening-error"), "Não salvo");
     assert_eq!(el(&rt, "settings-opening-field").rect[3], h);
 }
 

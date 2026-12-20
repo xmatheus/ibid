@@ -940,7 +940,7 @@ mod tests {
             assert_eq!(
                 rt.take_announcements(),
                 vec![(
-                    "Sem rede. As notas ficam guardadas e são organizadas quando a rede voltar."
+                    "Sem rede. As notas são salvas e organizadas quando a rede voltar."
                         .to_owned(),
                     Polite
                 )]
@@ -951,7 +951,7 @@ mod tests {
             assert_eq!(
                 rt.take_announcements(),
                 vec![(
-                    "Não guardada: o banco de notas não respondeu. O texto continua no campo; Enter tenta de novo."
+                    "Não salva: o banco de notas não respondeu. O texto continua no campo; Enter tenta de novo."
                         .to_owned(),
                     Assertive
                 )]
@@ -975,7 +975,7 @@ mod tests {
             assert_eq!(chat_of(&rt).stream.seeking, None);
         }
 
-        /// «Não guardada» only goes away by writing or sending; the error of whoever structures
+        /// «Não salva» only goes away by writing or sending; the error of whoever structures
         /// notes shows up once per cause, not every minute.
         #[test]
         fn the_error_line_keeps_not_saved_and_says_an_organizer_error_once() {
@@ -1711,7 +1711,7 @@ mod tests {
             // Still being saved, closing waits; saved, the window closes (the windowless runtime
             // does not serve a request made from inside the event: the test closes again).
             let first = rt.request_quit(rune::QuitReason::User);
-            settle(&mut rt, "guardada", |rt| {
+            settle(&mut rt, "salva", |rt| {
                 chat_of(rt).composer.sending.is_empty()
             });
             if first == rune::QuitResponse::Defer {
@@ -1771,7 +1771,7 @@ mod tests {
             settle(&mut rt, "lido", |rt| chat_of(rt).shell.queued);
             typ(&mut rt, "sem modelo: ação");
             enter(&mut rt);
-            settle(&mut rt, "guardada", |rt| {
+            settle(&mut rt, "salva", |rt| {
                 id_of(rt, "sem modelo: ação").is_some()
             });
             let a = id_of(&rt, "sem modelo: ação").unwrap();
@@ -1951,7 +1951,7 @@ mod tests {
             press(&mut rt, Key::Enter);
             to(&mut rt, Dest::Project(id));
             held.execute_batch("ROLLBACK").unwrap();
-            settle(&mut rt, "a nota guardada", |rt| {
+            settle(&mut rt, "a nota salva", |rt| {
                 chat_of(rt).composer.sending.is_empty() && !chat_of(rt).stream.cards.is_empty()
             });
             to(&mut rt, Dest::Chat);
@@ -1961,7 +1961,7 @@ mod tests {
             );
             assert_eq!(saved(&db), ["rever a migração"], "from the chat: no mark");
 
-            // The database does not let go: the text goes back to the field, with «Não guardada»,
+            // The database does not let go: the text goes back to the field, with «Não salva»,
             // on the page too.
             let (db, mut rt) = with_project("água viva", Duration::from_millis(50));
             let id = project(&rt, "água viva");
@@ -1969,12 +1969,12 @@ mod tests {
             typ(&mut rt, "não é só trocar");
             press(&mut rt, Key::Enter);
             to(&mut rt, Dest::Project(id));
-            settle(&mut rt, "o aviso de não guardada", |rt| {
+            settle(&mut rt, "o aviso de não salva", |rt| {
                 chat_of(rt).composer.send_error.is_some()
             });
             assert_eq!(chat_of(&rt).composer.field.text, "não é só trocar");
             assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Note));
-            assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
+            assert_eq!(text_of(&rt, "send-error-tag"), "Não salva");
             assert!(matches!(rt.state.screen, Screen::Project(_)));
             held.execute_batch("ROLLBACK").unwrap();
         }
@@ -1990,7 +1990,7 @@ mod tests {
             to(&mut rt, Dest::Project(id));
             typ(&mut rt, "rever a migração");
             press(&mut rt, Key::Enter);
-            settle(&mut rt, "guardada", |rt| {
+            settle(&mut rt, "salva", |rt| {
                 chat_of(rt).stream.cards.len() == 1
             });
             // Already marked (written in the field without the list): does not mark twice.
@@ -2001,13 +2001,13 @@ mod tests {
                     .insert("ação do #\"Água Viva\" amanhã")
             });
             press(&mut rt, Key::Enter);
-            settle(&mut rt, "guardada", |rt| {
+            settle(&mut rt, "salva", |rt| {
                 chat_of(rt).stream.cards.len() == 2
             });
             to(&mut rt, Dest::Inbox);
             typ(&mut rt, "sem projeto: migração");
             press(&mut rt, Key::Enter);
-            settle(&mut rt, "guardada", |rt| {
+            settle(&mut rt, "salva", |rt| {
                 chat_of(rt).stream.cards.len() == 3
             });
             assert_eq!(
@@ -2119,7 +2119,7 @@ mod tests {
             });
             typ(&mut rt, "print da migração");
             press(&mut rt, Key::Enter);
-            settle(&mut rt, "guardada", |rt| {
+            settle(&mut rt, "salva", |rt| {
                 chat_of(rt).stream.cards.len() == 1
             });
             let card = &chat_of(&rt).stream.cards[0];

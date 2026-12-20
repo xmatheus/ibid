@@ -214,7 +214,7 @@ pub fn landed(s: &mut State, tx: &mut Tx, seq: Seq, page: Option<ItemPage>) {
     p.asked = None;
     match page {
         Some(page) => {
-            // Replaced while the field was open: the text stays, and «Guardar» cannot save it.
+            // Replaced while the field was open: the text stays, and «Salvar» cannot save it.
             if let Some(e) = &mut p.editing
                 && page.line.standing != Standing::Current
             {
@@ -399,7 +399,7 @@ pub fn editing(s: &State) -> bool {
     s.panel.as_ref().is_some_and(|p| p.editing.is_some())
 }
 
-/// «Guardar» can save: a request is not on its way, the item is still in effect and the trimmed
+/// «Salvar» can save: a request is not on its way, the item is still in effect and the trimmed
 /// text is neither empty nor the item's own.
 pub fn can_save(p: &ItemPanel) -> bool {
     let (Some(e), Some(page)) = (&p.editing, &p.page) else {
@@ -409,7 +409,7 @@ pub fn can_save(p: &ItemPanel) -> bool {
     e.asked.is_none() && !e.replaced && !text.is_empty() && text != page.line.claim.text.trim()
 }
 
-/// «Guardar» (or `Ctrl ↵`): asks the worker for the new text, once.
+/// «Salvar» (or `Ctrl ↵`): asks the worker for the new text, once.
 pub fn save_edit(s: &mut State) {
     let State { panel, worker, .. } = s;
     let (Some(p), Some(w)) = (panel.as_mut(), worker.as_ref()) else {

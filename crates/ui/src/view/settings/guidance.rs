@@ -25,7 +25,7 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T, narrow: bool) -> 
     // How many 24-high lines fit in the box (with 8 above and below).
     let lines = ((tall - 2.0 * space::S8) / type_::BODY.line_height) as usize;
     // Before the database answers, an empty field would say nothing is saved: the box the editor
-    // will fill, with what is happening in it; no «Guardar» and no «Restaurar o padrão».
+    // will fill, with what is happening in it; no «Salvar» and no «Restaurar o padrão».
     if !g.loaded {
         return if failed {
             sec
@@ -162,7 +162,7 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T, narrow: bool) -> 
     .disabled(!primary)
     .on_press(save_guidance)
     .el(t);
-    // `.saved`: the state on the left; «Restaurar o padrão» and «Guardar» at the end.
+    // `.saved`: the state on the left; «Restaurar o padrão» and «Salvar» at the end.
     let mut bar = row()
         .key("guidance-bar")
         .w_full()

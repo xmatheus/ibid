@@ -137,7 +137,7 @@ mod tests {
                 .as_deref(),
             Some(SANS)
         );
-        assert!(text_of(&rt, "empty-body").starts_with("O ibid guarda a mensagem e organiza"));
+        assert!(text_of(&rt, "empty-body").starts_with("O ibid salva a nota e organiza"));
         assert_eq!(
             text_of(&rt, "empty-example"),
             "mudamos pra sqlite, o @João revê até sexta #notas"

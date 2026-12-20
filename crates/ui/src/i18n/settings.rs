@@ -37,10 +37,10 @@ strings! {
     none_installed: "Nenhum instalado", "None installed";
     logged_out_tag: "Deslogado", "Logged out";
     none_installed_body:
-        "As notas ficam guardadas, sem organizar, até o Claude Code ser instalado.",
+        "As notas são salvas, mas só são organizadas depois que o Claude Code for instalado.",
         "Notes are saved, not organized, until Claude Code is installed.";
     look_again: "Procurar de novo", "Look again";
-    reading_saved: "Lendo o que está guardado", "Reading what is saved";
+    reading_saved: "Carregando…", "Loading…";
     login_steps:
         "O ibid não faz o login por você. Num terminal, rode `claude` e, dentro dele, `/login`.",
         "ibid cannot log in for you. In a terminal, run `claude` and, inside it, `/login`.";
@@ -49,14 +49,14 @@ strings! {
         "A text of yours that goes with each note, to guide how ibid organizes. It applies to all projects.";
     guidance_label: "Orientações para o modelo", "Guidance for the model";
     restore_default: "Restaurar o padrão", "Restore the default";
-    save: "Guardar", "Save";
+    save: "Salvar", "Save";
     ctrl_s: "Ctrl S", "Ctrl S";
-    guidance_changed: "Mudou; ainda não guardado", "Changed; not saved yet";
-    guidance_saving: "Guardando", "Saving";
+    guidance_changed: "Alterações não salvas", "Unsaved changes";
+    guidance_saving: "Salvando…", "Saving…";
     guidance_saved_now:
-        "Guardado agora. Vale a partir da próxima nota.",
+        "Salvo. Vale a partir da próxima nota.",
         "Saved just now. Applies from the next note on.";
-    setting_not_saved: "Não guardado", "Not saved";
+    setting_not_saved: "Não salvo", "Not saved";
     guidance_empty:
         "As orientações não podem ficar vazias. Para voltar ao texto original, use Restaurar o padrão.",
         "The guidance cannot be empty. To go back to the original text, use Restore the default.";
@@ -88,12 +88,12 @@ strings! {
     under_1mb: "menos de 1 MB", "less than 1 MB";
     choose_model: "Escolher modelo", "Choose model";
     no_program_note:
-        "Nenhum programa de modelo configurado. As notas ficam guardadas, sem organizar.",
+        "Nenhum programa de modelo configurado. As notas são salvas, mas não organizadas.",
         "No model program configured. Notes are saved, not organized.";
     first_run_tag: "Primeira abertura", "First run";
     switch_in_settings: "Trocar nos ajustes", "Change in settings";
     first_none:
-        "O Claude Code não está instalado. As notas ficam guardadas, sem organizar, até ele ser instalado.",
+        "O Claude Code não está instalado. As notas são salvas, mas só são organizadas depois que ele for instalado.",
         "Claude Code is not installed. Notes are saved, not organized, until it is installed.";
     no_network_never: "Sem rede · issues e PRs ainda não lidos", "No network · issues and PRs not read yet";
     host_no_gh_link: "Issues e PRs: sem gh", "Issues and PRs: no gh";
@@ -104,7 +104,7 @@ strings! {
     sections_word: "seções", "sections";
     enters: "entra", "enters";
     program_head: "Programa", "Program";
-    guidance_not_saved: "Orientações não guardadas", "Guidance not saved";
+    guidance_not_saved: "Instruções não salvas", "Guidance not saved";
 }
 
 impl T {

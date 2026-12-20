@@ -214,10 +214,10 @@ pub mod size {
     /// «Novo projeto» (both tabs, every state) and «Ligar repositórios»: one height each, so
     /// nothing under the title moves; the list takes what the failures leave.
     pub const NP_DIALOG: f32 = 632.0;
-    /// The bar under the guidance field: room for the two-line «Não guardado» row.
+    /// The bar under the guidance field: room for the two-line «Não salvo» row.
     pub const GUIDANCE_BAR: f32 = 48.0;
     pub const GUIDANCE_SAVE: f32 = 160.0;
-    /// «Guardar» of the item's edit, in every state and both languages.
+    /// «Salvar» of the item's edit, in every state and both languages.
     pub const EDIT_SAVE: f32 = 160.0;
     pub const NP_LINK_DIALOG: f32 = 580.0;
     /// `.seg { height: 40px }`: the control for the two ways of «Novo projeto».

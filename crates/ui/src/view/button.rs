@@ -405,7 +405,7 @@ mod tests {
     fn loading_keeps_the_width_hides_the_label_and_does_not_press() {
         let idle = probe(
             |t| {
-                Button::new("b", "Guardar")
+                Button::new("b", "Salvar")
                     .cap("↵")
                     .kind(Kind::Primary)
                     .el(t)
@@ -414,7 +414,7 @@ mod tests {
         );
         let mut busy = probe(
             |t| {
-                Button::new("b", "Guardar")
+                Button::new("b", "Salvar")
                     .cap("↵")
                     .kind(Kind::Primary)
                     .loading(true)

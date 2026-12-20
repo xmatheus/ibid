@@ -59,7 +59,7 @@ pub enum GuidanceStatus {
     /// Same as the saved text.
     #[default]
     Same,
-    /// Changed; not saved yet.
+    /// Unsaved changes.
     Changed,
     /// The save request is still unanswered, with the text that was sent.
     Saving(Seq, String),

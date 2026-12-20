@@ -835,7 +835,7 @@ fn nao_desfeita(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// Board 07: the dismissed question, "Guardada sem itens · pergunta descartada", without "Refazer".
+/// Board 07: the dismissed question, "Salva sem itens · pergunta descartada", without "Refazer".
 fn descartada(s: &mut State) {
     use ibid_core::ports::Store;
     let (notes, id) = crate::sample::asking();

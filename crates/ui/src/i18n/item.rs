@@ -60,7 +60,7 @@ strings! {
     prop_kind: "Tipo", "Kind";
     prop_created: "Criada", "Created";
     undo_edit: "Desfazer a edição", "Undo the edit";
-    edit_not_saved: "Não guardado", "Not saved";
+    edit_not_saved: "Não salvo", "Not saved";
     text_still_here: "O texto continua aqui.", "The text is still here.";
     no_longer_holds_while_editing: "Este item não está mais valendo. O texto que você escreveu continua aqui.", "This item no longer holds. The text you wrote is still here.";
 }

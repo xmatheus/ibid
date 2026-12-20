@@ -323,7 +323,7 @@ fn a_failed_note_send_is_not_drawn_on_the_settings_screen() {
     rt.frame(0.016);
     assert!(
         rt.find("send-error-tag").is_none(),
-        "«Não guardada» stays off settings"
+        "«Não salva» stays off settings"
     );
     rt.update(|s, _| s.chat.composer.send_error = Some(crate::state::SendError::Store));
     rt.frame(0.016);

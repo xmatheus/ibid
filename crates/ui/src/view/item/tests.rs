@@ -1227,14 +1227,14 @@ fn a_failed_save_keeps_the_text_and_offers_to_try_again() {
     );
     assert!(editing(&rt));
     assert!(field_text(&rt).ends_with(" já"), "the text stays");
-    assert_eq!(text_of(&rt, "item-edit-error"), "Não guardado");
+    assert_eq!(text_of(&rt, "item-edit-error"), "Não salvo");
     assert_eq!(text_of(&rt, "item-edit-why"), "O texto continua aqui.");
     assert_eq!(text_of(&rt, "item-edit-save"), "Tentar de novo");
     assert!(!save_disabled(&rt));
     assert!(
         rt.take_announcements()
             .iter()
-            .any(|(a, _)| a == "Não guardado O texto continua aqui."),
+            .any(|(a, _)| a == "Não salvo O texto continua aqui."),
     );
 }
 

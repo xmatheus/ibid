@@ -415,7 +415,7 @@ mod tests {
         let rt = chat_rt(notes.chat());
         assert!(rt.find(&key("result", empty)).is_none(), "no empty card");
         assert!(rt.find(&key("open", empty)).is_none(), "nothing to open");
-        assert_eq!(text_of(&rt, &key("summary", empty)), "Guardada sem itens");
+        assert_eq!(text_of(&rt, &key("summary", empty)), "Salva sem itens");
         // Board 07: the undone one opens dimmed, with "Refazer".
         assert!(rt.find(&key("result", undone)).is_some());
         assert_eq!(text_of(&rt, &key("redo", undone)), "Restaurar");

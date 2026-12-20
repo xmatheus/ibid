@@ -133,7 +133,7 @@ pub fn saved_text(g: &Guidance) -> &str {
     g.saved.as_deref().unwrap_or(DEFAULT_GUIDANCE)
 }
 
-/// «Guardar» works: the text changed, is not empty and no request is in the way.
+/// «Salvar» works: the text changed, is not empty and no request is in the way.
 pub fn can_save(g: &Guidance) -> bool {
     !g.field.text.trim().is_empty()
         && g.field.text != saved_text(g)
@@ -411,7 +411,7 @@ pub fn restore_default(s: &mut State) {
     edited(s);
 }
 
-/// «Guardar» (or `Ctrl S`): stores the field's text.
+/// «Salvar» (or `Ctrl S`): stores the field's text.
 pub fn save_guidance(s: &mut State) {
     if !can_save(&s.settings.guidance) {
         return;

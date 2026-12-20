@@ -424,7 +424,7 @@ fn send(rt: &mut Runtime<State>, note: &str) {
 fn a_note_sent_here_shows_its_result_above_the_field() {
     let (mut rt, replies, notes) = live();
     send(&mut rt, "o rodapé ganha o link da política de privacidade");
-    settle(&mut rt, "guardada", |rt| page(rt).sent_here.is_some());
+    settle(&mut rt, "salva", |rt| page(rt).sent_here.is_some());
     assert!(text_of(&rt, "sent-says").starts_with("Organizando"));
     let organized = page(&rt).sent_here.unwrap();
     replies
@@ -441,7 +441,7 @@ fn a_note_sent_here_shows_its_result_above_the_field() {
     settle(&mut rt, "organizada", |rt| rt.find("sent-see").is_some());
     assert_eq!(
         text_of(&rt, "sent-says"),
-        format!("Guardada como decisão em {}", crate::sample::SITE)
+        format!("Salva como decisão em {}", crate::sample::SITE)
     );
     // «Desfazer» says `Ctrl Z` only while the key acts: with something written, it belongs to the
     // field.
@@ -501,7 +501,7 @@ fn listed_from(p: &ProjectScreen, message: ibid_core::ids::MessageId) -> bool {
 fn a_note_not_organized_offers_to_try_again() {
     let (mut rt, replies, _notes) = live();
     send(&mut rt, "o rodapé ganha o link da política de privacidade");
-    settle(&mut rt, "guardada", |rt| page(rt).sent_here.is_some());
+    settle(&mut rt, "salva", |rt| page(rt).sent_here.is_some());
     let id = page(&rt).sent_here.unwrap();
     // An answer that is not the requested JSON: the note stays unorganized.
     replies
@@ -510,7 +510,7 @@ fn a_note_not_organized_offers_to_try_again() {
     settle(&mut rt, "não organizada", |rt| {
         rt.find("sent-retry").is_some()
     });
-    assert!(text_of(&rt, "sent-says").ends_with("; a nota está guardada"));
+    assert!(text_of(&rt, "sent-says").ends_with("; a nota está salva"));
     click(&mut rt, "sent-retry");
     settle(&mut rt, "organizando de novo", |rt| {
         rt.state.chat.stream.started.contains_key(&id)

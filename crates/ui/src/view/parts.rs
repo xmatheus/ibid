@@ -769,7 +769,7 @@ mod tests {
                 error_row(
                     t,
                     "erro",
-                    "Não guardada",
+                    "Não salva",
                     text("A migração não foi guardada porque o banco não respondeu a tempo; a ação continua no campo e não é só tentar de novo mais tarde, é conferir o disco.")
                         .key("erro-why")
                         .font(type_::SMALL)
@@ -800,7 +800,7 @@ mod tests {
         assert!(
             rt.elements()
                 .iter()
-                .any(|e| e.path.starts_with(&tag.path) && e.text.as_deref() == Some("Não guardada")),
+                .any(|e| e.path.starts_with(&tag.path) && e.text.as_deref() == Some("Não salva")),
             "the label has the key"
         );
     }
@@ -814,7 +814,7 @@ mod tests {
                 error_row(
                     t,
                     "erro",
-                    "Não guardada",
+                    "Não salva",
                     text("o banco de notas não respondeu")
                         .font(type_::HINT)
                         .color(t.text_muted),

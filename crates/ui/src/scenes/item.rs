@@ -289,7 +289,7 @@ pub(super) fn item_editando(s: &mut State) {
     }
 }
 
-/// Right after «Guardar»: the panel on the new item, «Editada por você às …» under its text and,
+/// Right after «Salvar»: the panel on the new item, «Editada por você às …» under its text and,
 /// on the card, «Desfazer a edição» for 8 s.
 pub(super) fn item_editada_agora(s: &mut State) {
     let (n, project) = crate::sample::project_01();

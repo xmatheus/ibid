@@ -77,7 +77,7 @@ fn board_ajustes_01() {
         let (rt, _) = scene(name);
         assert!(rt.find(key).is_some(), "no «{key}» in {name}");
         assert_eq!(text_of(&rt, "settings-title"), "Ajustes");
-        // No primary button besides «Enviar» and «Guardar» with an unsaved change.
+        // No primary button besides «Enviar» and «Salvar» with an unsaved change.
         let primary = theme(false).primary;
         let strong: Vec<String> = rt
             .elements()
@@ -216,7 +216,7 @@ fn guidance_save_states() {
     assert!(rt.find("guidance-status").is_none(), "same: nothing");
     assert!(el(&rt, "guidance-save").disabled, "nothing to save");
     write_guidance(&mut rt, "\nmigração não é só trocar");
-    assert_eq!(text_of(&rt, "guidance-status"), "Mudou; ainda não guardado");
+    assert_eq!(text_of(&rt, "guidance-status"), "Alterações não salvas");
     assert!(!el(&rt, "guidance-save").disabled);
     click(&mut rt, "guidance-save");
     let (seq, job) = jobs(&inbox).pop().expect("the request");
@@ -226,7 +226,7 @@ fn guidance_save_states() {
             "{DEFAULT_GUIDANCE}\nmigração não é só trocar"
         )))
     );
-    assert_eq!(text_of(&rt, "guidance-status"), "Guardando");
+    assert_eq!(text_of(&rt, "guidance-status"), "Salvando…");
     // One request at a time: the button spins and takes no press.
     assert!(
         rt.find("guidance-save-spin").is_some(),
@@ -237,7 +237,7 @@ fn guidance_save_states() {
     tell(&mut rt, Event::Saved(seq, Setting::Guidance));
     assert_eq!(
         text_of(&rt, "guidance-status"),
-        "Guardado agora. Vale a partir da próxima nota."
+        "Salvo. Vale a partir da próxima nota."
     );
     assert!(el(&rt, "guidance-save").disabled, "same as the saved one");
     // Not saved: the label, the why and «Tentar de novo»; the text stays.
@@ -249,7 +249,7 @@ fn guidance_save_states() {
         Event::Failed(Some(seq), JobError::Setting(Setting::Guidance)),
     );
     assert_eq!(rt.state.settings.guidance.status, GuidanceStatus::NotSaved);
-    assert_eq!(text_of(&rt, "guidance-not-saved"), "Não guardado");
+    assert_eq!(text_of(&rt, "guidance-not-saved"), "Não salvo");
     assert_eq!(text_of(&rt, "guidance-save"), "Tentar de novo");
     assert!(field_text(&rt).ends_with(" ação"), "the text stays");
     assert_eq!(
@@ -285,7 +285,7 @@ fn restore_default_fills_the_field_and_does_not_save() {
         "does not save"
     );
     assert_eq!(rt.state.settings.guidance.status, GuidanceStatus::Changed);
-    assert_eq!(text_of(&rt, "guidance-status"), "Mudou; ainda não guardado");
+    assert_eq!(text_of(&rt, "guidance-status"), "Alterações não salvas");
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn the_guidance_text_survives_leaving_the_screen() {
     };
     tell(&mut rt, Event::Settings(asked, Box::new(data)));
     assert!(field_text(&rt).ends_with("\nmigração"));
-    assert_eq!(text_of(&rt, "guidance-status"), "Mudou; ainda não guardado");
+    assert_eq!(text_of(&rt, "guidance-status"), "Alterações não salvas");
 }
 
 #[test]
@@ -610,7 +610,7 @@ fn with_no_program_the_field_offers_to_choose_one() {
     assert_eq!(text_of(&rt, "model-button"), "Escolher modelo");
     assert_eq!(
         text_of(&rt, "model-menu-note"),
-        "Nenhum programa de modelo configurado. As notas ficam guardadas, sem organizar."
+        "Nenhum programa de modelo configurado. As notas são salvas, mas não organizadas."
     );
     assert!(rt.find("model-menu-program").is_none());
     click(&mut rt, "model-menu-settings");
@@ -648,7 +648,7 @@ fn board_11_first_run_none_installed() {
     let (mut rt, inbox) = scene("primeira-abertura-nenhum");
     assert_eq!(
         text_of(&rt, "first-run-text"),
-        "O Claude Code não está instalado. As notas ficam guardadas, sem organizar, até ele ser instalado."
+        "O Claude Code não está instalado. As notas são salvas, mas só são organizadas depois que ele for instalado."
     );
     assert_eq!(el(&rt, "first-run-tag").fill, theme(false).warn_bg);
     click(&mut rt, "first-run-again");
@@ -735,7 +735,7 @@ fn choosing_a_program_after_a_first_run_with_none_drops_the_none_card() {
 }
 
 /// Saving and writing more before the database answers: what was written afterward is not
-/// saved, and «Guardar» stays.
+/// saved, and «Salvar» stays.
 #[test]
 fn typing_while_saving_is_not_called_saved() {
     let (mut rt, inbox) = guidance();
@@ -884,7 +884,7 @@ fn unsaved_guidance_marks_its_row_from_another_section() {
     rt.frame(0.016);
     assert_eq!(
         el(&rt, "settings-sec-guidance-unsaved").label.as_deref(),
-        Some("Mudou; ainda não guardado")
+        Some("Alterações não salvas")
     );
 }
 

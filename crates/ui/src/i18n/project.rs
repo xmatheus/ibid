@@ -29,7 +29,7 @@ strings! {
     not_read_yet: "issues e PRs ainda não lidos", "issues and PRs not read yet";
     reading_host: "lendo do GitHub", "reading from GitHub";
     reading_host_body: "Aparecem aqui quando a leitura terminar. Dá para escrever enquanto isso.", "They appear here when the reading ends. Writing works meanwhile.";
-    note_is_saved: "a nota está guardada", "the note is saved";
+    note_is_saved: "a nota está salva", "the note is saved";
     no_one: "sem responsável", "no one assigned";
     today_lc: "hoje", "today";
     up_down: "↑ ↓", "↑ ↓";
@@ -104,7 +104,7 @@ impl T {
     pub fn no_items_body(&self, tag: &str) -> String {
         match self.0 {
             Lang::Pt => format!(
-                "Escreva uma nota aqui embaixo, ou no chat com {tag}. O ibid organiza o que ela diz e guarda aqui."
+                "Escreva uma nota aqui embaixo, ou no chat com {tag}. O ibid organiza o que ela diz e salva aqui."
             ),
             Lang::En => format!(
                 "Write a note below, or in the chat with {tag}. ibid organizes what it says and saves it here."
@@ -333,7 +333,7 @@ mod tests {
         assert_eq!(en.no_items_title(), "No items yet");
         assert_eq!(
             pt.no_items_body("#notas"),
-            "Escreva uma nota aqui embaixo, ou no chat com #notas. O ibid organiza o que ela diz e guarda aqui."
+            "Escreva uma nota aqui embaixo, ou no chat com #notas. O ibid organiza o que ela diz e salva aqui."
         );
         assert_eq!(
             en.no_items_body("#notas"),
@@ -556,7 +556,7 @@ mod tests {
             ),
             (
                 both(&|t| t.note_is_saved().into()),
-                ("a nota está guardada", "the note is saved"),
+                ("a nota está salva", "the note is saved"),
             ),
             (
                 both(&|t| t.hint_walk().into()),

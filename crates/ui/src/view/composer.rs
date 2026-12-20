@@ -187,7 +187,7 @@ pub(crate) fn view(
     cx: &mut Cx<State>,
     (label, placeholder, hints): (&str, &str, Option<El>),
     model: Option<El>,
-    // Another primary is on screen (the item's «Guardar»): «Enviar» steps back to bordered.
+    // Another primary is on screen (the item's «Salvar»): «Enviar» steps back to bordered.
     quiet: bool,
 ) -> El {
     let style = chip(t);
@@ -396,7 +396,7 @@ mod tests {
 
     /// Waits for the saved notes to appear in the flow.
     fn stored_soon(rt: &mut Runtime<State>, n: usize) -> Vec<String> {
-        settle(rt, "a nota guardada no fluxo", |rt| {
+        settle(rt, "a nota salva no fluxo", |rt| {
             chat_of(rt).stream.cards.len() >= n
         });
         stored(rt)
@@ -529,7 +529,7 @@ mod tests {
         hit(&mut rt, Key::Enter);
         assert_eq!(text(&rt), "ação importante", "the text is not lost");
         assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Note));
-        assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
+        assert_eq!(text_of(&rt, "send-error-tag"), "Não salva");
         assert_eq!(
             text_of(&rt, "send-error-why"),
             "o banco de notas não respondeu. O texto continua no campo; Enter tenta de novo."
@@ -707,13 +707,13 @@ mod tests {
         let lock = rusqlite::Connection::open(&file).unwrap();
         lock.execute_batch("BEGIN IMMEDIATE").unwrap();
         hit(&mut rt, Key::Enter);
-        settle(&mut rt, "o aviso de não guardada", |rt| {
+        settle(&mut rt, "o aviso de não salva", |rt| {
             chat_of(rt).composer.send_error.is_some()
         });
         assert_eq!(text(&rt), before, "the text goes back to the field");
         assert_eq!(pills(&rt), ["#notas"], "the tags stay");
         assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::Note));
-        assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
+        assert_eq!(text_of(&rt, "send-error-tag"), "Não salva");
         assert!(stored(&rt).is_empty());
 
         lock.execute_batch("ROLLBACK").unwrap();
@@ -744,7 +744,7 @@ mod tests {
         assert!(!rt.quitted());
         assert_eq!(
             text_of(&rt, "closing"),
-            "Guardando a nota; a janela fecha em seguida."
+            "Salvando a nota; a janela fecha em seguida."
         );
         lock.execute_batch("ROLLBACK").unwrap();
         // Saved, the window closes. (The windowless runtime stores the request made from inside an
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(saved, ["enviada ao fechar: migração"]);
     }
 
-    /// The note was not saved: the window stays open, with the text back and «Não guardada».
+    /// The note was not saved: the window stays open, with the text back and «Não salva».
     #[test]
     fn quitting_while_a_note_fails_to_be_stored_keeps_the_window_open_with_the_text() {
         let db = db();
@@ -785,7 +785,7 @@ mod tests {
             rt.request_quit(rune::QuitReason::User),
             rune::QuitResponse::Defer
         );
-        settle(&mut rt, "o aviso de não guardada", |rt| {
+        settle(&mut rt, "o aviso de não salva", |rt| {
             chat_of(rt).composer.send_error.is_some()
         });
         for _ in 0..5 {
@@ -794,7 +794,7 @@ mod tests {
         assert_eq!(rt.take_shell_request(), None, "the window stays");
         assert!(!rt.quitted());
         assert_eq!(text(&rt), "não é só trocar o banco");
-        assert_eq!(text_of(&rt, "send-error-tag"), "Não guardada");
+        assert_eq!(text_of(&rt, "send-error-tag"), "Não salva");
         assert!(rt.find("closing").is_none());
         lock.execute_batch("ROLLBACK").unwrap();
     }
@@ -830,7 +830,7 @@ mod tests {
         let lock = rusqlite::Connection::open(&file).unwrap();
         lock.execute_batch("BEGIN IMMEDIATE").unwrap();
         hit(&mut rt, Key::Enter);
-        settle(&mut rt, "o aviso de não guardada", |rt| {
+        settle(&mut rt, "o aviso de não salva", |rt| {
             chat_of(rt).composer.send_error.is_some()
         });
         assert_eq!(text(&rt), "prints da migração");
@@ -1148,7 +1148,7 @@ mod tests {
         assert_eq!(n, 1, "saved");
         assert_eq!(text(&rt), "", "saved: the field clears");
         assert_eq!(chat_of(&rt).composer.send_error, Some(SendError::NotShown));
-        assert_eq!(text_of(&rt, "send-error-tag"), "Guardada, não mostrada");
+        assert_eq!(text_of(&rt, "send-error-tag"), "Salva, mas não exibida");
     }
 
     #[test]

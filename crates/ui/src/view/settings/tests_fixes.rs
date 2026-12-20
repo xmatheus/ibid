@@ -251,7 +251,7 @@ fn ctrl_s_saves_only_on_orientacoes_and_a_failed_save_marks_its_row() {
     on(&mut rt, Section::Data);
     assert_eq!(
         el(&rt, "settings-sec-guidance-attn").label.as_deref(),
-        Some("Orientações não guardadas")
+        Some("Instruções não salvas")
     );
     let (rt, _) = scene("ajustes-orientacoes");
     assert!(rt.find("settings-sec-guidance-attn").is_none());
@@ -399,7 +399,7 @@ fn the_sidebar_command_block_has_the_shell_prompt() {
     assert_eq!(text_of(&rt, "host-cmd-0-prompt"), "$");
 }
 
-/// C5b: «Guardar» becoming «Tentar de novo» and the failure line wrapping never move or resize
+/// C5b: «Salvar» becoming «Tentar de novo» and the failure line wrapping never move or resize
 /// anything: the bar keeps its height, the section ends at the same y, the button its width.
 #[test]
 fn the_guidance_bar_keeps_its_size_through_every_status() {

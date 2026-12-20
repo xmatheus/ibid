@@ -394,7 +394,7 @@ fn opens(t: &Theme, el: El, id: ClaimId, key: String) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| crate::screens::item::open(s, tx, id, &key))
 }
 
-/// What the note turned into, in a few words: "Guardada como tarefa", "Guardada como 12 itens".
+/// What the note turned into, in a few words: "Salva como tarefa", "Salva como 12 itens".
 pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
     match shown_lines(card).as_slice() {
         _ if card.undone => tr.undone().to_owned(),
@@ -415,7 +415,7 @@ pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
 }
 
 /// The compact row's sentence: what happened, where (the projects as chips) and what the person
-/// answered. "Guardada como tarefa em notas".
+/// answered. "Salva como tarefa em notas".
 pub(crate) fn summary(card: &Card, t: &Theme, tr: &T) -> (String, Vec<(Range<usize>, PillStyle)>) {
     let what = what_saved(card, tr);
     let mut names: Vec<&str> = Vec::new();
@@ -763,7 +763,7 @@ mod tests {
         // card's.
         typ(&mut rt, "nota nova");
         press(&mut rt, Key::Enter, Mods::default());
-        settle(&mut rt, "guardada", |rt| {
+        settle(&mut rt, "salva", |rt| {
             chat_of(rt).stream.cards.len() == 3
         });
         model
@@ -791,7 +791,7 @@ mod tests {
             "writing, Ctrl Z belongs to the field"
         );
         press(&mut rt, Key::Enter, Mods::default());
-        settle(&mut rt, "guardada", |rt| {
+        settle(&mut rt, "salva", |rt| {
             chat_of(rt).stream.cards.len() == 3
         });
         model

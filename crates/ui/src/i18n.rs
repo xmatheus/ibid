@@ -241,18 +241,18 @@ impl T {
         }
     }
 
-    /// The compact line of a message with one item: "Guardada como decisão".
+    /// The compact line of a message with one item: "Salva como decisão".
     pub fn saved_as(&self, k: ClaimKind) -> String {
         match self.0 {
-            Lang::Pt => format!("Guardada como {}", kind_name(self.0, k).to_lowercase()),
+            Lang::Pt => format!("Salva como {}", kind_name(self.0, k).to_lowercase()),
             Lang::En => format!("Saved as {}", kind_a(self.0, k)),
         }
     }
 
-    /// The compact line of a message with several items: "Guardada como 12 itens".
+    /// The compact line of a message with several items: "Salva como 12 itens".
     pub fn saved_items(&self, n: usize) -> String {
         match self.0 {
-            Lang::Pt => format!("Guardada como {n} itens"),
+            Lang::Pt => format!("Salva como {n} itens"),
             Lang::En => format!("Saved as {n} items"),
         }
     }
@@ -705,11 +705,11 @@ impl T {
         format!("{who}: {reason}")
     }
 
-    /// "A imagem ficou guardada; o modelo não a leu.", in the plural with more than one.
+    /// "A imagem foi salva; o modelo não a leu.", in the plural with more than one.
     pub fn images_not_read(&self, n: usize) -> &'static str {
         match (self.0, n) {
-            (Lang::Pt, 1) => "A imagem ficou guardada; o modelo não a leu.",
-            (Lang::Pt, _) => "As imagens ficaram guardadas; o modelo não as leu.",
+            (Lang::Pt, 1) => "A imagem foi salva; o modelo não a leu.",
+            (Lang::Pt, _) => "As imagens foram salvas; o modelo não as leu.",
             (Lang::En, 1) => "The image was saved; the model did not read it.",
             (Lang::En, _) => "The images were saved; the model did not read them.",
         }
@@ -1037,7 +1037,7 @@ impl T {
         let p = provider_name(provider);
         match self.0 {
             Lang::Pt => format!(
-                "O {p} não foi encontrado neste computador. As notas ficam guardadas, sem organizar."
+                "O {p} não foi encontrado neste computador. As notas são salvas, mas não organizadas."
             ),
             Lang::En => {
                 format!("{p} was not found on this computer. The notes are saved, not organized.")
@@ -1062,10 +1062,10 @@ impl T {
     pub fn banner_logged_out(&self, provider: Option<&str>) -> String {
         match (self.0, provider.map(provider_name)) {
             (Lang::Pt, Some(p)) => {
-                format!("O {p} está deslogado. As notas ficam guardadas, sem organizar.")
+                format!("O {p} está deslogado. As notas são salvas, mas não organizadas.")
             }
             (Lang::Pt, None) => {
-                "O programa do modelo está deslogado. As notas ficam guardadas, sem organizar."
+                "O programa do modelo está deslogado. As notas são salvas, mas não organizadas."
                     .into()
             }
             (Lang::En, Some(p)) => {
@@ -1149,14 +1149,14 @@ strings! {
     send: "Enviar", "Send";
     enter: "↵", "↵";
     // what the field could not save; the text stays in the field
-    not_saved: "Não guardada", "Not saved";
+    not_saved: "Não salva", "Not saved";
     project_not_created: "Projeto não criado", "Project not created";
     person_not_created: "Pessoa não criada", "Person not created";
     store_no_answer: "o banco de notas não respondeu. O texto continua no campo; Enter tenta de novo.", "the notes database did not respond. The text stays in the field; Enter tries again.";
     create_no_answer: "o banco de notas não respondeu", "the notes database did not respond";
-    not_shown: "Guardada, não mostrada", "Saved, not shown";
+    not_shown: "Salva, mas não exibida", "Saved, not shown";
     cancel_read: "Cancelar leitura", "Cancel reading";
-    closing: "Guardando a nota; a janela fecha em seguida.", "Saving the note; the window closes right after.";
+    closing: "Salvando a nota; a janela fecha em seguida.", "Saving the note; the window closes right after.";
     load_failed: "O banco de notas não respondeu ao ler as notas. A leitura é tentada de novo a cada minuto.", "The notes database did not respond when reading the notes. Reading is tried again every minute.";
     not_done: "Não feito", "Not done";
     internal_error: "um erro do ibid interrompeu o trabalho; tente de novo", "an ibid error interrupted the work; try again";
@@ -1173,8 +1173,8 @@ strings! {
     // empty chat
     empty_title: "Escreva como você escreveria no Slack", "Write the way you would in Slack";
     empty_body:
-        "O ibid guarda a mensagem e organiza o que ela diz em decisões, tarefas, dúvidas e fatos. Quando uma nota contradiz outra, ele mostra o que mudou.",
-        "ibid saves the message and organizes what it says into decisions, tasks, questions and facts. When a note contradicts another, it shows what changed.";
+        "O ibid salva a nota e organiza o que ela diz em decisões, tarefas, dúvidas, fatos e ideias. Quando uma nota contradiz outra, ele mostra o que mudou.",
+        "ibid saves the note and organizes what it says into decisions, tasks, questions, facts and ideas. When a note contradicts another, it shows what changed.";
     example_before: "mudamos pra sqlite, o ", "we moved to sqlite, ";
     example_person: "@João", "@João";
     example_middle: " revê até sexta ", " reviews it by Friday ";
@@ -1201,7 +1201,7 @@ strings! {
         "Close this window and use the one already open.";
     close_window: "Fechar", "Close";
     fatal_no_data_dir:
-        "O ibid não encontrou onde guardar o banco de notas neste computador. Defina a variável de ambiente IBID_DB com o caminho de um arquivo e abra o ibid de novo.",
+        "O ibid não encontrou onde salvar o banco de notas neste computador. Defina a variável de ambiente IBID_DB com o caminho de um arquivo e abra o ibid de novo.",
         "ibid found no place to save the notes database on this computer. Set the IBID_DB environment variable to the path of a file and open ibid again.";
     try_again: "Tentar de novo", "Try again";
     open_folder: "Abrir a pasta", "Open the folder";
@@ -1234,7 +1234,7 @@ strings! {
     ctrl_z: "Ctrl Z", "Ctrl Z";
     undo_not_done: "Não desfeita", "Not undone";
     see_note: "Ver a nota", "See the note";
-    answer_not_saved: "Resposta não guardada", "Answer not saved";
+    answer_not_saved: "Resposta não salva", "Answer not saved";
     answer_no_answer: "o banco de notas não respondeu. A resposta continua no campo; Enter tenta de novo.", "the notes database did not respond. The answer stays in the field; Enter tries again.";
     nothing_to_undo: "não há o que desfazer", "there is nothing to undo";
     nothing_to_redo: "não há o que restaurar", "there is nothing to restore";
@@ -1251,7 +1251,7 @@ strings! {
     purge_confirm: "Apagar definitivamente", "Delete permanently";
     not_purged: "Não apagada", "Not deleted permanently";
     purge_no_answer: "o banco de notas não respondeu. A mensagem continua.", "the notes database did not respond. The message stays.";
-    saved_no_items: "Guardada sem itens", "Saved with no items";
+    saved_no_items: "Salva sem itens", "Saved with no items";
     jump_latest: "Ir para a última", "Jump to the latest";
     // GitHub (the ibid only reads) and the banners of the whole app
     host_reading: "Lendo issues e PRs do GitHub", "Reading GitHub issues and PRs";
@@ -1262,9 +1262,9 @@ strings! {
     no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
     see_settings_github: "Veja em Ajustes › GitHub.", "See Settings › GitHub.";
     no_repos_items: "Sem issues e PRs: nenhum repositório ligado a um projeto.", "No issues or PRs: no repository is linked to a project.";
-    banner_not_configured: "Nenhum modelo configurado. As notas ficam guardadas, sem organizar.", "No model is set up. The notes are saved, not organized.";
-    banner_no_answer: "O modelo não respondeu. As notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not respond. The notes are saved and get organized when it responds again.";
-    banner_offline: "Sem rede. As notas ficam guardadas e são organizadas quando a rede voltar.", "No network. The notes are saved and get organized when the network comes back.";
+    banner_not_configured: "Nenhum modelo configurado. As notas são salvas, mas não organizadas.", "No model is set up. The notes are saved, not organized.";
+    banner_no_answer: "O modelo não respondeu. As notas são salvas e organizadas quando ele voltar a responder.", "The model did not respond. The notes are saved and get organized when it responds again.";
+    banner_offline: "Sem rede. As notas são salvas e organizadas quando a rede voltar.", "No network. The notes are saved and get organized when the network comes back.";
     try_now: "Tentar agora", "Try now";
     meta_sep: " · ", " · ";
     list_sep: ", ", ", ";
@@ -1471,7 +1471,7 @@ mod tests {
             "conclui o fato de 02/12"
         );
         assert_eq!(pt.replaces(&[old[0], old[0]], today), "substitui 2 itens");
-        assert_eq!(pt.saved_as(ClaimKind::Fact), "Guardada como fato");
+        assert_eq!(pt.saved_as(ClaimKind::Fact), "Salva como fato");
         assert_eq!(en.saved_as(ClaimKind::Idea), "Saved as an idea");
         assert_eq!(pt.concluded(ClaimKind::Task), "Concluiu uma tarefa");
         assert_eq!(pt.show_more(9), "Mostrar mais 9 itens");
@@ -1626,11 +1626,11 @@ mod tests {
         );
         assert_eq!(
             pt.images_not_read(1),
-            "A imagem ficou guardada; o modelo não a leu."
+            "A imagem foi salva; o modelo não a leu."
         );
         assert_eq!(
             pt.images_not_read(2),
-            "As imagens ficaram guardadas; o modelo não as leu."
+            "As imagens foram salvas; o modelo não as leu."
         );
     }
 

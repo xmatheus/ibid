@@ -450,7 +450,7 @@ mod tests {
         assert_eq!(
             text_of(&rt, "page-empty-body"),
             format!(
-                "Escreva uma nota aqui embaixo, ou no chat com #{PORTAL}. O ibid organiza o que ela diz e guarda aqui."
+                "Escreva uma nota aqui embaixo, ou no chat com #{PORTAL}. O ibid organiza o que ela diz e salva aqui."
             )
         );
         assert_eq!(

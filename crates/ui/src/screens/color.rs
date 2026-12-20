@@ -144,7 +144,7 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
         tx.announce(tr.color_said(&row.name, c), LiveRegion::Polite);
     }
     // A saved colour clears the refusal of another request, like any other finished request
-    // (not «Não guardada»: the note is still in the field).
+    // (not «Não salva»: the note is still in the field).
     s.chat
         .composer
         .send_error

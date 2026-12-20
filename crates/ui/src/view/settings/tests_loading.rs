@@ -145,7 +145,7 @@ fn before_the_store_answers_the_guidance_is_loading_not_an_empty_field() {
     on(&mut rt, Section::Guidance);
     assert_eq!(
         text_of(&rt, "guidance-loading"),
-        "Lendo o que está guardado"
+        "Carregando…"
     );
     for k in [
         "guidance-field",
@@ -232,7 +232,7 @@ fn the_loading_states_read_in_english() {
     let (mut rt, jobs) = opened_unanswered();
     rt.update(|s, _| s.lang = crate::i18n::Lang::En);
     on(&mut rt, crate::screens::settings::Section::Guidance);
-    assert_eq!(text_of(&rt, "guidance-loading"), "Reading what is saved");
+    assert_eq!(text_of(&rt, "guidance-loading"), "Loading…");
     on(&mut rt, crate::screens::settings::Section::Model);
     let seq = asked(&jobs);
     tell(

@@ -224,7 +224,7 @@ fn send_reports_captured_before_the_model_is_released() {
     assert_eq!(card.state, MessageState::Waiting);
     assert_eq!(r.started(), card.message.id);
     r.quiet(100);
-    assert_eq!(r.state(card.message.id), MessageState::Waiting, "guardada");
+    assert_eq!(r.state(card.message.id), MessageState::Waiting, "salva");
     r.answer(task("Rever a migração"));
     let done = r.finished();
     assert_eq!(done.message.id, card.message.id);
@@ -908,7 +908,7 @@ fn the_card_a_new_note_replaces_changes_in_the_open_chat_and_in_the_recents() {
     rt.pointer_up(x, y);
     typ(&mut rt, "#notas mudamos pra sqlite, postgres era exagero");
     press(&mut rt, Key::Enter, Mods::default());
-    settle(&mut rt, "guardada", |rt| {
+    settle(&mut rt, "salva", |rt| {
         chat_of(rt).stream.cards.len() == 2
     });
     model

@@ -211,7 +211,7 @@ mod tests {
         let rt = chat_rt(chat);
         assert_eq!(
             text_of(&rt, "banner-text"),
-            "O modelo não respondeu. As notas ficam guardadas e são organizadas quando ele voltar a responder."
+            "O modelo não respondeu. As notas são salvas e organizadas quando ele voltar a responder."
         );
         assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
         for id in ids {
@@ -274,7 +274,7 @@ mod tests {
         let rt = chat_rt(with(ProviderHealth::NotConfigured));
         assert_eq!(
             text_of(&rt, "banner-text"),
-            "Nenhum modelo configurado. As notas ficam guardadas, sem organizar."
+            "Nenhum modelo configurado. As notas são salvas, mas não organizadas."
         );
         assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
         assert_eq!(el(&rt, "banner-settings").role, "button");
@@ -300,7 +300,7 @@ mod tests {
         let rt = chat_rt(logged_out());
         assert_eq!(
             text_of(&rt, "banner-text"),
-            "O Claude Code está deslogado. As notas ficam guardadas, sem organizar."
+            "O Claude Code está deslogado. As notas são salvas, mas não organizadas."
         );
         assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
         no_command_in(&rt);
@@ -319,7 +319,7 @@ mod tests {
         }));
         assert_eq!(
             text_of(&rt, "banner-text"),
-            "O Claude Code não foi encontrado neste computador. As notas ficam guardadas, sem organizar."
+            "O Claude Code não foi encontrado neste computador. As notas são salvas, mas não organizadas."
         );
         assert!(
             rt.find("banner-retry").is_none(),
@@ -371,7 +371,7 @@ mod tests {
         let rt = chat_rt(chat);
         assert_eq!(
             text_of(&rt, "banner-text"),
-            "O modelo não respondeu. As notas ficam guardadas e são organizadas quando ele voltar a responder."
+            "O modelo não respondeu. As notas são salvas e organizadas quando ele voltar a responder."
         );
         assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
         for id in waiting {
@@ -392,7 +392,7 @@ mod tests {
         }));
         assert_eq!(
             text_of(&rt, "banner-text"),
-            "Sem rede. As notas ficam guardadas e são organizadas quando a rede voltar."
+            "Sem rede. As notas são salvas e organizadas quando a rede voltar."
         );
         assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
         assert_eq!(el(&rt, "banner-retry").role, "button");

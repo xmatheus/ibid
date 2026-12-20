@@ -228,14 +228,14 @@ fn the_unsaved_guidance_survives_switching_section_and_back() {
     assert!(rt.find("guidance-field").is_none());
     click(&mut rt, "settings-sec-guidance");
     assert!(rt.state.settings.guidance.field.text.ends_with(" ação"));
-    assert_eq!(text_of(&rt, "guidance-status"), "Mudou; ainda não guardado");
+    assert_eq!(text_of(&rt, "guidance-status"), "Alterações não salvas");
     assert!(
         !jobs
             .try_iter()
             .any(|(_, j)| matches!(j, Job::SaveGuidance(_))),
         "switching saves nothing"
     );
-    // «Guardar» is the primary only while there is an unsaved change.
+    // «Salvar» is the primary only while there is an unsaved change.
     let primary = crate::theme::theme(false).primary;
     assert_eq!(el(&rt, "guidance-save").fill, primary);
     let (rt, _) = scene_at("ajustes-orientacoes-guardado", SIZE);
