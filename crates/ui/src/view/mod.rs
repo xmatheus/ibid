@@ -26,7 +26,7 @@ pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub mod stream;
 
-use rune::{Cx, El, HelpLook, col, memo};
+use rune::{Cursor, Cx, El, HelpLook, col, memo};
 
 use crate::i18n::T;
 use crate::state::{Screen, State};
@@ -47,6 +47,8 @@ pub(crate) fn tip_look(t: &crate::theme::Theme) -> HelpLook {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = theme(cx.system_dark());
     cx.help_look(tip_look(&t));
+    // Owner's call: the pointing hand over everything that can be pressed.
+    cx.press_cursor(Cursor::Pointer);
     let tr = T(s.lang);
     // Below 960, the top strip in place of the sidebar, which opens on top. The open
     // bar is only drawn here; on leaving (closing or widening) its `on_unmount` zeroes
@@ -215,6 +217,15 @@ mod tests {
             !drawn_ring(&pointer, "fatal-copy"),
             "no ring after the click"
         );
+    }
+
+    #[test]
+    fn a_button_shows_the_pointing_hand_under_the_mouse() {
+        let mut rt = rt(state(Screen::Fatal(OpenError::Newer)));
+        let (x, y) = rt.find("fatal-copy").unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(0.016);
+        assert_eq!(rt.cursor(), rune::Cursor::Pointer, "over a button");
     }
 
     #[test]
