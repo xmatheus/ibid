@@ -97,11 +97,10 @@ pub(crate) fn menu(s: &State, from: MenuFrom, t: &Theme, tr: &T) -> El {
                     .px(space::S8)
                     .py(space::S4),
             );
-            let mut names = kind_named(p)
+            // The provider's order, the same as the settings toggle: smallest to largest.
+            let names = kind_named(p)
                 .and_then(|k| models(k).ok())
                 .unwrap_or_default();
-            // The boards' order: from largest to smallest.
-            names.sort_by_key(|m| ["opus", "sonnet", "haiku"].iter().position(|o| o == m));
             for m in names {
                 let here = m == now;
                 let key = format!("model-opt-{m}");

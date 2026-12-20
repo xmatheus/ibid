@@ -252,6 +252,8 @@ pub(crate) fn command(t: &Theme, key: &str, line: &str) -> El {
 /// The least width of a command block's «Copiar»: «Copiado» fits in it, so the usual swap does not
 /// move the command; the rare «Não copiado» widens it. A fixed 96 left `gh --version` cut in the
 /// sidebar's block.
+// shortcut: «Não copiado» still widens the button; reserving its width hides `gh --version` in the
+// sidebar's block. Upgrade with an icon-only copy state for narrow blocks once the guide draws one.
 const COPY_W: f32 = space::S64;
 
 /// The commands between backticks of a sentence (the `gh` ones already come without backticks), in
@@ -354,7 +356,8 @@ pub(crate) fn command_copy(
         .gap(space::S8)
         .items_center()
         .fill(t.code_bg)
-        .border(size::STROKE, t.divider)
+        // The divider disappears on the dark code background (#000); the border does not.
+        .border(size::STROKE, t.border)
         .radius(radius::SM)
         .child(
             text(prompt.glyph())
@@ -513,6 +516,35 @@ pub(crate) fn find_control(t: &Theme, tr: &crate::i18n::T, key: &str) -> El {
         .on_press(|s: &mut State, tx: &mut Tx| crate::screens::palette::open(s, tx))
 }
 
+/// `.skel`: a waiting row in the shape of a list row (a checkbox square, the name bar and, when
+/// `bars.1 > 0`, a shorter bar on the right), without shimmer; the widths vary like real names.
+pub fn skeleton_row(t: &Theme, key: &str, (name, why): (f32, f32)) -> El {
+    let bar = |w: f32| {
+        el().w(w)
+            .min_w(0.0)
+            .shrink()
+            .h(space::S8)
+            .radius(radius::SM)
+            .fill(t.fill_2)
+    };
+    row()
+        .key(key)
+        .h(size::ROW)
+        .px(space::S8)
+        .gap(space::S8)
+        .items_center()
+        .child(
+            el().w(size::ICON)
+                .h(size::ICON)
+                .radius(radius::SM)
+                .fill(t.fill_1)
+                .border(size::STROKE, t.divider),
+        )
+        .child(bar(name))
+        .child(el().grow(1.0))
+        .children((why > 0.0).then(|| bar(why)))
+}
+
 #[cfg(test)]
 mod tests {
     use rune::{Key, KeyEvent, Mods, col, text};
@@ -577,6 +609,30 @@ mod tests {
         assert_eq!(el(&rt, "short-prompt").text.as_deref(), Some("$"));
         assert_eq!(el(&rt, "long-prompt").text.as_deref(), Some("›"));
         assert!(!el(&rt, "long-text").wrap, "one line");
+    }
+
+    /// The block's edge stays visible on the dark code background (#000): the border token, not the
+    /// divider, which disappears on black.
+    #[test]
+    fn the_command_block_edge_shows_in_dark() {
+        let rt = probe(
+            |_| {
+                super::command_copy(
+                    &crate::theme::theme(true),
+                    &crate::i18n::T(crate::i18n::Lang::Pt),
+                    None,
+                    "cmd",
+                    "gh auth login",
+                    super::Prompt::Shell,
+                )
+            },
+            (480.0, 200.0),
+        );
+        let dark = crate::theme::theme(true);
+        assert_eq!(
+            el(&rt, "cmd").border_color.map(|c| c.hex()),
+            Some(dark.border.hex())
+        );
     }
 
     /// In a sentence, a command that starts with `/` is typed inside the program (`›`); the others

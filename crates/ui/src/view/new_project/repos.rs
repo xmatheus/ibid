@@ -5,11 +5,12 @@
 use ibid_core::host::RepoRef;
 use ibid_core::ports::HostError;
 use ibid_core::usecases::{ImportError, RepoRow, Taken};
-use rune::{El, ScrollSpec, Tx, col, el, icon, row, text, text_input};
+use rune::{El, ScrollSpec, Tx, col, icon, row, text, text_input};
 
 use super::super::button::Button;
 use super::super::parts::{
-    Prompt, command_copies, command_copy, error_row, key_hints, link, spinner, with_commands,
+    Prompt, command_copies, command_copy, error_row, key_hints, link, skeleton_row, spinner,
+    with_commands,
 };
 use crate::health::retry_helps;
 use crate::i18n::T;
@@ -458,33 +459,10 @@ fn waiting(t: &Theme, tr: &T) -> El {
                 .min_w(0.0)
                 .truncate(),
         );
-    let bar = |w: f32| {
-        el().w(w)
-            .min_w(0.0)
-            .shrink()
-            .h(space::S8)
-            .radius(radius::SM)
-            .fill(t.fill_2)
-    };
-    let rows = BARS.iter().enumerate().map(|(i, (name, why))| {
-        row()
-            .key(format!("np-skel-{i}"))
-            .h(size::ROW)
-            .px(space::S8)
-            .mb(space::S4)
-            .gap(space::S8)
-            .items_center()
-            .child(
-                el().w(size::ICON)
-                    .h(size::ICON)
-                    .radius(radius::SM)
-                    .fill(t.fill_1)
-                    .border(size::STROKE, t.divider),
-            )
-            .child(bar(*name))
-            .child(el().grow(1.0))
-            .children((*why > 0.0).then(|| bar(*why)))
-    });
+    let rows = BARS
+        .iter()
+        .enumerate()
+        .map(|(i, bars)| skeleton_row(t, &format!("np-skel-{i}"), *bars).mb(space::S4));
     col()
         .key("np-waiting")
         .role("status")

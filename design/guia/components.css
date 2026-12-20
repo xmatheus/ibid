@@ -346,6 +346,11 @@
 .pick .state { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: var(--space-2); padding: 0 var(--space-5); color: var(--color-text-muted); line-height: var(--leading-small) }
 .pick .state b { color: var(--color-text); font-weight: var(--weight-strong) }
 .pick .state .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-2) }
+/* Waiting row (`view/parts.rs::skeleton_row`): the shape of a list row while it is read, no shimmer. */
+.skel { height: var(--row-height); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) }
+.skel .box { width: 16px; height: 16px; border-radius: var(--radius-sm); background: var(--color-fill-1); border: var(--stroke) solid var(--color-divider) }
+.skel .bar { height: var(--space-2); border-radius: var(--radius-sm); background: var(--color-fill-2) }
+.skel .bar.is-end { margin-left: auto }
 
 /* alternância de dois modos: o escolhido é o fundo da superfície sobre o trilho */
 .seg { display: flex; gap: var(--space-1); padding: var(--space-1); height: 40px; background: var(--color-fill-1); border-radius: var(--radius-md) }
@@ -461,7 +466,7 @@
 .health .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2) }
 /* command block: code ground with a hairline, the gray prompt (not copied), the command on one line (a long one scrolls sideways) and a small bordered «Copiar».
    $ for a terminal, › for what is typed inside the program. Screen-reader name: «Copiar o comando {cmd}». */
-.cmd { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-1) 0 var(--space-3); background: var(--color-code-bg); border: var(--stroke) solid var(--color-divider); border-radius: var(--radius-sm); color: var(--color-text) }
+.cmd { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-1) 0 var(--space-3); background: var(--color-code-bg); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text) }
 .cmd .prompt { font: var(--text-mono)/var(--leading-mono) var(--font-mono); color: var(--color-text-muted); user-select: none }
 .cmd .mono { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: var(--text-mono); line-height: var(--leading-mono) }
 .cmd .btn { min-width: 64px; justify-content: center }

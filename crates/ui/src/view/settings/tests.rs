@@ -525,7 +525,7 @@ fn the_model_menu_says_the_change_waits_for_the_next_note() {
 fn the_model_menu_walks_with_the_arrows_and_esc_goes_back_to_the_button() {
     let (mut rt, inbox) = scene("modelo-menu");
     assert!(el(&rt, "model-opt-sonnet").focused);
-    press(&mut rt, Key::Down, Mods::default());
+    press(&mut rt, Key::Up, Mods::default());
     assert!(el(&rt, "model-opt-haiku").focused);
     press(&mut rt, Key::Enter, Mods::default());
     assert!(
@@ -884,9 +884,10 @@ fn the_first_run_card_is_not_repeated_by_the_banner() {
     assert!(rt.find("banner").is_some());
 }
 
-/// The field's model menu in the boards' order: Opus, Sonnet, Haiku.
+/// One order everywhere: the field's model menu lists the models as the settings toggle does,
+/// from the smallest to the largest (the provider's order).
 #[test]
-fn the_models_come_in_the_order_of_the_boards() {
+fn the_models_come_in_the_order_of_the_settings_toggle() {
     let (rt, _) = scene("modelo-menu");
     let order: Vec<String> = rt
         .elements()
@@ -896,7 +897,7 @@ fn the_models_come_in_the_order_of_the_boards() {
         .collect();
     assert_eq!(
         order,
-        ["model-opt-opus", "model-opt-sonnet", "model-opt-haiku"]
+        ["model-opt-haiku", "model-opt-sonnet", "model-opt-opus"]
     );
 }
 
