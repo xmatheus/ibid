@@ -507,7 +507,7 @@ fn board_06_the_window_in_english() {
         assert!(texts.iter().any(|t| t == "14:03"), "the time with a colon");
         if size == SIZE {
             assert_eq!(text_of(&rt, "nav-inbox-label"), "Notes without a project");
-            for (k, want) in [("undo", "Undo"), ("dismiss", "Dismiss")] {
+            for (k, want) in [("undo", "Delete items"), ("dismiss", "Dismiss")] {
                 let got = rt
                     .elements()
                     .into_iter()

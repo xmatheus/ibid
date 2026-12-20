@@ -240,7 +240,7 @@ fn a_replaced_item_links_to_the_one_in_effect() {
         text_of(&rt, "item-notice-link"),
         "Lançamento passa para março de 2027"
     );
-    assert_eq!(actions(&rt), ["Desfazer a troca"]);
+    assert_eq!(actions(&rt), ["Reativar"]);
     let new = rt
         .state
         .panel
@@ -262,7 +262,7 @@ fn a_completed_item_names_the_note_and_offers_to_reopen() {
     assert_eq!(text_of(&rt, "item-notice-text"), "Concluída pela nota");
     // The words of the note, not those of the item it recorded.
     assert_eq!(text_of(&rt, "item-notice-link"), "certificado SSL trocado");
-    assert_eq!(actions(&rt), ["Desfazer a conclusão"]);
+    assert_eq!(actions(&rt), ["Reabrir"]);
 }
 
 #[test]
@@ -383,7 +383,7 @@ fn completing_shows_undo_for_eight_seconds_then_the_reopen_action() {
     assert!(rt.find("item-strip").is_none(), "8.1 s: gone");
     assert_eq!(
         actions(&rt),
-        ["Desfazer a conclusão"],
+        ["Reabrir"],
         "8.1 s: the reopen action"
     );
     assert!(text_of(&rt, "item-state").starts_with("Concluída em"));
@@ -982,7 +982,7 @@ fn undoing_the_move_from_the_panel_follows_the_item_back() {
     assert!(
         rt.take_announcements()
             .iter()
-            .any(|(a, _)| a == "Movimento desfeito: o item voltou para notas."),
+            .any(|(a, _)| a == "Mudança desfeita: o item voltou para notas."),
         "the screen reader hears that the move was undone"
     );
 }
@@ -1121,7 +1121,7 @@ fn edit_saves_a_new_item_and_offers_to_undo_the_edit() {
     );
     let m = rt.state.moved.clone().expect("the 8 s undo");
     assert_eq!((m.was, m.what), (was, crate::screens::picker::Took::Edit));
-    // The card in the chat shows the new text and «Desfazer a edição» in the link's place.
+    // The card in the chat shows the new text and «Desfazer» in the link's place.
     let msg = rt
         .state
         .chat
@@ -1132,7 +1132,7 @@ fn edit_saves_a_new_item_and_offers_to_undo_the_edit() {
         .map(|c| c.message.id)
         .expect("the card has the new item");
     let undo = crate::screens::picker::undo_key(m.now, msg);
-    assert_eq!(text_of(&rt, &undo), "Desfazer a edição");
+    assert_eq!(text_of(&rt, &undo), "Desfazer");
     assert!(
         rt.find(&format!("{undo}-cap")).is_none(),
         "a button without a key"

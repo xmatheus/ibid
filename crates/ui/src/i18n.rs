@@ -399,8 +399,8 @@ impl T {
     /// "Excluída às 14h06" / "Deleted at 14:06".
     pub fn undone_at(&self, t: NaiveTime) -> String {
         match self.0 {
-            Lang::Pt => format!("Excluída às {}", self.time(t)),
-            Lang::En => format!("Deleted at {}", self.time(t)),
+            Lang::Pt => format!("Itens excluídos às {}", self.time(t)),
+            Lang::En => format!("Items deleted at {}", self.time(t)),
         }
     }
 
@@ -1217,7 +1217,8 @@ strings! {
     answer_in_text: "Responder com texto", "Answer with text";
     open_result: "abrir", "open";
     open_new: "ver a nova", "see the new one";
-    undone: "Excluída", "Deleted";
+    undone: "Itens excluídos", "Items deleted";
+    delete_items: "Excluir itens", "Delete items";
     dismiss: "Descartar", "Dismiss";
     answer_placeholder: "Escreva a resposta", "Write the answer";
     answer_send: "Responder", "Answer";
@@ -1232,12 +1233,12 @@ strings! {
     item_not_deleted: "Não excluído", "Not deleted";
     item_not_restored: "Não restaurado", "Not restored";
     ctrl_z: "Ctrl Z", "Ctrl Z";
-    undo_not_done: "Não desfeita", "Not undone";
+    undo_not_done: "Não excluída", "Not deleted";
     see_note: "Ver a nota", "See the note";
     answer_not_saved: "Resposta não salva", "Answer not saved";
     answer_no_answer: "o banco de notas não respondeu. A resposta continua no campo; Enter tenta de novo.", "the notes database did not respond. The answer stays in the field; Enter tries again.";
-    nothing_to_undo: "não há o que desfazer", "there is nothing to undo";
-    nothing_to_redo: "não há o que restaurar", "there is nothing to restore";
+    nothing_to_undo: "não há itens para excluir", "there are no items to delete";
+    nothing_to_redo: "não há itens para restaurar", "there are no items to restore";
     redo_not_done: "Não restaurada", "Not restored";
     note_gone: "a nota não existe mais", "the note no longer exists";
     note_changed: "a nota mudou; tente de novo", "the note changed; try again";
@@ -1690,8 +1691,6 @@ mod tests {
         );
         assert_eq!(en.still_in("notas"), "the item is still in notas");
         // The 8 s «Desfazer» is not confused with the note's «Desfazer», on the same card.
-        assert_eq!(pt.undo_move(), "Desfazer o movimento");
-        assert_eq!(en.undo_move(), "Undo the move");
         assert_eq!(pt.item_not_undone(), "Não desfeito");
         assert_eq!(pt.moved_to("api"), "movido para api");
         assert_eq!(en.moved_to("api"), "moved to api");
@@ -1992,6 +1991,7 @@ mod tests {
             }
             for k in [ClaimKind::Task, ClaimKind::Fact] {
                 add("earlier_back", &|t| t.earlier_back(k));
+                add("step_reactivated", &|t| t.step_reactivated(k));
                 add("state_tag_in_effect", &|t| t.state_tag_in_effect(k));
                 add("state_tip_in_effect", &|t| t.state_tip_in_effect(k).into());
                 add("not_in_effect_instead", &|t| t.not_in_effect_instead(k));
@@ -2170,13 +2170,8 @@ mod tests {
         "undo_not_done",
         "nothing_to_undo",
         "item_not_undone",
-        "undo_move",
-        "undo_edit",
         "move_undone",
         "move_undone_to",
-        "act_unreplace",
-        "act_reopen",
-        "step_reopened",
         // «Não dá para desfazer.»: the permanent delete cannot be undone.
         "purge_body",
     ];

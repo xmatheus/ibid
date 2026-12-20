@@ -835,7 +835,7 @@ pub(crate) fn said_done(tr: &T, a: ItemAction, k: ClaimKind) -> String {
     match a {
         ItemAction::Complete => tr.completed_now().into(),
         ItemAction::Reopen => tr.step_reopened(Reopened::Completion).into(),
-        ItemAction::Unreplace => tr.step_reopened(Reopened::Replacement).into(),
+        ItemAction::Unreplace => tr.step_reactivated(k),
         ItemAction::Undo => tr.item_deleted().into(),
         ItemAction::Redo => tr.step_redone(k),
         ItemAction::Move => tr.move_to_project().into(),

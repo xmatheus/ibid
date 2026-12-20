@@ -28,9 +28,9 @@ strings! {
     who_host: "lido do GitHub", "read from GitHub";
     act_complete: "Concluir", "Complete";
     open_item: "Abrir o item", "Open the item";
-    act_unreplace: "Desfazer a troca", "Undo the replacement";
-    act_reopen: "Desfazer a conclusão", "Undo the completion";
-    move_undone: "Movimento desfeito", "Move undone";
+    act_unreplace: "Reativar", "Reactivate";
+    act_reopen: "Reabrir", "Reopen";
+    move_undone: "Mudança desfeita", "Move undone";
     gone_in_8: "some em 8 s", "goes away in 8 s";
     not_completed: "Não concluída", "Not completed";
     store_item_open: "O banco de notas não respondeu. O item continua aberto.", "The notes database did not respond. The item is still open.";
@@ -57,7 +57,6 @@ strings! {
     prop_state: "Estado", "State";
     prop_kind: "Tipo", "Kind";
     prop_created: "Criada", "Created";
-    undo_edit: "Desfazer a edição", "Undo the edit";
     edit_not_saved: "Não salvo", "Not saved";
     text_still_here: "O texto continua aqui.", "The text is still here.";
     no_longer_holds_while_editing: "Este item não está mais ativo. O texto que você escreveu continua aqui.", "This item is no longer active. The text you wrote is still here.";
@@ -66,7 +65,7 @@ strings! {
 use super::gender as g;
 
 impl T {
-    /// «Movimento desfeito: o item voltou para notas.»; with no project known, the words alone.
+    /// «Mudança desfeita: o item voltou para notas.»; with no project known, the words alone.
     pub fn move_undone_to(&self, projects: &[String]) -> String {
         let (and, said) = match self.0 {
             Lang::Pt => (" e ", "o item voltou para"),
@@ -321,18 +320,26 @@ impl T {
     /// replacement or the project change.
     pub fn step_reopened(&self, what: Reopened) -> &'static str {
         match (self.0, what) {
-            (Lang::Pt, Reopened::Completion) => "Conclusão desfeita",
-            (Lang::Pt, Reopened::Replacement) => "Troca desfeita",
-            (Lang::Pt, Reopened::Move) => "Mudança de projeto desfeita",
-            (Lang::Pt, Reopened::Edit) => "Edição desfeita",
-            (Lang::En, Reopened::Completion) => "Completion undone",
-            (Lang::En, Reopened::Replacement) => "Replacement undone",
-            (Lang::En, Reopened::Move) => "Project move undone",
-            (Lang::En, Reopened::Edit) => "Edit undone",
+            (Lang::Pt, Reopened::Completion) => "Reaberta",
+            (Lang::Pt, Reopened::Replacement) => "Reativada",
+            (Lang::Pt, Reopened::Move) => "Voltou ao projeto anterior",
+            (Lang::Pt, Reopened::Edit) => "Voltou ao texto anterior",
+            (Lang::En, Reopened::Completion) => "Reopened",
+            (Lang::En, Reopened::Replacement) => "Reactivated",
+            (Lang::En, Reopened::Move) => "Moved back",
+            (Lang::En, Reopened::Edit) => "Text restored",
         }
     }
 
-    /// «Desfeita» / «Desfeito».
+    /// «Reativada» / «Reativado» (a fact): what came back when a replacement was undone.
+    pub fn step_reactivated(&self, k: ClaimKind) -> String {
+        match self.0 {
+            Lang::Pt => format!("Reativad{}", g(k)),
+            Lang::En => "Reactivated".into(),
+        }
+    }
+
+    /// «Excluída» / «Excluído».
     pub fn step_undone(&self, k: ClaimKind) -> String {
         match self.0 {
             Lang::Pt => format!("Excluíd{}", g(k)),
@@ -527,7 +534,7 @@ mod tests {
             en.ended(Ended::Edited, ClaimKind::Fact, None, today),
             "Edited"
         );
-        assert_eq!(pt.step_reopened(Reopened::Edit), "Edição desfeita");
+        assert_eq!(pt.step_reopened(Reopened::Edit), "Voltou ao texto anterior");
     }
 
     /// No recorded day: the word alone, never today's date; a moved original says «Movida».

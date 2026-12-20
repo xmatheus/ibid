@@ -311,7 +311,7 @@ fn undo_after_a_move_puts_the_item_back_and_the_sidebar_with_it() {
         ev => panic!("expected Sidebar, got {}", super::tests::name(&ev)),
     }
     assert!(matches!(next(&r), Event::Done(d) if d == seq));
-    // Again: there is nothing to undo, and the core says so.
+    // Again: there are no items to delete, and the core says so.
     r.worker.send(Job::UndoItem(now)).unwrap();
     assert!(matches!(
         next(&r),

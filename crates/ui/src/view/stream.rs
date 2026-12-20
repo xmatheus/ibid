@@ -430,7 +430,7 @@ mod tests {
             Some(Ok(reply(&[item("fact", "Bom dia", &[])], &[], None))),
         );
         let rt = chat_rt(notes2.chat());
-        assert_eq!(text_of(&rt, &key("summary", older)), "Excluída");
+        assert_eq!(text_of(&rt, &key("summary", older)), "Itens excluídos");
         assert_eq!(text_of(&rt, &key("open", older)), "abrir", "opens to redo");
     }
 

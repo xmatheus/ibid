@@ -253,7 +253,7 @@ pub(super) fn item_movida(s: &mut State) {
     painel(s, &n, original, "field".into());
 }
 
-/// The moved copy, in the panel: «Desfazer o movimento».
+/// The moved copy, in the panel: «Desfazer».
 pub(super) fn item_copia_movida(s: &mut State) {
     let (n, project) = crate::sample::project_01();
     let copy = mover(&n);
@@ -262,7 +262,7 @@ pub(super) fn item_copia_movida(s: &mut State) {
     painel(s, &n, copy, "field".into());
 }
 
-/// After «Desfazer o movimento» on the copy: the panel on the item, back on the site.
+/// After «Desfazer» on the copy: the panel on the item, back on the site.
 pub(super) fn item_movimento_desfeito(s: &mut State) {
     let (n, project) = crate::sample::project_01();
     let copy = mover(&n);
@@ -290,7 +290,7 @@ pub(super) fn item_editando(s: &mut State) {
 }
 
 /// Right after «Salvar»: the panel on the new item, «Editada por você às …» under its text and,
-/// on the card, «Desfazer a edição» for 8 s.
+/// on the card, «Desfazer» for 8 s.
 pub(super) fn item_editada_agora(s: &mut State) {
     let (n, project) = crate::sample::project_01();
     site_page(s, &n, project);

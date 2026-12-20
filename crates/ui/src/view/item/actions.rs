@@ -17,7 +17,7 @@ use crate::theme::{Theme, size, space, type_};
 use crate::view::parts::{Button, error_row, icon_button, link};
 use crate::worker::JobError;
 
-/// The panel's item is the original of a move or an edit: its «Desfazer a troca» would take the
+/// The panel's item is the original of a move or an edit: its «Reativar» would take the
 /// move or the edit back, which only the 8 s strip offers.
 fn left_for_a_copy(page: &ItemPage) -> bool {
     moved_away(&page.line) || edited_away(&page.line)

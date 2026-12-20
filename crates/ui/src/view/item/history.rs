@@ -56,6 +56,9 @@ pub(super) fn whats(tr: &T, kind: ClaimKind, steps: &[Step], notes: &[Message]) 
                     (Some(_), None) => tr.completed_by_the_note().into(),
                 }
             }
+            Step::Reopened if last == crate::i18n::Reopened::Replacement => {
+                tr.step_reactivated(kind)
+            }
             Step::Reopened => tr.step_reopened(last).into(),
             Step::Undone => tr.step_undone(kind),
             Step::Redone => tr.step_redone(kind),

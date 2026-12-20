@@ -13,7 +13,6 @@ strings! {
     hint_back: "volta", "back";
     not_moved: "Não movido", "Not moved";
     item_not_undone: "Não desfeito", "Not undone";
-    undo_move: "Desfazer o movimento", "Undo the move";
     item_changed: "o item mudou enquanto a lista estava aberta", "the item changed while the list was open";
 }
 

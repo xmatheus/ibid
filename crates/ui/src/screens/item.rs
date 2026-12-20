@@ -442,7 +442,7 @@ pub fn cancel_edit(s: &mut State, tx: &mut Tx) {
     }
 }
 
-/// The new text was saved: the 8 s «Desfazer a edição» starts and the screen reader hears it; a
+/// The new text was saved: the 8 s «Desfazer» starts and the screen reader hears it; a
 /// panel still showing the item follows the new one. Every reply is a save the person made, so it
 /// is never silent, even when the panel moved on.
 pub fn edited(s: &mut State, tx: &mut Tx, _seq: Seq, was: ClaimId, now: ClaimId) {

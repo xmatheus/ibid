@@ -238,14 +238,9 @@ pub(crate) fn line_control(
     }
     let msg = card.message.id;
     let id = line.claim.id;
-    if let Some(m) = moved.filter(|m| m.now == id && matches!(m.what, Took::Move | Took::Edit)) {
-        let label = if m.what == Took::Edit {
-            tr.undo_edit()
-        } else {
-            tr.undo_move()
-        };
+    if moved.is_some_and(|m| m.now == id && matches!(m.what, Took::Move | Took::Edit)) {
         return Some(
-            Button::new(&undo_key(id, msg), label)
+            Button::new(&undo_key(id, msg), tr.undo())
                 .disabled(busy(chat, msg))
                 .on_press(move |s: &mut State| picker::undo(s, msg, id))
                 .el(t),
@@ -507,7 +502,7 @@ mod tests {
             "em api · até 10/01/2027",
             "the row says the new project, in the same place"
         );
-        assert_eq!(text_of(&rt, &undo_key(&rt, now)), "Desfazer o movimento");
+        assert_eq!(text_of(&rt, &undo_key(&rt, now)), "Desfazer");
         assert!(
             rt.find(&format!("{}-cap", undo_key(&rt, now))).is_none(),
             "no Ctrl Z: the shortcut belongs to the newest note"
@@ -1065,7 +1060,7 @@ mod tests {
         );
     }
 
-    /// Findings 6 and 7: the «Desfazer o movimento» stays until the answer; if the database fails,
+    /// Findings 6 and 7: the «Desfazer» stays until the answer; if the database fails,
     /// the row says «Não desfeito» (the item) and offers «Tentar de novo», which sends the same
     /// request.
     #[test]
@@ -1149,7 +1144,7 @@ mod tests {
         assert_eq!(until, at.get() + UNDO_FOR);
     }
 
-    /// Finding 9: after the 8 s, focus that was on «Desfazer o movimento» goes to the row's «Mover»
+    /// Finding 9: after the 8 s, focus that was on «Desfazer» goes to the row's «Mover»
     /// link; if the person took it elsewhere, it stays there.
     #[test]
     fn after_eight_seconds_the_focus_goes_back_to_the_link() {

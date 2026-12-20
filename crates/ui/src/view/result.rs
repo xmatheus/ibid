@@ -175,7 +175,7 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
         );
     }
     let undo_key = k("undo");
-    let mut undo = Button::new(&undo_key, tr.undo()).on_press(move |s: &mut State| {
+    let mut undo = Button::new(&undo_key, tr.delete_items()).on_press(move |s: &mut State| {
         act(s, id, Job::Undo(id));
     });
     // The shortcut only appears on the card it undoes, and only when the key acts.
@@ -539,7 +539,7 @@ mod tests {
     fn undo_by_button_dims_the_card_says_what_holds_again_and_redo_restores_it() {
         let (notes, old, new) = replaced(false);
         let (mut rt, _model) = with_model(&notes);
-        assert_eq!(text_of(&rt, &key("undo", new)), "Desfazer");
+        assert_eq!(text_of(&rt, &key("undo", new)), "Excluir itens");
         assert_eq!(text_of(&rt, &format!("{}-cap", key("undo", new))), "Ctrl Z");
         click(&mut rt, &key("undo", new));
         settle(&mut rt, "desfeita", |rt| card(rt, new).undone);
@@ -550,7 +550,7 @@ mod tests {
             rt.find(&key("result", new)).is_some(),
             "the card stays open"
         );
-        assert_eq!(text_of(&rt, &key("undone-at", new)), "Excluída às 14h06");
+        assert_eq!(text_of(&rt, &key("undone-at", new)), "Itens excluídos às 14h06");
         assert_eq!(
             text_of(&rt, &key("back", new)),
             "«Banco: Postgres» voltou a ficar ativo"
@@ -583,7 +583,7 @@ mod tests {
         settle(&mut rt, "o erro", |rt| {
             chat_of(rt).stream.card_errors.contains_key(&task)
         });
-        assert_eq!(text_of(&rt, &key("blocked", task)), "Não desfeita");
+        assert_eq!(text_of(&rt, &key("blocked", task)), "Não excluída");
         assert_eq!(
             text_of(&rt, &key("blocked-why", task)),
             "outra nota já concluiu esta tarefa"

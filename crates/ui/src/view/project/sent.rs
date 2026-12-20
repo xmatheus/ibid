@@ -128,7 +128,7 @@ pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El
             }
             if !card.undone && !card.lines.is_empty() {
                 let mut undo =
-                    Button::new("sent-undo", tr.undo()).on_press(move |s: &mut State| {
+                    Button::new("sent-undo", tr.delete_items()).on_press(move |s: &mut State| {
                         act(s, id, Job::Undo(id));
                     });
                 if undo_key_acts(chat) && undo_target(chat).is_some_and(|c| c.message.id == id) {

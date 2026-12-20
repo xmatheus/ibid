@@ -806,7 +806,7 @@ fn desfeita(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// Board 07, "Você tentou desfazer e não deu": the open task with "Não desfeita".
+/// Board 07, "Você tentou desfazer e não deu": the open task with "Não excluída".
 fn nao_desfeita(s: &mut State) {
     use ibid_core::state::Standing;
     let (notes, task, _) = crate::sample::concluded();
