@@ -74,7 +74,8 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
             chat.composer
                 .send_error
                 .as_ref()
-                .filter(|_| settings)
+                // Only the colour refusal (`Store`); a failed note send stays with its field.
+                .filter(|e| settings && **e == crate::state::SendError::Store)
                 .map(|e| {
                     col()
                         .key("settings-send-error")

@@ -313,6 +313,26 @@ fn a_refused_colour_is_drawn_on_the_settings_screen_until_the_next_one_is_saved(
     );
 }
 
+/// Settings draw only the colour refusal (`Store`): a failed note send stays with its field.
+#[test]
+fn a_failed_note_send_is_not_drawn_on_the_settings_screen() {
+    let mut rt = scene("cores-barra", Lang::Pt, SIZE, false);
+    rt.update(|s, tx| crate::nav::go(s, tx, crate::nav::Dest::Settings));
+    rt.frame(0.016);
+    rt.update(|s, _| s.chat.composer.send_error = Some(crate::state::SendError::Note));
+    rt.frame(0.016);
+    assert!(
+        rt.find("send-error-tag").is_none(),
+        "«Não guardada» stays off settings"
+    );
+    rt.update(|s, _| s.chat.composer.send_error = Some(crate::state::SendError::Store));
+    rt.frame(0.016);
+    assert!(
+        rt.find("send-error-tag").is_some(),
+        "the colour refusal is drawn"
+    );
+}
+
 #[test]
 fn a_reply_for_a_project_no_longer_listed_is_dropped() {
     let mut rt = scene("cores-barra", Lang::Pt, SIZE, false);
