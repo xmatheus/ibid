@@ -62,8 +62,8 @@ strings! {
         "As instruções não podem ficar vazias. Para voltar ao texto original, use Voltar ao texto padrão.",
         "The instructions cannot be empty. To go back to the original text, use Reset to default.";
     github_intro:
-        "O ibid só lê issues e PRs dos repositórios vinculados aos seus projetos. Nada é escrito, comentado ou fechado no GitHub.",
-        "ibid only reads issues and PRs of the repositories linked to your projects. Nothing is written, commented on or closed on GitHub.";
+        "O ibid lê as issues e os PRs dos repositórios vinculados aos seus projetos e também os que uma nota cita. Nada é escrito, comentado ou fechado no GitHub.",
+        "ibid reads the issues and PRs of the repositories linked to your projects, and also those a note cites. Nothing is written, commented on or closed on GitHub.";
     no_gh_tag: "gh não instalado", "gh not installed";
     no_gh_settings:
         "O programa `gh` não está instalado. Projetos criados à mão funcionam sem ele. Para instalar: cli.github.com",
