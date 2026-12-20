@@ -434,3 +434,27 @@ fn unlinking_writes_one_row_and_calls_no_gh() {
     assert_eq!(block_on(store.repos_of_project(api)).unwrap(), vec![]);
     assert!(host.fake.calls().is_empty(), "unlinking does not call gh");
 }
+
+/// The read thread's sidebar after an import, held between its read and the window: a project
+/// created meanwhile on the quick lane is still in the last sidebar the window hears.
+#[test]
+fn a_sidebar_the_read_thread_read_never_lands_after_a_project_created_meanwhile() {
+    let a = repo("cooperativa-sul/reforma-da-sede");
+    let mut backend = TestBackend::new(store(), FixedClock::at(AT), None);
+    backend.host = Some(TestHost::new(FakeHost::new().with_repos(vec![a.clone()])));
+    let (worker, events, held, release) = super::tests::holding_sidebar(backend, "ibid-ler");
+    worker.send(Job::Import(vec![a])).unwrap();
+    held.recv_timeout(Duration::from_secs(5))
+        .expect("the read thread's sidebar");
+    worker.send(Job::CreateProject("água viva".into())).unwrap();
+    // The quick lane either finishes now (the race) or waits for the read thread's turn.
+    std::thread::sleep(Duration::from_millis(200));
+    release.send(()).unwrap();
+    let names = super::tests::last_sidebar(&events);
+    assert!(
+        ["água viva", "reforma-da-sede"]
+            .iter()
+            .all(|p| names.iter().any(|n| n == p)),
+        "the newest sidebar arrives last: {names:?}"
+    );
+}

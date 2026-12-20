@@ -432,9 +432,10 @@ impl Worker {
         let _ = wake.send(Poke::Stalled);
         let reader = {
             let (deps, report, cancel) = (deps.clone(), report.clone(), host_cancel.clone());
+            let turn = turn.clone();
             std::thread::Builder::new()
                 .name("ibid-ler".into())
-                .spawn(move || reader(&*deps, &report, to_read, &cancel))?
+                .spawn(move || reader(&*deps, &report, to_read, &cancel, &turn))?
         };
         {
             let (deps, report) = (deps.clone(), report.clone());

@@ -272,16 +272,33 @@ fn organize_one<D: Backend>(
         }
     }
     errors.remove(&id);
+    // On the window's turn, reads and reports together: a write from the other lanes cannot land
+    // between this read and its report, so an older sidebar never arrives last.
     {
         let _turn = take(turn);
         if let Some(card) = block_on(card_of(store, id))? {
+            // The cards whose items the new ones replace or conclude change along, as in undo.
+            let mut touched: Vec<MessageId> = card
+                .lines
+                .iter()
+                .flat_map(|l| l.replaces.iter().chain(&l.concludes))
+                .map(|c| c.message)
+                .filter(|m| *m != id)
+                .collect();
             report(Event::Finished(card, took));
+            touched.sort_by_key(|m| m.0);
+            touched.dedup();
+            for m in touched {
+                if let Some(c) = block_on(card_of(store, m))? {
+                    report(Event::Changed(c));
+                }
+            }
         }
+        // The new items may cite an item that has already closed.
+        report(Event::Stale(block_on(stale_notes(store))?));
+        let (inbox, rows) = block_on(sidebar(store))?;
+        report(Event::Sidebar(inbox, rows));
     }
-    // The new items may cite an item that has already closed.
-    report(Event::Stale(block_on(stale_notes(store))?));
     health.tell(report, true);
-    let (inbox, rows) = block_on(sidebar(store))?;
-    report(Event::Sidebar(inbox, rows));
     Ok(true)
 }

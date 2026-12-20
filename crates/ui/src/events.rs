@@ -206,9 +206,9 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::item::ask(s);
             Event::Sidebar(inbox, rows)
         }
-        // The items of the message that changed stay as they are now in the search's recents; so do
-        // the items a newly organized note replaced or completed.
-        Event::Changed(ref card) | Event::Finished(ref card, _) => {
+        // The items of the message that changed stay as they are now in the search's recents. The
+        // cards a newly organized note replaced or completed arrive here too, after its `Finished`.
+        Event::Changed(ref card) => {
             crate::screens::palette::refresh_recent(s, card);
             ev
         }

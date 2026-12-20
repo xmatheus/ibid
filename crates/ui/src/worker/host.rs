@@ -1,6 +1,7 @@
 //! Reading GitHub (the third thread) and what the organizer thread knows about the organizer.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 
 use chrono::{DateTime, Utc};
@@ -15,7 +16,7 @@ use ibid_core::usecases::{
 };
 use pollster::block_on;
 
-use super::{Backend, Event, Job, JobError, Report, ReposError, Seq};
+use super::{Backend, Event, Job, JobError, Report, ReposError, Seq, take};
 use crate::health::{Down, HostHealth, ProviderHealth, after_failure, probe_gap, provider_health};
 
 /// What the organizer thread knows about the organizer: the outage in progress (if any) and the
@@ -107,12 +108,14 @@ impl Health {
 /// The GitHub reading thread: one request at a time, in the order they arrived; the `ReadHost` that
 /// arrive during a read become one. It never writes to GitHub (`read_host`, `importable`,
 /// `import_and_read` and `link_and_read` only read there). Cut (`cancel`, the window closing), it
-/// reads nothing more.
+/// reads nothing more. Its sidebar is read and reported on the window's `turn`: a newer one from
+/// another thread never lands before it.
 pub(super) fn reader<D: Backend>(
     deps: &D,
     report: &Report,
     inbox: Receiver<(Seq, Job)>,
     cancel: &Cancel,
+    turn: &Mutex<()>,
 ) {
     while let Ok(first) = inbox.recv() {
         let waiting: Vec<_> = inbox.try_iter().collect();
@@ -135,10 +138,11 @@ pub(super) fn reader<D: Backend>(
                 }
                 job => {
                     let done = catch_unwind(AssertUnwindSafe(|| {
-                        repos_job(deps, report, seq, job, cancel)
+                        repos_job(deps, report, seq, job, cancel, turn)
                     }));
                     if done.is_err() {
                         // The projects created (or linked) before the error reach the sidebar.
+                        let _turn = take(turn);
                         if let Ok((inbox, rows)) = block_on(sidebar(deps.store())) {
                             report(Event::Sidebar(inbox, rows));
                         }
@@ -152,7 +156,14 @@ pub(super) fn reader<D: Backend>(
 
 /// «Novo projeto» and «Ligar repositórios»: the list, create from it or link. Without `gh`, nothing
 /// is created or linked, and the answer says it is missing.
-fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: &Cancel) {
+fn repos_job<D: Backend>(
+    deps: &D,
+    report: &Report,
+    seq: Seq,
+    job: Job,
+    cancel: &Cancel,
+    turn: &Mutex<()>,
+) {
     let (store, clock) = (deps.store(), deps.clock());
     let Some(host) = deps.find_host(cancel) else {
         report(Event::Repos(seq, Err(ReposError::NoGh)));
@@ -160,6 +171,7 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
     };
     // The new projects (or the linked one's icon) in the sidebar and what wins with the read.
     let tell = || {
+        let _turn = take(turn);
         if let Ok((inbox, rows)) = block_on(sidebar(store)) {
             report(Event::Sidebar(inbox, rows));
         }

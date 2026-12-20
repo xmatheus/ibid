@@ -834,3 +834,144 @@ fn a_project_page_is_read_on_the_quick_lane_while_the_model_is_busy() {
     r.answer(task("Ação"));
     assert_eq!(r.finished().message.id, a);
 }
+
+/// A new note that replaces an item organized earlier: the older card, open in the chat, shows it
+/// replaced with no live «Mover», and the search's recent item shows it ended — without a reload.
+#[test]
+fn the_card_a_new_note_replaces_changes_in_the_open_chat_and_in_the_recents() {
+    use ibid_core::state::Standing;
+    use rune::{Key, Mods};
+
+    use crate::state::Recent;
+    use crate::testing::{chat_of, key, press, settle, text_of, typ, with_model};
+
+    let notes = crate::sample::Notes::new();
+    notes.project("notas");
+    notes.at("2026-12-17T15:00:00Z");
+    let old = notes.note(
+        "banco vai ser postgres #notas",
+        Some(Ok(reply(
+            &[item("decision", "Banco: Postgres", &["notas"])],
+            &[],
+            None,
+        ))),
+    );
+    notes.at("2026-12-18T15:00:00Z");
+    let (mut rt, model) = with_model(&notes);
+    let line = chat_of(&rt).stream.cards[0].lines[0].clone();
+    let move_link = crate::screens::picker::link_key(line.claim.id, old);
+    rt.update(move |s, _| {
+        s.chat.stream.expanded.insert(old);
+        s.recent.push(Recent::Item(Box::new(line)));
+    });
+    rt.frame(0.016);
+    assert!(rt.find(&move_link).is_some(), "before: the item can move");
+
+    let (x, y) = rt.find("field").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    typ(&mut rt, "#notas mudamos pra sqlite, postgres era exagero");
+    press(&mut rt, Key::Enter, Mods::default());
+    settle(&mut rt, "guardada", |rt| {
+        chat_of(rt).stream.cards.len() == 2
+    });
+    model
+        .send(Reply::Ok(reply(
+            &[item("decision", "Banco: SQLite", &["notas"])],
+            &[("supersedes", 0, "k1")],
+            None,
+        )))
+        .unwrap();
+    settle(&mut rt, "organizada", |rt| {
+        chat_of(rt).stream.cards[1].state != MessageState::Waiting
+    });
+    settle(&mut rt, "a antiga substituída", |rt| {
+        matches!(
+            chat_of(rt).stream.cards[0].lines[0].standing,
+            Standing::SupersededBy(_)
+        )
+    });
+    rt.frame(0.016);
+    assert_eq!(
+        text_of(&rt, &format!("{}-0", key("state", old))),
+        "Substituída em 18/12"
+    );
+    assert!(
+        rt.find(&move_link).is_none(),
+        "a replaced item does not move"
+    );
+    match &rt.state.recent[..] {
+        [Recent::Item(l)] => assert!(
+            matches!(l.standing, Standing::SupersededBy(_)),
+            "the recent item ended: {:?}",
+            l.standing
+        ),
+        other => panic!("one recent item, got {}", other.len()),
+    }
+}
+
+/// The worker over `backend`, where the first sidebar that thread `lane` reports is held between
+/// its read and the window until the test sends on `release`; `held` says it is being held.
+pub(super) fn holding_sidebar(
+    backend: TestBackend<MemStore>,
+    lane: &'static str,
+) -> (Worker, Receiver<Event>, Receiver<()>, Sender<()>) {
+    let (tx, events) = channel();
+    let (held_tx, held) = channel();
+    let (release, gate) = channel::<()>();
+    let armed = std::sync::atomic::AtomicBool::new(true);
+    let hold = std::sync::Mutex::new((held_tx, gate));
+    let tx = std::sync::Mutex::new(tx);
+    let worker = Worker::spawn(backend, move |ev| {
+        if matches!(ev, Event::Sidebar(..))
+            && std::thread::current().name() == Some(lane)
+            && armed.swap(false, Ordering::SeqCst)
+        {
+            let hold = hold.lock().unwrap();
+            hold.0.send(()).unwrap();
+            let _ = hold.1.recv_timeout(Duration::from_secs(5));
+        }
+        let _ = tx.lock().unwrap().send(ev);
+    })
+    .expect("the worker threads");
+    (worker, events, held, release)
+}
+
+/// The names in the last sidebar that arrives before the events go quiet.
+pub(super) fn last_sidebar(events: &Receiver<Event>) -> Vec<String> {
+    let mut last = None;
+    while let Ok(ev) = events.recv_timeout(Duration::from_millis(300)) {
+        if let Event::Sidebar(_, rows) = ev {
+            last = Some(rows.into_iter().map(|r| r.name).collect());
+        }
+    }
+    last.expect("a sidebar")
+}
+
+/// The organizer reads the sidebar after a note; a project created meanwhile on the quick lane is
+/// in the last sidebar the window hears: an older read never lands after a newer one.
+#[test]
+fn a_sidebar_the_organizer_read_never_lands_after_a_project_created_meanwhile() {
+    let (model, replies, _) = Scripted::new();
+    let backend = TestBackend::new(store(), FixedClock::at(AT), Some(model));
+    let (worker, events, held, release) = holding_sidebar(backend, "ibid-organizar");
+    send(&worker, "revisar a migração");
+    replies
+        .send(Reply::Ok(reply(
+            &[item("task", "Revisar a migração", &[])],
+            &[],
+            None,
+        )))
+        .unwrap();
+    held.recv_timeout(Duration::from_secs(5))
+        .expect("the organizer's sidebar");
+    worker.send(Job::CreateProject("água viva".into())).unwrap();
+    // The quick lane either finishes now (the race) or waits for the organizer's turn.
+    std::thread::sleep(Duration::from_millis(200));
+    release.send(()).unwrap();
+    let names = last_sidebar(&events);
+    assert!(
+        names.iter().any(|n| n == "água viva"),
+        "the newest sidebar arrives last: {names:?}"
+    );
+}
