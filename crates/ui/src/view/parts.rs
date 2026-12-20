@@ -60,6 +60,35 @@ pub(crate) fn icon_button(t: &Theme, key: &str, ic: &'static rune::Icon, name: &
         .child(icon(ic, size::ICON).color(t.text_muted))
 }
 
+/// `.group-head .toggle`: the button that closes and opens a group: the chevron, turned to point
+/// at the title when closed, then `inside` (the title and the number); `open` is its state for the
+/// screen reader. It grows to fill the head: whatever comes after it stays a control of its own.
+pub(crate) fn disclosure(t: &Theme, key: &str, label: String, open: bool, inside: Vec<El>) -> El {
+    let chevron = icon(&crate::icons::CHEVRON_DOWN, size::ICON)
+        .key(format!("{key}-chevron"))
+        .color(t.text_muted);
+    let chevron = if open {
+        chevron
+    } else {
+        chevron.rotate(-std::f32::consts::FRAC_PI_2)
+    };
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .expanded(open)
+        .focusable(true)
+        .grow(1.0)
+        .min_w(0.0)
+        .items_center()
+        .gap(space::S8)
+        .px(space::S8)
+        .mx(-space::S8)
+        .radius(radius::MD)
+        .child(chevron)
+        .children(inside)
+}
+
 /// `.thumb .x`: the round 20 × in a thumbnail's corner; `name` is what the screen reader says.
 pub(crate) fn thumb_x(t: &Theme, key: &str, name: &str) -> El {
     tab_stop(row())

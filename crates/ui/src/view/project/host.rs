@@ -5,7 +5,7 @@
 use chrono::{DateTime, Utc};
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ports::HostError;
-use ibid_core::project_page::ProjectPage;
+use ibid_core::project_page::{PageGroup, ProjectPage};
 use rune::{El, Tx, col, icon, row, text};
 
 use super::sections::{aside, focusable, head, with_page};
@@ -142,14 +142,19 @@ pub(super) fn section(
                 .el(t),
         ));
     }
+    // Before any read, no number: «0» would say there is none open.
+    let count = read_once.then_some(page.host_items.len());
     let mut group = col().key("section-host").mt(space::S24).child(head(
         t,
-        "section-host-head",
-        tr.host_title(),
-        // Before any read, no number: «0» would say there is none open.
-        read_once.then_some(page.host_items.len()),
+        p,
+        PageGroup::Host,
+        (tr.host_title(), count, count.map(|n| n.to_string())),
         end,
     ));
+    // Closed: only the head, with «Ler agora» at its end.
+    if p.collapsed.contains(&PageGroup::Host) {
+        return Some(group);
+    }
     let body = |key: &str, says: String| {
         text(says)
             .key(key.to_owned())

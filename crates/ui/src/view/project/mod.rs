@@ -7,6 +7,8 @@ pub(crate) mod row;
 mod sections;
 pub(crate) mod sent;
 #[cfg(test)]
+mod tests_collapse;
+#[cfg(test)]
 mod tests_page;
 
 use ibid_core::project_page::ProjectPage;

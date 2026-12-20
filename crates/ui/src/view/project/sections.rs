@@ -2,16 +2,18 @@
 //! what is no longer valid; the first rows, «Mostrar mais» / «Mostrar menos» and, open, «Não valem
 //! mais».
 
-use ibid_core::project_page::{ProjectPage, SECTION_FIRST, Section};
+use ibid_core::project_page::{PageGroup, ProjectPage, SECTION_FIRST, Section};
 use ibid_core::state::Standing;
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 
 use super::row::{RowLook, item_row};
 use crate::i18n::T;
-use crate::screens::project::{ProjectScreen, RowKey, enter, listed, more_step, past};
+use crate::screens::project::{
+    ProjectScreen, RowKey, drawn, enter, group_key, listed, more_step, past, set_collapsed,
+};
 use crate::state::{Screen, State};
 use crate::theme::{Theme, size, space, type_};
-use crate::view::parts::{link, outside_tab, strong};
+use crate::view::parts::{disclosure, link, outside_tab, strong};
 
 /// A control inside the page's list that is not a row: a Tab stop of its own, outside
 /// the arrows.
@@ -43,9 +45,50 @@ pub(super) fn focusable(e: El, at: RowKey, label: String) -> El {
         })
 }
 
-/// `.group-head`: the title in 13 strong, the number in mono (no number, nothing) and, at the end,
-/// the links.
-pub(super) fn head(t: &Theme, key: &str, title: &str, count: Option<usize>, end: Vec<El>) -> El {
+/// `.group-head`: a button with the chevron, the title in 13 strong and the number in mono (no
+/// number, nothing) that closes and opens the group; at the end, outside it, the group's own
+/// controls. The button is one of the rows the arrows walk (`RowKey::Head`); the screen reader
+/// hears the title and the number from its label and open or closed from its state.
+pub(super) fn head(
+    t: &Theme,
+    p: &ProjectScreen,
+    g: PageGroup,
+    (title, count, said): (&str, Option<usize>, Option<String>),
+    end: Vec<El>,
+) -> El {
+    let key = format!("section-{}-head", group_key(g));
+    let at = RowKey::Head(g);
+    let open = !p.collapsed.contains(&g);
+    let label = said.map_or_else(|| title.to_owned(), |n| format!("{title}, {n}"));
+    let on_focus = at.clone();
+    let inside = vec![
+        text(title.to_owned())
+            .key(format!("{key}-title"))
+            .font(strong(type_::SMALL))
+            .color(t.text),
+    ]
+    .into_iter()
+    .chain(count.map(|n| {
+        text(n.to_string())
+            .key(format!("{key}-count"))
+            .font(type_::COUNT)
+            .color(t.text_muted)
+    }))
+    .collect();
+    let mut toggle = disclosure(t, &at.key(), label, open, inside)
+        // The chosen background already says where the focus is, as on the rows.
+        .no_focus_ring()
+        .on_press(move |s: &mut State| crate::screens::project::toggle(s, g))
+        .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            if on {
+                with_page(s, |p| p.selected = Some(on_focus.clone()));
+            }
+        });
+    toggle = if p.selected.as_ref() == Some(&at) {
+        toggle.fill(t.tint_selected)
+    } else {
+        toggle.hover_fill(t.tint_hover)
+    };
     row()
         .key(key)
         .items_center()
@@ -53,19 +96,7 @@ pub(super) fn head(t: &Theme, key: &str, title: &str, count: Option<usize>, end:
         .pb(space::S4)
         .mb(space::S4)
         .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider)
-        .child(
-            text(title.to_owned())
-                .key(format!("{key}-title"))
-                .font(strong(type_::SMALL))
-                .color(t.text),
-        )
-        .children(count.map(|n| {
-            text(n.to_string())
-                .key(format!("{key}-count"))
-                .font(type_::COUNT)
-                .color(t.text_muted)
-        }))
-        .child(el().grow(1.0))
+        .child(toggle)
         .children(end)
 }
 
@@ -127,12 +158,13 @@ pub(super) fn section(
     active: Option<&RowKey>,
 ) -> Option<El> {
     let kind = sec.kind;
+    let pg = PageGroup::Kind(kind);
     let rows = listed(sec);
     let gone = sec.replaced.len() + sec.concluded.len() + sec.undone.len();
-    if rows.is_empty() && gone == 0 {
+    if !drawn(sec) {
         return None;
     }
-    let k = |part: &str| format!("section-{}-{part}", kind_key(kind));
+    let k = |part: &str| format!("section-{}-{part}", group_key(pg));
     let open = p.past_open.contains(&kind);
     // Opens or closes what is no longer valid; the focus of the pressed link passes to the one
     // that stays in its place: «Esconder», or, when closing, the first link of the section.
@@ -154,6 +186,10 @@ pub(super) fn section(
                     opened = true;
                 }
             });
+            // What it shows is inside the group: a closed group opens.
+            if opened {
+                set_collapsed(s, pg, false);
+            }
             let to = if opened { hide.clone() } else { first.clone() };
             swap_focus(tx, &from, to);
         }
@@ -189,15 +225,22 @@ pub(super) fn section(
         }
     }
     let mut group = col()
-        .key(format!("section-{}", kind_key(kind)))
+        .key(format!("section-{}", group_key(pg)))
         .mt(space::S24)
         .child(head(
             t,
-            &k("head"),
-            tr.section_title(kind),
-            Some(rows.len()),
+            p,
+            pg,
+            (
+                tr.section_title(kind),
+                Some(rows.len()),
+                Some(tr.items_n(rows.len())),
+            ),
             end,
         ));
+    if p.collapsed.contains(&pg) {
+        return Some(group);
+    }
     let shown = p.visible(kind, rows.len());
     let row_of = |line: &ibid_core::card::CardLine, past: bool| {
         let off = active != Some(&RowKey::Item(line.claim.id));
@@ -252,16 +295,4 @@ pub(super) fn section(
             .children(past(sec).map(|l| row_of(l, true)));
     }
     Some(group)
-}
-
-/// The kind in the key of the section's pieces.
-fn kind_key(k: ibid_core::model::ClaimKind) -> &'static str {
-    use ibid_core::model::ClaimKind::*;
-    match k {
-        Decision => "decision",
-        Task => "task",
-        Question => "question",
-        Fact => "fact",
-        Idea => "idea",
-    }
 }

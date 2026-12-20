@@ -266,6 +266,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("cor-projeto-estreita", cor_projeto_estreita),
     #[cfg(any(test, feature = "scenes"))]
     ("barra-recolhida", barra_recolhida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-grupo-fechado", projeto_grupo_fechado),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -323,8 +325,25 @@ fn projeto(s: &mut State) {
     let (notes, id) = crate::sample::project_01();
     site_page(s, &notes, id);
     let p = page_mut(s);
-    let rows = crate::screens::project::rows(p);
-    p.selected = rows.get(5).cloned();
+    let first_task = p.page.as_ref().and_then(|page| {
+        let tasks = page
+            .sections
+            .iter()
+            .find(|sec| sec.kind == ibid_core::model::ClaimKind::Task)?;
+        crate::screens::project::listed(tasks)
+            .first()
+            .map(|l| l.claim.id)
+    });
+    p.selected = first_task.map(crate::screens::project::RowKey::Item);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/04`: the decisions closed by the person, on every project; only their head shows.
+fn projeto_grupo_fechado(s: &mut State) {
+    projeto(s);
+    let decisions = ibid_core::project_page::PageGroup::Kind(ibid_core::model::ClaimKind::Decision);
+    s.chat.shell.collapsed.insert(decisions);
+    page_mut(s).collapsed.insert(decisions);
 }
 
 #[cfg(any(test, feature = "scenes"))]

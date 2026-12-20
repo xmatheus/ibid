@@ -56,6 +56,11 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Clique num link de seção com o mouse e anote se aparece um anel de foco no link que entra no lugar (com o mouse não deveria aparecer).
 - Clique no ícone ao lado do título: abre a escolha de cor; escolha uma; ela vale na barra lateral também.
 - Escreva uma nota no campo da página: o resultado aparece acima do campo.
+- Clique no título «Decisões» (ou na seta ao lado): o grupo recolhe, fica só o título com a contagem, e o que vem abaixo sobe. Clique de novo: ele volta.
+- Com o grupo recolhido, clique em «3 substituídas» no fim do título: o grupo abre e mostra o que não vale mais. Em «Issues e PRs abertos» recolhido, «Ler agora» continua funcionando.
+- Com o teclado: ↑ ↓ passam pelos títulos dos grupos e pulam os itens de um grupo recolhido; no título, Enter ou Espaço abrem e fecham, ← fecha e → abre.
+- Recolha «Ideias» num projeto e abra outro: lá «Ideias» também está recolhido. Feche o ibid e abra de novo: continua recolhido.
+- Com o leitor de tela (Orca), passe pelo título de um grupo: ele diz o nome, a contagem e se está recolhido ou expandido.
 
 ## Painel do item
 

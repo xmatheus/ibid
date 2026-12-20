@@ -8,7 +8,7 @@ use ibid_core::fold::fold;
 use ibid_core::host::ItemRef;
 use ibid_core::ids::{ClaimId, EntityId, MessageId};
 use ibid_core::model::ClaimKind;
-use ibid_core::project_page::{ProjectPage, SECTION_FIRST, SECTION_STEP, Section};
+use ibid_core::project_page::{PageGroup, ProjectPage, SECTION_FIRST, SECTION_STEP, Section};
 use ibid_core::usecases::valid_name;
 use rune::{Key, KeyEvent, Tx};
 
@@ -24,6 +24,8 @@ pub enum RowKey {
     Item(ClaimId),
     /// An issue or PR, open or closed this week.
     Host(ItemRef),
+    /// The head of a group, which closes and opens it.
+    Head(PageGroup),
 }
 
 impl RowKey {
@@ -33,7 +35,20 @@ impl RowKey {
             RowKey::Unorganized => "unorganized".into(),
             RowKey::Item(id) => format!("row-{}", id.0),
             RowKey::Host(at) => format!("issue-{at}"),
+            RowKey::Head(g) => format!("section-{}-head-toggle", group_key(*g)),
         }
+    }
+}
+
+/// The group in the keys of its pieces: `section-<group>-…`.
+pub fn group_key(g: PageGroup) -> &'static str {
+    match g {
+        PageGroup::Kind(ClaimKind::Decision) => "decision",
+        PageGroup::Kind(ClaimKind::Task) => "task",
+        PageGroup::Kind(ClaimKind::Question) => "question",
+        PageGroup::Kind(ClaimKind::Fact) => "fact",
+        PageGroup::Kind(ClaimKind::Idea) => "idea",
+        PageGroup::Host => "host",
     }
 }
 
@@ -65,6 +80,9 @@ pub struct ProjectScreen {
     pub host_open: Option<ItemRef>,
     /// «2 fecharam nesta semana» open.
     pub closed_open: bool,
+    /// The groups closed on this page: the person's choice for every project
+    /// (`Shell::collapsed`) when the page opened, and what the person changed on it since.
+    pub collapsed: HashSet<PageGroup>,
     /// The key to scroll into view on the next frame (`events::poll`): the page that opens at a
     /// place of its own.
     pub reveal: Option<String>,
@@ -90,6 +108,7 @@ impl ProjectScreen {
             past_open: HashSet::new(),
             host_open: None,
             closed_open: false,
+            collapsed: HashSet::new(),
             reveal: None,
             keys_act: true,
         }
@@ -149,6 +168,11 @@ pub fn listed(s: &Section) -> Vec<&CardLine> {
     s.listed()
 }
 
+/// The section is drawn: it has a row in some list.
+pub fn drawn(s: &Section) -> bool {
+    !listed(s).is_empty() || past(s).next().is_some()
+}
+
 /// What no longer holds in the section: replaced, completed and undone, in that order.
 pub fn past(s: &Section) -> impl Iterator<Item = &CardLine> {
     s.replaced.iter().chain(&s.concluded).chain(&s.undone)
@@ -159,7 +183,8 @@ pub fn more_step(hidden: usize) -> usize {
     hidden.min(SECTION_STEP)
 }
 
-/// Every row in view, top to bottom: what ↑ and ↓ walk through.
+/// Every row in view, top to bottom, the group heads among them: what ↑ and ↓ walk through. A
+/// closed group gives only its head.
 pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
     let Some(page) = &p.page else {
         return Vec::new();
@@ -168,7 +193,12 @@ pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
     if !page.unorganized.is_empty() {
         out.push(RowKey::Unorganized);
     }
-    for s in &page.sections {
+    for s in page.sections.iter().filter(|s| drawn(s)) {
+        let g = PageGroup::Kind(s.kind);
+        out.push(RowKey::Head(g));
+        if p.collapsed.contains(&g) {
+            continue;
+        }
         let l = listed(s);
         let n = p.visible(s.kind, l.len());
         out.extend(l[..n].iter().map(|l| RowKey::Item(l.claim.id)));
@@ -177,6 +207,9 @@ pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
         }
     }
     if !page.repos.is_empty() {
+        out.push(RowKey::Head(PageGroup::Host));
+    }
+    if !page.repos.is_empty() && !p.collapsed.contains(&PageGroup::Host) {
         out.extend(
             page.host_items
                 .iter()
@@ -215,13 +248,51 @@ pub fn choose(p: &mut ProjectScreen, tx: &mut Tx, row: RowKey) {
     tx.scroll_into_view(key);
 }
 
-/// Chooses item `id` and shows its section up to it, if hidden; one that no longer holds first
-/// opens the section's «Não valem mais».
+/// Closes (`closed`) or opens group `g` of the open page and remembers it for every project. The
+/// chosen row of a group that closes gives way to its head.
+pub fn set_collapsed(s: &mut State, g: PageGroup, closed: bool) {
+    let Screen::Project(p) = &mut s.screen else {
+        return;
+    };
+    let changed = if closed {
+        p.collapsed.insert(g)
+    } else {
+        p.collapsed.remove(&g)
+    };
+    if closed && p.selected.as_ref().is_some_and(|r| !rows(p).contains(r)) {
+        p.selected = Some(RowKey::Head(g));
+    }
+    let remembered = if closed {
+        s.chat.shell.collapsed.insert(g)
+    } else {
+        s.chat.shell.collapsed.remove(&g)
+    };
+    if (changed || remembered)
+        && let Some(w) = &s.worker
+    {
+        let _ = w.send(Job::SaveCollapsed(g, closed));
+    }
+}
+
+/// Opens or closes group `g` of the open page.
+pub fn toggle(s: &mut State, g: PageGroup) {
+    if let Screen::Project(p) = &s.screen {
+        let closed = !p.collapsed.contains(&g);
+        set_collapsed(s, g, closed);
+    }
+}
+
+/// Chooses item `id` and shows its section up to it, if hidden: a closed group opens on this page;
+/// one that no longer holds first opens the section's «Não valem mais».
 pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
     let Some(page) = &p.page else {
         return;
     };
     for s in &page.sections {
+        let found = listed(s).iter().any(|l| l.claim.id == id) || past(s).any(|l| l.claim.id == id);
+        if found {
+            p.collapsed.remove(&PageGroup::Kind(s.kind));
+        }
         if let Some(i) = listed(s).iter().position(|l| l.claim.id == id) {
             let extra = (i + 1).saturating_sub(SECTION_FIRST);
             let shown = p.shown.entry(s.kind).or_default();
@@ -273,6 +344,10 @@ pub fn enter(s: &mut State, tx: &mut Tx, row: RowKey, ctrl: bool) {
                 crate::nav::go(s, tx, crate::nav::Dest::ChatAt(m));
             }
         }
+        RowKey::Head(g) => {
+            p.selected = Some(row);
+            toggle(s, g);
+        }
         RowKey::Item(_) | RowKey::Unorganized => {}
     }
 }
@@ -320,6 +395,14 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 true
             }
             None => false,
+        },
+        // On a head: ← closes the group, → opens it.
+        Key::Left | Key::Right if !ctrl => match on_row {
+            Some(RowKey::Head(g)) => {
+                set_collapsed(s, g, ev.key == Key::Left);
+                true
+            }
+            _ => false,
         },
         _ => false,
     }
@@ -443,7 +526,7 @@ mod tests {
 
     use super::{RowKey, listed, past, rows, step};
     use ibid_core::model::ClaimKind;
-    use ibid_core::project_page::SECTION_STEP;
+    use ibid_core::project_page::{PageGroup, SECTION_STEP};
 
     /// The page of `projeto/01` as the worker reads it.
     fn board() -> ProjectScreen {
@@ -491,19 +574,36 @@ mod tests {
     }
 
     #[test]
-    fn rows_go_from_the_unorganized_note_through_each_section_to_the_issues() {
+    fn rows_go_from_the_unorganized_note_through_each_head_and_section_to_the_issues() {
         let p = board();
         let r = rows(&p);
         assert_eq!(r[0], RowKey::Unorganized);
-        // Four of each section with more than four, all of the others, and the six issues and PRs.
-        assert_eq!(r.len(), 1 + 4 + 4 + 4 + 4 + 2 + 6);
+        assert_eq!(r[1], RowKey::Head(PageGroup::Kind(ClaimKind::Decision)));
+        // A head per group, four rows of each section with more than four, all of the others, and
+        // the six issues and PRs.
+        assert_eq!(r.len(), 1 + 6 + 4 + 4 + 4 + 4 + 2 + 6);
         let first_task = listed(section(&p, ClaimKind::Task))[0].claim.id;
-        assert_eq!(r[5], RowKey::Item(first_task));
+        assert_eq!(r[6], RowKey::Head(PageGroup::Kind(ClaimKind::Task)));
+        assert_eq!(r[7], RowKey::Item(first_task));
+        assert_eq!(r[r.len() - 7], RowKey::Head(PageGroup::Host));
         assert!(matches!(r[r.len() - 6], RowKey::Host(_)));
-        // ↓ on the last decision in view goes to the first task.
-        assert_eq!(step(&r, Some(&r[4]), true), Some(RowKey::Item(first_task)));
-        assert_eq!(step(&r, Some(&r[5]), false), Some(r[4].clone()));
+        // ↓ on the last decision in view goes to the tasks' head, then to the first task.
+        assert_eq!(step(&r, Some(&r[5]), true), Some(r[6].clone()));
+        assert_eq!(step(&r, Some(&r[6]), true), Some(RowKey::Item(first_task)));
         assert_eq!(step(&r, None, true), Some(RowKey::Unorganized));
+    }
+
+    #[test]
+    fn a_closed_group_keeps_only_its_head_in_the_rows() {
+        let mut p = board();
+        let before = rows(&p);
+        p.collapsed.insert(PageGroup::Kind(ClaimKind::Decision));
+        p.collapsed.insert(PageGroup::Host);
+        let closed = rows(&p);
+        assert_eq!(closed.len(), before.len() - 4 - 6);
+        assert_eq!(closed[..2], before[..2], "the decisions' head stays");
+        assert_eq!(closed[2], RowKey::Head(PageGroup::Kind(ClaimKind::Task)));
+        assert_eq!(closed.last(), Some(&RowKey::Head(PageGroup::Host)));
     }
 
     #[test]
@@ -513,15 +613,15 @@ mod tests {
         p.shown.insert(ClaimKind::Decision, SECTION_STEP);
         let more = rows(&p);
         assert_eq!(more.len(), before.len() + 5, "the nine decisions");
-        assert_eq!(more[..5], before[..5]);
-        assert_eq!(more[10..], before[5..], "the tasks right after");
+        assert_eq!(more[..6], before[..6]);
+        assert_eq!(more[11..], before[6..], "the tasks right after");
         p.past_open.insert(ClaimKind::Decision);
         let with_past = rows(&p);
         let replaced: Vec<RowKey> = past(section(&p, ClaimKind::Decision))
             .map(|l| RowKey::Item(l.claim.id))
             .collect();
-        assert_eq!(with_past[10..13], replaced[..], "under the ones that hold");
-        assert_eq!(with_past[13..], before[5..]);
+        assert_eq!(with_past[11..14], replaced[..], "under the ones that hold");
+        assert_eq!(with_past[14..], before[6..]);
         p.closed_open = true;
         assert_eq!(rows(&p).len(), with_past.len() + 2);
     }

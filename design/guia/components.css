@@ -260,6 +260,14 @@
 .group-head { display: flex; align-items: baseline; gap: var(--space-2); padding-bottom: var(--space-1); margin-bottom: var(--space-1); border-bottom: var(--stroke) solid var(--color-divider);
               font-size: var(--text-small); line-height: var(--leading-small); font-weight: var(--weight-strong) }
 .group-head .count { font: 12px/20px var(--font-mono); color: var(--color-text-muted) }
+/* The head is a disclosure button (project page): the 16 chevron before the title, turned to point
+   at it when the group is closed. Closed, only the head shows; its end links stay and act. The
+   settings heads do not close. */
+.group-head::before { content: ""; flex: none; width: 16px; height: 16px; align-self: center; background: var(--color-text-muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E") center / 16px no-repeat }
+.group.is-closed .group-head::before { transform: rotate(-90deg) }
+.group.is-closed > :not(.group-head) { display: none }
+.settings .group-head::before { content: none }
 .group-head .end { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-2); font-weight: var(--weight-regular); color: var(--color-text-muted) }
 .group .more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--row-height); font-size: var(--text-small); color: var(--color-text-muted) }
 

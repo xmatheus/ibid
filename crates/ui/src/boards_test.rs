@@ -559,6 +559,37 @@ fn board_10_the_narrow_window_with_the_sidebar_open() {
 }
 
 #[test]
+fn projeto_04_a_group_closed_to_its_head() {
+    for dark in [false, true] {
+        for size in [SIZE, MIN_WINDOW] {
+            let rt = scene("projeto-grupo-fechado", Lang::Pt, size, dark);
+            board(
+                &rt,
+                size,
+                &[
+                    "section-decision-head",
+                    "section-decision-head-toggle",
+                    "section-decision-head-toggle-chevron",
+                    "section-decision-head-count",
+                    "section-decision-replaced",
+                    "section-task-head",
+                ],
+                &["section-decision-more"],
+            );
+            let toggle = el(&rt, "section-decision-head-toggle");
+            assert_eq!(toggle.expanded, Some(false));
+            assert_eq!(el(&rt, "section-task-head-toggle").expanded, Some(true));
+            let head = el(&rt, "section-decision-head").rect;
+            let tasks = el(&rt, "section-task-head").rect;
+            assert!(
+                tasks[1] - (head[1] + head[3]) < 40.0,
+                "the tasks right under it"
+            );
+        }
+    }
+}
+
+#[test]
 fn board_12_the_wide_window_with_the_sidebar_hidden() {
     for dark in [false, true] {
         let rt = scene("barra-recolhida", Lang::Pt, SIZE, dark);

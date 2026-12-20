@@ -147,9 +147,12 @@ fn a_project_with_300_open_tasks_builds_few_rows() {
     assert_eq!(text_of(&rt, "section-task-more"), "Mostrar mais 50 tarefas");
     click(&mut rt, "section-task-more");
     assert_eq!(item_rows(&rt), 54);
-    let all = rows(page(&rt));
+    let all: Vec<RowKey> = rows(page(&rt))
+        .into_iter()
+        .filter(|r| matches!(r, RowKey::Item(_)))
+        .collect();
     click(&mut rt, &all[0].key());
-    for _ in 0..60 {
+    for _ in 0..53 {
         press(&mut rt, Key::Down, Mods::default());
     }
     rt.frame(0.5);

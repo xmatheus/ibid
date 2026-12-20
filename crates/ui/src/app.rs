@@ -175,6 +175,7 @@ mod tests {
                 "cor-projeto",
                 "cor-projeto-estreita",
                 "barra-recolhida",
+                "projeto-grupo-fechado",
             ]
         );
     }

@@ -66,7 +66,11 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     }
     s.screen = match to {
         Dest::Chat | Dest::ChatAt(_) => Screen::Chat,
-        Dest::Inbox => Screen::Project(Box::new(ProjectScreen::new(None, String::new()))),
+        // A page opens with the groups the person keeps closed on every project.
+        Dest::Inbox => Screen::Project(Box::new(ProjectScreen {
+            collapsed: c.shell.collapsed.clone(),
+            ..ProjectScreen::new(None, String::new())
+        })),
         Dest::Project(id) => {
             let name = c
                 .shell
@@ -75,7 +79,10 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
                 .find(|p| p.id == id)
                 .map(|p| p.name.clone())
                 .unwrap_or_default();
-            Screen::Project(Box::new(ProjectScreen::new(Some(id), name)))
+            Screen::Project(Box::new(ProjectScreen {
+                collapsed: c.shell.collapsed.clone(),
+                ..ProjectScreen::new(Some(id), name)
+            }))
         }
         Dest::Settings => Screen::Settings(Box::default()),
         Dest::NewProject => return,
