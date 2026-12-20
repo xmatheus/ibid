@@ -1906,6 +1906,15 @@ mod tests {
                 t.not_read_yet_of("cooperativa-sul/site")
             });
             add("list_is_from", &|t| t.list_is_from("hoje, 13h08"));
+            for (kind, state) in [
+                (HostItemKind::Issue, HostState::Open),
+                (HostItemKind::Issue, HostState::Closed),
+                (HostItemKind::PullRequest, HostState::Merged),
+            ] {
+                let mut item = crate::sample::host_item("cooperativa-sul/site#43", kind, "Título");
+                item.state = state;
+                add("host_row_name", &|t| t.host_row_name(&item));
+            }
             add("items_read", &|t| t.items_read(12, "hoje"));
             add("items_read", &|t| t.items_read(600, "17/12"));
             add("see_settings_github", &|t| {

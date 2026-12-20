@@ -193,6 +193,7 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
         || s.chat.shell.drawer
         || s.settings.model_menu.is_some()
         || colors
+        || matches!(&s.screen, Screen::Project(p) if p.host_menu.is_some())
     {
         return false;
     }

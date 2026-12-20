@@ -90,6 +90,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-issues", projeto_issues),
     #[cfg(any(test, feature = "scenes"))]
+    ("projeto-issue-menu", projeto_issue_menu),
+    #[cfg(any(test, feature = "scenes"))]
     ("projeto-a-mao", projeto_a_mao),
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-estreita", projeto),
@@ -355,6 +357,18 @@ fn projeto_issues(s: &mut State) {
     let p = page_mut(s);
     p.selected = None;
     p.reveal = Some("section-host".into());
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The issues section with the menu of issue #41 open under its row.
+fn projeto_issue_menu(s: &mut State) {
+    projeto_issues(s);
+    let at: ibid_core::host::ItemRef = format!("{}#41", crate::sample::REPO)
+        .parse()
+        .expect("issue");
+    let p = page_mut(s);
+    p.selected = Some(crate::screens::project::RowKey::Host(at.clone()));
+    p.host_menu = Some(at);
 }
 
 #[cfg(any(test, feature = "scenes"))]

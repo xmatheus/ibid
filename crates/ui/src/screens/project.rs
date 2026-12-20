@@ -78,6 +78,8 @@ pub struct ProjectScreen {
     pub past_open: HashSet<ClaimKind>,
     /// The open issue or PR with the items that cite it underneath.
     pub host_open: Option<ItemRef>,
+    /// The issue or PR whose menu is open (the row's press).
+    pub host_menu: Option<ItemRef>,
     /// «2 fecharam nesta semana» open.
     pub closed_open: bool,
     /// The groups closed on this page: the person's choice for every project
@@ -107,6 +109,7 @@ impl ProjectScreen {
             shown: HashMap::new(),
             past_open: HashSet::new(),
             host_open: None,
+            host_menu: None,
             closed_open: false,
             collapsed: HashSet::new(),
             reveal: None,
@@ -331,11 +334,7 @@ pub fn enter(s: &mut State, tx: &mut Tx, row: RowKey, ctrl: bool) {
             }
         }
         RowKey::Host(at) => {
-            p.host_open = if p.host_open.as_ref() == Some(&at) {
-                None
-            } else {
-                Some(at.clone())
-            };
+            p.host_menu = Some(at.clone());
             p.selected = Some(RowKey::Host(at));
         }
         RowKey::Unorganized if !ctrl => {
@@ -359,7 +358,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let covered = c.shell.drawer
         || c.stream.menu.is_some()
         || c.stream.purge.is_some()
-        || s.settings.model_menu.is_some();
+        || s.settings.model_menu.is_some()
+        || matches!(&s.screen, Screen::Project(p) if p.host_menu.is_some());
     let Screen::Project(p) = &mut s.screen else {
         return false;
     };
@@ -421,6 +421,12 @@ fn open(s: &mut State) -> Option<&mut ProjectScreen> {
 pub fn landed(s: &mut State, seq: Seq, page: Option<ProjectPage>) {
     if let Some(p) = open(s).filter(|p| p.asked == Some(seq)) {
         p.page = page;
+        // The menu of an item that is no longer in the list closes with it.
+        if let (Some(at), Some(page)) = (&p.host_menu, &p.page)
+            && crate::view::project::issue_menu::find(page, at).is_none()
+        {
+            p.host_menu = None;
+        }
         p.asked = None;
         p.failed = false;
         p.answered = true;

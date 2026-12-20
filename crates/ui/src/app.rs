@@ -90,6 +90,7 @@ mod tests {
                 "projeto-a-mao-vazio",
                 "projeto",
                 "projeto-issues",
+                "projeto-issue-menu",
                 "projeto-a-mao",
                 "projeto-estreita",
                 "projeto-estados",

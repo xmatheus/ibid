@@ -268,7 +268,7 @@ pub(super) fn section(
             } else {
                 line
             };
-            focusable(line, at.clone(), h.item.title.clone())
+            focusable(line, at.clone(), tr.host_row_name(&h.item))
         }));
     }
     if !page.recently_closed.is_empty() {
@@ -284,10 +284,25 @@ pub(super) fn section(
                 let off = active != Some(&at);
                 group = group.child(outside_tab(off, || {
                     let row = host_row(t, tr, p, item, 0, many, true);
-                    focusable(row, at.clone(), item.title.clone())
+                    focusable(row, at.clone(), tr.host_row_name(item))
                 }));
             }
         }
+    }
+    // The row's menu, anchored to it.
+    if let Some((item, page)) = p
+        .host_menu
+        .as_ref()
+        .zip(p.page.as_ref())
+        .and_then(|(at, page)| Some((super::issue_menu::find(page, at)?, page)))
+    {
+        let citing = page
+            .host_items
+            .iter()
+            .find(|h| h.item.at == item.at)
+            .map_or(0, |h| h.citing.len());
+        let cites_open = p.host_open.as_ref() == Some(&item.at);
+        group = group.child(super::issue_menu::menu(s, item, cites_open, citing, t, tr));
     }
     Some(group)
 }

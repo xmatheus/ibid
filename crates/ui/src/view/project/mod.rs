@@ -3,6 +3,7 @@
 //! by kind and, last, the open issues and PRs.
 
 mod host;
+pub(crate) mod issue_menu;
 pub(crate) mod row;
 mod sections;
 pub(crate) mod sent;

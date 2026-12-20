@@ -58,6 +58,7 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Escreva uma nota no campo da página: o resultado aparece acima do campo.
 - Clique no título «Decisões» (ou na seta ao lado): o grupo recolhe, fica só o título com a contagem, e o que vem abaixo sobe. Clique de novo: ele volta.
 - Com o grupo recolhido, clique em «3 substituídas» no fim do título: o grupo abre e mostra o que não vale mais. Em «Issues e PRs abertos» recolhido, «Ler agora» continua funcionando.
+- Clique numa issue ou PR de «Issues e PRs abertos» (ou use ↑ ↓ e Enter): abre um menu sob a linha com «Citar numa nota», «Abrir no GitHub», «Copiar o link» e, se algum item cita aquela issue, «Ver os itens que citam». «Citar numa nota» põe a marca (`dono/repo#41`) no campo de escrever, onde está o cursor, com um espaço depois, e o texto que já estava lá fica. «Abrir no GitHub» abre o navegador; «Copiar o link» mostra «Copiado» por dois segundos. Esc fecha o menu e o foco volta para a linha. O mesmo menu vale para as que fecharam nesta semana. Nada é escrito no GitHub.
 - Com o teclado: ↑ ↓ passam pelos títulos dos grupos e pulam os itens de um grupo recolhido; no título, Enter ou Espaço abrem e fecham, ← fecha e → abre.
 - Recolha «Ideias» num projeto e abra outro: lá «Ideias» também está recolhido. Feche o ibid e abra de novo: continua recolhido.
 - Com o leitor de tela (Orca), passe pelo título de um grupo: ele diz o nome, a contagem e se está recolhido ou expandido.

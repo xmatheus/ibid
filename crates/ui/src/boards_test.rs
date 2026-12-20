@@ -95,6 +95,23 @@ fn board_01_the_default_chat() {
     }
 }
 
+/// The menu of an issue row, open: its three entries and the one that shows who cites it, inside
+/// the window.
+#[test]
+fn board_projeto_issue_menu() {
+    for dark in [false, true] {
+        let rt = scene("projeto-issue-menu", Lang::Pt, SIZE, dark);
+        let keys = [
+            "issue-menu",
+            "issue-menu-cite",
+            "issue-menu-open",
+            "issue-menu-copy",
+            "issue-menu-cites",
+        ];
+        board(&rt, SIZE, &keys, &[]);
+    }
+}
+
 #[test]
 fn board_02_the_empty_chat() {
     for dark in [false, true] {

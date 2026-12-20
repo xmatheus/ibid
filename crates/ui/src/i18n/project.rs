@@ -1,6 +1,7 @@
 //! The text of a project's page.
 
 use chrono::{NaiveDate, NaiveDateTime};
+use ibid_core::host::{HostItem, HostItemKind, HostState};
 use ibid_core::model::ClaimKind;
 
 use super::{Lang, T};
@@ -11,6 +12,11 @@ strings! {
     project_gone: "Este projeto não existe mais.", "This project no longer exists.";
     stream_label: "Mensagens", "Messages";
     host_title: "Issues e PRs abertos", "Open issues and PRs";
+    issue_menu_cite: "Citar numa nota", "Mention in a note";
+    issue_menu_open: "Abrir no GitHub", "Open on GitHub";
+    issue_menu_copy: "Copiar o link", "Copy link";
+    issue_menu_cites_show: "Ver os itens que citam", "Show the items that cite it";
+    issue_menu_cites_hide: "Esconder os itens que citam", "Hide the items that cite it";
     hide_past: "Esconder", "Hide";
     past_head: "Não valem mais", "No longer in effect";
     show_less: "Mostrar menos", "Show less";
@@ -30,7 +36,7 @@ strings! {
     ctrl_enter: "Ctrl ↵", "Ctrl ↵";
     hint_walk: "andar pelos itens", "move through items";
     hint_open: "abrir", "open";
-    hint_citing: "itens que citam", "items that cite it";
+    hint_citing: "citar ou abrir", "mention or open";
     hint_browser: "abrir no navegador", "open in the browser";
     page_rows: "Itens do projeto", "Project items";
 }
@@ -270,6 +276,32 @@ impl T {
             (Lang::En, ..1440) => format!("read {} h ago", minutes / 60),
             (Lang::En, _) => format!("read on {on}"),
         }
+    }
+
+    /// The screen-reader name of an issue or PR row: "Issue 41, Título, aberta".
+    pub fn host_row_name(&self, item: &HostItem) -> String {
+        let n = item.at.number;
+        let title = &item.title;
+        let (kind, state) = match (self.0, item.kind, item.state) {
+            (Lang::Pt, HostItemKind::Issue, HostState::Open) => ("Issue", "aberta"),
+            (Lang::Pt, HostItemKind::Issue, _) => ("Issue", "fechada"),
+            (Lang::Pt, _, HostState::Open) => ("PR", "aberto"),
+            (Lang::Pt, _, HostState::Merged) => ("PR", "mesclado"),
+            (Lang::Pt, _, HostState::Closed) => ("PR", "fechado"),
+            (Lang::En, k, s) => (
+                if k == HostItemKind::Issue {
+                    "Issue"
+                } else {
+                    "PR"
+                },
+                match s {
+                    HostState::Open => "open",
+                    HostState::Merged => "merged",
+                    HostState::Closed => "closed",
+                },
+            ),
+        };
+        format!("{kind} {n}, {title}, {state}")
     }
 
     /// "2 fecharam nesta semana" / "2 closed this week".
@@ -533,7 +565,7 @@ mod tests {
             (both(&|t| t.hint_open().into()), ("abrir", "open")),
             (
                 both(&|t| t.hint_citing().into()),
-                ("itens que citam", "items that cite it"),
+                ("citar ou abrir", "mention or open"),
             ),
             (
                 both(&|t| t.hint_browser().into()),

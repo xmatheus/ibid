@@ -239,14 +239,30 @@ fn read_now_asks_one_reading_and_shows_the_ring() {
 }
 
 #[test]
-fn enter_on_an_issue_shows_the_items_that_cite_it() {
+fn enter_on_an_issue_opens_its_menu_and_ctrl_enter_the_browser() {
     let (mut rt, _) = scene("projeto-issues", SIZE);
     let at = format!("issue-{}#41", crate::sample::REPO);
     click(&mut rt, &at);
-    let cites = find_key(&rt, |k| {
-        k.starts_with(&format!("{at}-cites-")) && k.len() == at.len() + 8
-    });
-    assert_eq!(cites.len(), 2, "the two items that cite #41");
+    assert!(rt.find("issue-menu").is_some(), "the menu opens");
+    assert_eq!(text_of(&rt, "issue-menu-cite"), "Citar numa nota");
+    assert_eq!(text_of(&rt, "issue-menu-open"), "Abrir no GitHub");
+    assert_eq!(text_of(&rt, "issue-menu-copy"), "Copiar o link");
+    assert_eq!(
+        text_of(&rt, "issue-menu-cites"),
+        "Ver os itens que citam",
+        "the row's old expansion stays reachable"
+    );
+    assert!(
+        focused(&rt).as_deref() == Some("issue-menu-cite"),
+        "default"
+    );
+    press(&mut rt, Key::Escape, Mods::default());
+    assert!(rt.find("issue-menu").is_none(), "Esc closes");
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(at.as_str()),
+        "back on the row"
+    );
     let before = crate::testing::opened().len();
     press(
         &mut rt,
@@ -256,16 +272,121 @@ fn enter_on_an_issue_shows_the_items_that_cite_it() {
             ..Mods::default()
         },
     );
-    let opened = crate::testing::opened();
     assert_eq!(
-        opened[before..],
+        crate::testing::opened()[before..],
         [format!(
             "https://github.com/{}/issues/41",
             crate::sample::REPO
         )]
     );
+}
+
+#[test]
+fn the_menu_walks_with_the_arrows() {
+    let (mut rt, _) = scene("projeto-issues", SIZE);
+    click(&mut rt, &format!("issue-{}#41", crate::sample::REPO));
+    press(&mut rt, Key::Down, Mods::default());
+    assert_eq!(focused(&rt).as_deref(), Some("issue-menu-open"));
+    press(&mut rt, Key::Down, Mods::default());
+    assert_eq!(focused(&rt).as_deref(), Some("issue-menu-copy"));
+}
+
+#[test]
+fn the_items_that_cite_one_show_from_the_menu() {
+    let (mut rt, _) = scene("projeto-issues", SIZE);
+    let at = format!("issue-{}#41", crate::sample::REPO);
+    click(&mut rt, &at);
+    click(&mut rt, "issue-menu-cites");
+    assert!(rt.find("issue-menu").is_none());
+    let cites = find_key(&rt, |k| {
+        k.starts_with(&format!("{at}-cites-")) && k.len() == at.len() + 8
+    });
+    assert_eq!(cites.len(), 2, "the two items that cite #41");
+}
+
+#[test]
+fn citing_an_issue_writes_the_popup_token_at_the_caret_and_keeps_the_text() {
+    let (mut rt, _) = scene("projeto-issues", SIZE);
+    rt.update(|s, _| {
+        s.chat.composer.field.text = "ver a migração".into();
+        s.chat.composer.field.anchor = s.chat.composer.field.text.len();
+        s.chat.composer.field.focus = s.chat.composer.field.text.len();
+    });
+    click(&mut rt, &format!("issue-{}#41", crate::sample::REPO));
     press(&mut rt, Key::Enter, Mods::default());
-    assert!(rt.find(&format!("{at}-cites-0")).is_none(), "Enter closes");
+    let token = format!("{}#41", crate::sample::REPO);
+    let f = &rt.state.chat.composer.field;
+    assert_eq!(f.text, format!("ver a migração {token} "));
+    assert_eq!(f.focus, f.text.len(), "caret after the space");
+    assert!(
+        f.pills().any(|(_, id)| id == token),
+        "a tag, as the # list makes"
+    );
+    assert!(rt.find("issue-menu").is_none());
+    assert_eq!(focused(&rt).as_deref(), Some("field"));
+}
+
+#[test]
+fn opening_on_github_hands_the_item_address_to_open_url_and_closes() {
+    let (mut rt, _) = scene("projeto-issues", SIZE);
+    click(&mut rt, &format!("issue-{}#47", crate::sample::REPO));
+    let before = crate::testing::opened().len();
+    click(&mut rt, "issue-menu-open");
+    assert_eq!(
+        crate::testing::opened()[before..],
+        [format!(
+            "https://github.com/{}/pull/47",
+            crate::sample::REPO
+        )]
+    );
+    assert!(rt.find("issue-menu").is_none());
+}
+
+#[test]
+fn copying_the_link_says_copied_and_keeps_the_menu() {
+    let (mut rt, _) = scene("projeto-issues", SIZE);
+    click(&mut rt, &format!("issue-{}#41", crate::sample::REPO));
+    let before = crate::testing::copied().len();
+    click(&mut rt, "issue-menu-copy");
+    assert_eq!(
+        crate::testing::copied()[before..],
+        [format!(
+            "https://github.com/{}/issues/41",
+            crate::sample::REPO
+        )]
+    );
+    assert_eq!(text_of(&rt, "issue-menu-copy"), "Copiado");
+    assert!(rt.find("issue-menu").is_some());
+}
+
+#[test]
+fn a_row_closed_this_week_has_the_same_menu() {
+    let (mut rt, _) = scene("projeto-issues", SIZE);
+    click_seen(&mut rt, "host-closed");
+    let at = format!("issue-{}#43", crate::sample::REPO);
+    click_seen(&mut rt, &at);
+    for k in ["cite", "open", "copy"] {
+        assert!(rt.find(&format!("issue-menu-{k}")).is_some(), "{k}");
+    }
+}
+
+#[test]
+fn a_row_says_kind_number_title_and_state_to_the_screen_reader() {
+    let (rt, _) = scene("projeto-issues", SIZE);
+    let at = format!("issue-{}#41", crate::sample::REPO);
+    let said = el(&rt, &at).label.expect("label");
+    let title = text_of(&rt, &format!("{at}-title"));
+    assert!(
+        said.starts_with("Issue 41, ") && said.contains(&title) && said.ends_with(", aberta"),
+        "{said}"
+    );
+}
+
+fn focused(rt: &Runtime<State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key)
 }
 
 /// The `projeto/01` page opened the real way, with a real worker over
@@ -550,13 +671,6 @@ fn the_header_counts_what_the_sections_list() {
     assert_eq!(text_of(&rt, "page-items"), "37 items");
 }
 
-fn focused(rt: &Runtime<State>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
-}
-
 /// With focus in a field, ↑ ↓ belong to it: the chosen row does not change.
 #[test]
 fn the_arrows_do_not_walk_the_rows_while_a_text_field_has_the_focus() {
@@ -649,8 +763,8 @@ fn the_hint_row_follows_the_row_with_the_focus() {
     assert!(rt.state.panel.is_some());
     assert_eq!(text_of(&rt, "page-hint-0"), "o painel acompanha");
     click_seen(&mut rt, &issue.key());
-    rt.frame(0.016);
-    assert_eq!(text_of(&rt, "page-hint-0"), "itens que citam");
+    press(&mut rt, Key::Escape, Mods::default());
+    assert_eq!(text_of(&rt, "page-hint-0"), "citar ou abrir");
     assert_eq!(text_of(&rt, "page-hint-1"), "abrir no navegador");
     crate::testing::tab_to(&mut rt, "host-read");
     rt.frame(0.016);

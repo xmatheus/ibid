@@ -110,7 +110,7 @@ pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
     let label = match offer {
         Offer::Project { name, .. } => format!("#{name}"),
         Offer::Person { name } => format!("@{name}"),
-        Offer::Item(item) => item.at.to_string(),
+        Offer::Item(item) => item_token(&item.at),
         Offer::CreateProject(_) | Offer::CreatePerson(_) => {
             let (project, name) = match offer {
                 Offer::CreateProject(n) => (true, n),
@@ -137,6 +137,30 @@ pub(crate) fn pick(c: &mut Chat, w: Option<&Worker>, i: usize) {
         }
     };
     mark(c, &p, &label);
+}
+
+/// What the field writes for an issue or PR: the same from the `#` list and from the page's row.
+pub(crate) fn item_token(at: &ibid_core::host::ItemRef) -> String {
+    at.to_string()
+}
+
+/// Puts the tag for `at` at the caret of the field, with a space before (unless the text already
+/// ends there in one) and one after; the caret stays after it.
+pub(crate) fn cite(c: &mut Chat, at: &ibid_core::host::ItemRef) {
+    let f = &mut c.composer.field;
+    let caret = f.focus.min(f.text.len());
+    let label = item_token(at);
+    let lead = !f.text[..caret].is_empty() && !f.text[..caret].ends_with(char::is_whitespace);
+    f.undo_group(|e| {
+        e.focus = caret;
+        e.anchor = caret;
+        if lead {
+            e.insert(" ");
+        }
+        let at = e.focus;
+        e.replace_with_pill(at..at, label.clone(), &label);
+        e.insert(" ");
+    });
 }
 
 /// Swaps `p`'s `#query` for the tag `label` and a space; the list closes.
