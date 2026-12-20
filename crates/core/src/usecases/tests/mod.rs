@@ -59,6 +59,7 @@ fn state(store: &MemStore, id: MessageId) -> MessageState {
 
 mod capture;
 mod delete;
+mod edit_claim;
 mod entities;
 mod host_notes;
 mod item;

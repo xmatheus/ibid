@@ -4,6 +4,7 @@
 mod batch;
 mod capture;
 mod delete;
+mod edit_claim;
 mod entities;
 mod gather;
 mod item;
@@ -25,6 +26,7 @@ mod upkeep;
 
 pub use capture::{CaptureError, capture};
 pub use delete::purge;
+pub use edit_claim::{EditError, edit_claim};
 pub use entities::{
     MergeError, NameError, create_person, create_project, merge, project_name_problem,
     set_project_color, valid_name,

@@ -4,7 +4,7 @@
 
 use super::{restore_conflict, standings};
 use crate::ids::{ClaimId, RelationId, RetractionId};
-use crate::item_page::is_move;
+use crate::item_page::is_copy;
 use crate::model::{
     Author, Claim, ClaimKind, Relation, RelationKind, Retraction, RetractionTarget,
 };
@@ -98,8 +98,8 @@ pub(crate) async fn reopen_plan<S: Store>(
 }
 
 /// Retracts the `Supersedes` relations in effect that reach the item: it becomes valid again and
-/// whoever superseded it remains valid. If the superseder is the copy made by a move, the copy goes
-/// away too (the item goes back to its previous project).
+/// whoever superseded it remains valid. If the superseder is the copy made by a move or an edit, the
+/// copy goes away too (the item goes back to its previous project or text).
 pub async fn unreplace_item<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -124,7 +124,7 @@ pub(crate) async fn unreplace_plan<S: Store>(
         let Some(copy) = g.claim_of(r.from) else {
             continue;
         };
-        if !is_move(copy, &g.claim) {
+        if !is_copy(copy, &g.claim) {
             continue;
         }
         // Taking the copy out of effect would give its place back to whoever superseded or

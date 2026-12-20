@@ -2,7 +2,7 @@
 
 use super::standings;
 use crate::ids::ClaimId;
-use crate::item_page::is_move;
+use crate::item_page::is_copy;
 use crate::model::Claim;
 use crate::ports::{Hit, SearchMode, Store, StoreError};
 use crate::state::Standing;
@@ -23,13 +23,13 @@ pub async fn search<S: Store>(
         .search_text(query, SearchMode::All, usize::MAX)
         .await?;
     let st = standings(store, &claims).await?;
-    // The moved item appears through its copy, as in `find`; a copy has its item's text, so it is
-    // among the hits too.
+    // A moved or edited item appears through its copy when the copy is among the hits too (a moved
+    // copy always is: it has its item's text); an edited one whose old text alone matches stays.
     let by_id: HashMap<ClaimId, &Claim> = claims.iter().map(|c| (c.id, c)).collect();
     let moved: HashSet<ClaimId> = claims
         .iter()
         .filter(|c| match st[&c.id] {
-            Standing::SupersededBy(n) => by_id.get(&n).is_some_and(|new| is_move(new, c)),
+            Standing::SupersededBy(n) => by_id.get(&n).is_some_and(|new| is_copy(new, c)),
             _ => false,
         })
         .map(|c| c.id)

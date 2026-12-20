@@ -1,5 +1,5 @@
 //! A whole scenario through the use cases, over an on-disk SqliteStore and over the MemStore:
-//! merge, move an item, undo and redo, an answered question with a complement, search and purge.
+//! merge, move and edit an item, undo and redo, an answered question with a complement, search and purge.
 
 use ibid_core::ids::DeviceId;
 use ibid_core::model::{EntityKind, MessageState};
@@ -7,8 +7,8 @@ use ibid_core::ports::{Clock, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::testing::{FakeStructurer, FixedClock, MemStore};
 use ibid_core::usecases::{
-    StructureOutcome, answer, capture, create_project, inbox_id, inbox_or_new, merge, move_claim,
-    purge, redo_message, search, structure_next, undo_message,
+    StructureOutcome, answer, capture, create_project, edit_claim, inbox_id, inbox_or_new, merge,
+    move_claim, purge, redo_message, retract_item, search, structure_next, undo_message,
 };
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
@@ -54,6 +54,30 @@ fn scenario<S: Store + Repos>(s: &S) {
         clock.advance(60);
         move_claim(s, &clock, claims[0], ibid, api).await.unwrap();
         assert!(load_project(s, notas).await.unwrap().decisions.is_empty());
+        assert_eq!(
+            texts(&load_project(s, api).await.unwrap().decisions),
+            ["Banco: Postgres"]
+        );
+
+        // Edit the moved copy's text by hand: the new text is current and found once; undoing the
+        // edit brings the old text back.
+        clock.advance(60);
+        let copy = load_project(s, api).await.unwrap().decisions[0].id;
+        let edited = edit_claim(s, &clock, copy, " Banco: Postgres 16 ")
+            .await
+            .unwrap();
+        assert_eq!(
+            texts(&load_project(s, api).await.unwrap().decisions),
+            ["Banco: Postgres 16"]
+        );
+        let all = search(s, "banco postgres", true, 10).await.unwrap();
+        assert_eq!(
+            all.iter().map(|h| h.claim.id).collect::<Vec<_>>(),
+            [edited],
+            "the original, the moved copy and the edited copy are one item"
+        );
+        clock.advance(60);
+        retract_item(s, &clock, edited).await.unwrap();
         assert_eq!(
             texts(&load_project(s, api).await.unwrap().decisions),
             ["Banco: Postgres"]

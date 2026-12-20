@@ -4,7 +4,7 @@
 use crate::card::CardLine;
 use crate::host::{HostItem, RepoRef};
 use crate::ids::ClaimId;
-use crate::item_page::moved_away;
+use crate::item_page::copied_away;
 use crate::model::{ClaimKind, Entity, Message};
 use crate::project_view::HostItemView;
 use crate::state::Standing;
@@ -89,7 +89,7 @@ pub fn sections(mut lines: Vec<CardLine>) -> [Section; 5] {
         undone: Vec::new(),
     });
     for l in lines {
-        if moved_away(&l) {
+        if copied_away(&l) {
             continue;
         }
         let s = &mut out[KINDS.iter().position(|k| *k == l.claim.kind).unwrap_or(0)];

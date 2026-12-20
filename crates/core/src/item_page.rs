@@ -62,6 +62,10 @@ pub enum Step {
         from: String,
         to: String,
     },
+    /// The person rewrote the text by hand; `before`: the text it had.
+    Edited {
+        before: String,
+    },
     /// A mentioned issue or PR closed after the item.
     HostClosed(HostItem),
 }
@@ -77,6 +81,8 @@ pub struct HistoryStep {
 pub enum ItemAction {
     Complete,
     Move,
+    /// Rewrite the text by hand.
+    Edit,
     Undo,
     /// Undo the swap.
     Unreplace,
@@ -128,6 +134,22 @@ pub(crate) fn is_move(new: &Claim, old: &Claim) -> bool {
     new.author == Author::User && new.kind == old.kind && new.text == old.text
 }
 
+/// Editing by hand is superseding with a copy by the person, of the same note and kind, with
+/// another text (the entities stay).
+pub(crate) fn is_edit(new: &Claim, old: &Claim) -> bool {
+    new.author == Author::User
+        && new.kind == old.kind
+        && new.message == old.message
+        && new.entities == old.entities
+        && new.text != old.text
+}
+
+/// A copy made by hand (moved or edited): the same item, so it counts once and continues its
+/// lineage.
+pub(crate) fn is_copy(new: &Claim, old: &Claim) -> bool {
+    is_move(new, old) || is_edit(new, old)
+}
+
 /// The item was moved: what superseded it is the moved copy.
 pub fn moved_away(line: &CardLine) -> bool {
     line.replaced_by
@@ -140,12 +162,31 @@ pub fn moved_from(line: &CardLine) -> Option<&Claim> {
     line.replaces.iter().find(|old| is_move(&line.claim, old))
 }
 
+/// The item was edited: what superseded it is the edited copy.
+pub fn edited_away(line: &CardLine) -> bool {
+    line.replaced_by
+        .as_ref()
+        .is_some_and(|new| is_edit(new, &line.claim))
+}
+
+/// The edited copy: the item it came from (what «Desfazer» on it brings back).
+pub fn edited_from(line: &CardLine) -> Option<&Claim> {
+    line.replaces.iter().find(|old| is_edit(&line.claim, old))
+}
+
+/// Moved or edited: what superseded it is its own copy, so it counts once.
+pub fn copied_away(line: &CardLine) -> bool {
+    moved_away(line) || edited_away(line)
+}
+
 /// The actions the item's state allows.
 pub fn actions(line: &CardLine) -> Vec<ItemAction> {
     use ItemAction::*;
     match line.standing {
-        Standing::Current if line.claim.kind == ClaimKind::Task => vec![Complete, Move, Undo],
-        Standing::Current => vec![Move, Undo],
+        Standing::Current if line.claim.kind == ClaimKind::Task => {
+            vec![Complete, Move, Edit, Undo]
+        }
+        Standing::Current => vec![Move, Edit, Undo],
         Standing::SupersededBy(_) => vec![Unreplace],
         Standing::ConcludedBy(_) => vec![Reopen],
         // Left with the question it was waiting on: `redo_message` does not bring it back.
@@ -156,7 +197,7 @@ pub fn actions(line: &CardLine) -> Vec<ItemAction> {
 }
 
 /// The item's history, from the newest step to the oldest (tie: what happened later first). A moved
-/// copy continues through the item it came from.
+/// or edited copy continues through the item it came from.
 pub(crate) fn history(claim: &Claim, parts: &HistoryParts) -> Vec<HistoryStep> {
     let mut out = Vec::new();
     steps(claim, parts, None, &mut out);
@@ -217,12 +258,12 @@ fn steps(c: &Claim, p: &HistoryParts, came_to: Option<ClaimId>, out: &mut Vec<Hi
     let step = |at, what, who| HistoryStep { at, what, who };
     let came_from = p.relations.iter().find_map(|r| {
         let old = find(r.to)?;
-        (r.kind == RelationKind::Supersedes && r.from == c.id && is_move(c, old))
+        (r.kind == RelationKind::Supersedes && r.from == c.id && is_copy(c, old))
             .then_some((r, old))
     });
     match came_from {
         Some((_, old)) => {
-            out.push(step(c.created_at, moved(old, c, p), Who::Person));
+            out.push(step(c.created_at, by_hand(old, c, p), Who::Person));
             steps(old, p, Some(c.id), out);
         }
         None => {
@@ -254,7 +295,7 @@ fn steps(c: &Claim, p: &HistoryParts, came_to: Option<ClaimId>, out: &mut Vec<Hi
             continue;
         };
         let (what, who) = match r.kind {
-            RelationKind::Supersedes if is_move(other, c) => (moved(c, other, p), Who::Person),
+            RelationKind::Supersedes if is_copy(other, c) => (by_hand(c, other, p), Who::Person),
             RelationKind::Supersedes => (Step::ReplacedBy(other.clone()), Who::from(&other.author)),
             // By hand: the item's relation with itself.
             _ if r.from == r.to => (Step::Completed { by: None }, Who::Person),
@@ -292,6 +333,17 @@ fn retracted(target: RetractionTarget, undo: &Step, p: &HistoryParts, out: &mut 
             });
             retracted(RetractionTarget::Retraction(again.id), undo, p, out);
         }
+    }
+}
+
+/// What the person changed by hand from `old` to `new`: the text, or the projects.
+fn by_hand(old: &Claim, new: &Claim, p: &HistoryParts) -> Step {
+    if is_edit(new, old) {
+        Step::Edited {
+            before: old.text.clone(),
+        }
+    } else {
+        moved(old, new, p)
     }
 }
 
@@ -479,9 +531,13 @@ mod tests {
             (
                 ClaimKind::Task,
                 Standing::Current,
-                vec![Complete, Move, Undo],
+                vec![Complete, Move, Edit, Undo],
             ),
-            (ClaimKind::Decision, Standing::Current, vec![Move, Undo]),
+            (
+                ClaimKind::Decision,
+                Standing::Current,
+                vec![Move, Edit, Undo],
+            ),
             (
                 ClaimKind::Fact,
                 Standing::SupersededBy(other),

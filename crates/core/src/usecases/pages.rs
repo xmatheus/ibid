@@ -7,7 +7,7 @@ use super::{
 use crate::fold::fold;
 use crate::host::{HostState, item_ref_of, stale};
 use crate::ids::{ClaimId, EntityId};
-use crate::item_page::{HistoryParts, ItemAction, ItemPage, actions, history, moved_away};
+use crate::item_page::{HistoryParts, ItemAction, ItemPage, actions, copied_away, history};
 use crate::model::{Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState};
 use crate::palette::{Found, PALETTE_NAMES, PALETTE_ROWS, PALETTE_SCAN, PaletteQuery, matches};
 use crate::ports::{Clock, Repos, SearchMode, Store, StoreError};
@@ -248,8 +248,9 @@ pub async fn item_page<S: Store + Repos>(
             ItemAction::Undo => retract_plan(store, id, at).await.map(drop),
             ItemAction::Redo => restore_plan(store, id, at).await.map(drop),
             // `move_claim` requires a source project on the item (`NotInProject` with none).
-            ItemAction::Move if in_a_project => Ok(()),
-            ItemAction::Move => Err(ItemError::NotCurrent),
+            // «Editar» is offered where «Mover» is (`edit_claim` itself needs only a current item).
+            ItemAction::Move | ItemAction::Edit if in_a_project => Ok(()),
+            ItemAction::Move | ItemAction::Edit => Err(ItemError::NotCurrent),
         };
         if let Err(ItemError::Store(e)) = check {
             return Err(e);
@@ -304,8 +305,11 @@ pub async fn find<S: Store + Repos>(store: &S, q: &PaletteQuery) -> Result<Found
         }
     };
     let mut lines = item_lines(store, &claims).await?;
-    // The moved item appears through its copy, as in `sections`.
-    lines.retain(|l| !moved_away(l));
+    // A moved or edited item appears through its copy, as in `sections`, when the copy matched too.
+    let ids: std::collections::HashSet<ClaimId> = lines.iter().map(|l| l.claim.id).collect();
+    lines.retain(|l| {
+        !(copied_away(l) && l.replaced_by.as_ref().is_some_and(|n| ids.contains(&n.id)))
+    });
     found.total = lines.len();
     // Stable over the port's order (stored last first).
     lines.sort_by_key(|l| (l.standing != Standing::Current, Reverse(l.claim.created_at)));

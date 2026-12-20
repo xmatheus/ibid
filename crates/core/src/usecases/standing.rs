@@ -1,7 +1,7 @@
 //! The state of loose graph items, with whoever superseded or completed them loaded alongside.
 
 use crate::ids::{ClaimId, RelationId, RetractionId};
-use crate::item_page::is_move;
+use crate::item_page::is_copy;
 use crate::model::{Claim, Relation, RelationKind, Retraction, RetractionTarget};
 use crate::ports::{Store, StoreError};
 use crate::state::{Standing, active_retractions, standing};
@@ -176,10 +176,10 @@ pub(crate) async fn restore_conflict<S: Store>(
     Ok(None)
 }
 
-/// A project move: the copy supersedes the item it came from.
+/// A move or an edit: the copy supersedes the item it came from.
 fn is_lineage(r: &Relation, pool: &HashMap<ClaimId, Claim>) -> bool {
     r.kind == RelationKind::Supersedes
-        && matches!((pool.get(&r.from), pool.get(&r.to)), (Some(new), Some(old)) if is_move(new, old))
+        && matches!((pool.get(&r.from), pool.get(&r.to)), (Some(new), Some(old)) if is_copy(new, old))
 }
 
 /// The relations that supersede or complete and hold: with no retraction in effect and from an item

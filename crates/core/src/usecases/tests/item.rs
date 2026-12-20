@@ -529,7 +529,7 @@ async fn accepts(store: &MemStore, clock: &FixedClock, id: ClaimId, a: ItemActio
         ItemAction::Unreplace => unreplace_plan(store, id, at).await.is_ok(),
         ItemAction::Undo => retract_plan(store, id, at).await.is_ok(),
         ItemAction::Redo => restore_plan(store, id, at).await.is_ok(),
-        ItemAction::Move => {
+        ItemAction::Move | ItemAction::Edit => {
             let c = store.claim(id).await.unwrap().unwrap();
             standings(store, &[c]).await.unwrap()[&id] == Standing::Current
         }
@@ -548,7 +548,7 @@ async fn act(
         ItemAction::Unreplace => unreplace_item(store, clock, id).await,
         ItemAction::Undo => retract_item(store, clock, id).await,
         ItemAction::Redo => restore_item(store, clock, id).await,
-        ItemAction::Move => unreachable!(),
+        ItemAction::Move | ItemAction::Edit => unreachable!(),
     }
 }
 
@@ -566,13 +566,13 @@ fn retract_item_refuses_an_item_waiting_on_an_open_question() {
 fn the_panel_offers_exactly_the_actions_core_accepts() {
     use ItemAction::*;
     let want: [(&str, &[ItemAction]); 11] = [
-        ("task in force", &[Complete, Move, Undo]),
+        ("task in force", &[Complete, Move, Edit, Undo]),
         ("replaced decision", &[Unreplace]),
-        ("decision in force", &[Move, Undo]),
+        ("decision in force", &[Move, Edit, Undo]),
         ("completed by hand", &[Reopen]),
         ("completed by another note", &[Reopen]),
         ("movida", &[Unreplace]),
-        ("moved copy", &[Complete, Move, Undo]),
+        ("moved copy", &[Complete, Move, Edit, Undo]),
         ("desfeita", &[Redo]),
         ("desfeita e bloqueada", &[]),
         ("movida e bloqueada", &[]),
@@ -594,7 +594,7 @@ fn the_panel_offers_exactly_the_actions_core_accepts() {
     }
     // Each offered action really writes, in a fresh scene every time.
     for (name, actions) in &want {
-        for a in actions.iter().filter(|a| **a != Move) {
+        for a in actions.iter().filter(|a| !matches!(a, Move | Edit)) {
             let s = scene();
             let id = s.items.iter().find(|i| i.0 == *name).unwrap().1;
             let before = block_on(s.store.retractions()).unwrap().len()

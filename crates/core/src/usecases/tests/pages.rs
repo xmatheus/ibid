@@ -522,7 +522,12 @@ fn item_page_offers_only_what_core_accepts() {
     let page = block_on(item_page(&store, task.id)).unwrap().unwrap();
     assert_eq!(
         page.actions,
-        [ItemAction::Complete, ItemAction::Move, ItemAction::Undo]
+        [
+            ItemAction::Complete,
+            ItemAction::Move,
+            ItemAction::Edit,
+            ItemAction::Undo
+        ]
     );
     // Undo acts on the item alone: another item of the note replaced by another note does not
     // block.
@@ -544,8 +549,11 @@ fn item_page_offers_only_what_core_accepts() {
         Some((RelationKind::Supersedes, pair[1].id)),
     );
     let page = block_on(item_page(&store, pair[0].id)).unwrap().unwrap();
-    assert_eq!(page.actions, [ItemAction::Move, ItemAction::Undo]);
-    // Without a project, move is refused: it does not show.
+    assert_eq!(
+        page.actions,
+        [ItemAction::Move, ItemAction::Edit, ItemAction::Undo]
+    );
+    // Without a project, move (and edit, offered where move is) is refused: it does not show.
     let loose = one(&store, &clock, ClaimKind::Idea, "Atas em texto", &[], None);
     let page = block_on(item_page(&store, loose.id)).unwrap().unwrap();
     assert_eq!(page.actions, [ItemAction::Undo]);

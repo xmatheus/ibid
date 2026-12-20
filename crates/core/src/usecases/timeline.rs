@@ -3,7 +3,7 @@
 use super::standings;
 use crate::card::{Card, card};
 use crate::ids::{ClaimId, MessageId};
-use crate::item_page::moved_away;
+use crate::item_page::copied_away;
 use crate::model::{Claim, Message, Retraction};
 use crate::ports::{Store, StoreError};
 use crate::state::{Standing, standing};
@@ -112,7 +112,7 @@ pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePr
     let items = super::lines::item_lines(store, &own)
         .await?
         .iter()
-        .filter(|l| !moved_away(l))
+        .filter(|l| !copied_away(l))
         .count();
     Ok(PurgePreview {
         items,
