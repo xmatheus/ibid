@@ -1011,7 +1011,7 @@ macro_rules! strings {
 mod color;
 mod item;
 mod new_project;
-pub use item::Reopened;
+pub use item::{Ended, Reopened};
 mod palette;
 mod picker;
 mod project;
@@ -1792,6 +1792,22 @@ mod tests {
             add("no_network_read_at", &|t| t.no_network_read_at("às 14h18"));
             // The project list that moves an item.
             add("no_project_with", &|t| t.no_project_with("relat"));
+            add("already_leaves", &|t| t.already_leaves("água viva"));
+            for how in [
+                Ended::Replaced,
+                Ended::Moved,
+                Ended::Completed,
+                Ended::Undone,
+            ] {
+                for day in [None, Some(d)] {
+                    add("ended", &|t| t.ended(how, ClaimKind::Fact, day, today));
+                    add("ended", &|t| t.ended(how, ClaimKind::Task, day, today));
+                }
+            }
+            for k in [ClaimKind::Fact, ClaimKind::Decision] {
+                add("tag_replaced", &|t| t.tag_replaced(k));
+                add("tag_undone", &|t| t.tag_undone(k));
+            }
             add("leaves_which", &|t| t.leaves_which(&["notas", "api"]));
             add("leaves_which", &|t| {
                 t.leaves_which(&["notas", "api", "água viva"])

@@ -3,6 +3,7 @@
 //! in the foot. And, on the item's row, the link, the 8 s «Desfazer» and the «Não movido» line.
 
 use ibid_core::card::{Card, CardLine};
+use ibid_core::fold::fold;
 use ibid_core::model::INBOX_NAME;
 use ibid_core::state::Standing;
 use rune::{Align, El, ScrollSpec, Side, Tx, col, icon, row, text, text_input};
@@ -16,7 +17,7 @@ use crate::screens::picker::{self, Moved, Picker, Row, Step, Took, link_key, und
 use crate::state::{Chat, SendError, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 use crate::worker::{Job, JobError, MoveTo};
-use ibid_core::usecases::{ItemError, MoveError};
+use ibid_core::usecases::{ItemError, MoveError, NameError};
 
 /// The name of a project as the person sees it: the reserved one is "Notas sem projeto".
 fn shown<'a>(tr: &T, name: &'a str) -> &'a str {
@@ -70,9 +71,18 @@ pub(crate) fn view(s: &State, p: &Picker, t: &Theme, tr: &T) -> El {
                         .pb(space::S4),
                 );
             }
-            if let [Row::Create(q)] = all.as_slice() {
+            let q = p.filter.text.trim();
+            let note = match all.as_slice() {
+                [Row::Create(q)] => Some(tr.no_project_with(q)),
+                // Only the project it leaves has that name: it is left out of the list.
+                [] if !q.is_empty() && fold(&from.1) == fold(q) => {
+                    Some(tr.already_leaves(shown(tr, &from.1)))
+                }
+                _ => None,
+            };
+            if let Some(note) = note {
                 body = body.child(
-                    text(tr.no_project_with(q))
+                    text(note)
                         .key("picker-note")
                         .font(type_::SMALL)
                         .color(t.text_muted)
@@ -330,6 +340,10 @@ pub(crate) fn not_moved<'a>(chat: &Chat, job: &Job, e: &JobError, tr: &'a T) -> 
             .unwrap_or_default();
         tr.still_in(shown(tr, &name))
     };
+    // The «Novo projeto» dialog's sentence for a taken name, with the name.
+    if let (JobError::Project(NameError::Taken), MoveTo::New(name)) = (e, to) {
+        return (tr.not_moved(), tr.project_exists(name.trim()));
+    }
     let why = match e {
         JobError::Project(n) => {
             let (what, why) = super::composer::error_parts(tr, &SendError::Project(n.clone()));
@@ -589,6 +603,12 @@ mod tests {
             "api, where it leaves from, is not in the list"
         );
         assert_eq!(text_of(&rt, "picker-hint-2"), "volta");
+        // Typing the name of the project it leaves: one quiet line, not an empty list.
+        crate::testing::typ(&mut rt, "api");
+        assert_eq!(text_of(&rt, "picker-note"), "O item já sai de api.");
+        for _ in 0..3 {
+            press(&mut rt, Key::Backspace, Mods::default());
+        }
         press(&mut rt, Key::Escape, Mods::default());
         assert!(matches!(
             rt.state.picker.as_ref().map(|p| &p.step),
@@ -909,6 +929,26 @@ mod tests {
         let k = |p: &str| format!("{p}-{}", card.message.id.0);
         assert_eq!(text_of(&rt, &k("card-error")), "Não movido");
         assert_eq!(text_of(&rt, &k("card-error-why")), "o item continua em api");
+    }
+
+    /// A name taken between typing and creating: the same sentence as the «Novo projeto» dialog.
+    #[test]
+    fn a_taken_name_in_the_picker_says_the_dialogs_sentence() {
+        let notes = board_09();
+        let chat = notes.chat();
+        let line = chat.stream.cards[0].lines[0].clone();
+        let job = Job::Move {
+            claim: line.claim.id,
+            from: line.project_ids[0],
+            to: MoveTo::New(" relatórios ".into()),
+        };
+        let e = JobError::Project(ibid_core::usecases::NameError::Taken);
+        let (tag, why) =
+            crate::view::picker::not_moved(&chat, &job, &e, &crate::i18n::T(crate::i18n::Lang::Pt));
+        assert_eq!(
+            (tag, why.as_str()),
+            ("Não movido", "Já existe o projeto «relatórios».")
+        );
     }
 
     /// The card still carries a merged project's old name; the sentence names the project the

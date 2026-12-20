@@ -143,10 +143,14 @@ pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T) -> Option<
             .anchored(anchor, Side::Bottom, Align::Start, space::S4)
             .modal_tx(true, |s: &mut State, _: &mut Tx| close(s))
             // Still open here means the view dropped it (its project merged away, its row out of
-            // view): the opener is gone, so the focus goes to the field instead of nowhere.
+            // view): the opener is gone, so the focus goes to the screen's home instead of nowhere.
             .on_unmount(|s: &mut State, tx: &mut Tx| {
-                if s.colors.open.take().is_some() {
-                    tx.focus("field", false);
+                if let Some(p) = s.colors.open.take() {
+                    if crate::screens::color::row_of(s, p.project).is_none() {
+                        let said = T(s.lang).color_project_gone();
+                        tx.announce(said, rune::LiveRegion::Polite);
+                    }
+                    crate::nav::focus_home(s, tx);
                 }
             })
             .fill(t.surface)

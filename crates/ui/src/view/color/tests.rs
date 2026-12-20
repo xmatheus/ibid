@@ -177,19 +177,7 @@ fn esc_closes_the_popover_before_the_item_panel() {
 /// The coloured notes with a real worker over them, on the chat, its start-up reports in.
 fn with_worker(n: &Notes) -> Runtime<State> {
     let backend = TestBackend::new(n.shared(), FixedClock::at("2026-12-18T14:02:00Z"), None);
-    started(worker_rt(n.chat(), backend))
-}
-
-/// Waits for the worker's start-up report (no model program: «não foi encontrado», announced),
-/// so it cannot land among what a test then hears.
-fn started(mut rt: Runtime<State>) -> Runtime<State> {
-    settle(&mut rt, "the start-up health", |rt| {
-        matches!(
-            chat_of(rt).shell.health,
-            crate::health::ProviderHealth::Missing { .. }
-        )
-    });
-    rt
+    crate::testing::started(worker_rt(n.chat(), backend))
 }
 
 #[test]
@@ -260,7 +248,7 @@ fn a_refused_colour_keeps_the_old_one_and_says_so() {
     slow.fail_writes
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let backend = TestBackend::new(slow, FixedClock::at("2026-12-18T14:02:00Z"), None);
-    let mut rt = started(worker_rt(n.chat(), backend));
+    let mut rt = crate::testing::started(worker_rt(n.chat(), backend));
     let api = id_of(&rt, "api");
     rt.take_announcements();
     rt.update(move |s, _| {
@@ -678,4 +666,41 @@ fn a_held_enter_after_applying_from_a_row_stays_on_the_row() {
     rt.key_up(enter());
     press(&mut rt, Key::Enter, Mods::NONE);
     assert!(matches!(rt.state.screen, crate::state::Screen::Project(_)));
+}
+
+/// On the settings screen there is no writing field: a row popover dropped because its project went
+/// away sends the focus to the settings' section list, and the screen reader hears why.
+#[test]
+fn a_dropped_popover_on_the_settings_focuses_the_settings_and_says_why() {
+    let mut rt = scene("ajustes-modelo", Lang::Pt, SIZE, false);
+    let notas = id_of(&rt, "notas");
+    tab_to(&mut rt, &row_key(notas));
+    press(&mut rt, Key::Function(10), SHIFT);
+    assert!(rt.find("colors").is_some());
+    rt.take_announcements();
+    let (inbox, rows) = (
+        chat_of(&rt).shell.inbox_open,
+        chat_of(&rt)
+            .shell
+            .projects
+            .iter()
+            .filter(|r| r.id != notas)
+            .cloned()
+            .collect::<Vec<_>>(),
+    );
+    rt.update(move |s, tx| crate::events::apply(s, tx, Event::Sidebar(inbox, rows)));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(rt.find("colors").is_none());
+    assert_eq!(
+        focused(&rt).as_deref(),
+        Some(rt.state.settings.section.key())
+    );
+    let heard = rt.take_announcements();
+    assert!(
+        heard
+            .iter()
+            .any(|(t, _)| t == "O projeto não está mais na lista; a cor do ícone não foi trocada."),
+        "{heard:?}"
+    );
 }

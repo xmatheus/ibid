@@ -79,6 +79,9 @@ pub fn open(s: &mut State, project: EntityId, from: ColorFrom) {
 
 /// A sidebar read arrived: a colour saved and not yet seen in a read stays; once a read shows it,
 /// reads are taken as they come again. Projects no longer listed (merged) are forgotten.
+// shortcut: a saved colour is held until a read shows it, so a change by another writer (another
+// device, the command line) in between is hidden until the next read after that. No second writer
+// changes colours today; upgrade to comparing the read's instant with the save's when one exists.
 pub fn listed(s: &mut State, rows: &mut [SidebarRow]) {
     let saved = std::mem::take(&mut s.colors.saved);
     for (id, c) in saved {

@@ -5,6 +5,7 @@ use ibid_core::model::ProjectColor;
 use super::{Lang, T};
 
 strings! {
+    color_project_gone: "O projeto não está mais na lista; a cor do ícone não foi trocada.", "The project is no longer in the list; the icon colour was not changed.";
     change_color: "Trocar a cor", "Change the colour";
     color_group: "Cor", "Colour";
     color_chosen: "escolhida", "chosen";

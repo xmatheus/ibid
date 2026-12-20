@@ -548,6 +548,16 @@ pub fn db() -> Db {
 }
 
 /// The chat with a worker over `db`, with no model, and the field focused.
+/// Waits for the worker's start-up report on the model program (found, or the health it
+/// announces), so it cannot land among what a test then hears or counts.
+pub fn started(mut rt: Runtime<State>) -> Runtime<State> {
+    settle(&mut rt, "the start-up report", |rt| {
+        let shell = &chat_of(rt).shell;
+        shell.provider.is_some() || shell.health != crate::health::ProviderHealth::Ready
+    });
+    rt
+}
+
 pub fn on(db: &Db) -> Runtime<State> {
     let backend = TestBackend::new(
         db.store.clone(),
@@ -555,7 +565,7 @@ pub fn on(db: &Db) -> Runtime<State> {
         None,
     );
     let chat = crate::load::load_chat(&*db.store, &db.clock, crate::load::PAGE).unwrap();
-    let mut rt = worker_rt(chat, backend);
+    let mut rt = started(worker_rt(chat, backend));
     let (x, y) = rt.find("field").unwrap();
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);

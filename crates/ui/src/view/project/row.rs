@@ -9,7 +9,7 @@ use ibid_core::state::Standing;
 use ibid_core::tags::{TagKind, tag_spans};
 use rune::{El, Tx, col, row, text};
 
-use crate::i18n::T;
+use crate::i18n::{Ended, T};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::view::parts::{Tag, chip, link, tag};
@@ -137,13 +137,15 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
     };
     if look.past {
         // The day it stopped being valid (the recorded relation or retraction).
+        // No recorded day: the tag without a date, never a guessed one.
         let day = line
             .ended_at
-            .map_or(look.today, |at| at.with_timezone(&look.tz).date_naive());
+            .map(|at| at.with_timezone(&look.tz).date_naive());
+        let ended = |how| tr.ended(how, line.claim.kind, day, look.today);
         let why = match line.standing {
             Standing::SupersededBy(_) => Some((
                 Tag::Neutral,
-                tr.superseded_on(line.claim.kind, day, look.today),
+                ended(Ended::of(line).unwrap_or(Ended::Replaced)),
                 // Moved: what is in its place is itself, in another project.
                 line.replaced_by
                     .as_ref()
@@ -152,7 +154,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
             )),
             Standing::ConcludedBy(_) => Some((
                 Tag::Success,
-                tr.concluded_on(day, look.today),
+                ended(Ended::Completed),
                 if line.completed_by_hand() {
                     Some(tr.completed_by_you().to_owned())
                 } else {
@@ -161,11 +163,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
                         .map(|by| tr.replaced_by(&by.text))
                 },
             )),
-            Standing::Retracted => Some((
-                Tag::Neutral,
-                tr.undone_on(line.claim.kind, day, look.today),
-                None,
-            )),
+            Standing::Retracted => Some((Tag::Neutral, ended(Ended::Undone), None)),
             Standing::Current | Standing::Pending(_) => None,
         };
         if let Some((kind, label, by)) = why {

@@ -14,7 +14,7 @@ use super::actions::{card_error, undo_key_acts, undo_target};
 use super::message::{act, with_chat};
 use super::parts::{Button, Tag, as_link, chip, link, strong, tag};
 use super::picker;
-use crate::i18n::{T, kind_name};
+use crate::i18n::{Ended, T, kind_name};
 use crate::screens::picker::OnCards;
 use crate::state::{Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
@@ -263,13 +263,14 @@ fn claim(
     }
     // In an open old card, the item that is no longer valid carries the quiet label of its state.
     // The day it stopped being valid, the same as on the project page and in the panel.
-    let ended = line
+    let day = line
         .ended_at
-        .map_or(days.today, |at| at.with_timezone(&days.tz).date_naive());
+        .map(|at| at.with_timezone(&days.tz).date_naive());
     let kind = line.claim.kind;
+    let ended = |how| tr.ended(how, kind, day, days.today);
     let state = match line.standing {
-        Standing::SupersededBy(_) => Some(tr.superseded_on(kind, ended, days.today)),
-        Standing::ConcludedBy(_) => Some(tr.concluded_on(ended, days.today)),
+        Standing::SupersededBy(_) => Some(ended(Ended::of(line).unwrap_or(Ended::Replaced))),
+        Standing::ConcludedBy(_) => Some(ended(Ended::Completed)),
         // The core removes undone items from the card: `Retracted` does not get here.
         Standing::Current | Standing::Pending(_) | Standing::Retracted => None,
     };

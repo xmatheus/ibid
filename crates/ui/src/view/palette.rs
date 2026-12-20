@@ -337,11 +337,11 @@ fn item(s: &State, o: El, line: &CardLine, i: usize, q: &str, (t, tr): (&Theme, 
             .iter()
             .any(|(_, notes)| notes.contains(&c.message));
     let badge = match line.standing {
-        Standing::SupersededBy(_) => Some((Tag::Neutral, tr.tag_replaced())),
-        Standing::ConcludedBy(_) => Some((Tag::Success, tr.tag_completed())),
-        Standing::Retracted => Some((Tag::Neutral, tr.undone())),
-        Standing::Pending(_) => Some((Tag::Neutral, tr.tag_pending())),
-        Standing::Current if stale => Some((Tag::Warn, tr.tag_stale())),
+        Standing::SupersededBy(_) => Some((Tag::Neutral, tr.tag_replaced(c.kind))),
+        Standing::ConcludedBy(_) => Some((Tag::Success, tr.tag_completed().into())),
+        Standing::Retracted => Some((Tag::Neutral, tr.tag_undone(c.kind))),
+        Standing::Pending(_) => Some((Tag::Neutral, tr.tag_pending().into())),
+        Standing::Current if stale => Some((Tag::Warn, tr.tag_stale().into())),
         Standing::Current => None,
     };
     let past = !matches!(line.standing, Standing::Current);
@@ -349,7 +349,9 @@ fn item(s: &State, o: El, line: &CardLine, i: usize, q: &str, (t, tr): (&Theme, 
         .child(kind_word(t, tr, c.kind))
         .child(label(t, i, &c.text, q, past))
         .children(
-            badge.map(|(kind, word)| tag(t, kind, &format!("{}-tag", row_key(i)), word.into())),
+            badge.map(|(kind, word): (Tag, String)| {
+                tag(t, kind, &format!("{}-tag", row_key(i)), word)
+            }),
         )
         .child(places(t, tr, i, &line.projects))
 }

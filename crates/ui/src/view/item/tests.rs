@@ -323,7 +323,10 @@ where
 {
     use ibid_core::ports::Clock;
     let clock = FixedClock::at(&notes.clock().now().to_rfc3339());
-    let mut rt = worker_rt(notes.chat(), TestBackend::new(store, clock, None));
+    let mut rt = crate::testing::started(worker_rt(
+        notes.chat(),
+        TestBackend::new(store, clock, None),
+    ));
     let card = rt.state.chat.stream.cards.last().unwrap().clone();
     click(&mut rt, &format!("what-{}-0", card.message.id.0));
     settle(&mut rt, "o painel leu", |rt| {

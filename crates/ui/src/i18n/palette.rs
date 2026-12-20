@@ -13,7 +13,6 @@ strings! {
     section_items: "Itens", "Items";
     meta_project: "projeto", "project";
     meta_person: "pessoa", "person";
-    tag_replaced: "Substituída", "Replaced";
     tag_completed: "Concluída", "Completed";
     tag_pending: "Pendente", "Pending";
     tag_stale: "possivelmente vencido", "possibly outdated";
@@ -30,6 +29,22 @@ strings! {
 }
 
 impl T {
+    /// «Substituída» / «Substituído» (a fact) / "Replaced".
+    pub fn tag_replaced(&self, k: ibid_core::model::ClaimKind) -> String {
+        match self.0 {
+            Lang::Pt => format!("Substituíd{}", super::gender(k)),
+            Lang::En => "Replaced".into(),
+        }
+    }
+
+    /// «Desfeita» / «Desfeito» (a fact) / "Undone".
+    pub fn tag_undone(&self, k: ibid_core::model::ClaimKind) -> String {
+        match self.0 {
+            Lang::Pt => format!("Desfeit{}", super::gender(k)),
+            Lang::En => "Undone".into(),
+        }
+    }
+
     /// A section's total: «46», or «mais de 200» when the search stopped at the read limit.
     pub fn total(&self, n: usize, capped: bool) -> String {
         match (self.0, capped) {
@@ -92,6 +107,18 @@ impl T {
 #[cfg(test)]
 mod tests {
     use super::super::{Lang, T};
+
+    /// A fact is «fato», masculine: its tags agree with it.
+    #[test]
+    fn the_tags_of_a_fact_are_masculine() {
+        use ibid_core::model::ClaimKind::{Decision, Fact};
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        assert_eq!(pt.tag_replaced(Fact), "Substituído");
+        assert_eq!(pt.tag_undone(Fact), "Desfeito");
+        assert_eq!(pt.tag_replaced(Decision), "Substituída");
+        assert_eq!(pt.tag_undone(Decision), "Desfeita");
+        assert_eq!(en.tag_replaced(Fact), "Replaced");
+    }
 
     #[test]
     fn the_search_sentences_in_both_languages() {

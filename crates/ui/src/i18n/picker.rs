@@ -20,6 +20,14 @@ strings! {
 
 impl T {
     /// The list without a project that matches the filter, above «Criar o projeto».
+    /// «O item já sai de api.»: the filter names only the project the item is leaving.
+    pub fn already_leaves(&self, project: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("O item já sai de {project}."),
+            Lang::En => format!("The item is already leaving {project}."),
+        }
+    }
+
     pub fn no_project_with(&self, query: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Nenhum projeto com \"{query}\"."),

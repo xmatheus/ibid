@@ -63,6 +63,31 @@ impl T {
         }
     }
 
+    /// The tag of an item no longer in effect: «Substituída em 18/12», «Movida em 18/12»,
+    /// «Concluída em 18/12», «Desfeita em 18/12» (masculine for a fact); with no recorded day, the
+    /// word alone, never a guessed date.
+    pub fn ended(
+        &self,
+        how: Ended,
+        k: ClaimKind,
+        day: Option<NaiveDate>,
+        today: NaiveDate,
+    ) -> String {
+        let g = super::gender(k);
+        match (how, day, self.0) {
+            (Ended::Replaced, Some(d), _) => self.superseded_on(k, d, today),
+            (Ended::Replaced, None, _) => self.tag_replaced(k),
+            (Ended::Moved, Some(d), Lang::Pt) => format!("Movid{g} em {}", self.date(d, today)),
+            (Ended::Moved, Some(d), Lang::En) => format!("Moved on {}", self.date(d, today)),
+            (Ended::Moved, None, Lang::Pt) => format!("Movid{g}"),
+            (Ended::Moved, None, Lang::En) => "Moved".into(),
+            (Ended::Completed, Some(d), _) => self.concluded_on(d, today),
+            (Ended::Completed, None, _) => self.tag_completed().into(),
+            (Ended::Undone, Some(d), _) => self.undone_on(k, d, today),
+            (Ended::Undone, None, _) => self.tag_undone(k),
+        }
+    }
+
     /// «era até 16/12» / «was due Dec 16»: the due date of an item that no longer counts.
     pub fn was_due(&self, d: NaiveDate, today: NaiveDate) -> String {
         let date = self.date(d, today);
@@ -267,6 +292,31 @@ impl T {
     }
 }
 
+/// How an item stopped being in effect, for its tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    Replaced,
+    /// Replaced by its own copy in another project.
+    Moved,
+    Completed,
+    Undone,
+}
+
+impl Ended {
+    pub fn of(line: &ibid_core::card::CardLine) -> Option<Ended> {
+        use ibid_core::state::Standing;
+        match line.standing {
+            Standing::SupersededBy(_) if ibid_core::item_page::moved_away(line) => {
+                Some(Ended::Moved)
+            }
+            Standing::SupersededBy(_) => Some(Ended::Replaced),
+            Standing::ConcludedBy(_) => Some(Ended::Completed),
+            Standing::Retracted => Some(Ended::Undone),
+            Standing::Current | Standing::Pending(_) => None,
+        }
+    }
+}
+
 /// What an «undone» step of a relation took away: the completion, the replacement or the change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reopened {
@@ -328,6 +378,38 @@ mod tests {
         assert_eq!(
             pt.step_asked("muda onde?"),
             "Pergunta feita: \"muda onde?\""
+        );
+    }
+
+    /// No recorded day: the word alone, never today's date; a moved original says «Movida».
+    #[test]
+    fn an_ended_tag_never_guesses_a_date() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let d = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        assert_eq!(
+            pt.ended(Ended::Replaced, ClaimKind::Fact, None, today),
+            "Substituído"
+        );
+        assert_eq!(
+            pt.ended(Ended::Moved, ClaimKind::Task, Some(d), today),
+            "Movida em 14/12"
+        );
+        assert_eq!(
+            pt.ended(Ended::Moved, ClaimKind::Fact, None, today),
+            "Movido"
+        );
+        assert_eq!(
+            pt.ended(Ended::Completed, ClaimKind::Task, None, today),
+            "Concluída"
+        );
+        assert_eq!(
+            pt.ended(Ended::Undone, ClaimKind::Fact, None, today),
+            "Desfeito"
+        );
+        assert_eq!(
+            en.ended(Ended::Moved, ClaimKind::Task, Some(d), today),
+            "Moved on Dec 14"
         );
     }
 }

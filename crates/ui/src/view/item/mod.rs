@@ -16,7 +16,7 @@ use rune::tok::TextStyle;
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use super::parts::{Tag, chip, icon_button, kbd, link, strong, tag};
-use crate::i18n::{T, kind_name};
+use crate::i18n::{Ended, T, kind_name};
 use crate::icons;
 use crate::screens::item::{self, ItemPanel, KEY};
 use crate::state::State;
@@ -161,7 +161,7 @@ fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let days = Days::of(s);
     let line = &page.line;
     let kind = line.claim.kind;
-    let ended = days.day(line.ended_at.unwrap_or(s.chat.shell.now));
+    let ended = |how| tr.ended(how, kind, line.ended_at.map(|at| days.day(at)), days.today);
     let muted = |label: &str| {
         text(label.to_owned())
             .key("item-state")
@@ -175,17 +175,11 @@ fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
         Standing::Current if kind == ClaimKind::Task => muted(tr.state_open()),
         Standing::Current => muted(tr.state_in_effect()),
         Standing::SupersededBy(_) => {
-            let label = tr.superseded_on(kind, ended, days.today);
+            let label = ended(Ended::of(line).unwrap_or(Ended::Replaced));
             tag(t, Tag::Neutral, "item-state", label)
         }
-        Standing::ConcludedBy(_) => {
-            let label = tr.concluded_on(ended, days.today);
-            tag(t, Tag::Success, "item-state", label)
-        }
-        Standing::Retracted => {
-            let label = tr.undone_on(kind, ended, days.today);
-            tag(t, Tag::Neutral, "item-state", label)
-        }
+        Standing::ConcludedBy(_) => tag(t, Tag::Success, "item-state", ended(Ended::Completed)),
+        Standing::Retracted => tag(t, Tag::Neutral, "item-state", ended(Ended::Undone)),
         Standing::Pending(_) => tag(t, Tag::Neutral, "item-state", tr.pending_tag().into()),
     }
 }
