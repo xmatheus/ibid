@@ -141,6 +141,7 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - 2026-12-19 — «Notas sem projeto» e «Notes without a project» são nomes reservados: nenhum projeto pode ter esses nomes, como já não podia ter «inbox» (decisão do controlador, a rever).
 - 2026-12-20 — A miniatura de uma imagem enviada abre a imagem inteira dentro do app, por cima da janela (nome «Abrir a imagem 2 de 3»); a barra de cima tem «2 de 3», anterior, próxima e «Fechar»; ← → andam pelas imagens da nota e voltam ao começo no fim; Esc, o clique fora e «Fechar» fecham e o foco volta à miniatura; a imagem nunca passa do tamanho que tem (sem zoom, sem arrastar, sem salvar) — pedido do dono do projeto.
 - 2026-12-19 — A coluna de números da barra lateral perdeu o título «abertas»; cada número diz o que conta na dica e para o leitor de tela: «3 tarefas ou dúvidas abertas» (é o que o número conta: tarefas e dúvidas em vigor) — pedido do dono do projeto.
+- 2026-12-19 — A barra lateral se recolhe na janela larga: botão ao lado da marca «ibid» (ícone de painel, «Recolher a barra lateral») ou `Ctrl B`; recolhida, a janela larga fica igual à estreita, e o botão da faixa de cima traz a barra de volta para o lugar («Mostrar a barra lateral»); abaixo de 960 px o `Ctrl B` abre e fecha a barra por cima; a escolha fica guardada — pedido do dono do projeto (board chat/12).
 
 ## Open questions
 

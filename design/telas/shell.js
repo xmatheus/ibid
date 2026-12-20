@@ -1,6 +1,6 @@
 // Common frame of the boards: sidebar, writing field and light/dark copy. Boards only, not app code.
 const SIDEBAR = `<aside class="sidebar">
-    <div class="brand"><svg viewBox="0 0 89 89"><rect x="42" y="23" width="5" height="55" fill="currentColor"/><circle cx="44.5" cy="61" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="44.5" cy="14" r="4" fill="var(--color-primary)"/></svg>ibid</div>
+    <div class="brand"><svg viewBox="0 0 89 89"><rect x="42" y="23" width="5" height="55" fill="currentColor"/><circle cx="44.5" cy="61" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="44.5" cy="14" r="4" fill="var(--color-primary)"/></svg>ibid<span class="btn sm plain" title="Recolher a barra lateral" aria-label="Recolher a barra lateral"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg></span></div>
     <div class="find"><svg class="ic" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><span class="grow">Buscar ou ir para</span><span class="kbd">Ctrl K</span></div>
     <div class="gap"></div>
     <div class="nav-item is-selected"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span class="label">Chat</span></div>
@@ -16,7 +16,7 @@ const SIDEBAR = `<aside class="sidebar">
     <div class="status"><span class="spin"></span>Lendo issues e PRs do GitHub</div>
     <div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M6.50 3.65 L6.54 1.67 L9.46 1.67 L9.50 3.65 L11.02 4.53 L12.75 3.57 L14.22 6.10 L12.52 7.12 L12.52 8.88 L14.22 9.90 L12.75 12.43 L11.02 11.47 L9.50 12.35 L9.46 14.33 L6.54 14.33 L6.50 12.35 L4.98 11.47 L3.25 12.43 L1.78 9.90 L3.48 8.88 L3.48 7.12 L1.78 6.10 L3.25 3.57 L4.98 4.53z"/><circle cx="8" cy="8" r="1.75"/></svg><span class="label">Ajustes</span></div>
   </aside>`;
-const EN = [["Buscar ou ir para","Search or go to"],["Notas sem projeto","Notes without a project"],["Projetos","Projects"],["Novo projeto","New project"],["Lendo issues e PRs do GitHub","Reading GitHub issues and PRs"],["Ajustes","Settings"]];
+const EN = [["Buscar ou ir para","Search or go to"],["Notas sem projeto","Notes without a project"],["Projetos","Projects"],["Novo projeto","New project"],["Recolher a barra lateral","Collapse the sidebar"],["Lendo issues e PRs do GitHub","Reading GitHub issues and PRs"],["Ajustes","Settings"]];
 const CLIP = '<svg class="ic" viewBox="0 0 16 16"><path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.500 5"/></svg>';
 const composer = (en, idle) => `<div class="composer${idle ? '' : ' is-focus'}"><div class="input">${idle ? '' : '<span class="caret"></span>'}<span class="ph">${en ? 'Write a note' : 'Escreva uma nota'}</span></div>
   <div class="bar"><span class="btn sm plain">${CLIP}${en ? 'Attach' : 'Anexar'}</span>

@@ -114,24 +114,70 @@ fn set_drawer(s: &mut State, open: bool) {
     }
 }
 
-/// `.topbar`: in the narrow window, the 48 strip in place of the sidebar.
-pub(crate) fn topbar(t: &Theme, tr: &T, chat: &Chat) -> El {
+/// Hides the sidebar of the wide window (the narrow layout takes its place) or shows it again,
+/// and remembers the choice. The focus goes to the button that undoes it, with the ring when
+/// `ring` (the keyboard drove).
+pub(crate) fn set_hidden(s: &mut State, tx: &mut Tx, hidden: bool, ring: bool) {
+    if !s.screen.live() || s.chat.shell.sidebar_hidden == hidden {
+        return;
+    }
+    s.chat.shell.sidebar_hidden = hidden;
+    s.chat.shell.drawer = false;
+    if let Some(w) = &s.worker {
+        let _ = w.send(crate::worker::Job::SaveSidebarHidden(hidden));
+    }
+    tx.focus_when_shown(
+        if hidden {
+            "sidebar-show"
+        } else {
+            "sidebar-hide"
+        },
+        ring,
+    );
+}
+
+/// `Ctrl B`: in the wide window, hides or shows the sidebar; below 960, opens or closes it on top.
+pub(crate) fn toggle(s: &mut State, tx: &mut Tx) {
+    if s.chat.shell.wide {
+        let hidden = !s.chat.shell.sidebar_hidden;
+        set_hidden(s, tx, hidden, true);
+    } else {
+        let open = !s.chat.shell.drawer;
+        set_drawer(s, open);
+    }
+}
+
+/// The `.btn.sm.plain` with the sidebar icon and a tooltip that hides (`hidden` false) or shows
+/// the sidebar of the wide window.
+fn hide_button(t: &Theme, key: &str, label: String, hidden: bool) -> El {
+    icon_button(t, key, &icons::PANEL, &label)
+        .help(label)
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            let ring = tx.focus_visible();
+            set_hidden(s, tx, hidden, ring);
+        })
+}
+
+/// `.topbar`: in the narrow window, the 48 strip in place of the sidebar. `by_choice`: the window
+/// is wide and the person hid the sidebar, so the button brings it back in place.
+pub(crate) fn topbar(t: &Theme, tr: &T, chat: &Chat, by_choice: bool) -> El {
     // The GitHub row stays in the closed bar: a failure marks the button, so the person knows
     // without opening it.
     let failed = matches!(
         chat.shell.host,
         HostHealth::Failed { .. } | HostHealth::NotRead
     );
-    let mut open = panel_button(
-        t,
-        "drawer-open",
-        if failed {
-            tr.open_sidebar_unread()
-        } else {
-            tr.open_sidebar()
-        },
-        true,
-    );
+    let key = if by_choice {
+        "sidebar-show"
+    } else {
+        "drawer-open"
+    };
+    let mut open = match (by_choice, failed) {
+        (true, false) => hide_button(t, key, tr.show_sidebar().into(), false),
+        (true, true) => hide_button(t, key, tr.show_sidebar_unread().into(), false),
+        (false, false) => panel_button(t, key, tr.open_sidebar(), true),
+        (false, true) => panel_button(t, key, tr.open_sidebar_unread(), true),
+    };
     if failed {
         // The notice beside the icon: the button widens for both, with 4 between them and at the
         // sides.
@@ -142,7 +188,7 @@ pub(crate) fn topbar(t: &Theme, tr: &T, chat: &Chat) -> El {
             .child(
                 icon(&icons::WARN, size::ICON)
                     .color(t.danger_text)
-                    .key("drawer-open-warn"),
+                    .key(format!("{key}-warn")),
             );
     }
     row()
@@ -209,7 +255,11 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
                 .color(t.text)
                 .grow(1.0),
         )
-        .children(drawer.then(|| panel_button(t, "drawer-close", tr.close_sidebar(), false)));
+        .child(if drawer {
+            panel_button(t, "drawer-close", tr.close_sidebar(), false)
+        } else {
+            hide_button(t, "sidebar-hide", tr.hide_sidebar().into(), true)
+        });
     let head = row()
         .key("projects-head")
         .justify_between()

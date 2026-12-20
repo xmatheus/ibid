@@ -26,6 +26,8 @@ pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub mod stream;
 pub(crate) mod viewer;
+#[cfg(test)]
+mod tests_sidebar_hide;
 
 use rune::{Cursor, Cx, El, HelpLook, col, memo};
 
@@ -51,10 +53,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Owner's call: the pointing hand over everything that can be pressed.
     cx.press_cursor(Cursor::Pointer);
     let tr = T(s.lang);
-    // Below 960, the top strip in place of the sidebar, which opens on top. The open
+    // Below 960 (or with the sidebar hidden), the top strip in place of the sidebar, which opens on
+    // top. The open
     // bar is only drawn here; on leaving (closing or widening) its `on_unmount` zeroes
     // `chat.drawer`, which is what `undo_key_acts` reads: both say the same thing.
-    let narrow = cx.window_width() < size::NARROW;
+    let narrow = s.narrow(cx.window_width());
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
         Screen::Chat => {
@@ -70,7 +73,13 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             shell::frame(s, &t, &tr, cx, main)
         }
     };
-    let mut root = col().w_full().h_full().fill(t.surface).child(screen);
+    let mut root = col()
+        .w_full()
+        .h_full()
+        .fill(t.surface)
+        // What `Ctrl B` does depends on the width (`sidebar::toggle`).
+        .on_layout(|s: &mut State, r: [f32; 4]| s.chat.shell.wide = r[2] >= size::NARROW)
+        .child(screen);
     if s.screen.live() {
         let chat = &s.chat;
         if chat.shell.drawer && narrow {

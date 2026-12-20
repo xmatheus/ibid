@@ -391,6 +391,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
     match ev {
         Event::Loaded(fresh) => {
             let fresh = *fresh;
+            // The layout the person chose comes from the database once, at start: a later
+            // reload never undoes a change made since.
+            if !c.shell.loaded {
+                c.shell.collapsed = fresh.shell.collapsed;
+                c.shell.sidebar_hidden = fresh.shell.sidebar_hidden;
+            }
             c.stream.cards = fresh.stream.cards;
             c.stream.more_above = fresh.stream.more_above;
             c.shell.inbox_open = fresh.shell.inbox_open;

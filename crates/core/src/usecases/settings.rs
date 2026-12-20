@@ -1,7 +1,10 @@
-//! The person's settings: the model program, the model, the guidance and how an item opens. The only place that knows
-//! the keys the `Store` keeps them under.
+//! The person's settings: the model program, the model, the guidance, how an item opens and how
+//! the window is laid out (closed page groups, hidden sidebar). The only place that knows the keys
+//! the `Store` keeps them under.
 
+use crate::model::ClaimKind;
 use crate::ports::{Clock, Store, StoreError};
+use crate::project_page::PageGroup;
 use crate::prompt::DEFAULT_GUIDANCE;
 
 const PROVIDER: &str = "provider";
@@ -43,6 +46,23 @@ pub async fn save_item_opening<S: Store, C: Clock>(
     store
         .set_setting(ITEM_OPENING, how.stored(), clock.now())
         .await
+}
+
+const SIDEBAR_HIDDEN: &str = "sidebar_hidden";
+/// "1" closed, "0" open; never stored = open.
+fn group_key(g: PageGroup) -> &'static str {
+    match g {
+        PageGroup::Kind(ClaimKind::Decision) => "collapsed:decision",
+        PageGroup::Kind(ClaimKind::Task) => "collapsed:task",
+        PageGroup::Kind(ClaimKind::Question) => "collapsed:question",
+        PageGroup::Kind(ClaimKind::Fact) => "collapsed:fact",
+        PageGroup::Kind(ClaimKind::Idea) => "collapsed:idea",
+        PageGroup::Host => "collapsed:host",
+    }
+}
+
+fn flag(on: bool) -> &'static str {
+    if on { "1" } else { "0" }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,4 +128,41 @@ pub async fn save_guidance<S: Store, C: Clock>(
 
 pub async fn reset_guidance<S: Store, C: Clock>(store: &S, clock: &C) -> Result<(), StoreError> {
     store.set_setting(GUIDANCE, "", clock.now()).await
+}
+
+/// The page groups the person closed, in `PageGroup::ALL` order: the same for every project.
+pub async fn collapsed_groups<S: Store>(store: &S) -> Result<Vec<PageGroup>, StoreError> {
+    let mut out = Vec::new();
+    for g in PageGroup::ALL {
+        if store.setting(group_key(g)).await?.as_deref() == Some("1") {
+            out.push(g);
+        }
+    }
+    Ok(out)
+}
+
+pub async fn save_collapsed<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    group: PageGroup,
+    collapsed: bool,
+) -> Result<(), StoreError> {
+    store
+        .set_setting(group_key(group), flag(collapsed), clock.now())
+        .await
+}
+
+/// The person hid the sidebar of the wide window.
+pub async fn sidebar_hidden<S: Store>(store: &S) -> Result<bool, StoreError> {
+    Ok(store.setting(SIDEBAR_HIDDEN).await?.as_deref() == Some("1"))
+}
+
+pub async fn save_sidebar_hidden<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    hidden: bool,
+) -> Result<(), StoreError> {
+    store
+        .set_setting(SIDEBAR_HIDDEN, flag(hidden), clock.now())
+        .await
 }

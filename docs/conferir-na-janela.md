@@ -40,6 +40,10 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Estreite a janela para menos de 960 px, passando várias vezes pelos 960: a barra vira a faixa de cima, nada pisca, e a janela não fica menor que 720×480.
 - Na janela estreita, abra a barra e escolha um projeto: a barra fecha sozinha e a página do projeto aparece.
 - Na janela estreita, abra a barra e aperte Esc, ou clique fora: ela fecha e o foco volta ao botão que a abriu.
+- Na janela larga, clique no botão ao lado da marca «ibid»: a barra lateral recolhe, a janela fica igual à estreita e o foco vai para o botão da faixa de cima. Clique nele: a barra volta para o lugar (não por cima).
+- Aperte Ctrl B na janela larga: a barra recolhe e volta. Abaixo de 960 px, Ctrl B abre e fecha a barra por cima. Com a busca (Ctrl K) aberta, Ctrl B não faz nada.
+- Recolha a barra, feche o ibid e abra de novo: ela continua recolhida.
+- Com a barra recolhida e uma leitura do GitHub que falhou, o botão da faixa leva o ícone de atenção; ao mostrar a barra, o rodapé diz o que aconteceu.
 - Com o foco numa linha de projeto, aperte Shift F10 (ou a tecla Menu): abre a escolha de cor; Esc fecha e o foco volta para a linha.
 - Clique com o botão direito numa linha de projeto: abre a mesma escolha de cor.
 - Ligue e desligue um repositório de um projeto: o ícone troca entre livro e pasta na hora.

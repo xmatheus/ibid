@@ -264,6 +264,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("cor-projeto", cor_projeto),
     #[cfg(any(test, feature = "scenes"))]
     ("cor-projeto-estreita", cor_projeto_estreita),
+    #[cfg(any(test, feature = "scenes"))]
+    ("barra-recolhida", barra_recolhida),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -418,6 +420,14 @@ fn fechando(s: &mut State) {
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         chat.shell.closing = true;
     }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 12: the wide window with the sidebar the person hid, in the narrow layout; the strip's
+/// button brings it back.
+fn barra_recolhida(s: &mut State) {
+    padrao(s);
+    s.chat.shell.sidebar_hidden = true;
 }
 
 #[cfg(any(test, feature = "scenes"))]

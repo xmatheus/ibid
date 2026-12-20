@@ -1288,6 +1288,14 @@ fn settings_latest_value_wins<S: Store>(s: S) {
             .unwrap();
         assert_eq!(s.setting(&key).await, Ok(Some("fale de migração".into())));
         assert_eq!(s.setting("model").await, Ok(None));
+        // The window's layout keys: a flag per page group, the last one written wins.
+        s.set_setting("collapsed:idea", "1", t("2026-12-18T14:05:00Z"))
+            .await
+            .unwrap();
+        s.set_setting("collapsed:idea", "0", t("2026-12-18T14:06:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(s.setting("collapsed:idea").await, Ok(Some("0".into())));
     })
 }
 

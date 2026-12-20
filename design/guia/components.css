@@ -232,6 +232,9 @@
 
 /* sidebar over the chat, in the narrow window */
 .sidebar.is-drawer { position: absolute; top: 0; bottom: 0; left: 0; width: var(--width-sidebar); z-index: 3; box-shadow: var(--shadow-strong); border-right: 0 }
+/* The plain button beside the mark: closes the sidebar on top (narrow window) or, in the wide
+   window, collapses the sidebar (Ctrl B); collapsed, the wide window takes the narrow layout and the
+   strip's button shows the sidebar again in place. Same icon, same 28 box, a tooltip with its name. */
 .sidebar .brand .btn { margin-left: auto }
 /* the button (24 px) fits the 20 px line without pushing the item when it swaps with a link */
 .result .head .end { height: 20px }

@@ -106,6 +106,15 @@ pub struct Shell {
     pub queued: bool,
     /// On the narrow window, the sidebar open on top of the chat.
     pub drawer: bool,
+    /// The person hid the sidebar: the wide window takes the narrow layout (`State::narrow`).
+    /// Read from the database at start, saved on each change.
+    pub sidebar_hidden: bool,
+    /// The window is 960 or wider, as last laid out: `Ctrl B` hides the sidebar there and opens it
+    /// on top below.
+    pub wide: bool,
+    /// The groups of the project page the person closed, the same on every project. Read from the
+    /// database at start, saved on each change.
+    pub collapsed: HashSet<ibid_core::project_page::PageGroup>,
     /// Who structures notes: decides the top banner and the "Na fila" of notes without an answer.
     pub health: ProviderHealth,
     /// The GitHub read: the sidebar's status line and the note in the `#` list.
@@ -291,6 +300,9 @@ impl Default for Shell {
             item_opening_asked: None,
             queued: false,
             drawer: false,
+            sidebar_hidden: false,
+            wide: true,
+            collapsed: HashSet::new(),
             health: ProviderHealth::Ready,
             host: HostHealth::NotYet,
             host_asked: false,
@@ -401,6 +413,14 @@ pub struct State {
     pub viewer: Option<crate::screens::viewer::Viewer>,
     /// The colour popover of a project's icon and the colours asked to be saved.
     pub colors: crate::screens::color::Colors,
+}
+
+impl State {
+    /// The narrow layout (top strip, sidebar on top): below 960, or with the sidebar the person
+    /// hid.
+    pub fn narrow(&self, width: f32) -> bool {
+        width < crate::theme::size::NARROW || self.chat.shell.sidebar_hidden
+    }
 }
 
 /// Something opened by the search: it comes back in the «Recentes» section.

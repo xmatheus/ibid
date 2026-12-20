@@ -1127,6 +1127,9 @@ strings! {
     open_sidebar: "Abrir a barra lateral", "Open the sidebar";
     open_sidebar_unread: "Abrir a barra lateral: issues e PRs não lidos", "Open the sidebar: issues and PRs not read";
     close_sidebar: "Fechar a barra lateral", "Close the sidebar";
+    hide_sidebar: "Recolher a barra lateral", "Collapse the sidebar";
+    show_sidebar: "Mostrar a barra lateral", "Show the sidebar";
+    show_sidebar_unread: "Mostrar a barra lateral: issues e PRs não lidos", "Show the sidebar: issues and PRs not read";
     // the writing field
     placeholder: "Escreva uma nota", "Write a note";
     attach: "Anexar", "Attach";

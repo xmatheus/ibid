@@ -559,6 +559,24 @@ fn board_10_the_narrow_window_with_the_sidebar_open() {
 }
 
 #[test]
+fn board_12_the_wide_window_with_the_sidebar_hidden() {
+    for dark in [false, true] {
+        let rt = scene("barra-recolhida", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                &["topbar", "sidebar-show", "find-control-top", "msg"],
+                COMPOSER,
+            ]
+            .concat(),
+            &["brand", "nav-chat", "drawer-open", "drawer-scrim"],
+        );
+        assert_eq!(el(&rt, "topbar").rect, [0.0, 0.0, SIZE.0, 48.0]);
+    }
+}
+
+#[test]
 fn busca_01_the_search_over_the_project_page() {
     let common = [
         "palette-scrim",
@@ -1155,23 +1173,30 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         .projects
         .iter()
         .map(|p| format!("project-{}", p.id.0));
-    let wanted: Vec<String> = ["attach", "send", "find-control", "nav-chat", "nav-inbox"]
-        .map(str::to_owned)
-        .into_iter()
-        .chain(rows)
-        .chain([
-            "nav-new-project".to_owned(),
-            "host-retry".to_owned(),
-            "host-details".to_owned(),
-            "nav-settings".to_owned(),
-            format!("msg-{newest}"),
-            format!("more-{newest}"),
-            format!("option-{newest}-0"),
-            format!("option-{newest}-1"),
-            format!("answer-text-{newest}"),
-            format!("dismiss-{newest}"),
-        ])
-        .collect();
+    let wanted: Vec<String> = [
+        "attach",
+        "send",
+        "sidebar-hide",
+        "find-control",
+        "nav-chat",
+        "nav-inbox",
+    ]
+    .map(str::to_owned)
+    .into_iter()
+    .chain(rows)
+    .chain([
+        "nav-new-project".to_owned(),
+        "host-retry".to_owned(),
+        "host-details".to_owned(),
+        "nav-settings".to_owned(),
+        format!("msg-{newest}"),
+        format!("more-{newest}"),
+        format!("option-{newest}-0"),
+        format!("option-{newest}-1"),
+        format!("answer-text-{newest}"),
+        format!("dismiss-{newest}"),
+    ])
+    .collect();
 
     let mut reached = Vec::new();
     for _ in 0..200 {

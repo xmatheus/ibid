@@ -14,7 +14,8 @@ use ibid_core::usecases::{
     ItemError, MoveError, answer, capture, card_of, create_person, create_project, dismiss,
     edit_claim, guidance, inbox_or_new, mention_source, model, move_claim, oldest_read, provider,
     purge, purge_preview, purge_touches, redo_message, reset_guidance, retract_item, retry,
-    save_guidance, save_model, save_provider, set_project_color, sidebar, undo_message,
+    save_collapsed, save_guidance, save_model, save_provider, save_sidebar_hidden,
+    set_project_color, sidebar, undo_message,
 };
 use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
 use pollster::block_on;
@@ -267,6 +268,12 @@ impl<D: Backend> Quick<'_, D> {
                 saved.map_err(|()| JobError::Setting(Setting::Guidance))?;
                 report(Event::Saved(seq, Setting::Guidance));
                 Ok(())
+            }
+            Job::SaveCollapsed(group, closed) => {
+                block_on(save_collapsed(store, clock, group, closed)).map_err(JobError::Store)
+            }
+            Job::SaveSidebarHidden(hidden) => {
+                block_on(save_sidebar_hidden(store, clock, hidden)).map_err(JobError::Store)
             }
             Job::Move { claim, from, to } => {
                 let refused = |e| JobError::Move(MoveError::Store(e));

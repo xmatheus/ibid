@@ -6,7 +6,7 @@ use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
 use ibid_core::ports::{Clock, Repos, Store, StoreError};
 use ibid_core::project_view::stale_notes;
-use ibid_core::usecases::{sidebar, timeline};
+use ibid_core::usecases::{collapsed_groups, sidebar, sidebar_hidden, timeline};
 use pollster::block_on;
 
 use crate::state::{Chat, Shell, Stream};
@@ -15,7 +15,7 @@ use crate::state::{Chat, Shell, Stream};
 pub const PAGE: usize = 50;
 
 /// The newest `limit` messages, whether there are older ones, the sidebar and the possibly overdue
-/// notes (from the GitHub cache); `clock` says what day it is today ("Hoje", "Ontem").
+/// notes (from the GitHub cache), the window's layout; `clock` says what day it is today ("Hoje", "Ontem").
 pub fn load_chat<S: Store + Repos>(
     store: &S,
     clock: &impl Clock,
@@ -33,6 +33,8 @@ pub fn load_chat<S: Store + Repos>(
         let (inbox_open, projects) = sidebar(store).await?;
         let stale = stale_notes(store).await?;
         let item_opening = ibid_core::usecases::item_opening(store).await?;
+        let collapsed = collapsed_groups(store).await?.into_iter().collect();
+        let sidebar_hidden = sidebar_hidden(store).await?;
         let now = clock.now();
         Ok(Chat {
             shell: Shell {
@@ -43,6 +45,8 @@ pub fn load_chat<S: Store + Repos>(
                 now,
                 tz: *now.with_timezone(&Local).offset(),
                 loaded: true,
+                collapsed,
+                sidebar_hidden,
                 ..Default::default()
             },
             stream: Stream {

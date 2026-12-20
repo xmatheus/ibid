@@ -1,10 +1,12 @@
 //! Settings: provider, model and guidance, kept through the `Store` port.
 
 use super::*;
+use crate::model::ClaimKind;
+use crate::project_page::PageGroup;
 use crate::prompt::DEFAULT_GUIDANCE;
 use crate::usecases::{
-    GuidanceError, guidance, model, provider, reset_guidance, save_guidance, save_model,
-    save_provider,
+    GuidanceError, collapsed_groups, guidance, model, provider, reset_guidance, save_collapsed,
+    save_guidance, save_model, save_provider, save_sidebar_hidden, sidebar_hidden,
 };
 
 #[test]
@@ -72,6 +74,34 @@ fn the_default_text_and_a_reset_read_back_as_the_default() {
     assert_eq!(block_on(guidance(&store)), Ok(None));
 }
 
+#[test]
+fn every_group_starts_open_and_each_kind_is_remembered_on_its_own() {
+    let (store, clock) = setup();
+    assert_eq!(block_on(collapsed_groups(&store)), Ok(Vec::new()));
+    let idea = PageGroup::Kind(ClaimKind::Idea);
+    block_on(save_collapsed(&store, &clock, idea, true)).unwrap();
+    block_on(save_collapsed(&store, &clock, PageGroup::Host, true)).unwrap();
+    assert_eq!(
+        block_on(collapsed_groups(&store)),
+        Ok(vec![idea, PageGroup::Host])
+    );
+    clock.advance(60);
+    block_on(save_collapsed(&store, &clock, PageGroup::Host, false)).unwrap();
+    assert_eq!(block_on(collapsed_groups(&store)), Ok(vec![idea]));
+    assert_eq!(PageGroup::ALL.len(), 6, "five kinds and the issues and PRs");
+}
+
+#[test]
+fn the_sidebar_starts_shown_and_the_last_choice_wins() {
+    let (store, clock) = setup();
+    assert_eq!(block_on(sidebar_hidden(&store)), Ok(false));
+    block_on(save_sidebar_hidden(&store, &clock, true)).unwrap();
+    assert_eq!(block_on(sidebar_hidden(&store)), Ok(true));
+    clock.advance(60);
+    block_on(save_sidebar_hidden(&store, &clock, false)).unwrap();
+    assert_eq!(block_on(sidebar_hidden(&store)), Ok(false));
+}
+
 /// The settings keys only appear in `settings.rs`, outside tests, across the whole workspace.
 #[test]
 fn only_settings_rs_knows_the_keys() {
@@ -99,6 +129,8 @@ fn only_settings_rs_knows_the_keys() {
                 "\"model\"",
                 "\"default_prompt\"",
                 "\"item_opening\"",
+                "\"collapsed:",
+                "\"sidebar_hidden\"",
             ] {
                 if code.contains(key) {
                     found.push(format!("{} {key}", path.display()));

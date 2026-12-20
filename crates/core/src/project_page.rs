@@ -12,6 +12,24 @@ use chrono::{DateTime, Utc};
 use std::cmp::Reverse;
 
 /// How many rows a section shows before «Mostrar mais», and how many each click adds.
+/// A group of the project page the person can close: one per kind of item, and the issues and PRs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PageGroup {
+    Kind(ClaimKind),
+    Host,
+}
+
+impl PageGroup {
+    pub const ALL: [PageGroup; 6] = [
+        PageGroup::Kind(ClaimKind::Decision),
+        PageGroup::Kind(ClaimKind::Task),
+        PageGroup::Kind(ClaimKind::Question),
+        PageGroup::Kind(ClaimKind::Fact),
+        PageGroup::Kind(ClaimKind::Idea),
+        PageGroup::Host,
+    ];
+}
+
 pub const SECTION_FIRST: usize = 4;
 pub const SECTION_STEP: usize = 50;
 

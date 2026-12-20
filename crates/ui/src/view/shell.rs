@@ -15,7 +15,9 @@ const NAME_IN_HINT: usize = 40;
 
 pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) -> El {
     let chat = &s.chat;
-    let narrow = cx.window_width() < size::NARROW;
+    let narrow = s.narrow(cx.window_width());
+    // Narrow because the person hid the sidebar: the strip's button brings it back in place.
+    let by_choice = narrow && cx.window_width() >= size::NARROW;
     // On a project page, the note goes tagged with it, and the field says so.
     // The screen reader hears the whole name; the hint cuts a long name to fit on one line.
     let (label, placeholder) = match &s.screen {
@@ -50,7 +52,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .children(narrow.then(|| sidebar::topbar(t, tr, chat)))
+        .children(narrow.then(|| sidebar::topbar(t, tr, chat, by_choice)))
         // In settings, or with the first-run card in the chat, the setup strip
         // would repeat what is already on screen; over Modelo, which says it all with its own
         // «Tentar agora», no strip at all.

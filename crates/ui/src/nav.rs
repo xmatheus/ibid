@@ -220,7 +220,7 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 /// The keys of the whole window (`App::on_key_capture`): those of an open «Novo projeto», alone;
-/// `Ctrl K` and those of the open search; with the search closed, `Ctrl Z` and `Ctrl Shift Z`,
+/// `Ctrl K` and those of the open search; `Ctrl B` (the sidebar); with the search closed, `Ctrl Z` and `Ctrl Shift Z`,
 /// `Ctrl S` in the settings, ↑ ↓ and Enter on a project page; then `Esc`.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // With the image viewer open, only its keys.
@@ -246,6 +246,21 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if crate::screens::palette::on_key(s, ev, tx) {
+        return true;
+    }
+    // Ctrl B hides or shows the sidebar, except under the search and what opens on top of the
+    // screen (the dialog, the menus, the colour popover), which keep the keys.
+    if ev.is_command('b')
+        && !ev.mods.shift
+        && !ev.mods.alt
+        && s.screen.live()
+        && s.palette.is_none()
+        && s.chat.stream.purge.is_none()
+        && s.chat.stream.menu.is_none()
+        && s.settings.model_menu.is_none()
+        && !crate::screens::color::is_open(s)
+    {
+        crate::view::sidebar::toggle(s, tx);
         return true;
     }
     // With the item panel open, ↑ ↓ walk the page's items and it follows; with the focus on it, no

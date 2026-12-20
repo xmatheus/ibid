@@ -22,7 +22,7 @@ use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::model::ProjectColor;
 use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, HostError, Repos, Store, StoreError, Structurer};
-use ibid_core::project_page::ProjectPage;
+use ibid_core::project_page::{PageGroup, ProjectPage};
 use ibid_core::usecases::{
     EditError, ImportError, ItemError, MoveError, NameError, PurgePreview, RepoRow, SidebarRow,
     UndoError,
@@ -101,6 +101,10 @@ pub enum Job {
     SaveGuidance(Option<String>),
     /// Saves where an item opens (beside or as a page).
     SaveItemOpening(ibid_core::usecases::ItemOpening),
+    /// Remembers that a group of the project page is closed (`true`) or open, for every project.
+    SaveCollapsed(PageGroup, bool),
+    /// Remembers that the person hid the sidebar of the wide window (`true`) or showed it.
+    SaveSidebarHidden(bool),
     /// «Cancelar»: cuts the model call if this is the note being structured. Done by the handle
     /// itself (`Worker::send`), without waiting in the queue.
     Cancel(MessageId),
@@ -206,6 +210,9 @@ impl Job {
                 | Job::SaveModel(_)
                 | Job::SaveGuidance(_)
                 | Job::SaveItemOpening(_)
+                // The window already shows the choice.
+                | Job::SaveCollapsed(..)
+                | Job::SaveSidebarHidden(_)
         )
     }
 }

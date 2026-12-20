@@ -174,6 +174,7 @@ mod tests {
                 "cores-barra",
                 "cor-projeto",
                 "cor-projeto-estreita",
+                "barra-recolhida",
             ]
         );
     }
