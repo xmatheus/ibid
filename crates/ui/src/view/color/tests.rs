@@ -26,6 +26,19 @@ const SHIFT: Mods = Mods {
     ..Mods::NONE
 };
 
+/// `key` (Shift F10 or the Menu key) on the focused sidebar row opens its menu; ↓ and Enter choose
+/// «Trocar a cor».
+fn row_colors(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+    press(rt, key, mods);
+    assert_eq!(
+        focused(rt).as_deref(),
+        Some(crate::screens::project_head::ROW_MENU_FIRST)
+    );
+    press(rt, Key::Down, Mods::NONE);
+    assert_eq!(focused(rt).as_deref(), Some("row-menu-color"));
+    press(rt, Key::Enter, Mods::NONE);
+}
+
 fn focused(rt: &Runtime<State>) -> Option<String> {
     rt.elements()
         .into_iter()
@@ -134,12 +147,12 @@ fn arrows_walk_the_swatches_and_esc_closes_with_no_change() {
 }
 
 #[test]
-fn shift_f10_and_the_menu_key_on_a_sidebar_row_open_the_popover_on_its_icon() {
+fn the_row_menu_s_change_color_opens_the_popover_on_the_row_icon() {
     let mut rt = scene("cores-barra", Lang::Pt, SIZE, false);
     let notas = id_of(&rt, "notas");
     for (key, mods) in [(Key::Function(10), SHIFT), (Key::ContextMenu, Mods::NONE)] {
         tab_to(&mut rt, &row_key(notas));
-        press(&mut rt, key, mods);
+        row_colors(&mut rt, key, mods);
         let open = rt.state.colors.open.clone().expect("the popover opens");
         assert_eq!((open.project, open.from), (notas, ColorFrom::Row));
         assert_eq!(focused(&rt).as_deref(), Some("swatch-violet"));
@@ -186,7 +199,7 @@ fn enter_saves_at_once_closes_returns_the_focus_and_is_heard() {
     let mut rt = with_worker(&n);
     let api = id_of(&rt, "api");
     tab_to(&mut rt, &row_key(api));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     press(&mut rt, Key::Right, Mods::NONE);
     rt.take_announcements();
     press(&mut rt, Key::Enter, Mods::NONE);
@@ -528,7 +541,7 @@ fn the_popover_of_a_project_merged_away_closes_and_the_focus_goes_to_the_field()
     let mut rt = scene("cores-barra", Lang::Pt, SIZE, false);
     let notas = id_of(&rt, "notas");
     tab_to(&mut rt, &row_key(notas));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     assert!(rt.find("colors").is_some());
     // The sidebar read again without it (merged into another project).
     let (inbox, rows) = (
@@ -558,7 +571,7 @@ fn narrowing_the_window_closes_a_row_popover_and_the_focus_goes_to_the_field() {
     let mut rt = scene("cores-barra", Lang::Pt, SIZE, false);
     let notas = id_of(&rt, "notas");
     tab_to(&mut rt, &row_key(notas));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     assert!(rt.find("colors").is_some());
     rt.set_viewport((720.0, 800.0), 1.0);
     rt.frame(0.016);
@@ -707,7 +720,7 @@ fn a_held_enter_after_applying_from_a_row_stays_on_the_row() {
     let mut rt = with_worker(&n);
     let notas = id_of(&rt, "notas");
     tab_to(&mut rt, &row_key(notas));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     press(&mut rt, Key::Right, Mods::NONE);
     press(&mut rt, Key::Enter, Mods::NONE);
     assert!(rt.find("colors").is_none(), "applied and closed");
@@ -732,7 +745,7 @@ fn a_dropped_popover_on_the_settings_focuses_the_settings_and_says_why() {
     let mut rt = scene("ajustes-modelo", Lang::Pt, SIZE, false);
     let notas = id_of(&rt, "notas");
     tab_to(&mut rt, &row_key(notas));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     assert!(rt.find("colors").is_some());
     rt.take_announcements();
     let (inbox, rows) = (
@@ -784,7 +797,7 @@ fn another_color_is_made_on_the_area_the_strip_or_the_hex_and_saved_exactly() {
     let mut rt = with_worker(&n);
     let api = id_of(&rt, "api");
     tab_to(&mut rt, &row_key(api));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     let narrow = el(&rt, "colors").rect;
     assert_eq!(narrow[2], 376.0);
     to_other(&mut rt);
@@ -839,7 +852,7 @@ fn another_color_is_made_on_the_area_the_strip_or_the_hex_and_saved_exactly() {
             .contains(&("Cor de api: #3A7BD5".to_owned(), LiveRegion::Polite)),
     );
     tab_to(&mut rt, &row_key(api));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     assert!(rt.find("swatch-custom").is_some(), "the tenth swatch");
 }
 
@@ -850,7 +863,7 @@ fn esc_goes_back_to_the_swatches_then_closes() {
     let mut rt = with_worker(&n);
     let api = id_of(&rt, "api");
     tab_to(&mut rt, &row_key(api));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     to_other(&mut rt);
     press(&mut rt, Key::Enter, Mods::NONE);
     assert!(rt.find("colors-custom").is_some());
@@ -869,7 +882,7 @@ fn esc_in_the_hex_field_goes_back_to_the_swatches() {
     let mut rt = with_worker(&n);
     let api = id_of(&rt, "api");
     tab_to(&mut rt, &row_key(api));
-    press(&mut rt, Key::Function(10), SHIFT);
+    row_colors(&mut rt, Key::Function(10), SHIFT);
     to_other(&mut rt);
     press(&mut rt, Key::Enter, Mods::NONE);
     tab_to(&mut rt, color::HEX);

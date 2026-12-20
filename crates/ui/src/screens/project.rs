@@ -424,6 +424,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         || c.stream.menu.is_some()
         || c.stream.purge.is_some()
         || s.settings.model_menu.is_some()
+        || s.projects.row_menu.is_some()
         || matches!(&s.screen, Screen::Project(p) if p.host_menu.is_some()
             || crate::screens::project_head::covers(p));
     let Screen::Project(p) = &mut s.screen else {

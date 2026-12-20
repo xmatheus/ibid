@@ -1970,6 +1970,36 @@ fn item_01_the_item_panel() {
     }
 }
 
+/// A sidebar row's menu: the head's Renomear, Trocar a cor and Excluir projeto…, in that order and
+/// with its words, under the row; at 720, over the sidebar opened on top.
+#[test]
+fn the_sidebar_row_menu_has_the_head_actions_under_the_row() {
+    for (size, dark) in [(SIZE, false), (SIZE, true), (MIN_WINDOW, true)] {
+        let rt = scene("menu-projeto-barra", Lang::Pt, size, dark);
+        let entries = ["row-menu-rename", "row-menu-color", "row-menu-delete"];
+        board(
+            &rt,
+            size,
+            &[&["row-menu"][..], &entries].concat(),
+            &["colors"],
+        );
+        let said: Vec<String> = entries.iter().map(|k| el(&rt, k).label.unwrap()).collect();
+        assert_eq!(said, ["Renomear", "Trocar a cor", "Excluir projeto…"]);
+        let ys: Vec<f32> = entries.iter().map(|k| el(&rt, k).rect[1]).collect();
+        assert!(ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}");
+        let api = rt.state.projects.row_menu.unwrap();
+        let (row, menu) = (
+            el(&rt, &crate::screens::color::row_key(api)).rect,
+            el(&rt, "row-menu").rect,
+        );
+        assert_eq!(menu[0], row[0], "starts where the row starts");
+        assert!(
+            menu[1] >= row[1] + row[3],
+            "under the row: {menu:?} {row:?}"
+        );
+    }
+}
+
 /// `projeto/03`: each project's icon in the sidebar (repository or folder, in its colour), the
 /// icon button on the page with «escolher cor» open under it, and at 720 the popover over the
 /// sidebar opened on top.

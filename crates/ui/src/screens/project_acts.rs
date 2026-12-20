@@ -45,6 +45,8 @@ pub struct ProjectActs {
     /// Why the last restore (or rename in «Excluídos») of each project was refused.
     pub refused: HashMap<EntityId, JobError>,
     pub gone: Option<Gone>,
+    /// The sidebar row whose menu is open (`project_head::open_row_menu`).
+    pub row_menu: Option<EntityId>,
 }
 
 fn send(s: &mut State, job: Job, ask: Ask) -> bool {

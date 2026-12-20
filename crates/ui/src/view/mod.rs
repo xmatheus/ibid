@@ -110,6 +110,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         // From a sidebar row: only while the sidebar is in view.
         let row_hidden = sidebar_out && !chat.shell.drawer;
+        if !row_hidden {
+            root = root.children(project::head::row_menu(s, &t, &tr));
+        }
         if let Some(p) = s
             .colors
             .open

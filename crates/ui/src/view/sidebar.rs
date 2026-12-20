@@ -297,7 +297,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         .children(chat.shell.projects.iter().map(|p| {
             let selected = open_project == Some(p.id);
             let id = p.id;
-            // Shift F10 or the Menu key (and a right click) open the colour of its icon.
+            // Shift F10 or the Menu key (and a right click) open the project's menu.
             nav_item(
                 t,
                 &color::row_key(id),
@@ -313,8 +313,9 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
                 (Dest::Project(id), selected, drawer),
                 tr,
             )
-            .on_secondary_press(move |s: &mut State, _, _: &mut Tx| {
-                color::open(s, id, color::ColorFrom::Row);
+            .expanded(crate::screens::project_head::row_menu(s) == Some(id))
+            .on_secondary_press(move |s: &mut State, _, tx: &mut Tx| {
+                crate::screens::project_head::open_row_menu(s, tx, id);
             })
         }))
         // «Novo projeto» at the end of the list: opens the dialog on top of the screen.

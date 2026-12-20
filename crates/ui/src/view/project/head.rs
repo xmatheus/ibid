@@ -206,13 +206,25 @@ fn foot(t: &Theme, key: &str, said: String) -> El {
 }
 
 fn popup(t: &Theme, key: &str, label: &str, anchor: &str, align: Align, list: El) -> El {
+    popup_closing(t, (key, label), anchor, align, ph::close_menus, list)
+}
+
+/// `popup`, closed by `close` (Esc or a click outside).
+fn popup_closing(
+    t: &Theme,
+    (key, label): (&str, &str),
+    anchor: &str,
+    align: Align,
+    close: fn(&mut State),
+    list: El,
+) -> El {
     col()
         .key(key)
         .role("menu")
         .label(label.to_owned())
         .w(size::POPUP - space::S64)
         .anchored(anchor.to_owned(), Side::Bottom, align, space::S4)
-        .modal_tx(true, |s: &mut State, _: &mut Tx| ph::close_menus(s))
+        .modal_tx(true, move |s: &mut State, _: &mut Tx| close(s))
         .focus_return(anchor.to_owned())
         .padding(space::S4)
         .fill(t.surface)
@@ -294,6 +306,54 @@ fn menu(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El> {
         tr.project_actions(),
         ACTIONS,
         Align::End,
+        list,
+    ))
+}
+
+/// A sidebar row's menu, under the row: the head's Renomear, Trocar a cor and Excluir projeto…,
+/// with the same look and words. Rename and delete act on the project's page.
+pub(crate) fn row_menu(s: &State, t: &Theme, tr: &T) -> Option<El> {
+    let id = ph::row_menu(s)?;
+    color::row_of(s, id)?;
+    let list = col()
+        .key("row-menu-list")
+        .focus_group()
+        .child(
+            opt(
+                t,
+                ph::ROW_MENU_FIRST,
+                &icons::PENCIL,
+                tr.rename(),
+                Some(tr.f2()),
+            )
+            .autofocus()
+            .on_press(move |s: &mut State, tx: &mut Tx| ph::row_rename(s, tx, id)),
+        )
+        .child(
+            opt(t, "row-menu-color", &icons::SWATCH, tr.change_color(), None).on_press(
+                move |s: &mut State| {
+                    ph::close_row_menu(s);
+                    color::open(s, id, color::ColorFrom::Row);
+                },
+            ),
+        )
+        .child(separator(t))
+        .child(
+            opt(
+                t,
+                "row-menu-delete",
+                &icons::BIN,
+                tr.delete_project_menu(),
+                None,
+            )
+            .on_press(move |s: &mut State, tx: &mut Tx| ph::row_delete(s, tx, id)),
+        );
+    Some(popup_closing(
+        t,
+        ("row-menu", tr.project_actions()),
+        &color::row_key(id),
+        Align::Start,
+        ph::close_row_menu,
         list,
     ))
 }

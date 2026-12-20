@@ -294,6 +294,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("cor-projeto-estreita", cor_projeto_estreita),
     #[cfg(any(test, feature = "scenes"))]
+    ("menu-projeto-barra", menu_projeto_barra),
+    #[cfg(any(test, feature = "scenes"))]
     ("barra-recolhida", barra_recolhida),
     #[cfg(any(test, feature = "scenes"))]
     ("barra-recolhida-item", barra_recolhida_item),
@@ -2129,7 +2131,23 @@ fn cor_outra(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// `projeto/03`, 720: the sidebar open on top, «escolher cor» opened by Shift F10 on the api row.
+/// The api row's menu in the sidebar (right click, Shift F10 or the Menu key), on the chat; at 720
+/// the sidebar is open on top.
+fn menu_projeto_barra(s: &mut State) {
+    cores_barra(s);
+    let api = s
+        .chat
+        .shell
+        .projects
+        .iter()
+        .find(|p| p.name == "api")
+        .map(|p| p.id);
+    s.projects.row_menu = api;
+    s.chat.shell.drawer = true;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// `projeto/03`, 720: the sidebar open on top, «escolher cor» opened from the api row's menu.
 fn cor_projeto_estreita(s: &mut State) {
     cor_projeto(s);
     s.chat.shell.drawer = true;

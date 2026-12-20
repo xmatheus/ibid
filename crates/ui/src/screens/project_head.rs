@@ -3,6 +3,7 @@
 //! into a field while renaming, and the «Excluir projeto» dialog. «Notas sem projeto» has none.
 
 use ibid_core::host::RepoRef;
+use ibid_core::ids::EntityId;
 use ibid_core::usecases::{NameError, project_name_problem};
 use rune::{Key, KeyEvent, LiveRegion, TextEdit, Tx};
 
@@ -247,6 +248,49 @@ pub fn delete_failed(s: &mut State, _e: &JobError) {
         d.asked = false;
         d.failed = true;
     }
+}
+
+/// The first entry of a sidebar row's menu, where the focus starts.
+pub const ROW_MENU_FIRST: &str = "row-menu-rename";
+
+/// Right click, Shift F10 or the Menu key on a project's sidebar row: the head's project actions
+/// in a menu under the row, the focus on the first.
+pub fn open_row_menu(s: &mut State, tx: &mut Tx, project: EntityId) {
+    if !s.screen.live() {
+        return;
+    }
+    crate::screens::color::close(s);
+    s.projects.row_menu = Some(project);
+    tx.focus_when_shown(ROW_MENU_FIRST, tx.focus_visible());
+}
+
+pub fn close_row_menu(s: &mut State) {
+    s.projects.row_menu = None;
+}
+
+/// The project whose sidebar row has its menu open.
+pub fn row_menu(s: &State) -> Option<EntityId> {
+    s.projects.row_menu
+}
+
+/// The row menu acts through the project's page: it goes there first if another screen is open.
+fn to_page(s: &mut State, tx: &mut Tx, project: EntityId) {
+    s.projects.row_menu = None;
+    if !matches!(&s.screen, Screen::Project(p) if p.id == Some(project)) {
+        crate::nav::go(s, tx, crate::nav::Dest::Project(project));
+    }
+}
+
+/// The row menu's «Renomear»: on the project's page, as the head's.
+pub fn row_rename(s: &mut State, tx: &mut Tx, project: EntityId) {
+    to_page(s, tx, project);
+    start_rename(s, tx);
+}
+
+/// The row menu's «Excluir projeto…»: on the project's page, the head's dialog.
+pub fn row_delete(s: &mut State, tx: &mut Tx, project: EntityId) {
+    to_page(s, tx, project);
+    open_delete(s, tx);
 }
 
 /// «Desvincular deste projeto»: one row in ibid's database, at once; nothing on GitHub.

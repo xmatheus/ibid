@@ -34,6 +34,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     s.picker = None;
     s.panel = None;
     crate::screens::color::close(s);
+    crate::screens::project_head::close_row_menu(s);
     // The menu of the button next to «Enviar» does not stay open without the button (the
     // settings do not have it).
     s.settings
@@ -205,6 +206,7 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
         || s.chat.shell.drawer
         || s.settings.model_menu.is_some()
         || colors
+        || crate::screens::project_head::row_menu(s).is_some()
         || matches!(&s.screen, Screen::Project(p) if p.host_menu.is_some()
             || crate::screens::project_head::covers(p))
     {
@@ -289,6 +291,7 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && s.chat.stream.menu.is_none()
         && s.settings.model_menu.is_none()
         && !crate::screens::color::is_open(s)
+        && crate::screens::project_head::row_menu(s).is_none()
     {
         crate::view::sidebar::toggle(s, tx);
         return true;

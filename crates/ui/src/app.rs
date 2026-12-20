@@ -187,6 +187,7 @@ mod tests {
                 "cor-projeto",
                 "cor-outra",
                 "cor-projeto-estreita",
+                "menu-projeto-barra",
                 "barra-recolhida",
                 "barra-recolhida-item",
                 "projeto-grupo-fechado",

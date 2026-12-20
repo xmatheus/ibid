@@ -624,6 +624,135 @@ mod tests {
         });
     }
 
+    /// The coloured notes on the chat with an idle worker, and the id of the «api» row.
+    fn sidebar_rt() -> (
+        Runtime<State>,
+        std::sync::mpsc::Receiver<(crate::worker::Seq, crate::worker::Job)>,
+        ibid_core::ids::EntityId,
+    ) {
+        let notes = crate::sample::colored();
+        let api = crate::sample::project_id(&notes, "api");
+        let mut rt = rt_sized(chat_state(notes.chat()), crate::app::SIZE, false);
+        let (worker, inbox) = crate::worker::Worker::idle();
+        rt.update(|s, _| s.worker = Some(worker));
+        (rt, inbox, api)
+    }
+
+    const SHIFT: rune::Mods = rune::Mods {
+        shift: true,
+        ..rune::Mods::NONE
+    };
+
+    #[test]
+    fn a_sidebar_row_opens_its_menu_by_keyboard_and_esc_returns_to_the_row() {
+        use crate::screens::color::row_key;
+        use rune::{Key, Mods};
+        let (mut rt, _, api) = sidebar_rt();
+        for (key, mods) in [(Key::Function(10), SHIFT), (Key::ContextMenu, Mods::NONE)] {
+            crate::testing::tab_to(&mut rt, &row_key(api));
+            crate::testing::press(&mut rt, key, mods);
+            rt.frame(0.016);
+            assert_eq!(focused(&rt).as_deref(), Some("row-menu-rename"));
+            assert!(
+                el(&rt, "row-menu-rename").focus_visible,
+                "ring from the keyboard"
+            );
+            assert_eq!(
+                el(&rt, &row_key(api)).expanded,
+                Some(true),
+                "the row says its menu is open"
+            );
+            crate::testing::press(&mut rt, Key::Down, Mods::NONE);
+            assert_eq!(focused(&rt).as_deref(), Some("row-menu-color"));
+            crate::testing::press(&mut rt, Key::Down, Mods::NONE);
+            assert_eq!(focused(&rt).as_deref(), Some("row-menu-delete"));
+            crate::testing::press(&mut rt, Key::Escape, Mods::NONE);
+            rt.frame(0.016);
+            assert!(rt.find("row-menu").is_none());
+            assert_eq!(focused(&rt), Some(row_key(api)), "focus back on the row");
+            assert!(
+                matches!(rt.state.screen, Screen::Chat),
+                "nothing else happened"
+            );
+        }
+        // «Notas sem projeto» has no menu.
+        crate::testing::tab_to(&mut rt, "nav-inbox");
+        crate::testing::press(&mut rt, Key::Function(10), SHIFT);
+        assert!(rt.find("row-menu").is_none());
+    }
+
+    #[test]
+    fn a_right_click_on_a_sidebar_row_opens_its_menu_and_change_color_opens_the_popover() {
+        let (mut rt, _, api) = sidebar_rt();
+        let r = el(&rt, &crate::screens::color::row_key(api)).rect;
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        rt.frame(0.016);
+        assert_eq!(rt.state.projects.row_menu, Some(api));
+        assert!(
+            !el(&rt, "row-menu-rename").focus_visible,
+            "no ring after a click"
+        );
+        click(&mut rt, "row-menu-color");
+        assert!(rt.find("row-menu").is_none(), "the menu closes");
+        let open = rt.state.colors.open.clone().expect("the colour popover");
+        assert_eq!(
+            (open.project, open.from),
+            (api, crate::screens::color::ColorFrom::Row)
+        );
+    }
+
+    #[test]
+    fn the_row_menu_renames_on_the_project_page() {
+        use rune::{Key, Mods};
+        let (mut rt, inbox, api) = sidebar_rt();
+        crate::testing::tab_to(&mut rt, &crate::screens::color::row_key(api));
+        crate::testing::press(&mut rt, Key::Function(10), SHIFT);
+        crate::testing::press(&mut rt, Key::Enter, Mods::NONE);
+        rt.frame(0.016);
+        assert!(rt.find("row-menu").is_none());
+        assert!(matches!(&rt.state.screen, Screen::Project(p) if p.id == Some(api)));
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(crate::screens::project_head::RENAME_FIELD)
+        );
+        crate::testing::typ(&mut rt, "api nova");
+        crate::testing::press(&mut rt, Key::Enter, Mods::NONE);
+        let asked: Vec<_> = inbox.try_iter().map(|(_, j)| j).collect();
+        assert!(
+            asked.contains(&crate::worker::Job::RenameProject(api, "api nova".into())),
+            "{asked:?}"
+        );
+    }
+
+    #[test]
+    fn the_row_menu_deletes_through_the_head_dialog() {
+        use rune::{Key, Mods};
+        let (mut rt, inbox, api) = sidebar_rt();
+        crate::testing::tab_to(&mut rt, &crate::screens::color::row_key(api));
+        crate::testing::press(&mut rt, Key::ContextMenu, Mods::NONE);
+        crate::testing::press(&mut rt, Key::Up, Mods::NONE);
+        assert_eq!(focused(&rt).as_deref(), Some("row-menu-delete"));
+        crate::testing::press(&mut rt, Key::Enter, Mods::NONE);
+        rt.frame(0.016);
+        assert!(matches!(&rt.state.screen, Screen::Project(p) if p.id == Some(api)));
+        assert_eq!(
+            focused(&rt).as_deref(),
+            Some(crate::screens::project_head::DELETE_CANCEL)
+        );
+        assert_eq!(
+            text_of(&rt, "delete-dialog-title"),
+            "Excluir o projeto api?"
+        );
+        click(&mut rt, "delete-dialog-confirm");
+        let asked: Vec<_> = inbox.try_iter().map(|(_, j)| j).collect();
+        assert!(
+            asked.contains(&crate::worker::Job::DeleteProject(api)),
+            "{asked:?}"
+        );
+    }
+
     /// The head's menus and dialog take the focus with no ring after a click, and with the ring
     /// after the keyboard (F2 too).
     #[test]
