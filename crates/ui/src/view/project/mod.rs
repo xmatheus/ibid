@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(text_of(&rt, "page-name"), "Notas sem projeto");
         assert_eq!(
             text_of(&rt, "page-empty-body"),
-            "As notas que o ibid não soube em que projeto guardar aparecem aqui."
+            "As notas que não foram para nenhum projeto aparecem aqui."
         );
     }
 }

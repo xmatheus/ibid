@@ -162,7 +162,10 @@ fn without_an_account_the_repository_list_stays() {
     let (rt, _) = scene("ajustes-sem-conta");
     assert_eq!(text_of(&rt, "repo-0-name"), crate::sample::REPO);
     assert_eq!(text_of(&rt, "repo-0-meta"), "lido há 12 min");
-    assert!(el(&rt, "github-read").disabled, "the refresh button cannot read");
+    assert!(
+        el(&rt, "github-read").disabled,
+        "the refresh button cannot read"
+    );
     assert!(rt.find("gh-login").is_some(), "the command stays");
     assert!(
         rt.find("github-through").is_none(),

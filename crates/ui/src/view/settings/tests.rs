@@ -621,7 +621,7 @@ fn with_no_program_the_field_offers_to_choose_one() {
 #[test]
 fn board_11_first_run_chosen() {
     let (mut rt, inbox) = scene("primeira-abertura");
-    assert_eq!(text_of(&rt, "first-run-tag"), "Primeira abertura");
+    assert_eq!(text_of(&rt, "first-run-tag"), "Primeiro uso");
     assert_eq!(
         text_of(&rt, "first-run-text"),
         "As notas vão ser organizadas pelo Claude Code, com o modelo Sonnet."

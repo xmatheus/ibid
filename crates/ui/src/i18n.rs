@@ -377,15 +377,6 @@ impl T {
         }
     }
 
-    /// `.popup .opt .meta` of a project: open tasks and questions.
-    pub fn open_items(&self, n: usize) -> String {
-        match (self.0, n) {
-            (Lang::Pt, 1) => "1 aberta".into(),
-            (Lang::Pt, n) => format!("{n} abertas"),
-            (Lang::En, n) => format!("{n} open"),
-        }
-    }
-
     /// A sidebar count's tooltip and label: the tasks and questions in force that it counts.
     pub fn open_in_project(&self, n: usize) -> String {
         match (self.0, n) {
@@ -592,14 +583,14 @@ impl T {
     pub fn create_project(&self, name: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Criar o projeto «{name}»"),
-            Lang::En => format!("Create the project “{name}”"),
+            Lang::En => format!("Create project “{name}”"),
         }
     }
 
     pub fn create_person(&self, name: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Criar a pessoa «{name}»"),
-            Lang::En => format!("Create the person “{name}”"),
+            Lang::En => format!("Create person “{name}”"),
         }
     }
 
@@ -658,13 +649,13 @@ impl T {
         format!("{}{sep}{} MB", tenths / 10, tenths % 10)
     }
 
-    /// "Lendo 1 imagem" / "Reading 2 images": Enviar waits for the read.
+    /// "Anexando 1 imagem" / "Reading 2 images": Enviar waits for the read.
     pub fn reading_images(&self, n: usize) -> String {
         match (self.0, n) {
-            (Lang::Pt, 1) => "Lendo 1 imagem".into(),
-            (Lang::Pt, _) => format!("Lendo {n} imagens"),
-            (Lang::En, 1) => "Reading 1 image".into(),
-            (Lang::En, _) => format!("Reading {n} images"),
+            (Lang::Pt, 1) => "Anexando 1 imagem".into(),
+            (Lang::Pt, _) => format!("Anexando {n} imagens"),
+            (Lang::En, 1) => "Attaching 1 image".into(),
+            (Lang::En, _) => format!("Attaching {n} images"),
         }
     }
 
@@ -1144,7 +1135,7 @@ strings! {
     attach_title: "Anexar imagens", "Attach images";
     images: "Imagens", "Images";
     image: "Imagem", "Image";
-    remove_image: "Tirar a imagem", "Remove the image";
+    remove_image: "Remover imagem", "Remove image";
     not_attached: "Não anexado", "Not attached";
     drop_here: "Solte para anexar à nota", "Drop to attach to the note";
     hash: "#", "#";
@@ -1162,12 +1153,12 @@ strings! {
     store_no_answer: "o banco de notas não respondeu. O texto continua no campo; Enter tenta de novo.", "the notes database did not respond. The text stays in the field; Enter tries again.";
     create_no_answer: "o banco de notas não respondeu", "the notes database did not respond";
     not_shown: "Salva, mas não exibida", "Saved, not shown";
-    cancel_read: "Cancelar leitura", "Cancel reading";
+    cancel_read: "Cancelar anexo", "Cancel";
     closing: "Salvando a nota; a janela fecha em seguida.", "Saving the note; the window closes right after.";
-    load_failed: "O banco de notas não respondeu ao ler as notas. A leitura é tentada de novo a cada minuto.", "The notes database did not respond when reading the notes. Reading is tried again every minute.";
+    load_failed: "O banco de notas não respondeu ao carregar as notas. O ibid tenta de novo a cada minuto.", "The notes database did not respond when loading the notes. ibid tries again every minute.";
     not_done: "Não feito", "Not done";
     internal_error: "um erro do ibid interrompeu o trabalho; tente de novo", "an ibid error interrupted the work; try again";
-    reload_no_answer: "o banco de notas não respondeu ao ler de novo", "the notes database did not respond when reading again";
+    reload_no_answer: "o banco de notas não respondeu ao recarregar", "the notes database did not respond when reloading";
     name_empty: "O nome não pode ficar vazio.", "The name cannot be empty.";
     name_reserved: "Esse nome é reservado.", "That name is reserved.";
     project_taken: "Já existe um projeto com esse nome.", "A project with that name already exists.";
@@ -1221,16 +1212,16 @@ strings! {
     organizing: "Organizando", "Organizing";
     queued: "Na fila", "Queued";
     question_tag: "Pergunta", "Question";
-    answer_in_text: "Responder com texto", "Answer with text";
+    answer_in_text: "Escrever resposta", "Write an answer";
     open_result: "abrir", "open";
     open_new: "ver a nova", "see the new one";
     undone: "Itens excluídos", "Items deleted";
     delete_items: "Excluir itens", "Delete items";
     dismiss: "Descartar", "Dismiss";
-    answer_placeholder: "Escreva a resposta", "Write the answer";
-    answer_send: "Responder", "Answer";
+    answer_placeholder: "Escreva a resposta", "Write your answer";
+    answer_send: "Responder", "Send";
     esc: "Esc", "Esc";
-    hint_back_to_options: "volta às opções", "back to the options";
+    hint_back_to_options: "voltar às opções", "back to the options";
     you_answered_label: "Você respondeu:", "You answered:";
     undo: "Desfazer", "Undo";
     restore: "Restaurar", "Restore";
@@ -1260,10 +1251,10 @@ strings! {
     not_purged: "Não apagada", "Not deleted permanently";
     purge_no_answer: "o banco de notas não respondeu. A nota continua.", "the notes database did not respond. The note stays.";
     saved_no_items: "Salva sem itens", "Saved with no items";
-    jump_latest: "Ir para a última", "Jump to the latest";
+    jump_latest: "Ir para a última", "Jump to latest";
     // GitHub (the ibid only reads) and the banners of the whole app
     host_reading: "Lendo issues e PRs do GitHub", "Reading GitHub issues and PRs";
-    host_try: "Tentar", "Retry";
+    host_try: "Tentar de novo", "Try again";
     host_not_read: "Issues e PRs não lidos", "Issues and PRs not read";
     host_details: "Por que issues e PRs não foram lidos", "Why issues and PRs were not read";
     host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error interrupted the read. Try again.";
@@ -1621,9 +1612,9 @@ mod tests {
         assert_eq!(pt.images_hint(1, 999 * 1024 + 1), "1 imagem · 1,0 MB");
         assert_eq!(pt.images_hint(1, mb), "1 imagem · 1,0 MB");
         assert_eq!(pt.images_hint(3, 20 * mb), "3 imagens · 20,0 MB");
-        assert_eq!(pt.reading_images(1), "Lendo 1 imagem");
-        assert_eq!(pt.reading_images(2), "Lendo 2 imagens");
-        assert_eq!(en.reading_images(1), "Reading 1 image");
+        assert_eq!(pt.reading_images(1), "Anexando 1 imagem");
+        assert_eq!(pt.reading_images(2), "Anexando 2 imagens");
+        assert_eq!(en.reading_images(1), "Attaching 1 image");
         let pdf = Some("relatorio-final-v3.pdf");
         let not_image = Why::Image(ImageError::NotAnImage);
         assert_eq!(
@@ -1688,16 +1679,13 @@ mod tests {
     #[test]
     fn the_list_of_hash_and_at_reads_as_in_board_07() {
         let (pt, en) = (T(Lang::Pt), T(Lang::En));
-        assert_eq!(pt.open_items(3), "3 abertas");
-        assert_eq!(pt.open_items(1), "1 aberta");
-        assert_eq!(en.open_items(1), "1 open");
         assert_eq!(pt.create_project("relat"), "Criar o projeto «relat»");
         assert_eq!(pt.create_person("jo"), "Criar a pessoa «jo»");
         assert_eq!(
             pt.no_match_hash("relat"),
             "Nenhum projeto, issue ou PR com «relat»."
         );
-        assert_eq!(en.create_project("relat"), "Create the project “relat”");
+        assert_eq!(en.create_project("relat"), "Create project “relat”");
     }
 
     #[test]
@@ -1707,15 +1695,15 @@ mod tests {
         assert_eq!(en.no_project_with("relat"), "No project with “relat”.");
         assert_eq!(
             pt.leaves_which(&["notas", "api"]),
-            "Este item está em notas e em api. Sai de qual?"
+            "Este item está em notas e em api. De qual projeto ele sai?"
         );
         assert_eq!(
             en.leaves_which(&["notas", "api"]),
-            "This item is in notas and api. Which one does it leave?"
+            "This item is in notas and api. Which project does it leave?"
         );
         assert_eq!(
             pt.leaves_which(&["notas", "api", "infra"]),
-            "Este item está em notas, em api e em infra. Sai de qual?"
+            "Este item está em notas, em api e em infra. De qual projeto ele sai?"
         );
         assert_eq!(pt.leaves_and_goes("api"), "Sai de api e vai para");
         assert_eq!(en.leaves_and_goes("api"), "Leaves api and goes to");
@@ -1784,7 +1772,6 @@ mod tests {
         add("due", &|t| t.due(d, today));
         add("in_projects", &|t| t.in_projects("notas"));
         add("folder_not_opened", &|t| t.folder_not_opened("/tmp/ação"));
-        add("open_items", &|t| t.open_items(3));
         add("open_in_project", &|t| t.open_in_project(1));
         add("open_in_project", &|t| t.open_in_project(3));
         add("with_note", &|t| t.with_note("Mais ações", "às 14h32"));

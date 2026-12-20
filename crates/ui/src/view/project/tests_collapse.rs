@@ -74,7 +74,7 @@ fn every_group_head_is_a_button_that_says_its_name_its_count_and_whether_it_is_o
     let (rt, _) = scene("projeto");
     for (key, label) in [
         ("section-decision-head-toggle", "Decisões, 9 itens"),
-        ("section-task-head-toggle", "Tarefas abertas, 14 itens"),
+        ("section-task-head-toggle", "Tarefas, 14 itens"),
         ("section-question-head-toggle", "Dúvidas, 5 itens"),
         ("section-fact-head-toggle", "Fatos, 7 itens"),
         ("section-idea-head-toggle", "Ideias, 2 itens"),

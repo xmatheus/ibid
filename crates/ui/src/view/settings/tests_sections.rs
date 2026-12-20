@@ -64,7 +64,7 @@ fn the_wide_window_has_the_list_with_its_hint_and_the_narrow_one_the_tabs() {
     assert_eq!(el(&rt, "settings-sections").rect[2], 192.0, "the 192 list");
     assert!(el(&rt, "settings-body").rect[2] <= 560.0, "the 560 body");
     assert_eq!(text_of(&rt, "settings-keys-0"), "seções");
-    assert_eq!(text_of(&rt, "settings-keys-1"), "entra");
+    assert_eq!(text_of(&rt, "settings-keys-1"), "entrar");
     assert_eq!(text_of(&rt, "settings-body-title"), "Modelo");
     for size in [(959.0, 600.0), MIN_WINDOW] {
         let (rt, _) = scene_at("ajustes-modelo", size);

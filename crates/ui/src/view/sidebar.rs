@@ -810,7 +810,7 @@ mod tests {
         );
         assert!(rt.find("host-icon").is_some());
         let retry = el(&rt, "host-retry");
-        assert_eq!(text_of(&rt, "host-retry"), "Tentar");
+        assert_eq!(text_of(&rt, "host-retry"), "Tentar de novo");
         assert_eq!(retry.role, "link");
         assert!(!retry.disabled);
         // The row and the sentence stay in the sidebar's foot, the sentence below.

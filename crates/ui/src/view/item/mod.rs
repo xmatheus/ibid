@@ -37,8 +37,8 @@ const LEAD: TextStyle = TextStyle {
     ..type_::TITLE
 };
 
-/// `.facts`: 13 on the 24 line; the names column is 80.
-const FACT_LABEL: f32 = 80.0;
+/// `.facts`: 13 on the 24 line; the names column is 96 (room for "Issues and PRs").
+const FACT_LABEL: f32 = 96.0;
 
 /// `.origin .text.is-clamped`: three lines of 24 (72 px).
 const ORIGIN_LINES: usize = 3;

@@ -11,13 +11,13 @@ strings! {
     section_github: "GitHub", "GitHub";
     section_data: "Dados", "Data";
     section_appearance: "Aparência", "Appearance";
-    appearance_intro: "Como a janela mostra o que você abre.", "How the window shows what you open.";
-    item_opening_label: "Abrir um item", "Open an item";
-    opening_beside: "Ao lado", "Beside";
-    opening_page: "Em página", "As a page";
+    appearance_intro: "Como os itens abrem.", "How items open.";
+    item_opening_label: "Abrir itens", "Open items";
+    opening_beside: "No painel lateral", "In side panel";
+    opening_page: "Em página inteira", "As full page";
     item_opening_applies: "Vale para o próximo item que você abrir.", "Applies to the next item you open.";
-    items_open_beside: "Os itens abrem ao lado", "Items open beside";
-    items_open_as_page: "Os itens abrem em página", "Items open as a page";
+    items_open_beside: "Os itens abrem no painel lateral", "Items open in the side panel";
+    items_open_as_page: "Os itens abrem em página inteira", "Items open as a full page";
     content_width: "Largura do conteúdo", "Content width";
     content_width_how:
         "Arraste uma das bordas da coluna do conteúdo para mudar.",
@@ -91,8 +91,8 @@ strings! {
     no_program_note:
         "Nenhum programa de modelo configurado. As notas são salvas, mas não organizadas.",
         "No model program configured. Notes are saved, not organized.";
-    first_run_tag: "Primeira abertura", "First run";
-    switch_in_settings: "Trocar nos ajustes", "Change in settings";
+    first_run_tag: "Primeiro uso", "First run";
+    switch_in_settings: "Trocar modelo", "Change model";
     first_none:
         "O Claude Code não está instalado. As notas são salvas, mas só são organizadas depois que ele for instalado.",
         "Claude Code is not installed. Notes are saved, not organized, until it is installed.";
@@ -103,7 +103,7 @@ strings! {
     copied: "Copiado", "Copied";
     not_copied: "Não copiado", "Not copied";
     sections_word: "seções", "sections";
-    enters: "entra", "enters";
+    enters: "entrar", "enter";
     program_head: "Programa", "Program";
     guidance_not_saved: "Instruções não salvas", "Instructions not saved";
 }

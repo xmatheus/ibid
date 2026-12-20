@@ -97,7 +97,10 @@ fn expand_and_collapse_keep_the_focus_and_the_scroll() {
     let row = rt.state.panel.as_ref().unwrap().back_to.clone();
     let y = el(&rt, &row).rect[1];
     assert_eq!(text_of(&rt, EXPAND), "");
-    assert_eq!(el(&rt, EXPAND).label.as_deref(), Some("Abrir em página"));
+    assert_eq!(
+        el(&rt, EXPAND).label.as_deref(),
+        Some("Abrir em página inteira")
+    );
     click(&mut rt, EXPAND);
     rt.frame(0.016);
     assert!(as_page(&rt));
@@ -107,7 +110,10 @@ fn expand_and_collapse_keep_the_focus_and_the_scroll() {
         "once, the setting stays"
     );
     assert_eq!(focused(&rt).as_deref(), Some(COLLAPSE));
-    assert_eq!(el(&rt, COLLAPSE).label.as_deref(), Some("Mostrar ao lado"));
+    assert_eq!(
+        el(&rt, COLLAPSE).label.as_deref(),
+        Some("Abrir no painel lateral")
+    );
     assert!(
         (el(&rt, "item-bar").rect[2] - (SIZE.0 - crate::theme::size::SIDEBAR)).abs() < 0.5,
         "the whole content area, not a centred strip"
@@ -204,7 +210,7 @@ fn the_choice_is_saved_at_once_and_read_again_on_the_next_start() {
         crate::screens::settings::choose_section(s, crate::screens::settings::Section::Appearance);
     });
     rt.frame(0.016);
-    assert_eq!(text_of(&rt, "settings-opening-label"), "Abrir um item");
+    assert_eq!(text_of(&rt, "settings-opening-label"), "Abrir itens");
     rt.take_announcements();
     click(&mut rt, "opening-seg-page");
     assert_eq!(
@@ -215,7 +221,7 @@ fn the_choice_is_saved_at_once_and_read_again_on_the_next_start() {
     assert!(
         rt.take_announcements()
             .iter()
-            .any(|(a, _)| a == "Os itens abrem em página")
+            .any(|(a, _)| a == "Os itens abrem em página inteira")
     );
     let h = el(&rt, "settings-opening-field").rect[3];
     settle(&mut rt, "guardado", |rt| {

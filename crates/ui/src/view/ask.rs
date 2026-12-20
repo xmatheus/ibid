@@ -1,5 +1,5 @@
 //! The question card (boards 01, 07 and 08): the model's question, one option per button,
-//! "Responder com texto" (a field in place of the options) and "Descartar"; after answering, the
+//! "Escrever resposta" (a field in place of the options) and "Descartar"; after answering, the
 //! answer quoted above the organizing state.
 
 use ibid_core::card::Card;
@@ -43,7 +43,7 @@ fn boxed(t: &Theme, tr: &T, id: MessageId, q: &Question) -> El {
         )
 }
 
-/// The open question: the options, "Responder com texto" and "Descartar"; or, open, the answer
+/// The open question: the options, "Escrever resposta" and "Descartar"; or, open, the answer
 /// field with "Responder" and the key hint. Below, the error of the last request, if any.
 pub(crate) fn question(
     chat: &Chat,
@@ -206,7 +206,7 @@ fn hint(t: &Theme, tr: &T, id: MessageId) -> El {
     .mt(space::S8)
 }
 
-/// "Responder com texto": the field opens in place of the options, with what had already been
+/// "Escrever resposta": the field opens in place of the options, with what had already been
 /// written.
 fn open(s: &mut State, tx: &mut Tx, id: MessageId) {
     with_chat(s, |c| {
@@ -299,7 +299,7 @@ mod tests {
             text_of(&rt, &format!("{}-1", key("option", id))),
             "Muda nos dois"
         );
-        assert_eq!(text_of(&rt, &key("answer-text", id)), "Responder com texto");
+        assert_eq!(text_of(&rt, &key("answer-text", id)), "Escrever resposta");
         assert_eq!(text_of(&rt, &key("dismiss", id)), "Descartar");
         assert!(!el(&rt, &format!("{}-0", key("option", id))).disabled);
     }
@@ -336,7 +336,9 @@ mod tests {
             rt.find(&format!("{}-0", key("option", id))).is_none(),
             "in place of the options"
         );
-        assert!(text_of(&rt, &format!("{}-1", key("answer-hint", id))).contains("volta às opções"));
+        assert!(
+            text_of(&rt, &format!("{}-1", key("answer-hint", id))).contains("voltar às opções")
+        );
         assert!(
             el(&rt, &key("answer-send", id)).disabled,
             "empty, Responder waits"

@@ -3,14 +3,14 @@
 use super::{Lang, T};
 
 strings! {
-    choose_project: "escolher projeto", "choose project";
+    choose_project: "Escolher projeto", "Choose project";
     move_item: "Mover", "Move";
     filter_projects: "Filtrar projetos", "Filter projects";
     picker_list: "Projetos para onde o item vai", "Projects the item can go to";
     already_here: "já está aqui", "already here";
     hint_move: "mover", "move";
-    hint_continue: "seguir", "continue";
-    hint_back: "volta", "back";
+    hint_continue: "continuar", "continue";
+    hint_back: "voltar", "back";
     not_moved: "Não movido", "Not moved";
     item_not_undone: "Não desfeito", "Not undone";
     item_changed: "o item mudou enquanto a lista estava aberta", "the item changed while the list was open";
@@ -18,10 +18,10 @@ strings! {
 
 impl T {
     /// The list without a project that matches the filter, above «Criar o projeto».
-    /// «O item já sai de api.»: the filter names only the project the item is leaving.
+    /// «O item já está saindo de api.»: the filter names only the project the item is leaving.
     pub fn already_leaves(&self, project: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("O item já sai de {project}."),
+            Lang::Pt => format!("O item já está saindo de {project}."),
             Lang::En => format!("The item is already leaving {project}."),
         }
     }
@@ -40,12 +40,12 @@ impl T {
             Lang::Pt => {
                 let rest: Vec<String> = rest.iter().map(|p| format!("em {p}")).collect();
                 format!(
-                    "Este item está {} e em {last}. Sai de qual?",
+                    "Este item está {} e em {last}. De qual projeto ele sai?",
                     rest.join(", ")
                 )
             }
             Lang::En => format!(
-                "This item is in {} and {last}. Which one does it leave?",
+                "This item is in {} and {last}. Which project does it leave?",
                 rest.join(", ")
             ),
         }

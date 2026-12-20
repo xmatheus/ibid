@@ -290,7 +290,7 @@ mod tests {
         );
         assert_eq!(
             text_of(&rt, &key("answer-text", ids[2])),
-            "Responder com texto"
+            "Escrever resposta"
         );
 
         // 14h02: the open card with the decision swap and the footer.
@@ -364,10 +364,7 @@ mod tests {
             text_of(&rt, &key("summary", inbox)),
             "Saved as a task in Notes without a project"
         );
-        assert_eq!(
-            text_of(&rt, &key("answer-text", ids[2])),
-            "Answer with text"
-        );
+        assert_eq!(text_of(&rt, &key("answer-text", ids[2])), "Write an answer");
         assert_eq!(
             text_of(&rt, &format!("{}-0", key("meta", ids[3]))),
             "in notas · replaces the decision from Dec 2"

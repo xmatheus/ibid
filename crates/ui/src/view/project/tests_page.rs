@@ -165,7 +165,7 @@ fn past_rows_open_under_the_ones_in_effect_and_say_why() {
     let (mut rt, _) = scene("projeto", SIZE);
     click(&mut rt, "section-decision-replaced");
     assert_eq!(text_of(&rt, "section-decision-past"), "Inativos");
-    assert_eq!(text_of(&rt, "section-decision-hide"), "Esconder");
+    assert_eq!(text_of(&rt, "section-decision-hide"), "Ocultar");
     let p = page(&rt);
     let sec = p
         .page

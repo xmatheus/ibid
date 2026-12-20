@@ -14,8 +14,8 @@ strings! {
     fact_person: "Pessoa", "Person";
     fact_people: "Pessoas", "People";
     fact_due: "Prazo", "Due";
-    fact_cites: "Cita", "Cites";
-    where_from: "De onde veio", "Where it came from";
+    fact_cites: "Issues e PRs", "Issues and PRs";
+    where_from: "Origem", "Source";
     history: "Histórico", "History";
     see_in_chat: "Ver no chat", "See in chat";
     maybe_outdated: "Pode estar desatualizado", "Possibly outdated";
@@ -27,7 +27,7 @@ strings! {
     who_you: "você", "you";
     who_host: "lido do GitHub", "read from GitHub";
     act_complete: "Concluir", "Complete";
-    open_item: "Abrir o item", "Open the item";
+    open_item: "Abrir o item", "Open item";
     act_unreplace: "Reativar", "Reactivate";
     act_reopen: "Reabrir", "Reopen";
     move_undone: "Mudança desfeita", "Move undone";
@@ -38,8 +38,8 @@ strings! {
     item_changed_panel: "O item mudou; o painel mostra como ele está agora.", "The item changed; the panel shows it as it is now.";
     hint_panel_follows: "o painel acompanha", "the panel follows";
     open_that_item: "Abrir esse item", "Open that item";
-    open_as_page: "Abrir em página", "Open as a page";
-    show_beside: "Mostrar ao lado", "Show beside";
+    open_as_page: "Abrir em página inteira", "Open as full page";
+    show_beside: "Abrir no painel lateral", "Open in side panel";
     back: "Voltar", "Back";
     edit_item: "Editar", "Edit";
     edit_label: "Texto do item", "Item text";

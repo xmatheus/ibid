@@ -8,7 +8,7 @@ use super::{Lang, T};
 
 strings! {
     no_items_title: "Nenhum item ainda", "No items yet";
-    no_items_inbox: "As notas que o ibid não soube em que projeto guardar aparecem aqui.", "Notes that ibid could not place in a project appear here.";
+    no_items_inbox: "As notas que não foram para nenhum projeto aparecem aqui.", "Notes that did not go to any project appear here.";
     project_gone: "Este projeto não existe mais.", "This project no longer exists.";
     stream_label: "Notas", "Notes";
     host_title: "Issues e PRs abertos", "Open issues and PRs";
@@ -16,8 +16,8 @@ strings! {
     issue_menu_open: "Abrir no GitHub", "Open on GitHub";
     issue_menu_copy: "Copiar o link", "Copy link";
     issue_menu_cites_show: "Ver os itens que citam", "Show the items that cite it";
-    issue_menu_cites_hide: "Esconder os itens que citam", "Hide the items that cite it";
-    hide_past: "Esconder", "Hide";
+    issue_menu_cites_hide: "Ocultar os itens que citam", "Hide the items that cite it";
+    hide_past: "Ocultar", "Hide";
     past_head: "Inativos", "Inactive";
     show_less: "Mostrar menos", "Show less";
     pending_tag: "Pendente", "Pending";
@@ -34,7 +34,7 @@ strings! {
     today_lc: "hoje", "today";
     up_down: "↑ ↓", "↑ ↓";
     ctrl_enter: "Ctrl ↵", "Ctrl ↵";
-    hint_walk: "andar pelos itens", "move through items";
+    hint_walk: "navegar", "navigate";
     hint_open: "abrir", "open";
     hint_citing: "citar ou abrir", "mention or open";
     hint_browser: "abrir no navegador", "open in the browser";
@@ -116,12 +116,12 @@ impl T {
     pub fn section_title(&self, k: ClaimKind) -> &'static str {
         match (self.0, k) {
             (Lang::Pt, ClaimKind::Decision) => "Decisões",
-            (Lang::Pt, ClaimKind::Task) => "Tarefas abertas",
+            (Lang::Pt, ClaimKind::Task) => "Tarefas",
             (Lang::Pt, ClaimKind::Question) => "Dúvidas",
             (Lang::Pt, ClaimKind::Fact) => "Fatos",
             (Lang::Pt, ClaimKind::Idea) => "Ideias",
             (Lang::En, ClaimKind::Decision) => "Decisions",
-            (Lang::En, ClaimKind::Task) => "Open tasks",
+            (Lang::En, ClaimKind::Task) => "Tasks",
             (Lang::En, ClaimKind::Question) => "Questions",
             (Lang::En, ClaimKind::Fact) => "Facts",
             (Lang::En, ClaimKind::Idea) => "Ideas",
@@ -341,11 +341,11 @@ mod tests {
         );
         assert_eq!(
             pt.no_items_inbox(),
-            "As notas que o ibid não soube em que projeto guardar aparecem aqui."
+            "As notas que não foram para nenhum projeto aparecem aqui."
         );
         assert_eq!(
             en.no_items_inbox(),
-            "Notes that ibid could not place in a project appear here."
+            "Notes that did not go to any project appear here."
         );
         assert_eq!(pt.project_gone(), "Este projeto não existe mais.");
         assert_eq!(en.project_gone(), "This project no longer exists.");
@@ -399,8 +399,8 @@ mod tests {
             [
                 "Decisões",
                 "Decisions",
-                "Tarefas abertas",
-                "Open tasks",
+                "Tarefas",
+                "Tasks",
                 "Dúvidas",
                 "Questions",
                 "Fatos",
@@ -431,7 +431,7 @@ mod tests {
             (both(&|t| t.completed_n(9)), ("9 concluídas", "9 completed")),
             (both(&|t| t.undone_n(1, Task)), ("1 excluída", "1 deleted")),
             (both(&|t| t.undone_n(1, Fact)), ("1 excluído", "1 deleted")),
-            (both(&|t| t.hide_past().into()), ("Esconder", "Hide")),
+            (both(&|t| t.hide_past().into()), ("Ocultar", "Hide")),
             (both(&|t| t.past_head().into()), ("Inativos", "Inactive")),
             (
                 both(&|t| t.show_more_of(6, Decision)),
@@ -552,10 +552,7 @@ mod tests {
                 both(&|t| t.note_is_saved().into()),
                 ("a nota está salva", "the note is saved"),
             ),
-            (
-                both(&|t| t.hint_walk().into()),
-                ("andar pelos itens", "move through items"),
-            ),
+            (both(&|t| t.hint_walk().into()), ("navegar", "navigate")),
             (both(&|t| t.hint_open().into()), ("abrir", "open")),
             (
                 both(&|t| t.hint_citing().into()),

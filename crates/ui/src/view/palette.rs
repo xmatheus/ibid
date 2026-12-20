@@ -422,7 +422,7 @@ mod tests {
     #[test]
     fn the_footer_of_a_search_with_no_result_only_shows_esc() {
         let rt = scene(busca_nada, crate::app::SIZE, false);
-        assert_eq!(text_of(&rt, "palette-hints-0"), "fecha");
+        assert_eq!(text_of(&rt, "palette-hints-0"), "fechar");
         assert!(rt.find("palette-hints-1").is_none(), "no ↑↓, ↵ or Tab");
     }
 
@@ -520,8 +520,14 @@ mod tests {
     #[test]
     fn nothing_found_says_what_was_searched() {
         for (lang, said) in [
-            (crate::i18n::Lang::Pt, "Nada com «orçamento hostgator»."),
-            (crate::i18n::Lang::En, "Nothing with “orçamento hostgator”."),
+            (
+                crate::i18n::Lang::Pt,
+                "Nenhum resultado para «orçamento hostgator».",
+            ),
+            (
+                crate::i18n::Lang::En,
+                "No results for “orçamento hostgator”.",
+            ),
         ] {
             let mut s = chat_state(Default::default());
             busca_nada(&mut s);
@@ -634,7 +640,7 @@ mod tests {
             text_of(&rt, "palette-sec-0"),
             format!("Itens de {MARIA} · {total}")
         );
-        assert_eq!(text_of(&rt, "palette-hints-1"), "tira a pessoa do filtro");
+        assert_eq!(text_of(&rt, "palette-hints-1"), "tirar a pessoa do filtro");
         assert_eq!(focused(&rt).as_deref(), Some(FIELD));
         // The text narrows the list.
         typ(&mut rt, "reuni");
@@ -1038,7 +1044,7 @@ mod tests {
         let rt = rt(s);
         assert_eq!(
             text_of(&rt, "palette-failed-text"),
-            "The search failed. Type again to retry."
+            "The search failed. Type again to try again."
         );
     }
 
@@ -1180,7 +1186,10 @@ mod tests {
         landed(&mut rt);
         assert_eq!(
             rt.take_announcements(),
-            [("Nada com «marzzq».".to_owned(), rune::LiveRegion::Polite)]
+            [(
+                "Nenhum resultado para «marzzq».".to_owned(),
+                rune::LiveRegion::Polite
+            )]
         );
     }
 

@@ -18,13 +18,13 @@ strings! {
     tag_stale: "pode estar desatualizado", "possibly outdated";
     hint_choose: "escolher", "choose";
     hint_next_group: "próximo grupo", "next group";
-    hint_closes: "fecha", "closes";
-    hint_unfilter: "tira a pessoa do filtro", "removes the person from the filter";
+    hint_closes: "fechar", "close";
+    hint_unfilter: "tirar a pessoa do filtro", "remove the person from the filter";
     nothing_help: "A busca olha itens ativos e inativos, projetos e pessoas. Ela acha começos de palavra: tente uma palavra mais curta.", "Search looks at active and inactive items, projects and people. It matches the start of words: try a shorter word.";
     ctrl_k: "Ctrl K", "Ctrl K";
     tab: "Tab", "Tab";
     backspace: "⌫", "⌫";
-    search_failed: "A busca falhou. Digite de novo para tentar.", "The search failed. Type again to retry.";
+    search_failed: "A busca falhou. Digite de novo para tentar.", "The search failed. Type again to try again.";
     results_label: "Resultados", "Results";
 }
 
@@ -98,8 +98,8 @@ impl T {
     /// Nothing found: what was searched for, between each language's quotes.
     pub fn nothing_with(&self, q: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Nada com «{q}»."),
-            Lang::En => format!("Nothing with “{q}”."),
+            Lang::Pt => format!("Nenhum resultado para «{q}»."),
+            Lang::En => format!("No results for “{q}”."),
         }
     }
 }
@@ -151,7 +151,7 @@ mod tests {
         );
         assert_eq!(
             en.search_failed(),
-            "The search failed. Type again to retry."
+            "The search failed. Type again to try again."
         );
         assert_eq!(
             (pt.results_label(), en.results_label()),
@@ -169,11 +169,11 @@ mod tests {
         assert_eq!(en.results_over(), "more than 200 results");
         assert_eq!(
             pt.nothing_with("orçamento hostgator"),
-            "Nada com «orçamento hostgator»."
+            "Nenhum resultado para «orçamento hostgator»."
         );
         assert_eq!(
             en.nothing_with("orçamento hostgator"),
-            "Nothing with “orçamento hostgator”."
+            "No results for “orçamento hostgator”."
         );
         assert_eq!(
             pt.nothing_help(),

@@ -461,7 +461,7 @@ mod tests {
         let rt = chat_rt(chat);
         assert_eq!(
             text_of(&rt, &link_key(&rt, claim(&rt, DOMAIN))),
-            "escolher projeto"
+            "Escolher projeto"
         );
         let oauth = claim(
             &rt,
@@ -575,13 +575,13 @@ mod tests {
         click(&mut rt, &k);
         assert_eq!(
             text_of(&rt, "picker-question"),
-            "Este item está em notas e em api. Sai de qual?"
+            "Este item está em notas e em api. De qual projeto ele sai?"
         );
         assert!(
             rt.find("picker-filter").is_none(),
             "no filter on the first step"
         );
-        assert_eq!(text_of(&rt, "picker-hint-1"), "seguir");
+        assert_eq!(text_of(&rt, "picker-hint-1"), "continuar");
         press(&mut rt, Key::Down, Mods::default());
         press(&mut rt, Key::Enter, Mods::default());
         assert_eq!(text_of(&rt, "picker-section"), "Sai de api e vai para");
@@ -599,10 +599,10 @@ mod tests {
                 .is_none_or(|_| text_of(&rt, &format!("picker-opt-{i}")) != "api")),
             "api, where it leaves from, is not in the list"
         );
-        assert_eq!(text_of(&rt, "picker-hint-2"), "volta");
+        assert_eq!(text_of(&rt, "picker-hint-2"), "voltar");
         // Typing the name of the project it leaves: one quiet line, not an empty list.
         crate::testing::typ(&mut rt, "api");
-        assert_eq!(text_of(&rt, "picker-note"), "O item já sai de api.");
+        assert_eq!(text_of(&rt, "picker-note"), "O item já está saindo de api.");
         for _ in 0..3 {
             press(&mut rt, Key::Backspace, Mods::default());
         }
@@ -648,7 +648,7 @@ mod tests {
         );
         assert_eq!(
             text_of(&rt, &link_key(&rt, id)),
-            "escolher projeto",
+            "Escolher projeto",
             "the row stays"
         );
         let k = part(&rt, "move-retry", id);
@@ -805,7 +805,7 @@ mod tests {
         });
         rt.frame(0.016);
         assert!(rt.state.moved.is_none());
-        assert_eq!(text_of(&rt, &link_key(&rt, id)), "escolher projeto");
+        assert_eq!(text_of(&rt, &link_key(&rt, id)), "Escolher projeto");
     }
 
     #[test]

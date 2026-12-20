@@ -702,7 +702,7 @@ fn campo_github_fora(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// Boards 01 and 08: the question card with the options, "Responder com texto" and "Descartar".
+/// Boards 01 and 08: the question card with the options, "Escrever resposta" and "Descartar".
 fn pergunta(s: &mut State) {
     s.screen = Screen::Chat;
     s.chat = crate::sample::asking().0.chat();

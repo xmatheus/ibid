@@ -1051,7 +1051,7 @@ mod tests {
             assert!(rt.find("empty-title").is_none());
             assert_eq!(
                 text_of(&rt, "load-failed"),
-                "O banco de notas não respondeu ao ler as notas. A leitura é tentada de novo a cada minuto."
+                "O banco de notas não respondeu ao carregar as notas. O ibid tenta de novo a cada minuto."
             );
             assert_eq!(
                 chat_of(&rt).composer.send_error,

@@ -116,10 +116,7 @@ fn board_novo_projeto_by_hand() {
     assert_eq!(el(&rt, "np-dialog").rect[2], 640.0);
     assert_eq!(el(&rt, "np-ways").rect[3], 40.0);
     assert_eq!(text_of(&rt, "np-way-hand"), "Criar à mão");
-    assert_eq!(
-        text_of(&rt, "np-way-repos"),
-        "A partir de repositórios do GitHub"
-    );
+    assert_eq!(text_of(&rt, "np-way-repos"), "De repositórios do GitHub");
     assert_eq!(
         focused(&rt).as_deref(),
         Some("np-name"),
@@ -128,13 +125,13 @@ fn board_novo_projeto_by_hand() {
     assert_eq!(text_of(&rt, "np-name-label"), "Nome");
     assert_eq!(
         text_of(&rt, "np-help"),
-        "Notas vão para ele com # e o nome."
+        "Para mandar uma nota para ele, escreva # e o nome."
     );
     assert!(el(&rt, "np-create").disabled, "waits for the name");
     typ(&mut rt, "orçamento da sede nova");
     assert_eq!(
         text_of(&rt, "np-help"),
-        "Notas vão para ele com #\"orçamento da sede nova\"."
+        "Para mandar uma nota para ele, escreva #\"orçamento da sede nova\"."
     );
     assert!(!el(&rt, "np-create").disabled);
     assert_eq!(text_of(&rt, "np-create"), "Criar projeto");

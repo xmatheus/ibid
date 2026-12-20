@@ -8,10 +8,10 @@ use super::{Lang, T};
 strings! {
     new_project: "Novo projeto", "New project";
     way_by_hand: "Criar à mão", "Create by hand";
-    way_repos: "A partir de repositórios do GitHub", "From GitHub repositories";
+    way_repos: "De repositórios do GitHub", "From GitHub repositories";
     name_label: "Nome", "Name";
     name_example: "Ex.: reforma da sede", "E.g. office renovation";
-    name_help: "Notas vão para ele com # e o nome.", "Notes go to it with # and the name.";
+    name_help: "Para mandar uma nota para ele, escreva # e o nome.", "To send a note here, type # and the name.";
     name_no_marks:
         "O nome não pode começar com # nem com @. O # é só para marcar na nota.",
         "The name cannot start with # or @. The # is only for tagging in a note.";
@@ -47,7 +47,7 @@ strings! {
     hint_link: "vincular", "link";
     hint_unlink: "desvincular", "unlink";
     hint_link_unlink: "vincular e desvincular", "link and unlink";
-    what_failed: "O que não deu", "What did not work";
+    what_failed: "O que falhou", "What failed";
     gone_from_list: "não está mais na lista do GitHub", "no longer in GitHub's list";
     same_name_taken:
         "Já existe um projeto com o mesmo nome.",
@@ -64,8 +64,8 @@ impl T {
     /// viva"`.
     pub fn name_help_tag(&self, tag: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Notas vão para ele com {tag}."),
-            Lang::En => format!("Notes go to it with {tag}."),
+            Lang::Pt => format!("Para mandar uma nota para ele, escreva {tag}."),
+            Lang::En => format!("To send a note here, type {tag}."),
         }
     }
 
@@ -455,7 +455,7 @@ mod tests {
         let (pt, en) = (T(Lang::Pt), T(Lang::En));
         assert_eq!(
             pt.name_help_tag("#\"reforma da sede\""),
-            "Notas vão para ele com #\"reforma da sede\"."
+            "Para mandar uma nota para ele, escreva #\"reforma da sede\"."
         );
         assert_eq!(pt.project_exists("api"), "Já existe o projeto «api».");
         assert_eq!(

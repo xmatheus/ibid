@@ -245,7 +245,7 @@ pub(crate) fn land(c: &mut Chat, id: u64, batch: u64, got: Got) {
     }
 }
 
-/// "Cancelar leitura": the reads in progress leave the count and, if they arrive, are not added.
+/// "Cancelar anexo": the reads in progress leave the count and, if they arrive, are not added.
 pub(crate) fn cancel_reading(c: &mut Chat) {
     c.composer.reading = 0;
     c.composer.reading_since = None;
@@ -475,7 +475,7 @@ mod tests {
         );
         rt.frame(21.0);
         frames(&mut rt);
-        assert_eq!(text_of(&rt, "cancel-read"), "Cancelar leitura");
+        assert_eq!(text_of(&rt, "cancel-read"), "Cancelar anexo");
         crate::testing::click(&mut rt, "cancel-read");
         assert_eq!(chat_of(&rt).composer.reading, 0, "Enviar works again");
         rt.update(|s, _| {
@@ -719,7 +719,7 @@ mod tests {
             "nothing left the field"
         );
         assert!(chat_of(&rt).composer.sending.is_empty(), "nothing sent");
-        assert_eq!(text_of(&rt, "attach-hint"), "Lendo 1 imagem");
+        assert_eq!(text_of(&rt, "attach-hint"), "Anexando 1 imagem");
         assert!(el(&rt, "send").disabled, "Enviar waits for the read");
         settle(&mut rt, "the image read", |rt| attached(rt) == 1);
         assert!(
