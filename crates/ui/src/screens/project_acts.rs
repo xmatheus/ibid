@@ -37,6 +37,9 @@ pub struct Gone {
     pub until: f64,
     /// «Desfazer» asked and not answered yet.
     pub undoing: bool,
+    /// The exclusion before this one, while its own 8 s have not passed: it shows again when this
+    /// one ends or is undone.
+    pub previous: Option<Box<Gone>>,
 }
 
 #[derive(Debug, Default)]
@@ -118,6 +121,17 @@ pub fn undo_strip(s: &mut State) {
     send(s, Job::RestoreProject(project), Ask::Restore(project));
 }
 
+/// The strips without the one of `project` (restored): the one before it shows if it has time.
+fn without(gone: Option<Gone>, project: EntityId) -> Option<Gone> {
+    let mut g = gone?;
+    let previous = g.previous.take().and_then(|b| without(Some(*b), project));
+    if g.project == project {
+        return previous;
+    }
+    g.previous = previous.map(Box::new);
+    Some(g)
+}
+
 /// The strip after excluding a project, while its 8 s last (`tick` ends them).
 pub fn strip(s: &State) -> Option<&Gone> {
     s.projects.gone.as_ref()
@@ -128,8 +142,14 @@ pub fn strip(s: &State) -> Option<&Gone> {
 pub fn tick(acts: &mut ProjectActs, t: f64) -> (bool, Option<f64>) {
     match &acts.gone {
         Some(g) if t >= g.until && !g.undoing => {
-            acts.gone = None;
-            (true, None)
+            // The exclusion before it, if its time is not over, takes the strip.
+            acts.gone = acts
+                .gone
+                .take()
+                .and_then(|g| g.previous)
+                .map(|b| *b)
+                .filter(|p| t < p.until);
+            (true, acts.gone.as_ref().map(|g| g.until - t))
         }
         Some(g) if !g.undoing => (false, Some(g.until - t)),
         _ => (false, None),
@@ -145,11 +165,18 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     match ask {
         Ask::Rename(p) => crate::screens::project_head::renamed(s, tx, p),
         Ask::Delete { project, name } => {
+            let now = tx.clock();
             s.projects.gone = Some(Gone {
                 project,
                 name: name.clone(),
-                until: tx.clock() + UNDO_FOR,
+                until: now + UNDO_FOR,
                 undoing: false,
+                previous: s
+                    .projects
+                    .gone
+                    .take()
+                    .filter(|g| g.until > now)
+                    .map(Box::new),
             });
             // Only from its own page: whoever went elsewhere meanwhile stays there.
             if matches!(&s.screen, crate::state::Screen::Project(p) if p.id == Some(project)) {
@@ -158,9 +185,7 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
             tx.announce(tr.project_deleted(&name), LiveRegion::Polite);
         }
         Ask::Restore(p) | Ask::RenameThenRestore(p) => {
-            if s.projects.gone.as_ref().is_some_and(|g| g.project == p) {
-                s.projects.gone = None;
-            }
+            s.projects.gone = without(s.projects.gone.take(), p);
             tx.announce(tr.project_restored(), LiveRegion::Polite);
         }
     }
@@ -253,6 +278,7 @@ mod tests {
                 name: "api".into(),
                 until: 1e9,
                 undoing: false,
+                previous: None,
             });
         });
         rt.frame(0.016);
@@ -284,6 +310,73 @@ mod tests {
             undo_strip(s);
         });
         assert_eq!(restores(&inbox), 1, "one restore, from «Excluídos»");
+    }
+
+    fn gone(project: EntityId, name: &str, until: f64, previous: Option<Gone>) -> Gone {
+        Gone {
+            project,
+            name: name.into(),
+            until,
+            undoing: false,
+            previous: previous.map(Box::new),
+        }
+    }
+
+    #[test]
+    fn a_second_exclusion_keeps_the_first_for_the_rest_of_its_time() {
+        let (mut rt, _inbox, api) = with_strip();
+        rt.update(move |s, tx| {
+            let now = tx.clock();
+            s.projects.gone = Some(gone(api, "api", now + 6.0, None));
+            let other = ibid_core::ids::EntityId::new(chrono::Utc::now());
+            delete(s, other, "ação".into());
+            let seq = *s.projects.asks.keys().next().unwrap();
+            done(s, tx, seq);
+            let latest = s.projects.gone.as_ref().unwrap();
+            assert_eq!(latest.project, other, "the strip shows the latest");
+            assert_eq!(latest.previous.as_ref().map(|g| g.project), Some(api));
+        });
+    }
+
+    #[test]
+    fn undoing_the_latest_shows_the_previous_one_while_its_time_lasts() {
+        let mut acts = ProjectActs::default();
+        let a = ibid_core::ids::EntityId::new(chrono::Utc::now());
+        let b = ibid_core::ids::EntityId::new(chrono::Utc::now());
+        acts.gone = Some(gone(b, "ação", 8.0, Some(gone(a, "api", 10.0, None))));
+        // The latest ends at 8: the first has until 10 left.
+        let (went, left) = tick(&mut acts, 8.5);
+        assert!(went);
+        assert_eq!(acts.gone.as_ref().map(|g| g.project), Some(a));
+        assert_eq!(left, Some(1.5));
+        // Its own end.
+        let (went, _) = tick(&mut acts, 10.0);
+        assert!(went && acts.gone.is_none());
+        // A first one that already ended is not brought back.
+        acts.gone = Some(gone(b, "ação", 8.0, Some(gone(a, "api", 7.0, None))));
+        tick(&mut acts, 8.5);
+        assert!(acts.gone.is_none());
+    }
+
+    #[test]
+    fn restoring_the_latest_brings_back_the_previous_strip() {
+        let (mut rt, _inbox, api) = with_strip();
+        let other = ibid_core::ids::EntityId::new(chrono::Utc::now());
+        rt.update(move |s, tx| {
+            let first = gone(api, "api", 1e9, None);
+            s.projects.gone = Some(gone(other, "ação", 1e9, Some(first)));
+            restore(s, other);
+            let seq = *s.projects.asks.keys().next().unwrap();
+            done(s, tx, seq);
+            assert_eq!(s.projects.gone.as_ref().map(|g| g.project), Some(api));
+            // Restored from «Excluídos» meanwhile: gone from the chain too.
+            s.projects.gone = Some(gone(other, "ação", 1e9, Some(gone(api, "api", 1e9, None))));
+            restore(s, api);
+            let seq = *s.projects.asks.keys().next().unwrap();
+            done(s, tx, seq);
+            assert_eq!(s.projects.gone.as_ref().map(|g| g.project), Some(other));
+            assert!(s.projects.gone.as_ref().unwrap().previous.is_none());
+        });
     }
 
     #[test]
