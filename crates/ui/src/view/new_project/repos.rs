@@ -273,6 +273,7 @@ fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
         let tag = match (&n.purpose, unlinking, e) {
             // The link is done; only the read failed.
             (_, _, ImportError::LinkedNotRead(_)) => tr.linked_unread().into(),
+            (_, _, ImportError::CreatedNotRead(..)) => tr.created_unread().into(),
             (Purpose::Create, ..) => tr.not_created_n(repos.len()),
             (Purpose::Link { .. }, false, _) => tr.not_linked_n(repos.len()),
             (Purpose::Link { .. }, true, _) => tr.not_unlinked_n(repos.len()),

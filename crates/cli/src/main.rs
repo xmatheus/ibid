@@ -1192,6 +1192,11 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                     return Ok(1);
                 }
                 Err(ImportError::Repo(e)) => return Err(repo_err(e)),
+                // The project and its link are done; only the read failed in the database.
+                Err(ImportError::CreatedNotRead(_, e)) => {
+                    say!("{}", messages::imported(repo.name(), &repo));
+                    return Err(store_err(e));
+                }
                 // Only `link_and_read` gives it.
                 Err(ImportError::LinkedNotRead(e)) => return Err(store_err(e)),
             };
@@ -1233,8 +1238,11 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                     say!("{said}");
                     return Err(store_err(e));
                 }
-                // Linking to an existing project neither reads first nor checks the name.
-                Err(ImportError::NameTaken | ImportError::Read(_)) => {
+                // Linking to an existing project neither reads first, nor checks the name, nor
+                // creates.
+                Err(
+                    ImportError::NameTaken | ImportError::Read(_) | ImportError::CreatedNotRead(..),
+                ) => {
                     return Err(store_err(StoreError::NotFound));
                 }
             };

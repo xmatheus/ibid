@@ -279,10 +279,14 @@ pub enum ImportError {
     Repo(RepoError),
     /// Linked (the link stays), but the database failed while reading it into the cache.
     LinkedNotRead(StoreError),
+    /// The project was created and linked (both stay), but the database failed while reading it
+    /// into the cache.
+    CreatedNotRead(EntityId, StoreError),
 }
 
 /// Creates a project from the repository and reads it, in the CLI's order: the name is free → one
-/// read (a wrong name leaves no project behind) → create and link → read into the cache.
+/// read (a wrong name leaves no project behind) → create and link → read into the cache. A database
+/// error in that last read is `CreatedNotRead`: the project and its link are done.
 pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
     host: &H,
@@ -300,7 +304,7 @@ pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     })?;
     let report = read_host(store, host, clock, Some(id))
         .await
-        .map_err(store_err)?;
+        .map_err(|e| ImportError::CreatedNotRead(id, e))?;
     Ok((id, report))
 }
 

@@ -1973,6 +1973,10 @@ mod tests {
                     ImportError::NameTaken,
                     ImportError::Repo(RepoError::NotAProject),
                     ImportError::Repo(RepoError::Inbox),
+                    ImportError::CreatedNotRead(
+                        ibid_core::ids::EntityId::new(chrono::DateTime::UNIX_EPOCH),
+                        ibid_core::ports::StoreError::NotFound,
+                    ),
                     ImportError::Repo(RepoError::Store(ibid_core::ports::StoreError::NotFound)),
                 ] {
                     add("fail_why", &|t| t.fail_why(&ie, n));

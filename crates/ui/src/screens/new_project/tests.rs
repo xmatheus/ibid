@@ -515,6 +515,51 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
     );
 }
 
+/// Created and linked, and then the database failed during the read: the dialog says «Criado, ainda
+/// não lido», never «Não criado», and the row is not offered again (it would hit the taken name).
+#[test]
+fn a_project_whose_read_failed_in_the_database_says_created_not_read() {
+    let (mut rt, inbox) = idle();
+    listed(&mut rt, &inbox);
+    click(&mut rt, "np-row-1");
+    press(&mut rt, Key::Enter, CTRL);
+    let (seq, _) = asked(&inbox).pop().unwrap();
+    let a = repo_rows(None)[1].repo.clone();
+    let id = EntityId::new(chrono::Utc::now());
+    rt.take_announcements();
+    // As the worker sends it: among the made ones and, with the reason, among the failed ones.
+    tell(
+        &mut rt,
+        Event::Imported {
+            seq,
+            made: vec![(id, a.name().into())],
+            not_made: vec![(
+                a,
+                ImportError::CreatedNotRead(
+                    id,
+                    ibid_core::ports::StoreError::Backend("ocupado".into()),
+                ),
+            )],
+        },
+    );
+    assert!(rt.state.new_project.is_some(), "o diálogo fica");
+    assert_eq!(text_of(&rt, "np-fail-0"), "Criado, ainda não lido");
+    assert_eq!(
+        text_of(&rt, "np-fail-0-why"),
+        "O banco de notas não respondeu."
+    );
+    assert_eq!(
+        text_of(&rt, "np-row-1-meta"),
+        "já ligado a portal-transparencia-coopsul"
+    );
+    assert!(dialog(&rt).marked.is_empty(), "{:?}", dialog(&rt).marked);
+    let heard = rt.take_announcements();
+    assert!(
+        heard.iter().any(|(t, _)| t == "1 projeto criado"),
+        "{heard:?}"
+    );
+}
+
 #[test]
 fn the_list_while_asking_shows_the_spinner() {
     let (mut rt, inbox) = idle();

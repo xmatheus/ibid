@@ -180,6 +180,11 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
             for repo in repos {
                 match block_on(import_and_read(store, &host, clock, &repo)) {
                     Ok((id, _)) => made.push((id, repo.name().to_owned())),
+                    // Created and linked; the dialog also says the read failed.
+                    Err(e @ ImportError::CreatedNotRead(id, _)) => {
+                        made.push((id, repo.name().to_owned()));
+                        not_made.push((repo, e));
+                    }
                     Err(e) => not_made.push((repo, e)),
                 }
             }

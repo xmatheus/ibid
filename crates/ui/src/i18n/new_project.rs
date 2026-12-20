@@ -53,6 +53,7 @@ strings! {
         "Já existe um projeto com o mesmo nome.",
         "A project with the same name already exists.";
     linked_unread: "Ligado, ainda não lido", "Linked, not read yet";
+    created_unread: "Criado, ainda não lido", "Created, not read yet";
     db_no_answer: "O banco de notas não respondeu.", "The notes database did not respond.";
     inbox_no_repos: "«Notas sem projeto» não pode ter repositórios ligados.", "“Notes without a project” cannot have linked repositories.";
     only_linked_shown: "Só os repositórios já ligados a este projeto aparecem; desmarcar um o desliga sem o GitHub.", "Only the repositories already linked to this project are shown; unmarking one unlinks it without GitHub.";
@@ -284,18 +285,24 @@ impl T {
             (Lang::Pt, ImportError::Repo(RepoError::NotAProject)) => {
                 "o projeto não existe mais".into()
             }
-            (Lang::Pt, ImportError::Repo(RepoError::Store(_)) | ImportError::LinkedNotRead(_)) => {
-                "o banco de notas não respondeu".into()
-            }
+            (
+                Lang::Pt,
+                ImportError::Repo(RepoError::Store(_))
+                | ImportError::LinkedNotRead(_)
+                | ImportError::CreatedNotRead(..),
+            ) => "o banco de notas não respondeu".into(),
             (Lang::En, ImportError::NameTaken | ImportError::Repo(RepoError::NameTaken)) => {
                 "the name already belongs to a project".into()
             }
             (Lang::En, ImportError::Repo(RepoError::NotAProject)) => {
                 "the project no longer exists".into()
             }
-            (Lang::En, ImportError::Repo(RepoError::Store(_)) | ImportError::LinkedNotRead(_)) => {
-                "the notes database did not respond".into()
-            }
+            (
+                Lang::En,
+                ImportError::Repo(RepoError::Store(_))
+                | ImportError::LinkedNotRead(_)
+                | ImportError::CreatedNotRead(..),
+            ) => "the notes database did not respond".into(),
             (_, ImportError::Repo(RepoError::Inbox)) => self.inbox_no_repos().into(),
         }
     }
@@ -413,9 +420,9 @@ impl T {
             ImportError::Read(e) => self.host_sentence(self.these_repos(n), e),
             // Linking to a project deleted between opening the dialog and linking.
             ImportError::Repo(RepoError::NotAProject) => self.project_gone().into(),
-            ImportError::Repo(RepoError::Store(_)) | ImportError::LinkedNotRead(_) => {
-                self.db_no_answer().into()
-            }
+            ImportError::Repo(RepoError::Store(_))
+            | ImportError::LinkedNotRead(_)
+            | ImportError::CreatedNotRead(..) => self.db_no_answer().into(),
             ImportError::Repo(RepoError::Inbox) => self.inbox_no_repos().into(),
         }
     }

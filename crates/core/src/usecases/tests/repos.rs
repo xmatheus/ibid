@@ -795,6 +795,36 @@ fn link_and_read_says_linked_when_only_the_read_fails_in_the_database() {
     );
 }
 
+/// The project is created and linked, and then the database fails during the read: the answer
+/// carries the new project, never «not created».
+#[test]
+fn import_and_read_says_created_when_only_the_read_fails_in_the_database() {
+    use crate::usecases::{ImportError, import_and_read};
+    let (store, clock) = setup();
+    let failing = SpyStore::over(store);
+    failing
+        .host_writes_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let host = FakeHost::new().with_items(vec![open("acme/agua-viva#12")]);
+    let Err(ImportError::CreatedNotRead(id, e)) = block_on(import_and_read(
+        &failing,
+        &host,
+        &clock,
+        &repo("acme/agua-viva"),
+    )) else {
+        panic!("expected CreatedNotRead");
+    };
+    assert_eq!(e, StoreError::Backend("down".into()));
+    let made = block_on(failing.entity_by_name(EntityKind::Project, "agua-viva"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(made.id, id);
+    assert_eq!(
+        block_on(failing.repos_of_project(id)),
+        Ok(vec![repo("acme/agua-viva")])
+    );
+}
+
 /// A repository linked to the project but missing from GitHub's list (renamed, moved or deleted)
 /// comes last, marked `gone`, only when linking to that project; creating projects never shows it.
 #[test]

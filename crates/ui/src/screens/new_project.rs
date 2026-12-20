@@ -482,8 +482,11 @@ pub fn imported(
         return;
     };
     n.creating = None;
+    // Created, only not read: it is among `made` too.
+    let created = |e: &ImportError| matches!(e, ImportError::CreatedNotRead(..));
+    let not_created = not_made.iter().filter(|(_, e)| !created(e)).count();
     tx.announce(
-        tr.made_summary(made.len(), not_made.len()),
+        tr.made_summary(made.len(), not_created),
         rune::LiveRegion::Polite,
     );
     if not_made.is_empty() && !made.is_empty() {
@@ -511,7 +514,7 @@ pub fn imported(
             let named = projects.iter().find(|(_, p)| p.to_lowercase() == name);
             match (failed(&row.repo), named) {
                 // Became a project: by the whole repository, never by the name alone.
-                (None, Some((id, p))) => {
+                (None | Some(ImportError::CreatedNotRead(..)), Some((id, p))) => {
                     row.taken = Some(Taken::Linked {
                         project: *id,
                         name: p.clone(),
@@ -531,7 +534,7 @@ pub fn imported(
         }
     }
     n.marked
-        .retain(|r| failed(r).is_some_and(|e| *e != ImportError::NameTaken));
+        .retain(|r| failed(r).is_some_and(|e| *e != ImportError::NameTaken && !created(e)));
     // All through the `gh` account: the list says how to sign in, as when it does not come.
     let no_account = not_made
         .iter()
