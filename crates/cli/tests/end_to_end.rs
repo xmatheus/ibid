@@ -2022,3 +2022,82 @@ fn a_note_cancelled_in_the_window_says_so_in_log_and_retry_organizes_it() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(e.run(&["show", "notas"]).stdout.contains("Banco: Postgres"));
 }
+
+/// The person's own clock, for the steps the command line has no command for.
+struct Now;
+
+impl ibid_core::ports::Clock for Now {
+    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        chrono::Utc::now()
+    }
+    fn local_date(&self, at: chrono::DateTime<chrono::Utc>) -> chrono::NaiveDate {
+        at.date_naive()
+    }
+}
+
+impl Env {
+    /// The database the commands use, opened beside them.
+    fn store(&self) -> ibid_store_sqlite::SqliteStore {
+        ibid_store_sqlite::SqliteStore::open(&self.dir.path().join("ibid.db")).unwrap()
+    }
+}
+
+/// A note whose only item was completed by hand shows nothing in the project, before the undo and
+/// after the redo: the sentences say so instead of «não aparecem mais» / «voltaram a aparecer».
+#[test]
+fn undo_and_redo_of_a_note_with_nothing_shown_say_so() {
+    use ibid_core::ports::Store;
+    let e = Env::new();
+    e.model_says(COMPLETED);
+    let (_, code) = e.note("remarcar a apresentação da migração #notas");
+    let s = e.store();
+    let c = pollster::block_on(s.search_text("remarcar", ibid_core::ports::SearchMode::All, 1))
+        .unwrap()
+        .remove(0);
+    pollster::block_on(ibid_core::usecases::conclude_item(&s, &Now, c.id)).unwrap();
+    drop(s);
+    let empty = "Nenhum item em notas por enquanto.";
+    assert!(e.run(&["show", "notas"]).stdout.contains(empty));
+    let undo = e.run(&["undo", &code]);
+    assert_eq!(undo.code, 0, "{}", undo.stderr);
+    assert_eq!(
+        undo.stdout.trim(),
+        "Desfeito. Nenhum item dessa nota aparecia nos projetos."
+    );
+    let redo = e.run(&["redo", &code]);
+    assert_eq!(redo.code, 0, "{}", redo.stderr);
+    assert_eq!(
+        redo.stdout.trim(),
+        "Refeito. Nenhum item dessa nota aparece nos projetos agora."
+    );
+    assert!(e.run(&["show", "notas"]).stdout.contains(empty));
+}
+
+/// `show` of a merged project, by its old name or the survivor's: the survivor's name, on the head
+/// and on the items, as the window shows it.
+#[test]
+fn show_of_a_merged_project_uses_the_surviving_name() {
+    let e = Env::new();
+    assert_eq!(e.run(&["project", "add", "migração"]).code, 0);
+    e.model_says(r#"{"claims":[{"label":"c1","kind":"task","text":"Revisar a ação de cobrança","entities":[{"kind":"project","name":"migração"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#);
+    let (_, code) = e.note("revisar a ação #migração");
+    let s = e.store();
+    let [from, into] = ["migração", "notas"].map(|n| {
+        pollster::block_on(ibid_core::ports::Store::entity_by_name(
+            &s,
+            ibid_core::model::EntityKind::Project,
+            n,
+        ))
+        .unwrap()
+        .unwrap()
+        .id
+    });
+    pollster::block_on(ibid_core::usecases::merge(&s, &Now, from, into)).unwrap();
+    drop(s);
+    let want = format!("tarefa · notas · Revisar a ação de cobrança  (nota {code})");
+    for typed in ["notas", "migração"] {
+        let show = e.run(&["show", typed]).stdout;
+        assert!(show.starts_with("notas\n"), "{show}");
+        assert!(show.contains(&want), "{show}");
+    }
+}

@@ -127,6 +127,8 @@ pub const DISMISSED: &str =
     "Pergunta descartada. Os itens que dependiam da resposta não aparecem nos projetos.";
 pub const UNDONE: &str = "Desfeito: os itens dessa nota não aparecem mais nos projetos.";
 pub const REDONE: &str = "Refeito: os itens dessa nota voltaram a aparecer nos projetos.";
+pub const UNDONE_NONE_SHOWN: &str = "Desfeito. Nenhum item dessa nota aparecia nos projetos.";
+pub const REDONE_NONE_SHOWN: &str = "Refeito. Nenhum item dessa nota aparece nos projetos agora.";
 pub fn project_added(name: &str) -> String {
     format!("Projeto «{name}» criado.")
 }

@@ -395,10 +395,18 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
         Command::Retry { message } => retry(s, &message).await,
         Command::Undo { message } => {
             let id = find_message(s, &message).await?;
+            let shown = shown_items(s, id).await?;
             usecases::undo_message(s, &SystemClock, id)
                 .await
                 .map_err(|e| messages::undo(&e, false))?;
-            say!("{}", messages::UNDONE);
+            say!(
+                "{}",
+                if shown > 0 {
+                    messages::UNDONE
+                } else {
+                    messages::UNDONE_NONE_SHOWN
+                }
+            );
             Ok(0)
         }
         Command::Redo { message } => {
@@ -406,7 +414,14 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
             usecases::redo_message(s, &SystemClock, id)
                 .await
                 .map_err(|e| messages::undo(&e, true))?;
-            say!("{}", messages::REDONE);
+            say!(
+                "{}",
+                if shown_items(s, id).await? > 0 {
+                    messages::REDONE
+                } else {
+                    messages::REDONE_NONE_SHOWN
+                }
+            );
             Ok(0)
         }
         Command::Answer { question, text } => answer(s, &question, &text).await,
@@ -776,6 +791,38 @@ fn render_line(l: &CardLine) -> String {
     render(&l.claim, &projects.join(", "))
 }
 
+/// How many items of the note are in effect: what `show` lists of it.
+async fn shown_items(s: &SqliteStore, id: MessageId) -> Res<usize> {
+    let card = card_of(s, id)
+        .await
+        .map_err(store_err)?
+        .ok_or_else(|| store_err(StoreError::NotFound))?;
+    Ok(card
+        .lines
+        .iter()
+        .filter(|l| l.standing == Standing::Current)
+        .count())
+}
+
+/// A merged project's old name gives way to its survivor's (`project_ids` already lead there), as
+/// the window shows it.
+async fn survivor_names(s: &SqliteStore, lines: &mut [CardLine]) -> Res<()> {
+    let mut names: HashMap<EntityId, String> = HashMap::new();
+    for l in lines.iter_mut() {
+        for (name, id) in l.projects.iter_mut().zip(&l.project_ids) {
+            if !names.contains_key(id)
+                && let Some(e) = s.entity(*id).await.map_err(store_err)?
+            {
+                names.insert(*id, e.name);
+            }
+            if let Some(n) = names.get(id) {
+                name.clone_from(n);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The project name as the person reads it.
 fn project_label(name: &str) -> String {
     if name.eq_ignore_ascii_case(INBOX_NAME) {
@@ -875,7 +922,6 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
     let name = project.trim();
     let inbox =
         name.eq_ignore_ascii_case(INBOX_NAME) || name.eq_ignore_ascii_case(messages::INBOX_LABEL);
-    let shown = if inbox { messages::INBOX_LABEL } else { name };
     let lookup = if inbox { INBOX_NAME } else { name };
     let entity = s
         .entity_by_name(EntityKind::Project, lookup)
@@ -883,10 +929,16 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
         .map_err(store_err)?;
     let Some(entity) = entity else {
         if inbox {
-            say!("{}", messages::project_empty(shown));
+            say!("{}", messages::project_empty(messages::INBOX_LABEL));
             return Ok(0);
         }
         return Err(messages::unknown_project(name));
+    };
+    // The name as stored, of the survivor if `name` was merged.
+    let shown = if inbox {
+        messages::INBOX_LABEL
+    } else {
+        entity.name.as_str()
     };
     let v = load_project(s, entity.id).await.map_err(store_err)?;
     say!("{shown}");
@@ -907,12 +959,11 @@ async fn show(s: &SqliteStore, project: &str) -> Res<u8> {
         .chain(v.host_items.iter().flat_map(|h| &h.citing))
         .cloned()
         .collect();
-    let lines: HashMap<ClaimId, CardLine> = usecases::item_lines(s, &shown_claims)
+    let mut lines = usecases::item_lines(s, &shown_claims)
         .await
-        .map_err(store_err)?
-        .into_iter()
-        .map(|l| (l.claim.id, l))
-        .collect();
+        .map_err(store_err)?;
+    survivor_names(s, &mut lines).await?;
+    let lines: HashMap<ClaimId, CardLine> = lines.into_iter().map(|l| (l.claim.id, l)).collect();
     for (title, claims) in messages::SECTIONS.iter().zip(groups) {
         if claims.is_empty() {
             continue;
@@ -976,7 +1027,9 @@ async fn search(s: &SqliteStore, text: &str, all: bool) -> Res<u8> {
         .take(SEARCH_LIMIT)
         .map(|h| h.claim.clone())
         .collect();
-    for l in usecases::item_lines(s, &shown).await.map_err(store_err)? {
+    let mut lines = usecases::item_lines(s, &shown).await.map_err(store_err)?;
+    survivor_names(s, &mut lines).await?;
+    for l in lines {
         let mark = if l.standing == Standing::Current {
             String::new()
         } else {
