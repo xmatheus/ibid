@@ -75,6 +75,13 @@ fn look_again_keeps_the_focus_while_searching_and_after() {
         !jobs.try_iter().any(|(_, j)| j == Job::DetectAgain),
         "one search at a time"
     );
+    // The second press waited: one fresh search starts when the first one ends.
+    tell(&mut rt, Event::Installed(crate::sample::programs(true)));
+    assert!(
+        jobs.try_iter().any(|(_, j)| j == Job::DetectAgain),
+        "the queued search"
+    );
+    assert!(rt.find("look-again-ring").is_some(), "still the ring");
     tell(&mut rt, Event::Installed(crate::sample::programs(true)));
     for _ in 0..40 {
         rt.frame(0.016);

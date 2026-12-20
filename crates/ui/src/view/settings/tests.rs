@@ -390,6 +390,42 @@ fn opening_settings_looks_for_the_programs_once_and_look_again_looks_again() {
     assert!(rt.find("look-again-ring").is_some(), "searching");
 }
 
+/// A press while a search already runs is not lost: one fresh search follows the running one, and
+/// more presses in between do not pile up.
+#[test]
+fn a_press_while_a_search_runs_queues_one_fresh_search_for_when_it_ends() {
+    let (mut rt, inbox) = scene("padrao");
+    rt.update(|s, tx| go(s, tx, Dest::Settings));
+    rt.frame(0.016);
+    let asked = jobs(&inbox);
+    assert!(asked.iter().any(|(_, j)| *j == Job::Detect));
+    let seq = asked
+        .iter()
+        .find(|(_, j)| *j == Job::Settings)
+        .map(|(s, _)| *s)
+        .expect("asked for the settings");
+    tell(&mut rt, Event::Settings(seq, Box::default()));
+    for _ in 0..3 {
+        rt.update(|s, _| crate::screens::settings::look_again(s));
+    }
+    assert!(
+        jobs(&inbox).iter().all(|(_, j)| *j != Job::DetectAgain),
+        "nothing runs on top of the running search"
+    );
+    tell(&mut rt, Event::Installed(crate::sample::programs(true)));
+    let after: Vec<_> = jobs(&inbox)
+        .into_iter()
+        .filter(|(_, j)| *j == Job::DetectAgain)
+        .collect();
+    assert_eq!(after.len(), 1, "one real re-check follows");
+    assert!(rt.find("look-again-ring").is_some(), "still searching");
+    tell(&mut rt, Event::Installed(crate::sample::programs(true)));
+    assert!(
+        jobs(&inbox).iter().all(|(_, j)| *j != Job::DetectAgain),
+        "and only one"
+    );
+}
+
 #[test]
 fn github_section_states() {
     // Read: each repository and when.

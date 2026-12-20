@@ -97,6 +97,8 @@ pub struct Settings {
     pub looking: bool,
     /// The request of that lookup: its failure ends it.
     pub looking_for: Option<Seq>,
+    /// «Procurar de novo» was pressed while a search ran: one fresh search follows it.
+    pub look_again_queued: bool,
     /// Until when (frame clock) «Procurar de novo» turns after a press, however fast the answer:
     /// a press always shows that it searched (`turning`, `events::poll`).
     pub turning_until: Option<f64>,
@@ -172,10 +174,21 @@ pub fn detect(s: &mut State) {
 /// «Procurar de novo»: runs each program again, and the button turns for at least
 /// `TURN_AT_LEAST`.
 pub fn look_again(s: &mut State) {
-    if !s.settings.looking {
-        s.settings.turning_until = Some(s.chat.shell.clock + TURN_AT_LEAST);
+    if s.settings.looking {
+        // The running search may be reusing the shared answers: a press ends with a real
+        // re-check, once, when it finishes.
+        s.settings.look_again_queued = true;
+        return;
     }
+    s.settings.turning_until = Some(s.chat.shell.clock + TURN_AT_LEAST);
     ask_programs(s, Job::DetectAgain);
+}
+
+/// The running search ended: the one a press queued while it ran starts now.
+fn run_queued(s: &mut State) {
+    if std::mem::take(&mut s.settings.look_again_queued) {
+        ask_programs(s, Job::DetectAgain);
+    }
 }
 
 fn ask_programs(s: &mut State, job: Job) {
@@ -214,6 +227,7 @@ pub fn not_looked_up(s: &mut State, seq: Seq) {
     if s.settings.looking_for == Some(seq) {
         s.settings.looking = false;
         s.settings.looking_for = None;
+        run_queued(s);
     }
 }
 
@@ -272,6 +286,7 @@ pub fn installed(s: &mut State, tx: &mut rune::Tx, list: Vec<Installed>) {
     s.settings.installed = Some(list);
     s.settings.looking = false;
     s.settings.looking_for = None;
+    run_queued(s);
     focus_program_if_shown(s, tx);
 }
 
