@@ -601,6 +601,12 @@ pub fn stale_tags(items: &[&HostItem]) -> String {
 mod tests {
     use super::*;
 
+    /// Core refuses a project named as the reserved one is shown: its list must follow the label.
+    #[test]
+    fn the_inbox_label_is_a_reserved_project_name() {
+        assert!(ibid_core::model::reserved_project_name(INBOX_LABEL));
+    }
+
     #[test]
     fn a_gh_that_cannot_be_run_is_told_apart_from_a_missing_login() {
         let repo: RepoRef = "acme/site".parse().unwrap();

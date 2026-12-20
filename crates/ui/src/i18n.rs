@@ -1209,6 +1209,19 @@ strings! {
 mod tests {
     use super::*;
 
+    /// Core refuses a project named as the reserved one is shown, in every language: its list
+    /// must follow the label.
+    #[test]
+    fn the_inbox_label_is_a_reserved_project_name_in_every_language() {
+        for lang in [Lang::Pt, Lang::En] {
+            let label = T(lang).inbox();
+            assert!(
+                ibid_core::model::reserved_project_name(label),
+                "{label:?} is not reserved in core"
+            );
+        }
+    }
+
     /// Texts that are the same in both languages on purpose: names, keys and symbols.
     const SAME: &[&str] = &[
         "brand",
