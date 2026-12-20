@@ -278,21 +278,24 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
             .mt(space::S4)
             .flex_wrap()
             .items_center()
-            .gap(space::S16)
+            // 4 between wrapped lines, like the standing line below; 16 between the pieces of a
+            // line comes from each piece's right margin (one `gap` would be both).
+            .gap(space::S4)
             .child(
                 text(tr.created_on(created, today))
                     .key("page-created")
                     .font(type_::SMALL)
-                    .color(t.text_muted),
+                    .color(t.text_muted)
+                    .mr(space::S16),
             )
             .children(repos.iter().enumerate().map(|(i, (repo, _))| {
                 // Only the stored owner and name; opening the page writes nothing to GitHub.
                 let url = format!("https://github.com/{}/{}", repo.owner(), repo.name());
-                link(t, &format!("page-repo-{i}"), repo.to_string(), false).on_press(
-                    move |s: &mut State| {
+                link(t, &format!("page-repo-{i}"), repo.to_string(), false)
+                    .on_press(move |s: &mut State| {
                         (s.open_url)(&url);
-                    },
-                )
+                    })
+                    .mr(space::S16)
             }));
         // Link: without a repository, «Ligar a um repositório do GitHub»; with one, «Ligar outro».
         let to_link = p.id.map(|project| {
