@@ -211,8 +211,12 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         .pt(space::S16)
         .px(space::S8)
         .pb(space::S4)
-        .child(nav_group(t, tr.projects(), true))
-        .child(nav_group(t, tr.open_count(), false));
+        .child(nav_group(t, tr.projects(), true).key("projects-head-title"))
+        // The count column has nothing under it without a project.
+        .children(
+            (!chat.shell.projects.is_empty())
+                .then(|| nav_group(t, tr.open_count(), false).key("projects-head-open")),
+        );
     let projects = col()
         .key("projects")
         .grow(1.0)
@@ -488,6 +492,18 @@ mod tests {
     use crate::sample::{Notes, SITE, board_01};
     use crate::state::Screen;
     use crate::testing::{chat_rt, click, el, text_of};
+
+    /// C15: no projects, no «abertas» column head.
+    #[test]
+    fn the_open_column_head_only_shows_with_projects() {
+        let with = chat_rt(board_01().chat());
+        assert_eq!(text_of(&with, "projects-head-open"), "abertas");
+        let mut chat = board_01().chat();
+        chat.shell.projects.clear();
+        let without = chat_rt(chat);
+        assert!(without.find("projects-head-title").is_some());
+        assert!(without.find("projects-head-open").is_none());
+    }
 
     #[test]
     fn the_sidebar_lists_projects_with_their_open_counts_and_the_inbox_count() {

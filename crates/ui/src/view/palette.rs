@@ -127,7 +127,9 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T, narrow: bool) -> E
         }
         list
     };
-    let pairs: Vec<(&str, &str)> = if p.person.is_some() {
+    let pairs: Vec<(&str, &str)> = if nothing || p.failed {
+        vec![(tr.esc(), tr.hint_closes())]
+    } else if p.person.is_some() {
         vec![
             (tr.enter(), tr.hint_open()),
             (tr.backspace(), tr.hint_unfilter()),
@@ -414,6 +416,14 @@ mod tests {
             .map_while(|i| rt.find(&format!("palette-row-{i}-label")).map(|_| i))
             .map(|i| text_of(rt, &format!("palette-row-{i}-label")))
             .collect()
+    }
+
+    /// C15: with nothing to choose or open, only the key that does something is on show.
+    #[test]
+    fn the_footer_of_a_search_with_no_result_only_shows_esc() {
+        let rt = scene(busca_nada, crate::app::SIZE, false);
+        assert_eq!(text_of(&rt, "palette-hints-0"), "fecha");
+        assert!(rt.find("palette-hints-1").is_none(), "no ↑↓, ↵ or Tab");
     }
 
     #[test]
