@@ -256,7 +256,8 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     // Ctrl B hides or shows the sidebar, except under the search and what opens on top of the
-    // screen (the dialog, the menus, the colour popover), which keep the keys.
+    // screen (the dialog, the menus, the colour popover), which keep the keys. The image viewer,
+    // the project list and «Novo projeto» already returned above with their own keys.
     if ev.is_command('b')
         && !ev.mods.shift
         && !ev.mods.alt

@@ -119,13 +119,27 @@ fn ctrl_b_hides_and_shows_the_wide_sidebar_and_opens_the_narrow_one() {
 }
 
 #[test]
-fn ctrl_b_does_nothing_under_the_search() {
+fn ctrl_b_does_nothing_under_the_search_or_the_image_viewer() {
     let mut rt = at(board_01().chat(), (1280.0, 800.0));
     press(&mut rt, Key::Command('k'), CTRL);
     assert!(rt.state.palette.is_some(), "the search opened");
     ctrl_b(&mut rt);
     assert!(!chat_of(&rt).shell.sidebar_hidden, "the search keeps it");
     press(&mut rt, Key::Escape, Mods::default());
+
+    let sha = "a".repeat(64);
+    rt.update(|s, _| {
+        s.viewer = Some(crate::screens::viewer::Viewer {
+            images: vec![sha.clone()],
+            at: 0,
+            pics: [(sha, crate::screens::viewer::Pic::Unreadable)].into(),
+            back_to: "field".into(),
+        })
+    });
+    rt.frame(0.016);
+    ctrl_b(&mut rt);
+    assert!(!chat_of(&rt).shell.sidebar_hidden, "the viewer keeps it");
+    assert!(rt.state.viewer.is_some(), "the viewer stays open");
 }
 
 #[test]
