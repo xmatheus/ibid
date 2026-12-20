@@ -51,6 +51,7 @@ fn save_if_changed(s: &mut State, before: Option<f32>) {
 pub fn drag(s: &mut State, d: &mut Drag, grows: f32, room: f32) {
     match d.phase {
         Phase::Down => {
+            commit(s);
             // From what is drawn: a width wider than the window starts where it shows.
             d.data = content(&s.chat.shell).min(room);
             s.chat.shell.width_drag = Some(s.chat.shell.content_width);
@@ -69,17 +70,30 @@ pub fn drag(s: &mut State, d: &mut Drag, grows: f32, room: f32) {
     }
 }
 
-/// ← → on a handle (or a screen reader's step): 16 points a step.
+/// ← → on a handle (or a screen reader's step): 16 points a step. Like a drag, the steps are
+/// saved once, when the key is released or the focus leaves (`commit`).
 pub fn step(s: &mut State, steps: i32, room: f32) {
-    let before = s.chat.shell.content_width;
     let from = content(&s.chat.shell).min(room);
+    let now = s.chat.shell.content_width;
+    s.chat.shell.width_drag.get_or_insert(now);
     set(s, clamp(from + space::S16 * steps as f32, room));
-    save_if_changed(s, before);
+}
+
+/// Saves what the steps (and only they) changed since the last save.
+pub fn commit(s: &mut State) {
+    if let Some(before) = s.chat.shell.width_drag.take() {
+        save_if_changed(s, before);
+    }
 }
 
 /// A double click on a handle, Home on it, or «Restaurar o padrão» in Configurações › Aparência.
 pub fn reset(s: &mut State) {
-    let before = s.chat.shell.content_width;
+    let before = s
+        .chat
+        .shell
+        .width_drag
+        .take()
+        .unwrap_or(s.chat.shell.content_width);
     s.chat.shell.content_width = None;
     save_if_changed(s, before);
 }

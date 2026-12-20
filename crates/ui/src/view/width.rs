@@ -5,10 +5,10 @@
 //! two edges move together, so a second stop (and a second separator for the screen reader) would
 //! only repeat it.
 
-use rune::{Cursor, Drag, El, Orientation, Tx, el, row};
+use rune::{Cursor, Drag, El, KeyEvent, Orientation, Tx, el, row};
 
 use crate::i18n::T;
-use crate::screens::width::{LEFT, RIGHT, content, drag, reset, step};
+use crate::screens::width::{LEFT, RIGHT, commit, content, drag, reset, step};
 use crate::state::{Screen, State};
 use crate::theme::{Theme, size, space};
 
@@ -43,6 +43,8 @@ pub(crate) fn handles(s: &State, t: &Theme, tr: &T, room: f32, narrow: bool) -> 
             .h_full()
             .border(size::STROKE, t.divider)
             .border_dash(space::S4, space::S4)
+            // The keyboard focus is this line, solid in the focus colour, not a ring round the handle.
+            .focus_ring_for(key, size::STROKE, 0.0, t.focus)
             .group_opacity(if dragging { 1.0 } else { 0.0 }, 1.0)
             .a11y_hidden();
         let side = row().key(key).w(size::WIDTH_HANDLE).h_full();
@@ -70,7 +72,12 @@ pub(crate) fn handles(s: &State, t: &Theme, tr: &T, room: f32, narrow: bool) -> 
                 f64::from(room),
             )
             .focusable(true)
-            .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+            .no_focus_ring()
+            .on_focus_lost(|s: &mut State, _: &mut Tx| commit(s))
+            .on_key_up(|s: &mut State, _: &KeyEvent, _: &mut Tx| {
+                commit(s);
+                false
+            })
             .on_step(move |s: &mut State, n: i32, _: &mut Tx| step(s, n, room))
             .on_step_limit(|s: &mut State, to_max: bool, _: &mut Tx| {
                 if !to_max {

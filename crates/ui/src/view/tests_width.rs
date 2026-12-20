@@ -241,10 +241,16 @@ fn the_arrows_change_the_width_by_16_and_the_focused_handle_shows_its_line() {
     press(&mut rt, Key::Left, Mods::default());
     rest(&mut rt);
     assert_eq!(composer(&rt)[2], CONTENT - 16.0);
+    assert_eq!(saves(&inbox), [], "nothing is saved while the key is down");
+    rt.key_up(rune::KeyEvent {
+        key: Key::Left,
+        mods: Mods::default(),
+    });
+    rest(&mut rt);
     assert_eq!(
         saves(&inbox),
-        [Some(656), None, Some(624)],
-        "each key is saved"
+        [Some(624)],
+        "one row when the key is released"
     );
     let h = el(&rt, RIGHT);
     assert!(h.focused);
@@ -426,4 +432,17 @@ fn the_width_is_remembered_across_a_restart_and_an_older_read_does_not_undo_it()
         CONTENT + 128.0,
         "the same after a restart"
     );
+}
+
+#[test]
+fn leaving_the_handle_saves_the_steps_not_yet_saved() {
+    let mut rt = at(board_01().chat(), WIDE);
+    let inbox = idle(&mut rt);
+    tab_to(&mut rt, RIGHT);
+    press(&mut rt, Key::Right, Mods::default());
+    press(&mut rt, Key::Right, Mods::default());
+    assert_eq!(saves(&inbox), [], "still held");
+    press(&mut rt, Key::Tab, Mods::default());
+    rest(&mut rt);
+    assert_eq!(saves(&inbox), [Some(672)], "focus left: one row");
 }
