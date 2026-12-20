@@ -24,12 +24,10 @@ impl From<StoreError> for MoveError {
     }
 }
 
-/// The live project where `e` ended up: the entity itself, or the one it was merged into.
+/// The project where `e` ended up: the entity itself, or the one it was merged into, by id (a new
+/// project that took a freed name is another project).
 async fn survivor<S: Store>(store: &S, e: &Entity) -> Result<EntityId, StoreError> {
-    Ok(store
-        .entity_by_name(EntityKind::Project, &e.name)
-        .await?
-        .map_or(e.id, |x| x.id))
+    Ok(store.survivor(e.id).await?.unwrap_or(e.id))
 }
 
 async fn project<S: Store>(store: &S, id: EntityId) -> Result<Entity, MoveError> {

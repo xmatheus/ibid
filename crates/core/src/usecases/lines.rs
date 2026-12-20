@@ -1,6 +1,7 @@
 //! Item lines as the card builds them, for any items: one rule for the chat, the project page, the
 //! item panel and the search.
 
+use super::entities::{excluded_ids, live_project};
 use crate::card::{CardLine, CardParts, card_lines};
 use crate::ids::ClaimId;
 use crate::model::{Claim, EntityKind, Retraction};
@@ -35,21 +36,14 @@ pub(super) async fn parts_of<S: Store>(
             entities.extend(store.entity(*id).await?);
         }
     }
-    // The name of a merged project leads to what remains (as in `move_claim`); nobody answers for
-    // an excluded one, which the item stops showing while it is excluded.
+    // A merged project leads to what remains, by id (as in `move_claim`); the item stops showing
+    // an excluded one, or one merged into it, while it is excluded.
     let mut survivors = Vec::new();
-    let mut hidden: HashSet<_> = store
-        .excluded_projects()
-        .await?
-        .into_iter()
-        .map(|(e, _)| e.id)
-        .collect();
+    let excluded = excluded_ids(store).await?;
+    let mut hidden = HashSet::new();
     for e in entities.iter().filter(|e| e.kind == EntityKind::Project) {
-        if hidden.contains(&e.id) {
-            continue;
-        }
-        match store.entity_by_name(EntityKind::Project, &e.name).await? {
-            Some(alive) if alive.id != e.id => survivors.push((e.id, alive.id)),
+        match live_project(store, e.id, &excluded).await? {
+            Some(alive) if alive != e.id => survivors.push((e.id, alive)),
             Some(_) => {}
             None => {
                 hidden.insert(e.id);

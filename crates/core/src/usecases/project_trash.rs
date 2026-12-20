@@ -1,7 +1,7 @@
 //! «Excluir projeto» and restoring it from «Excluídos»: the project and its items leave and come
 //! back together, at one instant.
 
-use super::entities::{NameError, rename_any};
+use super::entities::{NameError, excluded_ids, live_project, rename_any};
 use super::standing::{in_force, standings_with};
 use crate::fold::fold;
 use crate::ids::{ClaimId, EntityId, RetractionId};
@@ -50,10 +50,11 @@ pub async fn delete_project<S: Store, C: Clock>(
     let at = clock.now();
     let claims = store.claims_of_entity(project).await?;
     let st = standings_with(store, &claims, &in_force(store).await?).await?;
+    let others = Others::of(store, project).await?;
     let mut rs: Vec<Retraction> = Vec::new();
     for c in &claims {
         if !matches!(st[&c.id], Standing::Retracted | Standing::Pending(_))
-            && !in_another_live_project(store, c, project).await?
+            && !others.share(store, c).await?
         {
             rs.push(retraction(RetractionTarget::Claim(c.id), at));
         }
@@ -69,10 +70,11 @@ pub async fn shared_with_live_projects<S: Store>(
 ) -> Result<usize, StoreError> {
     let claims = store.claims_of_entity(project).await?;
     let st = standings_with(store, &claims, &in_force(store).await?).await?;
+    let others = Others::of(store, project).await?;
     let mut n = 0;
     for c in &claims {
         if !matches!(st[&c.id], Standing::Retracted | Standing::Pending(_))
-            && in_another_live_project(store, c, project).await?
+            && others.share(store, c).await?
         {
             n += 1;
         }
@@ -80,27 +82,35 @@ pub async fn shared_with_live_projects<S: Store>(
     Ok(n)
 }
 
-/// The item belongs to a live project other than `project` (a merged id counts as its survivor).
-async fn in_another_live_project<S: Store>(
-    store: &S,
-    c: &Claim,
-    project: EntityId,
-) -> Result<bool, StoreError> {
-    for id in &c.entities {
-        let Some(e) = store.entity(*id).await? else {
-            continue;
-        };
-        // Its name answers for its live survivor; nobody answers for an excluded one.
-        if e.kind == EntityKind::Project
-            && store
-                .entity_by_name(e.kind, &e.name)
-                .await?
-                .is_some_and(|alive| alive.id != project)
-        {
-            return Ok(true);
-        }
+/// The live projects other than one: whether an item also belongs to one of them.
+struct Others {
+    project: Option<EntityId>,
+    excluded: HashSet<EntityId>,
+}
+
+impl Others {
+    async fn of<S: Store>(store: &S, project: EntityId) -> Result<Self, StoreError> {
+        Ok(Others {
+            project: store.survivor(project).await?,
+            excluded: excluded_ids(store).await?,
+        })
     }
-    Ok(false)
+
+    /// The item belongs to a live project other than this one (a merged id counts as its survivor,
+    /// by id: a new project that took a freed name is not the excluded one).
+    async fn share<S: Store>(&self, store: &S, c: &Claim) -> Result<bool, StoreError> {
+        for id in &c.entities {
+            if store.entity(*id).await?.map(|e| e.kind) != Some(EntityKind::Project) {
+                continue;
+            }
+            if let Some(alive) = live_project(store, *id, &self.excluded).await?
+                && Some(alive) != self.project
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 /// Brings back an excluded project and the items its exclusion retracted, and its items that

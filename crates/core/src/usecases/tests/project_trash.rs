@@ -7,8 +7,8 @@ use crate::deleted::Deleted;
 use crate::host::RepoRef;
 use crate::model::{ClaimKind, ProjectColor};
 use crate::usecases::{
-    ItemError, MergeError, NameError, ProjectTrashError, RepoError, UndoError, card_of,
-    create_project, delete_item, delete_project, deleted, item_lines, link_repo, merge,
+    ColorError, ItemError, MergeError, NameError, ProjectTrashError, RepoError, UndoError, card_of,
+    create_project, delete_item, delete_project, deleted, item_lines, link_repo, merge, move_claim,
     redo_message, rename_and_restore_project, rename_project, restore_item, restore_project,
     set_project_color, shared_with_live_projects,
 };
@@ -307,4 +307,191 @@ fn the_items_that_stay_in_another_live_project_are_counted_for_the_dialog() {
     clock.advance(60);
     block_on(delete_project(&store, &clock, dead)).unwrap();
     assert_eq!(block_on(shared_with_live_projects(&store, n)), Ok(2));
+}
+
+/// The projects an item shows, by name and by id.
+fn shown(store: &MemStore, id: ClaimId) -> (Vec<String>, Vec<EntityId>) {
+    let c = block_on(store.claim(id)).unwrap().unwrap();
+    let line = block_on(item_lines(store, &[c])).unwrap().remove(0);
+    (line.projects, line.project_ids)
+}
+
+/// A live project's page lists the item (its items come by id, through merges).
+fn on_page(store: &MemStore, project: EntityId, id: ClaimId) -> bool {
+    block_on(store.claims_of_entity(project))
+        .unwrap()
+        .iter()
+        .any(|c| c.id == id)
+}
+
+/// «notas» and «ação» share an item; «notas» is excluded and a new «notas» takes the freed name.
+fn shared_then_name_reused() -> (MemStore, FixedClock, EntityId, EntityId, EntityId, Claim) {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    clock.advance(60);
+    let acao = block_on(create_project(&store, &clock, "ação")).unwrap();
+    let both = one(
+        &store,
+        &clock,
+        ClaimKind::Fact,
+        "Água viva",
+        &[n, acao],
+        None,
+    );
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, n)).unwrap();
+    clock.advance(60);
+    let fresh = block_on(create_project(&store, &clock, "notas")).unwrap();
+    clock.advance(60);
+    (store, clock, n, acao, fresh, both)
+}
+
+#[test]
+fn a_new_project_with_a_freed_name_does_not_keep_the_excluded_ones_items_alive() {
+    let (store, clock, n, acao, fresh, both) = shared_then_name_reused();
+    assert_eq!(block_on(shared_with_live_projects(&store, acao)), Ok(0));
+    block_on(delete_project(&store, &clock, acao)).unwrap();
+    assert_eq!(
+        st(&store, both.id),
+        Standing::Retracted,
+        "both of its projects are excluded; the new «notas» is another project"
+    );
+    assert!(!on_page(&store, fresh, both.id));
+    // Restoring the old «notas» while the new one has the name is refused, naming it.
+    clock.advance(60);
+    assert_eq!(
+        block_on(restore_project(&store, &clock, n)),
+        Err(ProjectTrashError::Taken {
+            name: "notas".into(),
+            own: true
+        })
+    );
+    block_on(rename_and_restore_project(
+        &store,
+        &clock,
+        n,
+        "notas antigas",
+    ))
+    .unwrap();
+    assert_eq!(st(&store, both.id), Standing::Current);
+    assert_eq!(
+        shown(&store, both.id),
+        (vec!["notas antigas".into()], vec![n])
+    );
+}
+
+#[test]
+fn moving_an_item_into_a_new_project_with_a_freed_name_lands_there() {
+    let (store, clock, n, acao, fresh, both) = shared_then_name_reused();
+    let copy = block_on(move_claim(&store, &clock, both.id, acao, fresh)).unwrap();
+    let entities = block_on(store.claim(copy)).unwrap().unwrap().entities;
+    assert_eq!(
+        entities,
+        [n, fresh],
+        "the excluded «notas» stays, «ação» is replaced by the new one"
+    );
+    assert_eq!(st(&store, copy), Standing::Current);
+    assert_eq!(shown(&store, copy), (vec!["notas".into()], vec![fresh]));
+    assert!(on_page(&store, fresh, copy));
+    // Excluding the new «notas» now holds the copy: none of its projects is live.
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, fresh)).unwrap();
+    assert_eq!(st(&store, copy), Standing::Retracted);
+}
+
+/// «ibid» merged into «notas»; an item of the old «ibid» shared with «ação»; «notas» excluded; a
+/// new «ibid» takes the absorbed name.
+fn absorbed_then_name_reused() -> (MemStore, FixedClock, EntityId, EntityId, EntityId, Claim) {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    clock.advance(60);
+    let old = block_on(create_project(&store, &clock, "ibid")).unwrap();
+    let acao = block_on(create_project(&store, &clock, "ação")).unwrap();
+    let item = one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Revisar a migração",
+        &[old, acao],
+        None,
+    );
+    clock.advance(60);
+    block_on(merge(&store, &clock, old, n)).unwrap();
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, n)).unwrap();
+    assert_eq!(st(&store, item.id), Standing::Current);
+    clock.advance(60);
+    let fresh = block_on(create_project(&store, &clock, "ibid")).unwrap();
+    clock.advance(60);
+    (store, clock, old, acao, fresh, item)
+}
+
+#[test]
+fn an_absorbed_name_taken_by_a_new_project_does_not_stand_for_the_excluded_survivor() {
+    let (store, clock, old, acao, fresh, item) = absorbed_then_name_reused();
+    assert_eq!(
+        shown(&store, item.id),
+        (vec!["ação".into()], vec![acao]),
+        "the old «ibid» is the excluded «notas»: hidden, not the new «ibid»"
+    );
+    assert_eq!(
+        block_on(set_project_color(&store, &clock, old, ProjectColor::Green)),
+        Err(ColorError::Excluded)
+    );
+    block_on(delete_project(&store, &clock, acao)).unwrap();
+    assert_eq!(st(&store, item.id), Standing::Retracted);
+    assert_eq!(shown(&store, item.id), (vec![], vec![]));
+    assert!(!on_page(&store, fresh, item.id));
+}
+
+#[test]
+fn moving_an_item_of_an_absorbed_project_into_the_new_one_with_its_name_lands_there() {
+    let (store, clock, old, acao, fresh, item) = absorbed_then_name_reused();
+    let copy = block_on(move_claim(&store, &clock, item.id, acao, fresh)).unwrap();
+    assert_eq!(
+        block_on(store.claim(copy)).unwrap().unwrap().entities,
+        [old, fresh]
+    );
+    assert_eq!(shown(&store, copy), (vec!["ibid".into()], vec![fresh]));
+    assert!(on_page(&store, fresh, copy));
+}
+
+#[test]
+fn a_name_absorbed_down_a_merge_chain_and_reused_does_not_keep_the_item_alive() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    clock.advance(60);
+    let api = block_on(create_project(&store, &clock, "api")).unwrap();
+    let ibid = block_on(create_project(&store, &clock, "ibid")).unwrap();
+    let acao = block_on(create_project(&store, &clock, "ação")).unwrap();
+    let item = one(
+        &store,
+        &clock,
+        ClaimKind::Decision,
+        "Não é só a migração",
+        &[api, acao],
+        None,
+    );
+    clock.advance(60);
+    // api → ibid → notas.
+    block_on(merge(&store, &clock, api, ibid)).unwrap();
+    block_on(merge(&store, &clock, ibid, n)).unwrap();
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, n)).unwrap();
+    clock.advance(60);
+    let fresh_api = block_on(create_project(&store, &clock, "api")).unwrap();
+    let fresh_ibid = block_on(create_project(&store, &clock, "ibid")).unwrap();
+    assert_eq!(shown(&store, item.id), (vec!["ação".into()], vec![acao]));
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, acao)).unwrap();
+    assert_eq!(st(&store, item.id), Standing::Retracted);
+    for fresh in [fresh_api, fresh_ibid] {
+        assert!(!on_page(&store, fresh, item.id));
+    }
+    // Restoring «notas» is refused on the first absorbed name now taken.
+    clock.advance(60);
+    assert!(matches!(
+        block_on(restore_project(&store, &clock, n)),
+        Err(ProjectTrashError::Taken { own: false, .. })
+    ));
 }

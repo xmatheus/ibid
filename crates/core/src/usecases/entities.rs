@@ -3,6 +3,7 @@
 use crate::ids::EntityId;
 use crate::model::{Entity, EntityKind, INBOX_NAME, ProjectColor, reserved_project_name};
 use crate::ports::{Clock, Store, StoreError};
+use std::collections::HashSet;
 
 /// The reserved project («Notas sem projeto»), new and not yet stored. Born on demand: when a note
 /// with no project arrives (`batch.rs`) or when the person moves an item into it.
@@ -215,16 +216,32 @@ pub(crate) async fn is_excluded<S: Store>(
     store: &S,
     project: EntityId,
 ) -> Result<bool, StoreError> {
-    let Some(e) = store.entity(project).await? else {
-        return Ok(false);
-    };
-    if e.kind != EntityKind::Project {
-        return Ok(false);
-    }
-    let excluded = store.excluded_projects().await?;
-    // A merged id answers through its own name for its survivor, unless the survivor is excluded.
-    Ok(excluded.iter().any(|(x, _)| x.id == project)
-        || (!excluded.is_empty() && store.entity_by_name(e.kind, &e.name).await?.is_none()))
+    let excluded = excluded_ids(store).await?;
+    Ok(store
+        .survivor(project)
+        .await?
+        .is_some_and(|s| excluded.contains(&s)))
+}
+
+/// The ids of the projects in «Excluídos» (survivors: a merged one counts through its survivor).
+pub(crate) async fn excluded_ids<S: Store>(store: &S) -> Result<HashSet<EntityId>, StoreError> {
+    Ok(store
+        .excluded_projects()
+        .await?
+        .into_iter()
+        .map(|(e, _)| e.id)
+        .collect())
+}
+
+/// The live project an entity id stands for: its survivor through merges, by id; None if it does
+/// not exist or the survivor is in `excluded`. Never by name: an excluded project frees its names,
+/// and a new project that takes one is another project.
+pub(crate) async fn live_project<S: Store>(
+    store: &S,
+    id: EntityId,
+    excluded: &HashSet<EntityId>,
+) -> Result<Option<EntityId>, StoreError> {
+    Ok(store.survivor(id).await?.filter(|s| !excluded.contains(s)))
 }
 
 /// The colour of the project's icon. NotFound if it is not a project, or is «Notas sem projeto»,

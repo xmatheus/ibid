@@ -499,6 +499,15 @@ impl Store for MemStore {
         Ok(db.entities.iter().find(|e| e.id == id).map(|e| db.named(e)))
     }
 
+    async fn survivor(&self, id: EntityId) -> Result<Option<EntityId>, StoreError> {
+        let db = self.db();
+        Ok(db
+            .entities
+            .iter()
+            .any(|e| e.id == id)
+            .then(|| db.resolve(id)))
+    }
+
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
         Ok(self.db().claims.iter().find(|c| c.id == id).cloned())
     }

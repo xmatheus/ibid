@@ -304,6 +304,15 @@ impl Store for SqliteStore {
         self.read(|c| load_entity(c, id))
     }
 
+    async fn survivor(&self, id: EntityId) -> Result<Option<EntityId>, StoreError> {
+        self.read(|c| {
+            Ok(match load_entity(c, id)? {
+                Some(_) => Some(Merges::load(c)?.resolve(id)),
+                None => None,
+            })
+        })
+    }
+
     async fn merge_entities(
         &self,
         from: EntityId,

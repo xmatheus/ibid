@@ -783,6 +783,7 @@ mod slow_search {
             entity_by_name(kind: EntityKind, name: &str) -> Result<Option<Entity>, StoreError>;
             entities(kind: EntityKind) -> Result<Vec<Entity>, StoreError>;
             entity(id: EntityId) -> Result<Option<Entity>, StoreError>;
+            survivor(id: EntityId) -> Result<Option<EntityId>, StoreError>;
             merge_entities(from: EntityId, into: EntityId, at: DateTime<Utc>) -> Result<(), StoreError>;
             claims_of_entity(e: EntityId) -> Result<Vec<Claim>, StoreError>;
             claim(id: ClaimId) -> Result<Option<Claim>, StoreError>;

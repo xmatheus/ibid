@@ -306,6 +306,9 @@ impl Store for SpyStore {
     async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError> {
         self.inner.entity(id).await
     }
+    async fn survivor(&self, id: EntityId) -> Result<Option<EntityId>, StoreError> {
+        self.inner.survivor(id).await
+    }
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
         self.inner.claim(id).await
     }

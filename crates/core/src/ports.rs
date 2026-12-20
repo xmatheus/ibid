@@ -219,6 +219,10 @@ pub trait Store {
     /// By id; returns the entity even if merged into another, without following the merge. None if
     /// it does not exist.
     async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError>;
+    /// The id `id` ended up as, following merges by id (itself if never merged), excluded or not.
+    /// None if it does not exist. Unlike a name, it never answers for a project that took a freed
+    /// name.
+    async fn survivor(&self, id: EntityId) -> Result<Option<EntityId>, StoreError>;
     /// NotFound if either does not exist; Conflict if the merge would close a cycle or either is
     /// «Notas sem projeto» (`Entity::is_inbox`).
     async fn merge_entities(

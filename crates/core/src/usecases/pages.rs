@@ -91,12 +91,7 @@ pub async fn project_page<S: Store + Repos>(
 /// first.
 async fn unorganized<S: Store>(store: &S, project: &Entity) -> Result<Vec<Message>, StoreError> {
     let alive = |e: Option<Entity>| e.map(|e| e.id);
-    let me = alive(
-        store
-            .entity_by_name(EntityKind::Project, &project.name)
-            .await?,
-    )
-    .unwrap_or(project.id);
+    let me = store.survivor(project.id).await?.unwrap_or(project.id);
     let mut known: HashMap<String, bool> = HashMap::new();
     let mut out = Vec::new();
     for m in store.messages(UNORGANIZED_SCAN).await?.into_iter().rev() {

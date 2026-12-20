@@ -19,6 +19,7 @@ pub(super) fn run<S: Store>(make: &impl Fn() -> S) {
     exclusion_refusals_write_nothing(make());
     excluding_through_a_merged_id_hides_the_survivor(make());
     restoring_conflicts_when_an_absorbed_name_is_taken(make());
+    the_survivor_follows_merges_by_id_not_names(make());
 }
 
 fn at() -> DateTime<Utc> {
@@ -275,4 +276,24 @@ fn restoring_conflicts_when_an_absorbed_name_is_taken<S: Store>(s: S) {
     );
     assert_eq!(found(&s, "ibid"), Some(fresh));
     assert_eq!(excluded(&s).len(), 1);
+}
+
+fn the_survivor_follows_merges_by_id_not_names<S: Store>(s: S) {
+    let survivor = |id| block_on(s.survivor(id)).unwrap();
+    let notas = add(&s, EntityKind::Project, "notas");
+    let ibid = add(&s, EntityKind::Project, "ibid");
+    let api = add(&s, EntityKind::Project, "api");
+    assert_eq!(survivor(api), Some(api));
+    // A chain: api → ibid → notas.
+    block_on(s.merge_entities(api, ibid, at())).unwrap();
+    block_on(s.merge_entities(ibid, notas, at())).unwrap();
+    assert_eq!(survivor(api), Some(notas));
+    assert_eq!(survivor(notas), Some(notas));
+    // Excluded, and its absorbed name taken by a new project: still the excluded survivor.
+    exclude(&s, notas, true, &[], "2026-12-18T15:00:00Z").unwrap();
+    let fresh = add(&s, EntityKind::Project, "ibid");
+    assert_eq!(found(&s, "ibid"), Some(fresh));
+    assert_eq!(survivor(ibid), Some(notas));
+    assert_eq!(survivor(fresh), Some(fresh));
+    assert_eq!(survivor(EntityId::new(at())), None);
 }
