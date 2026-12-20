@@ -813,6 +813,48 @@ fn the_model_is_saved_only_after_the_program_was() {
     );
 }
 
+/// An unsaved edit of the guidance shows a quiet mark on its row while another section is in view.
+#[test]
+fn unsaved_guidance_marks_its_row_from_another_section() {
+    let (mut rt, _) = scene("ajustes-modelo");
+    assert!(rt.find("settings-sec-guidance-unsaved").is_none());
+    rt.update(|s, _| s.settings.guidance.status = crate::state::GuidanceStatus::Changed);
+    rt.frame(0.016);
+    assert_eq!(
+        el(&rt, "settings-sec-guidance-unsaved").label.as_deref(),
+        Some("Mudou; ainda não guardado")
+    );
+}
+
+/// «Tentar agora» on Modelo says what it found, like the strip does.
+#[test]
+fn try_now_on_the_model_section_says_what_happened() {
+    let (mut rt, _) = scene("ajustes-modelo");
+    rt.update(|s, _| {
+        let since = s.chat.shell.wall - chrono::Duration::minutes(15);
+        s.chat.shell.health = crate::health::ProviderHealth::Offline { since };
+        s.chat.shell.retried_at = Some(s.chat.shell.wall);
+    });
+    rt.frame(0.016);
+    assert!(
+        text_of(&rt, "model-health-retried").ends_with("continua sem rede."),
+        "{}",
+        text_of(&rt, "model-health-retried")
+    );
+}
+
+/// Without a gh account «Ler agora» cannot read, and its name says why.
+#[test]
+fn the_disabled_read_now_says_why() {
+    let (rt, _) = scene("ajustes-sem-conta");
+    let b = el(&rt, "github-read");
+    assert!(b.disabled);
+    assert_eq!(
+        b.label.as_deref(),
+        Some("Ler agora: precisa de login no gh")
+    );
+}
+
 /// The block only says «Copiado» when the clipboard accepted; refused, «Não copiado».
 #[test]
 fn a_refused_copy_says_not_copied() {

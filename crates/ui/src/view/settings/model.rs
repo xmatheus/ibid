@@ -390,10 +390,18 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
     };
     // The strip is not drawn over this section: its «Tentar agora» comes here.
     let body = if h.down_since().is_some() {
-        body.child(
+        let shell = &s.chat.shell;
+        // What the last «Tentar agora» found, as the strip says it.
+        let retried = shell.retried_at.map(|at| {
+            small(
+                "model-health-retried",
+                tr.retried(at.with_timezone(&shell.tz).time(), h),
+            )
+        });
+        body.children(retried).child(
             row().child(
                 Button::new("model-health-retry", tr.try_now())
-                    .disabled(s.chat.shell.retrying.is_some())
+                    .disabled(shell.retrying.is_some())
                     .on_press(crate::view::banner::try_now)
                     .el(t),
             ),

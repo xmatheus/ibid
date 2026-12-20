@@ -146,6 +146,18 @@ fn sections(s: &State, t: &Theme, tr: &T, tabs: bool) -> El {
                 .key(format!("{}-attn", sec.key()))
                 .label(l)
         });
+        // An edit not saved yet, while another section is in view: a quiet dot, not an alarm.
+        let unsaved = (!on
+            && sec == Section::Guidance
+            && s.settings.guidance.status == crate::state::GuidanceStatus::Changed)
+            .then(|| {
+                el().w(space::S8)
+                    .h(space::S8)
+                    .radius(radius::FULL)
+                    .fill(t.text_muted)
+                    .key(format!("{}-unsaved", sec.key()))
+                    .label(tr.guidance_changed())
+            });
         let r = row()
             .key(sec.key())
             .role("tab")
@@ -190,7 +202,8 @@ fn sections(s: &State, t: &Theme, tr: &T, tabs: bool) -> El {
                 r.hover_fill(t.tint_hover).press_fill(t.tint_pressed)
             }
         };
-        r.children(attn)
+        r.children(unsaved)
+            .children(attn)
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 choose_section(s, sec);
                 tx.focus(sec.key(), false);

@@ -94,7 +94,13 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
                 .loading(reading && account)
                 .disabled(!account)
                 .on_press(read)
-                .el(t),
+                .el(t)
+                // Disabled, it says why to whoever reaches it by name.
+                .label(if account {
+                    tr.read_now()
+                } else {
+                    tr.read_now_no_account()
+                }),
         );
     let repos = s.settings.data.as_ref().map_or(&[][..], |d| &d.repos[..]);
     sec = sec.child(head);
