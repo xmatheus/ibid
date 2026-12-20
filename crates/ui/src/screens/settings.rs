@@ -478,6 +478,15 @@ mod tests {
             "Notas da migração, não é só código."
         );
 
+        // Unfocused and equal to the saved text: the newly saved text replaces it.
+        let mut s = crate::testing::state(Screen::Chat);
+        landed(&mut s, 1, reply("Notas da migração, não é só código."));
+        landed(&mut s, 2, reply("Ação: outra orientação"));
+        assert_eq!(
+            s.settings.guidance.field.text, "Ação: outra orientação",
+            "unfocused and unchanged: shows the new text"
+        );
+
         let mut s = crate::testing::state(Screen::Chat);
         s.settings.guidance.field.focused = true;
         landed(&mut s, 1, reply("Água viva"));
