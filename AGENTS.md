@@ -51,7 +51,7 @@ cargo test --workspace
 - Model CLIs are called with tools turned off.
 - The model never creates projects; it may create people and topics.
 - «Notas sem projeto» is the reserved project (`INBOX_NAME`); no project may take its stored name or the names it is shown as in either language (`model::reserved_project_name`).
-- One window per notes file: the window takes `ibid.lock` beside the database (`File::try_lock`, held in `compose::Deps.lock` for the life of the worker; the OS releases it when the process ends); a second window shows «O ibid já está aberto em outra janela.» and only «Fechar». The command line does not take the lock and keeps working beside the window. Tests and scenes open databases and locks only under temp dirs.
+- One window per notes file: before opening the database the window takes `<notes file>.lock` beside it (`ibid.db` → `ibid.db.lock`; `File::try_lock`, held in `compose::Deps.lock` for the life of the worker; the OS releases it when the process ends); a second window shows «O ibid já está aberto em outra janela.» and only «Fechar»; a lock that fails for another reason shows that reason. The command line does not take the lock and keeps working beside the window. Tests and scenes open databases and locks only under temp dirs.
 - A note cancelled by the person («Cancelar») stays «Não organizada» and is organized again only when the person asks; the automatic retry covers only the failures where the model did not answer (unavailable, logged out, offline, timeout).
 - No UI text in `core`: errors are enums.
 - Test data in Portuguese with accents ("ação", "não é só", "migração").

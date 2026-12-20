@@ -126,7 +126,7 @@ fn board_03_the_database_that_does_not_open() {
     }
 }
 
-/// Another window holds the notes (`ibid.lock`): the error screen with one sentence and «Fechar».
+/// Another window holds the notes (`<notes file>.lock`): the error screen with one sentence and «Fechar».
 #[test]
 fn board_03_the_notes_already_open_in_another_window() {
     for dark in [false, true] {

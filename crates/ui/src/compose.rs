@@ -34,8 +34,8 @@ pub struct Deps {
     pub clock: SystemClock,
     /// The notes file: the settings show its size.
     pub path: PathBuf,
-    /// `<data dir>/ibid.lock`, locked for the life of the window; the OS releases it when the
-    /// process ends. The command line does not take it.
+    /// `<notes file>.lock` beside it, locked for the life of the window; the OS releases it when
+    /// the process ends. The command line does not take it.
     pub lock: std::fs::File,
 }
 
@@ -51,7 +51,7 @@ pub enum OpenError {
     NotADatabase { path: PathBuf, detail: String },
     /// Any other failure while opening, or the database folder could not be created.
     Other { path: PathBuf, detail: String },
-    /// Another window holds `ibid.lock` beside this database.
+    /// Another window holds `<notes file>.lock` beside this database.
     AlreadyOpen,
 }
 
@@ -76,6 +76,25 @@ pub fn db_path(env: &Env, data_dir: DataDir) -> Result<PathBuf, OpenError> {
 }
 
 pub fn open(path: &Path) -> Result<Deps, OpenError> {
+    // First the lock: a second window neither reads nor migrates the notes the first one holds.
+    let mut lock_name = path.file_name().unwrap_or_default().to_os_string();
+    lock_name.push(".lock");
+    let lock_path = path.with_file_name(lock_name);
+    let other = |e: std::io::Error| OpenError::Other {
+        path: lock_path.clone(),
+        detail: e.to_string(),
+    };
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .map_err(other)?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Err(OpenError::AlreadyOpen),
+        Err(std::fs::TryLockError::Error(e)) => return Err(other(e)),
+    }
     let store = SqliteStore::open(path).map_err(|e| match e {
         StoreError::NewerVersion { .. } => OpenError::Newer,
         // The core enum's text is not a technical line worth showing: no detail.
@@ -92,22 +111,6 @@ pub fn open(path: &Path) -> Result<Deps, OpenError> {
             detail: other.to_string(),
         },
     })?;
-    let lock_path = path.with_file_name("ibid.lock");
-    let other = |e: std::io::Error| OpenError::Other {
-        path: lock_path.clone(),
-        detail: e.to_string(),
-    };
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&lock_path)
-        .map_err(other)?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => return Err(OpenError::AlreadyOpen),
-        Err(std::fs::TryLockError::Error(e)) => return Err(other(e)),
-    }
     Ok(Deps {
         store: Arc::new(store),
         clock: SystemClock,
@@ -380,9 +383,11 @@ mod tests {
                 detail: String::new()
             })
         );
+        // The lock beside it is made first, so its path names the missing folder.
         let missing_dir = dir.path().join("sem-pasta").join("ibid.db");
+        let lock = dir.path().join("sem-pasta").join("ibid.db.lock");
         assert!(
-            matches!(open(&missing_dir).err(), Some(OpenError::Other { path, .. }) if path == missing_dir)
+            matches!(open(&missing_dir).err(), Some(OpenError::Other { path, .. }) if path == lock)
         );
         let fresh = dir.path().join("ibid.db");
         assert!(open(&fresh).is_ok());
@@ -456,9 +461,39 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("ibid de migração.db");
         let first = open(&db).unwrap();
-        assert!(dir.path().join("ibid.lock").exists());
+        assert!(dir.path().join("ibid de migração.db.lock").exists());
         assert_eq!(open(&db).err(), Some(OpenError::AlreadyOpen));
+        let other = open(&dir.path().join("água viva.db"));
+        assert!(other.is_ok(), "another notes file in the same folder opens");
         drop(first);
         assert!(open(&db).is_ok());
+    }
+
+    /// The lock is taken before the database is touched: with another window on it, even a file
+    /// that would not open says «already open», and nothing is read or migrated.
+    #[test]
+    fn the_lock_comes_before_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("notas.db");
+        std::fs::write(&db, "não é só um banco").unwrap();
+        let held = std::fs::File::create(dir.path().join("notas.db.lock")).unwrap();
+        held.try_lock().unwrap();
+        assert_eq!(open(&db).err(), Some(OpenError::AlreadyOpen));
+        assert_eq!(std::fs::read_to_string(&db).unwrap(), "não é só um banco");
+    }
+
+    /// A lock that fails for another reason says that reason, on the lock's path.
+    #[test]
+    fn a_lock_that_cannot_be_made_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("notas.db");
+        std::fs::create_dir(dir.path().join("notas.db.lock")).unwrap();
+        match open(&db).err() {
+            Some(OpenError::Other { path, detail }) => {
+                assert_eq!(path, dir.path().join("notas.db.lock"));
+                assert!(!detail.is_empty());
+            }
+            e => panic!("expected the lock's own error, got {e:?}"),
+        }
     }
 }
