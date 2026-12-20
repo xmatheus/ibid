@@ -72,6 +72,7 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Em Ajustes › Aparência, escolha «Em página» com as setas: a escolha vale na hora, sem botão de guardar, e a linha não muda de tamanho. Feche e abra a janela: continua «Em página».
 - Com «Em página», abra um item pela página do projeto, pelo card do chat e pela busca (Ctrl K): ele aparece no lugar da página, na largura do conteúdo, com a barra lateral e o campo de escrever.
 - Role a página do projeto até o fim, abra um item e aperte Esc (ou «Voltar»): a página volta na mesma rolagem, com o foco na linha do item.
+- Em página, siga um link para outro item (por exemplo, «No lugar dela») e aperte «Voltar»: volta para a página de onde o primeiro item foi aberto, não para o item anterior.
 - Com «Ao lado», o botão de setas para fora na barra do painel abre o item em página só desta vez; «Mostrar ao lado» volta ao painel, com o foco no mesmo botão. Em Ajustes, a escolha continua «Ao lado».
 - Em página, «Editar» funciona como no painel: Esc fecha a edição primeiro, depois a página.
 - Na janela estreita (720): «Ao lado» continua por cima da lista, com o fundo escurecido; «Em página» é igual à janela larga.
