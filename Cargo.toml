@@ -18,3 +18,9 @@ tempfile = "3.27.0"
 # Faster links for the edit-test loop: file and line in backtraces, no full debug info.
 [profile.dev]
 debug = "line-tables-only"
+
+# The shipped programs: smaller and a little faster, at the cost of a slower release build.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
