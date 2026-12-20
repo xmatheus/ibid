@@ -1,4 +1,4 @@
-use crate::host::{HostItem, ItemRef, RepoRef};
+use crate::host::{Capped, HostItem, ItemRef, RepoRef};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RetractionId};
 use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
@@ -55,6 +55,7 @@ struct Db {
     exclusions: Vec<(EntityId, bool, DateTime<Utc>)>,
     host_items: HashMap<ItemRef, HostItem>,
     last_reads: HashMap<RepoRef, DateTime<Utc>>,
+    read_caps: HashMap<RepoRef, Capped>,
 }
 
 impl MemStore {
@@ -966,6 +967,19 @@ impl Repos for MemStore {
 
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError> {
         self.db().last_reads.insert(repo.clone(), at);
+        Ok(())
+    }
+
+    async fn read_cap(&self, repo: &RepoRef) -> Result<Option<Capped>, StoreError> {
+        Ok(self.db().read_caps.get(repo).copied())
+    }
+
+    async fn set_read_cap(&self, repo: &RepoRef, cap: Option<Capped>) -> Result<(), StoreError> {
+        let mut db = self.db();
+        match cap {
+            Some(c) => db.read_caps.insert(repo.clone(), c),
+            None => db.read_caps.remove(repo),
+        };
         Ok(())
     }
 }

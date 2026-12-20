@@ -29,7 +29,9 @@ const COLORS: &str = include_str!("migrations/003_project_colors.sql");
 const NAMES: &str = include_str!("migrations/004_project_names.sql");
 /// Version 5.
 const EXCLUSIONS: &str = include_str!("migrations/005_project_exclusions.sql");
-const SCHEMA_VERSION: i64 = 5;
+/// Version 6.
+const CAPS: &str = include_str!("migrations/006_host_caps.sql");
+const SCHEMA_VERSION: i64 = 6;
 /// Wait for a lock held by another connection.
 const BUSY: Duration = Duration::from_secs(5);
 /// Checkpoint done on the path of a write: does not hold the store waiting for a reader.
@@ -108,23 +110,31 @@ impl SqliteStore {
                 tx.execute_batch(COLORS)?;
                 tx.execute_batch(NAMES)?;
                 tx.execute_batch(EXCLUSIONS)?;
+                tx.execute_batch(CAPS)?;
             }
             1 => {
                 tx.execute_batch(GITHUB)?;
                 tx.execute_batch(COLORS)?;
                 tx.execute_batch(NAMES)?;
                 tx.execute_batch(EXCLUSIONS)?;
+                tx.execute_batch(CAPS)?;
             }
             2 => {
                 tx.execute_batch(COLORS)?;
                 tx.execute_batch(NAMES)?;
                 tx.execute_batch(EXCLUSIONS)?;
+                tx.execute_batch(CAPS)?;
             }
             3 => {
                 tx.execute_batch(NAMES)?;
                 tx.execute_batch(EXCLUSIONS)?;
+                tx.execute_batch(CAPS)?;
             }
-            4 => tx.execute_batch(EXCLUSIONS)?,
+            4 => {
+                tx.execute_batch(EXCLUSIONS)?;
+                tx.execute_batch(CAPS)?;
+            }
+            5 => tx.execute_batch(CAPS)?,
             SCHEMA_VERSION => {}
             v => return Err(newer(v).into()),
         }

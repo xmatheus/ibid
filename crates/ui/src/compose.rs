@@ -494,7 +494,7 @@ mod tests {
         assert!(block_on(store.last_read(&repo)).unwrap().is_some());
         assert_eq!(
             std::fs::read_to_string(&log).unwrap(),
-            "api --paginate repos/cooperativa-sul/site-institucional-da-cooperativa-2027/issues?state=open&per_page=100\n"
+            "api repos/cooperativa-sul/site-institucional-da-cooperativa-2027/issues?state=open&sort=updated&direction=desc&per_page=100&page=1\n"
         );
     }
 

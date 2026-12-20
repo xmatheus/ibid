@@ -1,6 +1,6 @@
 //! Contract of the `Repos` port: every adapter goes through the same cases.
 
-use crate::host::{HostItem, HostItemKind, HostState, ItemRef, RepoRef};
+use crate::host::{Capped, HostItem, HostItemKind, HostState, ItemRef, RepoRef};
 use crate::ids::EntityId;
 use crate::model::{Entity, EntityKind};
 use crate::ports::{Repos, Store, StoreError};
@@ -26,6 +26,7 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     cache_overwrites_by_repo_and_number(make());
     host_item_is_none_when_absent(make());
     last_read_round_trips(make());
+    read_cap_round_trips(make());
 }
 
 fn t(s: &str) -> DateTime<Utc> {
@@ -400,6 +401,25 @@ fn last_read_round_trips<R: Repos + Store>(s: R) {
         block_on(s.last_read(&repo("acme/api-de-notas"))).unwrap(),
         None
     );
+}
+
+fn read_cap_round_trips<R: Repos + Store>(s: R) {
+    let site = repo("acme/site");
+    assert_eq!(block_on(s.read_cap(&site)).unwrap(), None);
+    let counted = Capped { open: Some(412) };
+    block_on(s.set_read_cap(&repo("Acme/Site"), Some(counted))).unwrap();
+    assert_eq!(block_on(s.read_cap(&site)).unwrap(), Some(counted));
+    let uncounted = Capped { open: None };
+    block_on(s.set_read_cap(&site, Some(uncounted))).unwrap();
+    assert_eq!(block_on(s.read_cap(&site)).unwrap(), Some(uncounted));
+    assert_eq!(
+        block_on(s.read_cap(&repo("acme/api-de-notas"))).unwrap(),
+        None
+    );
+    block_on(s.set_read_cap(&site, None)).unwrap();
+    assert_eq!(block_on(s.read_cap(&site)).unwrap(), None);
+    // Clearing what was never set is fine.
+    block_on(s.set_read_cap(&site, None)).unwrap();
 }
 
 #[cfg(test)]

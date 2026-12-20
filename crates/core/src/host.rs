@@ -163,6 +163,18 @@ pub fn item_ref_of(e: &Entity) -> Option<ItemRef> {
     }
 }
 
+/// The first read of a repository takes at most this many open items, the most recently updated.
+pub const FIRST_READ_CAP: usize = 300;
+/// A later read takes at most this many changed items; reaching it falls back to a first read.
+pub const CHANGED_READ_CAP: usize = 500;
+
+/// A first read stopped at `FIRST_READ_CAP` with open items left on GitHub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capped {
+    /// How many items GitHub says are open; None if that count could not be read.
+    pub open: Option<u64>,
+}
+
 /// How many open items the prompt lists besides the mentioned ones.
 pub const HOST_ITEM_CAP: usize = 12;
 
@@ -459,7 +471,12 @@ mod tests {
     fn a_rare_shared_word_weighs_more_than_a_common_one() {
         let items = vec![
             cached("acme/site#1", HostState::Open, DAY3, "Banco lento no login"),
-            cached("acme/site#2", HostState::Open, DAY1, "Banco lento na exportação"),
+            cached(
+                "acme/site#2",
+                HostState::Open,
+                DAY1,
+                "Banco lento na exportação",
+            ),
             cached("acme/site#3", HostState::Open, DAY2, "Banco lento na busca"),
         ];
         let got = pick_host_items(items, &[], "a exportação do banco", HOST_ITEM_CAP);

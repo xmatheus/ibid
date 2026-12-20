@@ -538,7 +538,11 @@ fn prompt_size_with_three_hundred_cached_items() {
         .filter(|l| l.starts_with("acme/site#"))
         .collect();
     // Measured for the report: 5909 bytes and 40 lines before the pick by text match.
-    eprintln!("prompt bytes: {}, issue lines: {}", prompt.len(), listed.len());
+    eprintln!(
+        "prompt bytes: {}, issue lines: {}",
+        prompt.len(),
+        listed.len()
+    );
     assert_eq!(listed.len(), HOST_ITEM_CAP);
     assert!(
         listed
@@ -546,4 +550,42 @@ fn prompt_size_with_three_hundred_cached_items() {
             .all(|l| l.contains("Migração do banco") || l.contains("exportação")),
         "{listed:#?}"
     );
+}
+
+#[test]
+fn uncached_mentions_are_the_cited_items_missing_from_the_cache() {
+    let (store, clock) = setup();
+    link(&store, &clock, project(&store, "notas"), "acme/site");
+    block_on(store.put_host_items(&[cached("acme/site#12", HostItemKind::Issue, HostState::Open)]))
+        .unwrap();
+    let got = block_on(uncached_mentions(
+        &store,
+        "#notas a #12 já foi, falta a #7 e a acme/api-de-notas#3; de novo a #7",
+    ))
+    .unwrap();
+    assert_eq!(
+        got,
+        [
+            "acme/site#7".parse::<ItemRef>().unwrap(),
+            "acme/api-de-notas#3".parse().unwrap()
+        ]
+    );
+    // Without a tagged project, a bare number points nowhere.
+    assert!(
+        block_on(uncached_mentions(&store, "a #7 não é só cópia"))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn read_items_saves_what_github_returns_and_skips_what_fails() {
+    let (store, _) = setup();
+    let seven = cached("acme/site#7", HostItemKind::PullRequest, HostState::Merged);
+    let host = crate::testing::FakeHost::new().with_items(vec![seven.clone()]);
+    let refs: Vec<ItemRef> = vec!["acme/site#8".parse().unwrap(), seven.at.clone()];
+    block_on(read_items(&store, &host, &refs)).unwrap();
+    assert_eq!(host.calls(), ["item acme/site#8", "item acme/site#7"]);
+    assert_eq!(block_on(store.host_item(&seven.at)).unwrap(), Some(seven));
+    assert_eq!(block_on(store.host_item(&refs[0])).unwrap(), None);
 }

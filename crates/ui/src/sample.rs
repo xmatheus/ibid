@@ -1140,7 +1140,7 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
                 ..task("Aceitar CPF com zero à esquerda no formulário de adesão")
             },
         ],
-        "pendências do site",
+        "pendências do site: contraste do rodapé e CPF com zero à esquerda",
     );
     day(10);
     one(
@@ -1169,7 +1169,7 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
             task("Revisar o texto da página de adesão com a advogada"),
             task("Criar o redirecionamento das páginas antigas"),
         ],
-        "mais tarefas do site",
+        "mais tarefas do site: teste do CPF, inscrições em andamento, PR da página de adesão",
     );
     day(11);
     one("fact", "A Locaweb cobra R$ 89 por mês pela hospedagem");

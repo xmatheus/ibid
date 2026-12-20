@@ -492,7 +492,7 @@ fn opening_a_newer_schema_is_an_error() {
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
             found: 99,
-            supported: 5
+            supported: 6
         })
     );
 }
@@ -1070,7 +1070,7 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
     let path = dir.path().join("ibid.db");
     let (m, p) = v1_database(&path);
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 5);
+    assert_eq!(user_version(&path), 6);
     block_on(async {
         assert_eq!(s.message(m).await.unwrap().text, "migração não é só ação");
         assert_eq!(s.entity(p).await.unwrap().unwrap().name, "Migração");
@@ -1092,23 +1092,59 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
 }
 
 #[test]
-fn a_v6_database_is_refused() {
+fn a_v7_database_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");
     drop(SqliteStore::open(&path).unwrap());
     rusqlite::Connection::open(&path)
         .unwrap()
-        .pragma_update(None, "user_version", 6)
+        .pragma_update(None, "user_version", 7)
         .unwrap();
     let before = std::fs::read(&path).unwrap();
     assert_eq!(
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
-            found: 6,
-            supported: 5
+            found: 7,
+            supported: 6
         })
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn a_v5_database_gets_read_caps_and_keeps_its_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let _ = v1_database(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        for m in [
+            include_str!("../src/migrations/002_github.sql"),
+            include_str!("../src/migrations/003_project_colors.sql"),
+            include_str!("../src/migrations/004_project_names.sql"),
+            include_str!("../src/migrations/005_project_exclusions.sql"),
+        ] {
+            c.execute_batch(m).unwrap();
+        }
+        c.execute(
+            "INSERT INTO host_read (repo, at) VALUES ('acme/site', '2026-12-18T14:00:00.000000000Z')",
+            [],
+        )
+        .unwrap();
+        c.pragma_update(None, "user_version", 5).unwrap();
+    }
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(user_version(&path), 6);
+    assert_eq!(
+        block_on(s.last_read(&repo("acme/site"))).unwrap(),
+        Some(t("2026-12-18T14:00:00Z"))
+    );
+    assert_eq!(block_on(s.read_cap(&repo("acme/site"))).unwrap(), None);
+    let cap = ibid_core::host::Capped { open: Some(412) };
+    block_on(s.set_read_cap(&repo("acme/site"), Some(cap))).unwrap();
+    drop(s);
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(block_on(s.read_cap(&repo("acme/site"))).unwrap(), Some(cap));
 }
 
 #[test]
@@ -1127,7 +1163,7 @@ fn two_opens_at_once_migrate_once() {
     for d in devices {
         assert_eq!(d, Ok(first));
     }
-    assert_eq!(user_version(&path), 5);
+    assert_eq!(user_version(&path), 6);
     let s = SqliteStore::open(&path).unwrap();
     block_on(s.set_repo_link(p, &repo("acme/site"), true, t("2026-12-18T15:00:00Z"))).unwrap();
 }
@@ -1150,7 +1186,7 @@ fn a_v2_database_gets_project_colors_and_keeps_its_links() {
         c.pragma_update(None, "user_version", 2).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 5);
+    assert_eq!(user_version(&path), 6);
     assert_eq!(
         block_on(s.repos_of_project(p)).unwrap(),
         vec![repo("acme/site")]
@@ -1176,7 +1212,7 @@ fn a_v3_database_gets_project_names_and_frees_a_renamed_away_name() {
         c.pragma_update(None, "user_version", 3).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 5);
+    assert_eq!(user_version(&path), 6);
     block_on(s.rename_project(p, "Migração antiga", t("2026-12-18T15:00:00Z"))).unwrap();
     // The old key stays in `entities`; a new project may still take the name.
     let q = Entity {

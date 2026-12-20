@@ -1383,15 +1383,21 @@ fn two_retries_of_the_same_note_at_once_store_one_set_of_items() {
 // ---- GitHub, with a fake `gh` ----
 
 /// A fake `gh`: records each call (the argv on one line) in `argv` and answers by the last
-/// argument, with the file `answers/<key>` (exit 0) or `answers/<key>.err` (exit 1).
+/// argument, with the file `answers/<key>` (exit 0) or `answers/<key>.err` (exit 1); without
+/// one, by the last argument with its `since=…&` taken out.
 /// Without an answer, it does what `gh` does on a 404. The child's PATH is only its own folder:
 /// the real `gh` is never found.
 struct Gh {
     dir: TempDir,
 }
 
-const OPEN_SITE: &str = "repos/acme/site/issues?state=open&per_page=100";
-const OPEN_API: &str = "repos/acme/api-de-notas/issues?state=open&per_page=100";
+const OPEN_SITE: &str =
+    "repos/acme/site/issues?state=open&sort=updated&direction=desc&per_page=100&page=1";
+const OPEN_API: &str =
+    "repos/acme/api-de-notas/issues?state=open&sort=updated&direction=desc&per_page=100&page=1";
+/// A later read of acme/site, as the fake `gh` keys it: without the `since=…` that changes each
+/// run.
+const CHANGED_SITE: &str = "repos/acme/site/issues?state=all&sort=updated&per_page=100&page=1";
 const ISSUE_12: &str = "repos/acme/site/issues/12";
 const USER_REPOS: &str = "user/repos?per_page=100&sort=pushed";
 const CITES_12: &str = r#"{"claims":[{"label":"c1","kind":"task","text":"Revisar a migração antes de fechar","entities":[{"kind":"project","name":"site"},{"kind":"issue","name":"acme/site#12"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
@@ -1415,6 +1421,7 @@ d='{}'
 printf '%s\n' "$*" >> "$d/argv"
 for a; do last=$a; done
 k=$(printf '%s' "$last" | tr '/?&=' '____')
+[ -f "$d/answers/$k" ] || [ -f "$d/answers/$k.err" ] || k=$(printf '%s' "$last" | sed 's/since=[^&]*&//' | tr '/?&=' '____')
 if [ -f "$d/answers/$k.err" ]; then cat "$d/answers/$k.err" >&2; exit 1; fi
 if [ -f "$d/answers/$k" ]; then cat "$d/answers/$k"; exit 0; fi
 if [ -f "$d/answers/default.err" ]; then cat "$d/answers/default.err" >&2; exit 4; fi
@@ -1668,16 +1675,10 @@ fn closing_an_issue_marks_the_item() {
     let e = Env::new();
     let gh = Gh::new();
     site_with_a_note_citing_12(&e, &gh);
+    // A later read brings only what changed: #12 closed; #15 stays open as it was.
     gh.answer(
-        OPEN_SITE,
-        &format!(
-            "[{}]",
-            item_json(15, "feat: ação de exportar", "open", true)
-        ),
-    );
-    gh.answer(
-        ISSUE_12,
-        &item_json(12, "Migração do banco", "closed", false),
+        CHANGED_SITE,
+        &format!("[{}]", item_json(12, "Migração do banco", "closed", false)),
     );
     let o = e.gh(&gh, &["github", "read"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
@@ -1731,6 +1732,7 @@ fn read_reports_a_repo_it_could_not_read_and_keeps_going() {
         status.contains("  acme/api-de-notas · projeto «notas» · ainda não lido"),
         "{status}"
     );
+    gh.answer(CHANGED_SITE, "[]");
     let o = e.gh(&gh, &["github", "read"]);
     assert_eq!(o.code, 1);
     assert!(
@@ -1825,14 +1827,42 @@ fn no_command_writes_to_github() {
     for c in &calls {
         let ok = c == "auth status --active"
             || c == &format!("api --paginate {USER_REPOS}")
-            || (c.starts_with("api --paginate repos/acme/")
-                && c.ends_with("/issues?state=open&per_page=100"))
+            || paged_read(c)
+            || c == "api repos/acme/site"
+            || c == "api repos/acme/api-de-notas"
             || (c.starts_with("api repos/acme/site/issues/")
                 && c["api repos/acme/site/issues/".len()..]
                     .bytes()
                     .all(|b| b.is_ascii_digit()));
-        assert!(ok, "call outside the four forms: {c}");
+        assert!(ok, "call outside the read-only forms: {c}");
     }
+}
+
+/// `api repos/acme/<name>/issues?…&page=<n>`: a first read (open ones, newest first) or a later
+/// one (what changed since an instant), one page at a time.
+fn paged_read(c: &str) -> bool {
+    let Some(rest) = [
+        "api repos/acme/site/issues?",
+        "api repos/acme/api-de-notas/issues?",
+    ]
+    .iter()
+    .find_map(|p| c.strip_prefix(p)) else {
+        return false;
+    };
+    let Some((query, page)) = rest.rsplit_once("&per_page=100&page=") else {
+        return false;
+    };
+    let since_ok = |s: &str| {
+        s.len() == 20
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || b"-:TZ".contains(&b))
+    };
+    let query_ok = query == "state=open&sort=updated&direction=desc"
+        || query
+            .strip_prefix("state=all&since=")
+            .and_then(|q| q.strip_suffix("&sort=updated"))
+            .is_some_and(since_ok);
+    query_ok && !page.is_empty() && page.bytes().all(|b| b.is_ascii_digit())
 }
 
 #[test]
@@ -1877,6 +1907,7 @@ fn read_failures_say_what_to_do() {
     let gh = Gh::new();
     gh.answer(OPEN_SITE, &open_site_both());
     assert_eq!(e.gh(&gh, &["github", "import", "acme/site"]).code, 0);
+    gh.answer(CHANGED_SITE, "[]");
     let again = e.gh(&gh, &["github", "link", "site", "acme/site"]);
     assert_eq!(again.code, 0, "{}", again.stderr);
     assert!(
@@ -1901,12 +1932,12 @@ fn read_failures_say_what_to_do() {
         ),
     ];
     for (stderr, said) in cases {
-        gh.fail(OPEN_SITE, stderr);
+        gh.fail(CHANGED_SITE, stderr);
         let o = e.gh(&gh, &["github", "read", "site"]);
         assert_eq!(o.code, 1);
         assert_eq!(o.stderr.trim(), format!("acme/site não foi lido: {said}"));
     }
-    gh.answer(OPEN_SITE, "<html>Unicorn!</html>");
+    gh.answer(CHANGED_SITE, "<html>Unicorn!</html>");
     let o = e.gh(&gh, &["github", "read", "site"]);
     assert_eq!(
         o.stderr.trim(),
@@ -1914,7 +1945,7 @@ fn read_failures_say_what_to_do() {
     );
     let moved = item_json(12, "Migração do banco", "open", false)
         .replace("/repos/acme/site", "/repos/Acme/Site-Novo");
-    gh.answer(OPEN_SITE, &format!("[{moved}]"));
+    gh.answer(CHANGED_SITE, &format!("[{moved}]"));
     let o = e.gh(&gh, &["github", "read", "site"]);
     assert_eq!(
         o.stderr.trim(),
@@ -1987,19 +2018,20 @@ fn merged_and_closed_prs_have_their_own_tags_in_one_group() {
     );
     assert_eq!(e.gh(&gh, &["github", "import", "acme/site"]).code, 0);
     e.model_says(CITES_ALL);
-    assert_eq!(e.gh(&gh, &["note", "migração e datas #site"]).code, 0);
-    gh.answer(OPEN_SITE, "[]");
-    gh.answer(
-        ISSUE_12,
-        &item_json(12, "Migração do banco", "closed", false),
+    // The prompt lists only the open items whose titles share words with the note: all three.
+    assert_eq!(
+        e.gh(&gh, &["note", "migração, datas e exportar #site"])
+            .code,
+        0
     );
     gh.answer(
-        "repos/acme/site/issues/14",
-        &item_json(14, "fix: migração das datas", "merged", true),
-    );
-    gh.answer(
-        "repos/acme/site/issues/15",
-        &item_json(15, "feat: ação de exportar", "closed", true),
+        CHANGED_SITE,
+        &format!(
+            "[{},{},{}]",
+            item_json(12, "Migração do banco", "closed", false),
+            item_json(14, "fix: migração das datas", "merged", true),
+            item_json(15, "feat: ação de exportar", "closed", true)
+        ),
     );
     let o = e.gh(&gh, &["github", "read"]);
     assert_eq!(o.code, 0, "{}", o.stderr);

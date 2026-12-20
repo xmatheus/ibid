@@ -8,7 +8,8 @@
 mod parse;
 mod run;
 
-use ibid_core::host::{HostItem, ItemRef, RepoRef};
+use chrono::{DateTime, SecondsFormat, Utc};
+use ibid_core::host::{CHANGED_READ_CAP, FIRST_READ_CAP, HostItem, ItemRef, RepoRef};
 use ibid_core::ports::{Cancel, CodeHost, HostError};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -78,7 +79,25 @@ impl GhHost {
             Err(run::api_failure(&o.stderr))
         }
     }
+
+    /// Items of the `issues` endpoint, page by page (`&page=k` on `path`), until a short page or
+    /// `cap` items: never `--paginate`, which would read every page.
+    fn pages(&self, path: &str, cap: usize, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
+        let mut all = Vec::new();
+        for page in 1..=cap.div_ceil(PER_PAGE) {
+            let got = parse::items(&self.api(&format!("{path}&page={page}"), false)?, repo)?;
+            let short = got.len() < PER_PAGE;
+            all.extend(got);
+            if short {
+                break;
+            }
+        }
+        Ok(all)
+    }
 }
+
+/// `per_page` of the paged reads (GitHub's maximum).
+const PER_PAGE: usize = 100;
 
 impl CodeHost for GhHost {
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
@@ -87,11 +106,30 @@ impl CodeHost for GhHost {
 
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
         let path = format!(
-            "repos/{}/{}/issues?state=open&per_page=100",
+            "repos/{}/{}/issues?state=open&sort=updated&direction=desc&per_page=100",
             repo.owner(),
             repo.name()
         );
-        parse::items(&self.api(&path, true)?, repo)
+        self.pages(&path, FIRST_READ_CAP, repo)
+    }
+
+    async fn changed_items(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<HostItem>, HostError> {
+        let path = format!(
+            "repos/{}/{}/issues?state=all&since={}&sort=updated&per_page=100",
+            repo.owner(),
+            repo.name(),
+            since.to_rfc3339_opts(SecondsFormat::Secs, true)
+        );
+        self.pages(&path, CHANGED_READ_CAP, repo)
+    }
+
+    async fn open_count(&self, repo: &RepoRef) -> Result<u64, HostError> {
+        let path = format!("repos/{}/{}", repo.owner(), repo.name());
+        parse::open_count(&self.api(&path, false)?)
     }
 
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {

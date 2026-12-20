@@ -5,7 +5,7 @@ use crate::codec::*;
 use crate::merges::Merges;
 use crate::rows::load_entity;
 use chrono::{DateTime, Utc};
-use ibid_core::host::{HostItem, ItemRef, RepoRef};
+use ibid_core::host::{Capped, HostItem, ItemRef, RepoRef};
 use ibid_core::ids::EntityId;
 use ibid_core::model::EntityKind;
 use ibid_core::ports::{Repos, StoreError};
@@ -178,6 +178,37 @@ impl Repos for SqliteStore {
                  ON CONFLICT(repo) DO UPDATE SET at = excluded.at",
                 params![repo.to_string(), ts(at)],
             )?;
+            Ok(())
+        })
+    }
+
+    async fn read_cap(&self, repo: &RepoRef) -> Result<Option<Capped>, StoreError> {
+        self.read(|c| {
+            Ok(c.query_row(
+                "SELECT open FROM host_cap WHERE repo = ?1",
+                [repo.to_string()],
+                |r| {
+                    let open = match r.get::<_, Option<i64>>(0)? {
+                        Some(n) => Some(u64::try_from(n).map_err(|e| bad(0, e))?),
+                        None => None,
+                    };
+                    Ok(Capped { open })
+                },
+            )
+            .optional()?)
+        })
+    }
+
+    async fn set_read_cap(&self, repo: &RepoRef, cap: Option<Capped>) -> Result<(), StoreError> {
+        self.write(|c| {
+            match cap {
+                Some(Capped { open }) => c.execute(
+                    "INSERT INTO host_cap (repo, open) VALUES (?1, ?2) \
+                     ON CONFLICT(repo) DO UPDATE SET open = excluded.open",
+                    params![repo.to_string(), open.map(number).transpose()?],
+                )?,
+                None => c.execute("DELETE FROM host_cap WHERE repo = ?1", [repo.to_string()])?,
+            };
             Ok(())
         })
     }

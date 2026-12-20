@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Utc};
 use ibid_core::host::{HostItem, ItemRef, RepoRef};
 use ibid_core::ports::{Cancel, CodeHost, HostError, Repos, Store, Structurer, StructurerError};
 use ibid_core::testing::{FakeHost, FixedClock};
@@ -347,6 +348,24 @@ impl CodeHost for TestHost {
         }
         match &self.gh {
             Some(gh) => gh.open_items(repo).await,
+            None => calls,
+        }
+    }
+    async fn changed_items(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<HostItem>, HostError> {
+        let calls = self.fake.changed_items(repo, since).await;
+        match &self.gh {
+            Some(gh) => gh.changed_items(repo, since).await,
+            None => calls,
+        }
+    }
+    async fn open_count(&self, repo: &RepoRef) -> Result<u64, HostError> {
+        let calls = self.fake.open_count(repo).await;
+        match &self.gh {
+            Some(gh) => gh.open_count(repo).await,
             None => calls,
         }
     }
@@ -783,6 +802,8 @@ mod slow_search {
             host_item(at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
             last_read(repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;
             set_last_read(repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError>;
+            read_cap(repo: &RepoRef) -> Result<Option<ibid_core::host::Capped>, StoreError>;
+            set_read_cap(repo: &RepoRef, cap: Option<ibid_core::host::Capped>) -> Result<(), StoreError>;
         }
     }
 }

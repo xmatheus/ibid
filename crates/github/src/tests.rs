@@ -237,7 +237,7 @@ fn item_ref(s: &str) -> ItemRef {
     s.parse().unwrap()
 }
 
-/// Runs the four operations and returns the argv of each one.
+/// Runs every operation and returns the argv of each one.
 fn argv_of_every_operation() -> Vec<Vec<String>> {
     let dir = tempfile::tempdir().unwrap();
     let gh = fake_gh(
@@ -247,7 +247,8 @@ case "$last" in
   --active) exit 0 ;;
   user/*) cat '{F}/repos-page1.json' ;;
   */issues/*) cat '{F}/issue-closed.json' ;;
-  *) cat '{F}/issues-open.json' ;;
+  */issues\?*) cat '{F}/issues-open.json' ;;
+  *) cat '{F}/repo.json' ;;
 esac"#,
     );
     let d = dir.path();
@@ -265,7 +266,12 @@ esac"#,
         9
     );
     let a4 = argv(d);
-    vec![a1, a2, a3, a4]
+    let since = t("2026-12-18T15:04:05.123Z");
+    assert_eq!(block_on(gh.changed_items(&site(), since)).unwrap().len(), 2);
+    let a5 = argv(d);
+    assert_eq!(block_on(gh.open_count(&site())), Ok(412));
+    let a6 = argv(d);
+    vec![a1, a2, a3, a4, a5, a6]
 }
 
 #[test]
@@ -277,10 +283,14 @@ fn argv_is_exactly_the_read_only_call() {
         vec!["api", "--paginate", "user/repos?per_page=100&sort=pushed"],
         vec![
             "api",
-            "--paginate",
-            "repos/acme/site/issues?state=open&per_page=100",
+            "repos/acme/site/issues?state=open&sort=updated&direction=desc&per_page=100&page=1",
         ],
         vec!["api", "repos/acme/site/issues/9"],
+        vec![
+            "api",
+            "repos/acme/site/issues?state=all&since=2026-12-18T15:04:05Z&sort=updated&per_page=100&page=1",
+        ],
+        vec!["api", "repos/acme/site"],
     ];
     assert_eq!(got, want);
 }
@@ -313,8 +323,12 @@ fn no_call_ever_carries_a_write_flag() {
         all.push(argv(dir.path()));
         let _ = block_on(gh.item(&item_ref("acme/site#9")));
         all.push(argv(dir.path()));
+        let _ = block_on(gh.changed_items(&site(), t("2026-12-18T15:00:00Z")));
+        all.push(argv(dir.path()));
+        let _ = block_on(gh.open_count(&site()));
+        all.push(argv(dir.path()));
     }
-    assert_eq!(all.len(), 16);
+    assert_eq!(all.len(), 24);
     for argv in all {
         for a in &argv {
             assert!(!forbidden.iter().any(|f| a.starts_with(f)), "{argv:?}");
@@ -333,8 +347,7 @@ fn a_repo_that_looks_like_a_flag_stays_inside_the_path() {
         argv(dir.path()),
         [
             "api",
-            "--paginate",
-            "repos/-x/-y/issues?state=open&per_page=100"
+            "repos/-x/-y/issues?state=open&sort=updated&direction=desc&per_page=100&page=1"
         ]
     );
     let _ = block_on(gh.item(&ItemRef { repo, number: 1 }));
@@ -355,19 +368,92 @@ fn json_array(items: impl Iterator<Item = String>) -> String {
     format!("[{}]\n", items.collect::<Vec<_>>().join(","))
 }
 
+/// Fake `gh` that serves `pages[k-1]` for `page=k` (an empty array past the end) and appends
+/// each call's argv, one line, to `dir/log`.
+fn paged_gh(dir: &Path, pages: &[String]) -> GhHost {
+    for (i, page) in pages.iter().enumerate() {
+        fs::write(dir.join(format!("p{}", i + 1)), page).unwrap();
+    }
+    fake_gh(
+        dir,
+        r#"echo "$*" >> '{D}/log'
+for a; do last=$a; done
+n=${last##*page=}
+cat "{D}/p$n" 2>/dev/null || echo '[]'"#,
+    )
+}
+
+fn log(dir: &Path) -> Vec<String> {
+    fs::read_to_string(dir.join("log"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+fn issues(a: u64, b: u64) -> String {
+    json_array((a..b).map(|n| issue_json(n, "open", None, None)))
+}
+
 #[test]
-fn reads_every_page() {
+fn open_items_read_at_most_three_pages_and_stop_at_a_short_one() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
-    let issues = |a: u64, b: u64| json_array((a..b).map(|n| issue_json(n, "open", None, None)));
-    let body = pages_body(
-        dir.path(),
-        &[issues(1, 101), issues(101, 201), issues(201, 251)],
-    );
-    let got = block_on(fake_gh(dir.path(), &body).open_items(&site())).unwrap();
-    assert_eq!(got.len(), 250);
-    assert_eq!(got.last().unwrap().at.number, 250);
+    let full: Vec<String> = (0..4).map(|p| issues(p * 100 + 1, p * 100 + 101)).collect();
+    let got = block_on(paged_gh(dir.path(), &full).open_items(&site())).unwrap();
+    assert_eq!(got.len(), 300);
+    assert_eq!(got.last().unwrap().at.number, 300);
+    let url = |p: u32| {
+        format!(
+            "api repos/acme/site/issues?state=open&sort=updated&direction=desc&per_page=100&page={p}"
+        )
+    };
+    assert_eq!(log(dir.path()), [url(1), url(2), url(3)]);
 
+    let dir = tempfile::tempdir().unwrap();
+    let short = [issues(1, 101), issues(101, 151)];
+    let got = block_on(paged_gh(dir.path(), &short).open_items(&site())).unwrap();
+    assert_eq!(got.len(), 150);
+    assert_eq!(log(dir.path()), [url(1), url(2)]);
+}
+
+#[test]
+fn changed_items_read_at_most_five_pages() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let full: Vec<String> = (0..6).map(|p| issues(p * 100 + 1, p * 100 + 101)).collect();
+    let since = t("2026-12-18T15:00:00Z");
+    let got = block_on(paged_gh(dir.path(), &full).changed_items(&site(), since)).unwrap();
+    assert_eq!(got.len(), 500);
+    let url = |p: u32| {
+        format!(
+            "api repos/acme/site/issues?state=all&since=2026-12-18T15:00:00Z&sort=updated&per_page=100&page={p}"
+        )
+    };
+    assert_eq!(log(dir.path()), (1..=5).map(url).collect::<Vec<_>>());
+
+    let dir = tempfile::tempdir().unwrap();
+    let got = block_on(paged_gh(dir.path(), &["[]".into()]).changed_items(&site(), since)).unwrap();
+    assert!(got.is_empty());
+    assert_eq!(log(dir.path()), [url(1)]);
+}
+
+#[test]
+fn open_count_reads_the_repository_and_rejects_garbage() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let gh = fake_gh(
+        dir.path(),
+        r#"echo '{"full_name":"acme/site","open_issues_count":"x"}'"#,
+    );
+    assert!(is_bad(block_on(gh.open_count(&site()))));
+    let gh = fake_gh(dir.path(), "echo '[]'");
+    assert!(is_bad(block_on(gh.open_count(&site()))));
+}
+
+#[test]
+fn repos_read_every_page() {
+    let _g = lock();
     let dir = tempfile::tempdir().unwrap();
     let repos = |a: u32, b: u32| {
         json_array((a..b).map(|n| format!(r#"{{"full_name":"acme/repo-{n}","private":false}}"#)))

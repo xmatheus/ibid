@@ -47,6 +47,18 @@ pub(crate) fn repos(out: &str) -> Result<Vec<RepoRef>, HostError> {
         .collect()
 }
 
+#[derive(Deserialize)]
+struct RawRepoCount {
+    open_issues_count: u64,
+}
+
+/// `repos/{owner}/{name}`: how many issues and PRs are open.
+pub(crate) fn open_count(out: &str) -> Result<u64, HostError> {
+    serde_json::from_str::<RawRepoCount>(out)
+        .map(|r| r.open_issues_count)
+        .map_err(|_| HostError::BadResponse)
+}
+
 pub(crate) fn items(out: &str, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
     pages::<RawItem>(out)?
         .into_iter()

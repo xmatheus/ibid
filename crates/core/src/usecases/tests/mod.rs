@@ -181,6 +181,16 @@ impl Repos for SpyStore {
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError> {
         self.inner.set_last_read(repo, at).await
     }
+    async fn read_cap(&self, repo: &RepoRef) -> Result<Option<crate::host::Capped>, StoreError> {
+        self.inner.read_cap(repo).await
+    }
+    async fn set_read_cap(
+        &self,
+        repo: &RepoRef,
+        cap: Option<crate::host::Capped>,
+    ) -> Result<(), StoreError> {
+        self.inner.set_read_cap(repo, cap).await
+    }
 }
 
 impl Store for SpyStore {

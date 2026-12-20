@@ -1,5 +1,5 @@
 use super::*;
-use crate::host::{HostItemKind, HostState};
+use crate::host::{CHANGED_READ_CAP, Capped, FIRST_READ_CAP, HostItemKind, HostState};
 use crate::ids::RelationId;
 use crate::model::{ClaimKind, RelationKind};
 use crate::ports::{CodeHost, HostError};
@@ -168,6 +168,198 @@ fn read_stores_open_items_and_reports_counts() {
     );
 }
 
+/// Open item `acme/site#n`, updated `mins` minutes after 2026-12-18T13:00:00Z.
+fn open_at(n: u64, mins: i64) -> HostItem {
+    HostItem {
+        updated_at: t("2026-12-18T13:00:00Z") + chrono::Duration::minutes(mins),
+        ..open(&format!("acme/site#{n}"))
+    }
+}
+
+fn open_count_in_cache(store: &MemStore) -> usize {
+    block_on(store.host_items(&repo("acme/site")))
+        .unwrap()
+        .iter()
+        .filter(|i| i.state == HostState::Open)
+        .count()
+}
+
+#[test]
+fn a_later_read_takes_only_what_changed_since_the_last_one() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    let first = FakeHost::new().with_items(vec![open("acme/site#12"), open("acme/site#13")]);
+    block_on(read_host(&store, &first, &clock, None)).unwrap();
+    assert_eq!(first.calls(), ["open_items acme/site"]);
+    let read_at = clock.now();
+
+    clock.advance(15 * 60);
+    let closed = HostItem {
+        updated_at: read_at + chrono::Duration::minutes(3),
+        ..item(
+            "acme/site#12",
+            HostState::Closed,
+            Some("2026-12-18T14:10:00Z"),
+        )
+    };
+    let new = HostItem {
+        updated_at: read_at + chrono::Duration::minutes(4),
+        ..open("acme/site#20")
+    };
+    // #13 did not change: it stays as the first read left it.
+    let later = FakeHost::new().with_items(vec![closed.clone(), open("acme/site#13"), new.clone()]);
+    let report = block_on(read_host(&store, &later, &clock, None)).unwrap();
+    // Five minutes before the last read: a clock ahead of GitHub's skips nothing.
+    assert_eq!(
+        later.calls(),
+        [format!(
+            "changed_items acme/site {}",
+            (read_at - chrono::Duration::minutes(5)).to_rfc3339()
+        )]
+    );
+    assert_eq!(report.read, [(repo("acme/site"), 2)]);
+    assert_eq!(report.closed, std::slice::from_ref(&closed));
+    assert_eq!(
+        block_on(store.host_items(&repo("acme/site"))).unwrap(),
+        [new, closed, open("acme/site#13")]
+    );
+    assert_eq!(
+        block_on(store.last_read(&repo("acme/site"))).unwrap(),
+        Some(clock.now())
+    );
+}
+
+#[test]
+fn a_later_read_with_too_much_changed_falls_back_to_the_first_read() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    block_on(store.set_last_read(&repo("acme/site"), t("2026-12-18T12:00:00Z"))).unwrap();
+    let items: Vec<HostItem> = (1..=CHANGED_READ_CAP as u64)
+        .map(|n| open_at(n, n as i64))
+        .collect();
+    let host = FakeHost::new().with_items(items);
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(
+        host.calls(),
+        [
+            "changed_items acme/site 2026-12-18T11:55:00+00:00",
+            "open_items acme/site",
+            "open_count acme/site"
+        ]
+    );
+    assert_eq!(report.read, [(repo("acme/site"), FIRST_READ_CAP)]);
+}
+
+#[test]
+fn a_cut_first_read_remembers_the_open_count_and_reads_none_alone() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    // Open in the cache but older than the 300 listed: maybe still open, so not read alone.
+    block_on(store.put_host_items(&[open_at(999, -60)])).unwrap();
+    let items: Vec<HostItem> = (1..=FIRST_READ_CAP as u64 + 1)
+        .map(|n| open_at(n, n as i64))
+        .collect();
+    let host = FakeHost::new().with_items(items);
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(
+        host.calls(),
+        ["open_items acme/site", "open_count acme/site"]
+    );
+    assert_eq!(
+        block_on(store.read_cap(&repo("acme/site"))).unwrap(),
+        Some(Capped { open: Some(301) })
+    );
+    // The 300 most recently updated, and the older one already in the cache.
+    assert_eq!(report.read, [(repo("acme/site"), 301)]);
+    assert_eq!(
+        block_on(store.host_item(&"acme/site#1".parse().unwrap())).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn exactly_the_cap_open_is_not_a_cut_read() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    block_on(store.put_host_items(&[open_at(999, -60)])).unwrap();
+    let items: Vec<HostItem> = (1..=FIRST_READ_CAP as u64)
+        .map(|n| open_at(n, n as i64))
+        .collect();
+    let host = FakeHost::new().with_items(items);
+    block_on(read_host(&store, &host, &clock, None)).unwrap();
+    // The list was whole: the cached one missing from it is read alone (gone: closed now).
+    assert_eq!(
+        host.calls(),
+        [
+            "open_items acme/site",
+            "open_count acme/site",
+            "item acme/site#999"
+        ]
+    );
+    assert_eq!(block_on(store.read_cap(&repo("acme/site"))).unwrap(), None);
+    assert_eq!(open_count_in_cache(&store), FIRST_READ_CAP);
+}
+
+/// Reads like `FakeHost`, but the open count cannot be read.
+struct CountFails(FakeHost);
+
+impl CodeHost for CountFails {
+    async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
+        self.0.repos().await
+    }
+    async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
+        self.0.open_items(repo).await
+    }
+    async fn changed_items(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<HostItem>, HostError> {
+        self.0.changed_items(repo, since).await
+    }
+    async fn open_count(&self, _: &RepoRef) -> Result<u64, HostError> {
+        Err(HostError::Timeout)
+    }
+    async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
+        self.0.item(at).await
+    }
+}
+
+#[test]
+fn a_cut_repository_recounts_on_later_reads_until_the_cache_has_them_all() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    let mut items: Vec<HostItem> = (1..=FIRST_READ_CAP as u64 + 2)
+        .map(|n| open_at(n, n as i64))
+        .collect();
+    let host = CountFails(FakeHost::new().with_items(items.clone()));
+    let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
+    // The count failed: the read still counts, the cut has no number.
+    assert!(report.failed.is_empty());
+    assert_eq!(
+        block_on(store.read_cap(&repo("acme/site"))).unwrap(),
+        Some(Capped { open: None })
+    );
+
+    // The two oldest closed: GitHub now has 300 open, all in the cache.
+    clock.advance(15 * 60);
+    for (i, n) in [(0, 1), (1, 2)] {
+        items[i] = HostItem {
+            updated_at: clock.now(),
+            ..item(
+                &format!("acme/site#{n}"),
+                HostState::Closed,
+                Some("2026-12-18T14:30:00Z"),
+            )
+        };
+    }
+    let host = FakeHost::new().with_items(items);
+    block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(host.calls()[1], "open_count acme/site");
+    assert_eq!(block_on(store.read_cap(&repo("acme/site"))).unwrap(), None);
+    assert_eq!(open_count_in_cache(&store), FIRST_READ_CAP);
+}
+
 #[test]
 fn an_item_that_left_the_open_list_is_read_alone() {
     let (store, clock) = setup();
@@ -219,6 +411,16 @@ impl CodeHost for ItemRenamed {
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
         self.0.open_items(repo).await
     }
+    async fn changed_items(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<HostItem>, HostError> {
+        self.0.changed_items(repo, since).await
+    }
+    async fn open_count(&self, repo: &RepoRef) -> Result<u64, HostError> {
+        self.0.open_count(repo).await
+    }
     async fn item(&self, _: &ItemRef) -> Result<HostItem, HostError> {
         Err(HostError::Renamed {
             now: "acme/site-novo".into(),
@@ -255,6 +457,16 @@ impl CodeHost for ItemTimesOut {
     }
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
         self.0.open_items(repo).await
+    }
+    async fn changed_items(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<HostItem>, HostError> {
+        self.0.changed_items(repo, since).await
+    }
+    async fn open_count(&self, repo: &RepoRef) -> Result<u64, HostError> {
+        self.0.open_count(repo).await
     }
     async fn item(&self, _: &ItemRef) -> Result<HostItem, HostError> {
         Err(HostError::Timeout)
@@ -502,14 +714,19 @@ fn a_reopened_item_loses_the_warning() {
     let view = block_on(load_project(&store, notas)).unwrap();
     assert_eq!(view.stale, [(claim.id, closed)]);
 
-    // Reopened: goes back to the list of open ones and the warning goes away.
-    let host = FakeHost::new().with_items(vec![open("acme/site#12")]);
+    // Reopened (which updates it): goes back to the list of open ones and the warning goes away.
+    clock.advance(3600);
+    let reopened = HostItem {
+        updated_at: clock.now(),
+        ..open("acme/site#12")
+    };
+    let host = FakeHost::new().with_items(vec![reopened.clone()]);
     let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
     assert!(report.closed.is_empty());
     let view = block_on(load_project(&store, notas)).unwrap();
     assert!(view.stale.is_empty());
     assert_eq!(view.host_items.len(), 1);
-    assert_eq!(view.host_items[0].item, open("acme/site#12"));
+    assert_eq!(view.host_items[0].item, reopened);
     assert_eq!(view.host_items[0].citing, [claim]);
 }
 
@@ -691,6 +908,16 @@ impl CodeHost for ItemCancelled {
     }
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
         self.0.open_items(repo).await
+    }
+    async fn changed_items(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<HostItem>, HostError> {
+        self.0.changed_items(repo, since).await
+    }
+    async fn open_count(&self, repo: &RepoRef) -> Result<u64, HostError> {
+        self.0.open_count(repo).await
     }
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
         let _ = self.0.item(at).await;

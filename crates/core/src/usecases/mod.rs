@@ -45,7 +45,7 @@ pub use project_trash::{ProjectTrashError, delete_project, restore_project};
 pub use question::{answer, dismiss};
 pub use repos::{
     ImportError, ListError, ReadReport, RepoError, RepoRow, Taken, import_and_read, import_repo,
-    importable, link_and_read, link_repo, read_host, unlink_repo,
+    importable, link_and_read, link_repo, read_host, read_items, unlink_repo,
 };
 pub use search::search;
 pub use settings::{
@@ -59,7 +59,7 @@ pub use sidebar::{SidebarRow, mention_source, sidebar};
 pub(crate) use standing::{in_force, restore_conflict, standings, standings_with};
 pub use structure::{
     DETAIL_CAP, FailureDetail, StructureOutcome, retry, retryable, structure_message,
-    structure_next,
+    structure_next, uncached_mentions,
 };
 pub use timeline::{PurgePreview, card_of, purge_preview, timeline};
 pub use undo::{UndoError, redo_message, undo_message};

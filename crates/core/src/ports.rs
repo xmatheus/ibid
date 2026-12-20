@@ -1,6 +1,6 @@
 #![allow(async_fn_in_trait)]
 
-use crate::host::{HostItem, ItemRef, RepoRef};
+use crate::host::{Capped, HostItem, ItemRef, RepoRef};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
 use crate::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
@@ -336,9 +336,18 @@ pub trait Store {
 pub trait CodeHost {
     /// Repositories the account has access to (its own and the organizations'), by recent activity.
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError>;
-    /// Open issues and PRs of the repository. NotFound if the repository does not exist or is not
-    /// visible.
+    /// The open issues and PRs of the repository most recently updated, newest first, at most
+    /// `FIRST_READ_CAP`. NotFound if the repository does not exist or is not visible.
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError>;
+    /// Issues and PRs in any state updated at or after `since`, newest first, at most
+    /// `CHANGED_READ_CAP` (reaching it means there may be more).
+    async fn changed_items(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<HostItem>, HostError>;
+    /// How many issues and PRs of the repository are open, as GitHub counts them.
+    async fn open_count(&self, repo: &RepoRef) -> Result<u64, HostError>;
     /// One item, open or not.
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError>;
 }
@@ -384,4 +393,8 @@ pub trait Repos {
     /// When the repository was last read successfully; None = never.
     async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError>;
+    /// Whether the repository's last first read stopped at the cap; None = it did not (or never).
+    async fn read_cap(&self, repo: &RepoRef) -> Result<Option<Capped>, StoreError>;
+    /// Overwrites `read_cap`; None clears it.
+    async fn set_read_cap(&self, repo: &RepoRef, cap: Option<Capped>) -> Result<(), StoreError>;
 }

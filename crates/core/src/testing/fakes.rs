@@ -1,4 +1,4 @@
-use crate::host::{HostItem, ItemRef, RepoRef};
+use crate::host::{CHANGED_READ_CAP, FIRST_READ_CAP, HostItem, HostState, ItemRef, RepoRef};
 use crate::ports::{Clock, CodeHost, HostError, Structurer, StructurerError};
 use chrono::{DateTime, Duration, FixedOffset, NaiveDate, Utc};
 use std::collections::VecDeque;
@@ -129,13 +129,14 @@ impl FakeHost {
         self
     }
 
-    /// Items, open or not, of any repository; `open_items` returns only the open ones.
+    /// Items, open or not, of any repository; `open_items` returns only the open ones and
+    /// `changed_items` those updated since the instant asked, newest first, each up to its cap.
     pub fn with_items(mut self, items: Vec<HostItem>) -> Self {
         self.items = items;
         self
     }
 
-    /// `open_items` and `item` of that repository fail with `error`.
+    /// Every read of that repository fails with `error`.
     pub fn failing(mut self, repo: RepoRef, error: HostError) -> Self {
         self.errors.push((repo, error));
         self
@@ -147,7 +148,8 @@ impl FakeHost {
         self
     }
 
-    /// `"repos"`, `"open_items acme/site"`, `"item acme/site#12"`, in order.
+    /// `"repos"`, `"open_items acme/site"`, `"changed_items acme/site <rfc3339>"`,
+    /// `"open_count acme/site"`, `"item acme/site#12"`, in order.
     pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -157,6 +159,31 @@ impl FakeHost {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(call);
+    }
+
+    fn check(&self, repo: &RepoRef) -> Result<(), HostError> {
+        if self.down {
+            return Err(HostError::Unavailable);
+        }
+        self.error_of(repo).map_or(Ok(()), Err)
+    }
+
+    /// The repository's items that pass `keep`, newest first (as GitHub sorts), at most `cap`.
+    fn newest(
+        &self,
+        repo: &RepoRef,
+        keep: impl Fn(&HostItem) -> bool,
+        cap: usize,
+    ) -> Vec<HostItem> {
+        let mut v: Vec<HostItem> = self
+            .items
+            .iter()
+            .filter(|i| i.at.repo == *repo && keep(i))
+            .cloned()
+            .collect();
+        v.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
+        v.truncate(cap);
+        v
     }
 
     fn error_of(&self, repo: &RepoRef) -> Option<HostError> {
@@ -178,18 +205,28 @@ impl CodeHost for FakeHost {
 
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
         self.record(format!("open_items {repo}"));
-        if self.down {
-            return Err(HostError::Unavailable);
-        }
-        if let Some(e) = self.error_of(repo) {
-            return Err(e);
-        }
-        Ok(self
+        self.check(repo)?;
+        Ok(self.newest(repo, |i| i.state == HostState::Open, FIRST_READ_CAP))
+    }
+
+    async fn changed_items(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<HostItem>, HostError> {
+        self.record(format!("changed_items {repo} {}", since.to_rfc3339()));
+        self.check(repo)?;
+        Ok(self.newest(repo, |i| i.updated_at >= since, CHANGED_READ_CAP))
+    }
+
+    async fn open_count(&self, repo: &RepoRef) -> Result<u64, HostError> {
+        self.record(format!("open_count {repo}"));
+        self.check(repo)?;
+        let open = self
             .items
             .iter()
-            .filter(|i| i.at.repo == *repo && i.state == crate::host::HostState::Open)
-            .cloned()
-            .collect())
+            .filter(|i| i.at.repo == *repo && i.state == HostState::Open);
+        Ok(open.count() as u64)
     }
 
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
@@ -245,7 +282,7 @@ mod tests {
 
     #[test]
     fn host_records_calls_and_fails_per_repo() {
-        use crate::host::{HostItemKind, HostState};
+        use crate::host::HostItemKind;
         let repo: RepoRef = "acme/site".parse().unwrap();
         let item = |n: u64, state| HostItem {
             at: format!("acme/site#{n}").parse().unwrap(),

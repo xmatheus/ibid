@@ -71,14 +71,7 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
 ) -> Result<StructureOutcome, StoreError> {
     let id = message.id;
 
-    let mut tagged: Vec<Entity> = Vec::new();
-    for (kind, name) in tags(&message.text) {
-        if let Some(e) = store.entity_by_name(kind, &name).await?
-            && !tagged.contains(&e)
-        {
-            tagged.push(e);
-        }
-    }
+    let mut tagged = tagged_entities(store, &message.text).await?;
     let mentioned = mentioned_items(store, &message.text, &tagged).await?;
     let host_items = listed_host_items(store, &tagged, &mentioned, &message.text).await?;
     // The cited issue or PR enters as a tag: items that cite it become candidates.
@@ -406,6 +399,35 @@ async fn assemble_prompt<S: Store>(
         today,
     });
     Ok((prompt, projects))
+}
+
+/// The entities the text tags (`#project`, `@person`) that exist, without repeats.
+async fn tagged_entities<S: Store>(store: &S, text: &str) -> Result<Vec<Entity>, StoreError> {
+    let mut tagged: Vec<Entity> = Vec::new();
+    for (kind, name) in tags(text) {
+        if let Some(e) = store.entity_by_name(kind, &name).await?
+            && !tagged.contains(&e)
+        {
+            tagged.push(e);
+        }
+    }
+    Ok(tagged)
+}
+
+/// The issues and PRs the text cites, as organizing it would resolve them, that are not in the
+/// cache: what the window reads alone from GitHub before the note goes to the model.
+pub async fn uncached_mentions<S: Store + Repos>(
+    store: &S,
+    text: &str,
+) -> Result<Vec<ItemRef>, StoreError> {
+    let tagged = tagged_entities(store, text).await?;
+    let mut out = Vec::new();
+    for at in mentioned_items(store, text, &tagged).await? {
+        if store.host_item(&at).await?.is_none() {
+            out.push(at);
+        }
+    }
+    Ok(out)
 }
 
 /// Citation of an issue or PR in the text.

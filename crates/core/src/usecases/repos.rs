@@ -1,10 +1,14 @@
 //! Repositories linked to projects and reading of GitHub issues and PRs (read-only).
 
-use crate::host::{HostItem, HostState, RepoRef};
+use crate::host::{
+    CHANGED_READ_CAP, Capped, FIRST_READ_CAP, HostItem, HostState, ItemRef, RepoRef,
+};
 use crate::ids::EntityId;
 use crate::model::{EntityKind, reserved_project_name};
 use crate::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use crate::usecases::{NameError, create_project};
+use chrono::{DateTime, Utc};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoError {
@@ -82,10 +86,13 @@ pub async fn import_repo<S: Store + Repos, C: Clock>(
     Ok(id)
 }
 
-/// Reads the linked repositories (all, or only those of `project`). For each: open items; those
-/// that were open in the cache and did not come back are read one by one to learn how they closed.
-/// A repository that fails does not interrupt the others and keeps the cache as it was. Never
-/// writes to GitHub.
+/// Reads the linked repositories (all, or only those of `project`). A repository already read gets
+/// only what changed since (`changed_items`); one never read, or with too much changed, gets its
+/// most recently updated open items (`open_items`), and then, if the list was complete, those
+/// that were open in the cache and did not come back are read one by one to learn how they
+/// closed. A list cut at `FIRST_READ_CAP` is remembered with GitHub's open count (`read_cap`). A
+/// repository that fails does not interrupt the others and keeps the cache as it was. Never writes
+/// to GitHub.
 pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
     host: &H,
@@ -98,53 +105,154 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     };
     let now = clock.now();
     let mut report = ReadReport::default();
-    'repos: for repo in repos {
-        let open = match host.open_items(&repo).await {
-            Ok(open) => open,
+    for repo in repos {
+        match read_repo(store, host, &repo, now).await {
+            Ok((open, closed)) => {
+                report.read.push((repo, open));
+                report.closed.extend(closed);
+            }
+            Err(Stop::Store(e)) => return Err(e),
             // Cut short (the window closing): no other repository is read.
-            Err(HostError::Cancelled) => {
+            Err(Stop::Host(HostError::Cancelled)) => {
                 report.failed.push((repo, HostError::Cancelled));
                 break;
             }
-            Err(e) => {
-                report.failed.push((repo, e));
-                continue;
-            }
-        };
-        let mut batch = open.clone();
-        let mut closed = Vec::new();
-        for cached in store.host_items(&repo).await? {
-            if cached.state != HostState::Open || open.iter().any(|o| o.at == cached.at) {
-                continue;
-            }
-            let now_item = match host.item(&cached.at).await {
-                Ok(item) => item,
-                // Transferred or deleted: it is out of the repository now.
-                Err(HostError::NotFound) => HostItem {
-                    state: HostState::Closed,
-                    closed_at: Some(now),
-                    ..cached
-                },
-                Err(HostError::Cancelled) => {
-                    report.failed.push((repo, HostError::Cancelled));
-                    break 'repos;
-                }
-                Err(e) => {
-                    report.failed.push((repo, e));
-                    continue 'repos;
-                }
-            };
-            if now_item.state != HostState::Open {
-                closed.push(now_item.clone());
-            }
-            batch.push(now_item);
+            Err(Stop::Host(e)) => report.failed.push((repo, e)),
         }
-        store.put_host_items(&batch).await?;
-        store.set_last_read(&repo, now).await?;
-        report.read.push((repo, open.len()));
-        report.closed.extend(closed);
     }
     Ok(report)
+}
+
+/// Reads these items alone and saves in the cache those GitHub returns; one that fails (missing,
+/// no access, offline) is skipped, and a cut read (the window closing) stops. Never writes to
+/// GitHub.
+pub async fn read_items<S: Repos, H: CodeHost>(
+    store: &S,
+    host: &H,
+    items: &[ItemRef],
+) -> Result<(), StoreError> {
+    let mut read = Vec::new();
+    for at in items {
+        match host.item(at).await {
+            Ok(item) => read.push(item),
+            Err(HostError::Cancelled) => break,
+            Err(_) => {}
+        }
+    }
+    store.put_host_items(&read).await
+}
+
+/// A later read asks for what changed since a little before the previous one started: a local
+/// clock somewhat ahead of GitHub's does not skip a change.
+const SINCE_MARGIN: chrono::Duration = chrono::Duration::minutes(5);
+
+enum Stop {
+    Host(HostError),
+    Store(StoreError),
+}
+
+impl From<HostError> for Stop {
+    fn from(e: HostError) -> Self {
+        Stop::Host(e)
+    }
+}
+
+impl From<StoreError> for Stop {
+    fn from(e: StoreError) -> Self {
+        Stop::Store(e)
+    }
+}
+
+/// One repository: how many items are open in the cache after the read, and those that were open
+/// and closed. The cache is written only when every read of it succeeded.
+async fn read_repo<S: Store + Repos, H: CodeHost>(
+    store: &S,
+    host: &H,
+    repo: &RepoRef,
+    now: DateTime<Utc>,
+) -> Result<(usize, Vec<HostItem>), Stop> {
+    let cached = store.host_items(repo).await?;
+    let changed = match store.last_read(repo).await? {
+        Some(at) => Some(host.changed_items(repo, at - SINCE_MARGIN).await?)
+            .filter(|c| c.len() < CHANGED_READ_CAP),
+        None => None,
+    };
+    // shortcut: an item deleted or transferred after the first read is never in `changed_items`
+    // and stays open in the cache; read the cached open ones one by one now and then if that shows.
+    let (batch, cap) = match changed {
+        Some(changed) => {
+            let cap = match store.read_cap(repo).await? {
+                Some(_) => recount(host, repo, open_after(&cached, &changed)).await?,
+                None => None,
+            };
+            (changed, cap)
+        }
+        None => {
+            let open = host.open_items(repo).await?;
+            let cap = match open.len() >= FIRST_READ_CAP {
+                true => recount(host, repo, open.len()).await?,
+                false => None,
+            };
+            let mut batch = open.clone();
+            // shortcut: with the list cut, a cached open item missing from it may just be older,
+            // so none is read one by one; a later read's `changed_items` brings its closing.
+            if cap.is_none() {
+                for c in &cached {
+                    if c.state != HostState::Open || open.iter().any(|o| o.at == c.at) {
+                        continue;
+                    }
+                    batch.push(match host.item(&c.at).await {
+                        Ok(item) => item,
+                        // Transferred or deleted: it is out of the repository now.
+                        Err(HostError::NotFound) => HostItem {
+                            state: HostState::Closed,
+                            closed_at: Some(now),
+                            ..c.clone()
+                        },
+                        Err(e) => return Err(e.into()),
+                    });
+                }
+            }
+            (batch, cap)
+        }
+    };
+    let was_open = |i: &HostItem| {
+        cached
+            .iter()
+            .any(|c| c.at == i.at && c.state == HostState::Open)
+    };
+    let closed = batch
+        .iter()
+        .filter(|i| i.state != HostState::Open && was_open(i))
+        .cloned()
+        .collect();
+    let open = open_after(&cached, &batch);
+    store.put_host_items(&batch).await?;
+    store.set_read_cap(repo, cap).await?;
+    store.set_last_read(repo, now).await?;
+    Ok((open, closed))
+}
+
+/// How many items are open once `batch` overwrites `cached`.
+fn open_after(cached: &[HostItem], batch: &[HostItem]) -> usize {
+    let mut state: HashMap<&ItemRef, HostState> = cached.iter().map(|i| (&i.at, i.state)).collect();
+    state.extend(batch.iter().map(|i| (&i.at, i.state)));
+    state.values().filter(|s| **s == HostState::Open).count()
+}
+
+/// The cap after asking GitHub how many are open: none once the cache `have`s them all; a count
+/// that cannot be read leaves the cap without a number.
+async fn recount<H: CodeHost>(
+    host: &H,
+    repo: &RepoRef,
+    have: usize,
+) -> Result<Option<Capped>, Stop> {
+    match host.open_count(repo).await {
+        Ok(n) if n <= have as u64 => Ok(None),
+        Ok(n) => Ok(Some(Capped { open: Some(n) })),
+        Err(HostError::Cancelled) => Err(Stop::Host(HostError::Cancelled)),
+        Err(_) => Ok(Some(Capped { open: None })),
+    }
 }
 
 /// A repository the account reads, and why it is already taken (`None`: free).
