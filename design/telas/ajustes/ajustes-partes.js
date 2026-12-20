@@ -8,7 +8,9 @@ const GUIDE = `Você estrutura notas pessoais. Leia a mensagem do usuário e dev
 4. Pergunte apenas quando errar custaria uma decisão válida escondida; caso contrário, \`question\` é null.`;
 const ADDED = `\n"site" sem projeto marcado quer dizer site-institucional-da-cooperativa-2027.`;
 const NOUSE = 'ainda sem suporte no ibid';
-const SECS = [['Modelo', 'cpu'], ['Orientações', 'lines'], ['GitHub', 'book'], ['Dados', 'database']];
+const SECS = [['Modelo', 'cpu'], ['Orientações', 'lines'], ['GitHub', 'book'], ['Aparência', 'panel'], ['Dados', 'database']];
+// Aparência: where an item opens, in the same .seg as the model; the help line turns into the failure in the same height
+const OPENING = (page, failed) => `<p class="lead">Como a janela mostra o que você abre.</p><div class="ffield"><span class="flabel">Abrir um item</span><div class="seg"><span class="opt${page ? '' : ' is-selected'}">Ao lado</span><span class="opt${page ? ' is-selected' : ''}">Em página</span></div>${failed ? '<p class="help" style="color:var(--color-danger-text)"><b>Não guardado</b> o banco de notas não respondeu</p>' : '<p class="help">Vale para o próximo item que você abrir.</p>'}</div>`;
 const ATTN = '<i data-ic="warn" class="attn" aria-label="1 repositório não respondeu"></i>';
 // section list: sel = the chosen one; focus = has keyboard focus; attn = section with the warning on the right
 const nav = (sel, focus, attn = 'GitHub', keys = true) => SECS.map(([n, ic]) =>

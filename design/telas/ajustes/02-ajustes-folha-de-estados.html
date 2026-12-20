@@ -44,6 +44,10 @@
 <div class="cell"><div class="lab">Conta certa, nenhum repositório ligado</div>{{H_NOREPO}}</div>
 <div class="cell"><div class="lab">Lendo agora</div>{{H_READING}}</div>
 
+<h3>Aparência</h3>
+<div class="cell"><div class="lab">«Ao lado» (o padrão): o item abre no painel à direita</div>{{A_BESIDE}}</div>
+<div class="cell"><div class="lab">«Em página» escolhido e não guardado: volta para «Ao lado» e diz por quê</div>{{A_FAILED}}</div>
+
 <h3>Dados</h3>
 <div class="cell"><div class="lab">A pasta não abriu: o caminho fica escrito, para abrir à mão</div>{{D_FOLDER}}</div>
 <div></div>
@@ -79,6 +83,8 @@ const S = {
   H_NOGH: box('GitHub', GH_LEAD + `<div class="saved"><span class="tag">Sem gh</span><span>O programa <span class="mono">gh</span> não está instalado. Projetos criados à mão funcionam sem ele. Para instalar: cli.github.com</span><span class="grow"></span><span class="btn sm bordered">Procurar de novo</span></div>`),
   H_NOREPO: box('GitHub', GH_LEAD + GH_ACCOUNT + GH_REPOS_HEAD('<span class="btn sm bordered is-disabled">Ler agora</span>') + `<p class="small muted" style="margin:var(--space-1) 0 0">Nenhum repositório ligado. Para ligar, abra um projeto e escolha «Ligar a um repositório do GitHub».</p>`),
   H_READING: box('GitHub', GH_ACCOUNT + GH_REPOS_HEAD('<span class="btn sm bordered is-loading">Ler agora</span>') + REPOS('<span style="display:inline-flex;gap:var(--space-2);align-items:center"><span class="spin"></span>lendo</span>') + R_BAD),
+  A_BESIDE: box('Aparência', OPENING(false, false)),
+  A_FAILED: box('Aparência', OPENING(false, true)),
   D_FOLDER: box('Dados', DADOS + `<p class="small" style="margin:var(--space-1) 0 0;color:var(--color-danger-text)">Não foi possível abrir a pasta. Ela fica em <span class="mono">~/.local/share/ibid</span></p>`),
 };
 fillTemplates(S);
