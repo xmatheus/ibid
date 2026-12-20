@@ -1252,7 +1252,7 @@ fn a_v4_database_gets_project_exclusions() {
         c.pragma_update(None, "user_version", 4).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 5);
+    assert_eq!(user_version(&path), 6);
     block_on(s.set_project_excluded(p, true, &[], t("2026-12-18T15:00:00Z"))).unwrap();
     drop(s);
     let s = SqliteStore::open(&path).unwrap();
