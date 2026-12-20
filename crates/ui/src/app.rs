@@ -91,6 +91,7 @@ mod tests {
                 "projeto-vazio",
                 "projeto-a-mao-vazio",
                 "projeto",
+                "projeto-carregando",
                 "projeto-issues",
                 "projeto-issue-menu",
                 "projeto-por-data",

@@ -509,11 +509,17 @@ mod tests {
         to(&mut rt, Dest::Project(infra));
         let asked: Vec<_> = inbox
             .try_iter()
-            .filter(|(_, j)| matches!(j, Job::Project(_)))
+            .filter(|(_, j)| matches!(j, Job::Project(..)))
             .collect();
         assert_eq!(
-            asked.iter().map(|(_, j)| j.clone()).collect::<Vec<_>>(),
-            [Job::Project(api), Job::Project(infra)]
+            asked
+                .iter()
+                .filter_map(|(_, j)| match j {
+                    Job::Project(id, _) => Some(*id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            [api, infra]
         );
         let (first, second) = (asked[0].0, asked[1].0);
         let api_page = Box::new(page(&notes, api));
@@ -545,7 +551,7 @@ mod tests {
         let asked = |inbox: &std::sync::mpsc::Receiver<(u64, Job)>| -> Vec<u64> {
             inbox
                 .try_iter()
-                .filter(|(_, j)| matches!(j, Job::Project(_) | Job::Inbox))
+                .filter(|(_, j)| matches!(j, Job::Project(..) | Job::Inbox(_)))
                 .map(|(s, _)| s)
                 .collect()
         };
@@ -592,7 +598,7 @@ mod tests {
         let pages = |inbox: &std::sync::mpsc::Receiver<(u64, Job)>| {
             inbox
                 .try_iter()
-                .filter(|(_, j)| matches!(j, Job::Project(_) | Job::Inbox))
+                .filter(|(_, j)| matches!(j, Job::Project(..) | Job::Inbox(_)))
                 .count()
         };
         let sidebar = |rt: &mut Runtime<State>| {

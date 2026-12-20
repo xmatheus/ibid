@@ -124,6 +124,8 @@ struct SpyStore {
     entity_reads: std::sync::atomic::AtomicUsize,
     /// How many items, retractions and cached issues the reads returned.
     rows_read: std::sync::atomic::AtomicUsize,
+    /// How many items were read one by one (`claim`).
+    claim_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl SpyStore {
@@ -139,6 +141,7 @@ impl SpyStore {
             host_writes_fail: Default::default(),
             entity_reads: Default::default(),
             rows_read: Default::default(),
+            claim_reads: Default::default(),
         }
     }
 
@@ -351,6 +354,8 @@ impl Store for SpyStore {
         self.inner.survivor(id).await
     }
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
+        self.claim_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner.claim(id).await
     }
     async fn supersede_claim(&self, new: &Claim, relation: &Relation) -> Result<(), StoreError> {
@@ -371,6 +376,13 @@ impl Store for SpyStore {
         self.entity_reads
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.count(self.inner.claims_of_entity(e).await)
+    }
+    // An outline is not an item read whole: not counted.
+    async fn outline_of_entity(
+        &self,
+        e: EntityId,
+    ) -> Result<(Vec<crate::model::ItemOutline>, Vec<Relation>), StoreError> {
+        self.inner.outline_of_entity(e).await
     }
     async fn claims_of_entity_before(
         &self,

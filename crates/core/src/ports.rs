@@ -1,11 +1,13 @@
 #![allow(async_fn_in_trait)]
 
 use crate::history::DayCount;
-use crate::host::{Capped, HostItem, ItemRef, RepoRef, TitleStats};
+use crate::host::{
+    Capped, HostItem, HostItemKind, HostState, HostSummary, ItemRef, RepoRef, TitleStats,
+};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId};
 use crate::model::{
-    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
-    Relation, Retraction,
+    AttachmentRef, Claim, Entity, EntityKind, ItemOutline, Message, MessageState, ProjectColor,
+    Question, Relation, Retraction,
 };
 use crate::state::Standing;
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
@@ -261,6 +263,42 @@ pub trait Store {
         skip: usize,
         limit: usize,
     ) -> Result<Vec<Claim>, StoreError>;
+    /// Every item of `claims_of_entity(e)`, in its order, as an outline (no text, no entities),
+    /// and the relations that touch them, in recording order without repeats: what a project page
+    /// judges and orders before it reads the few items it shows. `ItemOutline::elsewhere`: the item
+    /// mentions a project entity whose survivor is not `e`'s. Adapters may answer it in one read;
+    /// this default reads every item whole.
+    async fn outline_of_entity(
+        &self,
+        e: EntityId,
+    ) -> Result<(Vec<ItemOutline>, Vec<Relation>), StoreError> {
+        let claims = self.claims_of_entity(e).await?;
+        let me = self.survivor(e).await?;
+        let mut other: HashMap<EntityId, bool> = HashMap::new();
+        let mut out = Vec::with_capacity(claims.len());
+        for c in &claims {
+            let mut elsewhere = false;
+            for x in &c.entities {
+                let o = match other.get(x) {
+                    Some(&o) => o,
+                    None => {
+                        let project = self
+                            .entity(*x)
+                            .await?
+                            .is_some_and(|en| en.kind == EntityKind::Project);
+                        let o = project && self.survivor(*x).await? != me;
+                        other.insert(*x, o);
+                        o
+                    }
+                };
+                elsewhere |= o;
+            }
+            out.push(ItemOutline::of(c, elsewhere));
+        }
+        let ids: Vec<ClaimId> = claims.iter().map(|c| c.id).collect();
+        let relations = self.relations_touching(&ids).await?;
+        Ok((out, relations))
+    }
     /// By id; None if it does not exist.
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError>;
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError>;
@@ -443,6 +481,40 @@ pub trait Repos {
         words: &HashSet<String>,
         limit: usize,
     ) -> Result<(Vec<HostItem>, TitleStats), StoreError>;
+    /// What a project page shows of `repo`: its first `open` open items in the order of
+    /// `host_items`, how many issues and PRs are open, and the first `closed` of those closed (or
+    /// merged) at or after `since`, most recently closed first (tie: the order of `host_items`),
+    /// with how many there are. Adapters may answer it without reading every item; this default
+    /// reads them all.
+    async fn host_summary(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+        open: usize,
+        closed: usize,
+    ) -> Result<HostSummary, StoreError> {
+        let (open_limit, closed_limit) = (open, closed);
+        let mut s = HostSummary::default();
+        let mut closed = Vec::new();
+        for i in self.host_items(repo).await? {
+            if i.state == HostState::Open {
+                match i.kind {
+                    HostItemKind::Issue => s.issues += 1,
+                    HostItemKind::PullRequest => s.prs += 1,
+                }
+                if s.open.len() < open_limit {
+                    s.open.push(i);
+                }
+            } else if i.closed_at.is_some_and(|at| at >= since) {
+                closed.push(i);
+            }
+        }
+        closed.sort_by_key(|i| std::cmp::Reverse(i.closed_at));
+        s.closed_n = closed.len();
+        closed.truncate(closed_limit);
+        s.closed = closed;
+        Ok(s)
+    }
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
     /// Cache: removes these items (those not there are ignored). One transaction.
     async fn forget_host_items(&self, items: &[ItemRef]) -> Result<(), StoreError>;

@@ -136,8 +136,7 @@ fn board_projeto_01_created_by_hand() {
 fn a_project_with_300_open_tasks_builds_few_rows() {
     let (notes, id) = crate::sample::project_300();
     let mut p = ProjectScreen::new(Some(id), crate::sample::SITE.into());
-    p.page = Some(crate::sample::page(&notes, id));
-    p.answered = true;
+    crate::sample::attach(&mut p, &notes, id);
     let s = State {
         screen: Screen::Project(Box::new(p)),
         ..chat_state(notes.chat())
@@ -164,15 +163,14 @@ fn a_project_with_300_open_tasks_builds_few_rows() {
 fn by_date_pages_like_by_kind() {
     let (notes, id) = crate::sample::project_300();
     let mut p = ProjectScreen::new(Some(id), crate::sample::SITE.into());
-    p.page = Some(crate::sample::page(&notes, id));
-    p.answered = true;
     p.order = ibid_core::usecases::PageOrder::ByDate;
+    crate::sample::attach(&mut p, &notes, id);
     let s = State {
         screen: Screen::Project(Box::new(p)),
         ..chat_state(notes.chat())
     };
     let mut rt = rt_sized(s, SIZE, false);
-    let total = crate::screens::project::dated(page(&rt).page.as_ref().unwrap()).len();
+    let total = page(&rt).page.as_ref().unwrap().listed_n();
     assert!(total > 100, "{total}");
     assert_eq!(item_rows(&rt), 50);
     assert_eq!(text_of(&rt, "page-by-date-more"), "Mostrar mais 50 itens");
@@ -207,7 +205,7 @@ fn past_rows_open_under_the_ones_in_effect_and_say_why() {
         .find(|s| s.kind == ClaimKind::Decision);
     let sec = sec.unwrap();
     let last_in_effect = RowKey::Item(listed(sec)[3].claim.id).key();
-    let replaced = RowKey::Item(sec.replaced[0].claim.id).key();
+    let replaced = RowKey::Item(sec.past[0].claim.id).key();
     assert!(
         el(&rt, &replaced).rect[1] > el(&rt, &last_in_effect).rect[1],
         "below"
@@ -577,6 +575,41 @@ fn a_long_item_wraps_and_a_long_name_ends_in_an_ellipsis() {
     }
 }
 
+/// A note organized into another project changes only that project's line: the open page is not
+/// read again. One organized into this project reads it again.
+#[test]
+fn a_note_organized_elsewhere_changes_its_line_and_leaves_the_page_alone() {
+    let (mut rt, inbox) = scene("projeto", SIZE);
+    let _ = inbox.try_iter().count();
+    let here = page(&rt).id.expect("project");
+    let rows = rt.state.chat.shell.projects.clone();
+    let mut other = rows.iter().find(|r| r.id != here).unwrap().clone();
+    other.open += 7;
+    let (name, open) = (other.name.clone(), other.open);
+    rt.update(move |s, tx| {
+        crate::events::apply(s, tx, crate::worker::Event::SidebarRows(None, vec![other]))
+    });
+    rt.frame(0.016);
+    let shell = &rt.state.chat.shell;
+    assert_eq!(shell.projects.len(), rows.len());
+    assert_eq!(
+        shell.projects.iter().find(|r| r.name == name).unwrap().open,
+        open
+    );
+    let pages = |inbox: &std::sync::mpsc::Receiver<(u64, Job)>| {
+        inbox
+            .try_iter()
+            .filter(|(_, j)| matches!(j, Job::Project(..)))
+            .count()
+    };
+    assert_eq!(pages(&inbox), 0, "the page is not read again");
+    let mine = rows.iter().find(|r| r.id == here).unwrap().clone();
+    rt.update(move |s, tx| {
+        crate::events::apply(s, tx, crate::worker::Event::SidebarRows(None, vec![mine]))
+    });
+    assert_eq!(pages(&inbox), 1, "this project's page is read again");
+}
+
 /// A GitHub read that finishes with the page open reads the page again (one request only):
 /// the issues and PRs and the «lidos há» come from the new cache.
 #[test]
@@ -594,7 +627,7 @@ fn a_finished_reading_reads_the_page_again() {
     });
     rt.frame(0.016);
     let asked: Vec<Job> = inbox.try_iter().map(|(_, j)| j).collect();
-    assert_eq!(asked, [Job::Project(id)]);
+    assert!(matches!(asked[..], [Job::Project(asked_id, _)] if asked_id == id));
     rt.update(|s, tx| {
         crate::events::apply(
             s,
@@ -856,22 +889,19 @@ fn a_section_link_pressed_by_keyboard_keeps_the_focus() {
 #[test]
 fn revealing_a_row_no_longer_in_effect_opens_its_group() {
     let (mut rt, _) = scene("projeto", SIZE);
-    let old = page(&rt)
-        .page
-        .as_ref()
+    // Not on the page as read: the read that reveals it opens what shows it.
+    let source = page(&rt).source.clone().unwrap();
+    let old = source(&crate::sample::every_row())
         .unwrap()
         .sections
         .iter()
         .find(|s| s.kind == ClaimKind::Decision)
         .unwrap()
-        .replaced[0]
+        .past[0]
         .claim
         .id;
-    rt.update(move |s, tx| {
-        if let Screen::Project(p) = &mut s.screen {
-            crate::screens::project::reveal(p, tx, old);
-        }
-    });
+    assert!(rt.find(&RowKey::Item(old).key()).is_none());
+    rt.update(move |s, tx| crate::screens::project::reveal(s, tx, old));
     rt.frame(0.016);
     rt.frame(0.016);
     assert!(page(&rt).past_open.contains(&ClaimKind::Decision));

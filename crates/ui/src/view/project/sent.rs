@@ -7,7 +7,7 @@ use rune::{El, Tx, row, text};
 
 use crate::i18n::T;
 use crate::screens::project::{ProjectScreen, reveal};
-use crate::state::{Screen, State};
+use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
 use crate::view::actions::{undo_key_acts, undo_target};
 use crate::view::message::{act, cancelled_parts, organizing_parts};
@@ -118,13 +118,10 @@ pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El
                 .find(|l| l.projects.iter().any(|n| n == name))
                 .map(|l| l.claim.id);
             if let (Some(claim), false) = (mine, card.undone) {
-                line = line.child(link(t, "sent-see", tr.see().into(), false).on_press(
-                    move |s: &mut State, tx: &mut Tx| {
-                        if let Screen::Project(p) = &mut s.screen {
-                            reveal(p, tx, claim);
-                        }
-                    },
-                ));
+                line = line.child(
+                    link(t, "sent-see", tr.see().into(), false)
+                        .on_press(move |s: &mut State, tx: &mut Tx| reveal(s, tx, claim)),
+                );
             }
             if !card.undone && !card.lines.is_empty() {
                 let mut undo =

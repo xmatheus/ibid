@@ -5,7 +5,10 @@ use crate::codec::*;
 use crate::merges::Merges;
 use crate::rows::load_entity;
 use chrono::{DateTime, Utc};
-use ibid_core::host::{Capped, HostItem, ItemRef, RepoRef, SCORE_DIGITS, TitleStats, title_words};
+use ibid_core::host::{
+    Capped, HostItem, HostItemKind, HostState, HostSummary, ItemRef, RepoRef, SCORE_DIGITS,
+    TitleStats, title_words,
+};
 use ibid_core::ids::EntityId;
 use ibid_core::model::EntityKind;
 use ibid_core::ports::{Repos, StoreError};
@@ -178,6 +181,52 @@ impl Repos for SqliteStore {
                 .query_map([repo.to_string()], item_row)?
                 .collect::<Result<_, _>>()?;
             Ok(v)
+        })
+    }
+
+    async fn host_summary(
+        &self,
+        repo: &RepoRef,
+        since: DateTime<Utc>,
+        open: usize,
+        closed: usize,
+    ) -> Result<HostSummary, StoreError> {
+        let name = repo.to_string();
+        let lim = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+        self.read(|c| {
+            let (open_word, issue) = (word(&HostState::Open)?, word(&HostItemKind::Issue)?);
+            let (issues, prs, closed_n): (i64, i64, i64) = c
+                .prepare_cached(
+                    "SELECT coalesce(sum(state = ?2 AND kind = ?3), 0), \
+                     coalesce(sum(state = ?2 AND kind <> ?3), 0), \
+                     coalesce(sum(state <> ?2 AND closed_at >= ?4), 0) \
+                     FROM host_item WHERE repo = ?1",
+                )?
+                .query_row(params![name, open_word, issue, ts(since)], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?;
+            let open = c
+                .prepare_cached(&format!(
+                    "{ITEM} WHERE repo = ?1 AND state = ?2 \
+                     ORDER BY updated_at DESC, number DESC LIMIT ?3"
+                ))?
+                .query_map(params![name, open_word, lim(open)], item_row)?
+                .collect::<Result<_, _>>()?;
+            let closed = c
+                .prepare_cached(&format!(
+                    "{ITEM} WHERE repo = ?1 AND state <> ?2 AND closed_at >= ?3 \
+                     ORDER BY closed_at DESC, updated_at DESC, number DESC LIMIT ?4"
+                ))?
+                .query_map(params![name, open_word, ts(since), lim(closed)], item_row)?
+                .collect::<Result<_, _>>()?;
+            let n = |v: i64| usize::try_from(v).unwrap_or(0);
+            Ok(HostSummary {
+                open,
+                issues: n(issues),
+                prs: n(prs),
+                closed,
+                closed_n: n(closed_n),
+            })
         })
     }
 

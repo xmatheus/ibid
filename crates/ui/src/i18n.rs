@@ -1925,6 +1925,8 @@ mod tests {
             }
             add("show_more_items", &|t| t.show_more_items(50));
             add("show_more_items", &|t| t.show_more_items(1));
+            add("show_more_host", &|t| t.show_more_host(50));
+            add("show_more_host", &|t| t.show_more_host(1));
             add("replaces_from", &|t| {
                 t.replaces_from("Lançamento em fevereiro", "02/12")
             });

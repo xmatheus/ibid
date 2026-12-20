@@ -1071,17 +1071,23 @@ fn a_read_cut_while_reading_one_item_calls_nothing_more() {
 
 #[test]
 fn unlinking_keeps_the_cache_and_linking_again_shows_it_at_once() {
+    use crate::project_page::PageWant;
     use crate::usecases::{project_page, unlink_repo};
     let (store, clock) = setup();
     let notas = notas(&store);
     link(&store, &clock, notas, "acme/site");
     block_on(store.put_host_items(&[open("acme/site#12")])).unwrap();
     let items = |store: &MemStore| {
-        block_on(project_page(store, notas, clock.now()))
-            .unwrap()
-            .unwrap()
-            .host_items
-            .len()
+        block_on(project_page(
+            store,
+            notas,
+            clock.now(),
+            &PageWant::default(),
+        ))
+        .unwrap()
+        .unwrap()
+        .host_items
+        .len()
     };
     assert_eq!(items(&store), 1);
     block_on(unlink_repo(&store, &clock, notas, &repo("acme/site"))).unwrap();

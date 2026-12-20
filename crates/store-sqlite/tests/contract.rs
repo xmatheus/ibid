@@ -492,7 +492,7 @@ fn opening_a_newer_schema_is_an_error() {
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
             found: 99,
-            supported: 7
+            supported: 8
         })
     );
 }
@@ -1070,7 +1070,7 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
     let path = dir.path().join("ibid.db");
     let (m, p) = v1_database(&path);
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 7);
+    assert_eq!(user_version(&path), 8);
     block_on(async {
         assert_eq!(s.message(m).await.unwrap().text, "migração não é só ação");
         assert_eq!(s.entity(p).await.unwrap().unwrap().name, "Migração");
@@ -1092,20 +1092,20 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
 }
 
 #[test]
-fn a_v8_database_is_refused() {
+fn a_v9_database_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");
     drop(SqliteStore::open(&path).unwrap());
     rusqlite::Connection::open(&path)
         .unwrap()
-        .pragma_update(None, "user_version", 8)
+        .pragma_update(None, "user_version", 9)
         .unwrap();
     let before = std::fs::read(&path).unwrap();
     assert_eq!(
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
-            found: 8,
-            supported: 7
+            found: 9,
+            supported: 8
         })
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1134,7 +1134,7 @@ fn a_v5_database_gets_read_caps_and_keeps_its_cache() {
         c.pragma_update(None, "user_version", 5).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 7);
+    assert_eq!(user_version(&path), 8);
     assert_eq!(
         block_on(s.last_read(&repo("acme/site"))).unwrap(),
         Some(t("2026-12-18T14:00:00Z"))
@@ -1182,7 +1182,7 @@ fn a_v6_database_gets_the_words_of_its_cached_titles_and_the_retraction_index() 
     for _ in 0..2 {
         // Opening again changes nothing.
         let s = SqliteStore::open(&path).unwrap();
-        assert_eq!(user_version(&path), 7);
+        assert_eq!(user_version(&path), 8);
         let (top, stats) =
             block_on(s.host_items_sharing(&[repo("acme/site")], &words, 10)).unwrap();
         let numbers: Vec<u64> = top.iter().map(|i| i.at.number).collect();
@@ -1201,6 +1201,81 @@ fn a_v6_database_gets_the_words_of_its_cached_titles_and_the_retraction_index() 
     assert!(plan.contains("retractions_target"), "{plan}");
 }
 
+/// Version 8: a project page reads the first open issues and PRs of a repository from an index
+/// in their order, without sorting every cached item.
+#[test]
+fn a_v7_database_gets_the_index_of_the_open_items_and_keeps_its_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let _ = v1_database(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        for m in [
+            include_str!("../src/migrations/002_github.sql"),
+            include_str!("../src/migrations/003_project_colors.sql"),
+            include_str!("../src/migrations/004_project_names.sql"),
+            include_str!("../src/migrations/005_project_exclusions.sql"),
+            include_str!("../src/migrations/006_host_caps.sql"),
+            include_str!("../src/migrations/007_bounded_reads.sql"),
+        ] {
+            c.execute_batch(m).unwrap();
+        }
+        for (n, title, state, at) in [
+            (
+                1,
+                "Migração do servidor quebrou",
+                "open",
+                "2026-12-18T14:00:00.000000000Z",
+            ),
+            (
+                2,
+                "Ação de exportar some",
+                "open",
+                "2026-12-18T15:00:00.000000000Z",
+            ),
+            (
+                3,
+                "Migração antiga",
+                "closed",
+                "2026-12-18T16:00:00.000000000Z",
+            ),
+        ] {
+            c.execute(
+                "INSERT INTO host_item (repo, number, kind, title, state, url, updated_at) \
+                 VALUES ('acme/site', ?1, 'issue', ?2, ?3, 'https://github.com/acme/site/issues/1', ?4)",
+                rusqlite::params![n, title, state, at],
+            )
+            .unwrap();
+        }
+        c.pragma_update(None, "user_version", 7).unwrap();
+    }
+    for _ in 0..2 {
+        // Opening again changes nothing.
+        let s = SqliteStore::open(&path).unwrap();
+        assert_eq!(user_version(&path), 8);
+        let sum =
+            block_on(s.host_summary(&repo("acme/site"), t("2026-12-01T00:00:00Z"), 1, 0)).unwrap();
+        let open: Vec<u64> = sum.open.iter().map(|i| i.at.number).collect();
+        assert_eq!((open, sum.issues, sum.prs), (vec![2], 2, 0));
+    }
+    let c = rusqlite::Connection::open(&path).unwrap();
+    let plan: Vec<String> = c
+        .prepare(
+            "EXPLAIN QUERY PLAN SELECT number FROM host_item WHERE repo = 'acme/site' \
+             AND state = 'open' ORDER BY updated_at DESC, number DESC LIMIT 50",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(
+        plan.iter().any(|p| p.contains("host_item_open")),
+        "{plan:?}"
+    );
+    assert!(!plan.iter().any(|p| p.contains("TEMP B-TREE")), "{plan:?}");
+}
+
 #[test]
 fn two_opens_at_once_migrate_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -1217,7 +1292,7 @@ fn two_opens_at_once_migrate_once() {
     for d in devices {
         assert_eq!(d, Ok(first));
     }
-    assert_eq!(user_version(&path), 7);
+    assert_eq!(user_version(&path), 8);
     let s = SqliteStore::open(&path).unwrap();
     block_on(s.set_repo_link(p, &repo("acme/site"), true, t("2026-12-18T15:00:00Z"))).unwrap();
 }
@@ -1240,7 +1315,7 @@ fn a_v2_database_gets_project_colors_and_keeps_its_links() {
         c.pragma_update(None, "user_version", 2).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 7);
+    assert_eq!(user_version(&path), 8);
     assert_eq!(
         block_on(s.repos_of_project(p)).unwrap(),
         vec![repo("acme/site")]
@@ -1266,7 +1341,7 @@ fn a_v3_database_gets_project_names_and_frees_a_renamed_away_name() {
         c.pragma_update(None, "user_version", 3).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 7);
+    assert_eq!(user_version(&path), 8);
     block_on(s.rename_project(p, "Migração antiga", t("2026-12-18T15:00:00Z"))).unwrap();
     // The old key stays in `entities`; a new project may still take the name.
     let q = Entity {
@@ -1306,7 +1381,7 @@ fn a_v4_database_gets_project_exclusions() {
         c.pragma_update(None, "user_version", 4).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 7);
+    assert_eq!(user_version(&path), 8);
     block_on(s.set_project_excluded(p, true, &[], t("2026-12-18T15:00:00Z"))).unwrap();
     drop(s);
     let s = SqliteStore::open(&path).unwrap();

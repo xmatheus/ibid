@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-use ibid_core::ids::MessageId;
+use ibid_core::ids::{EntityId, MessageId};
 use ibid_core::model::StructureFailure;
 use ibid_core::ports::{Clock, Store, StoreError, Structurer};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
-    StructureOutcome, card_of, gone, mark_cancelled, mark_internal, retry, sidebar,
+    StructureOutcome, card_of, gone, mark_cancelled, mark_internal, retry, sidebar_rows,
     stalled as upkeep_stalled, structure_message,
 };
 use pollster::block_on;
@@ -282,7 +282,15 @@ fn organize_one<D: Backend>(
     // between this read and its report, so an older sidebar never arrives last.
     {
         let _turn = take(turn);
+        // The projects of the note's items and of those they replace or conclude: only their
+        // sidebar lines change.
+        let mut projects: Vec<EntityId> = Vec::new();
         if let Some(card) = block_on(card_of(store, id))? {
+            projects.extend(
+                card.lines
+                    .iter()
+                    .flat_map(|l| l.project_ids.iter().copied()),
+            );
             // The cards whose items the new ones replace or conclude change along, as in undo.
             let mut touched: Vec<MessageId> = card
                 .lines
@@ -296,14 +304,17 @@ fn organize_one<D: Backend>(
             touched.dedup();
             for m in touched {
                 if let Some(c) = block_on(card_of(store, m))? {
+                    projects.extend(c.lines.iter().flat_map(|l| l.project_ids.iter().copied()));
                     report(Event::Changed(c));
                 }
             }
         }
         // The new items may cite an item that has already closed.
         report(Event::Stale(block_on(stale_notes(store))?));
-        let (inbox, rows) = block_on(sidebar(store))?;
-        report(Event::Sidebar(inbox, rows));
+        projects.sort_by_key(|p| p.0);
+        projects.dedup();
+        let (inbox, rows) = block_on(sidebar_rows(store, &projects))?;
+        report(Event::SidebarRows(inbox, rows));
     }
     health.tell(report, true);
     Ok(true)

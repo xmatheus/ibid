@@ -29,6 +29,7 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     sharing_ranks_open_titles_by_the_weight_of_shared_words(make());
     last_read_round_trips(make());
     read_cap_round_trips(make());
+    summary_counts_every_open_item_and_reads_the_first_rows(make());
 }
 
 fn t(s: &str) -> DateTime<Utc> {
@@ -543,6 +544,62 @@ fn sharing_ranks_open_titles_by_the_weight_of_shared_words<R: Repos + Store>(s: 
     let (top, stats) = block_on(s.host_items_sharing(&[], &words, 10)).unwrap();
     assert!(top.is_empty());
     assert_eq!(stats.items, 0);
+}
+
+/// The first open items in the cache's order with the counts of all of them; the first closed since
+/// the instant, most recently closed first, with how many; another repository's never.
+fn summary_counts_every_open_item_and_reads_the_first_rows<R: Repos + Store>(s: R) {
+    let mut items = Vec::new();
+    for n in 1..=7u64 {
+        let mut i = item(
+            "acme/site",
+            n,
+            "Migração do formulário",
+            HostState::Open,
+            &format!("2026-12-1{n}T10:00:00Z"),
+        );
+        if n % 3 == 0 {
+            i.kind = HostItemKind::PullRequest;
+        }
+        items.push(i);
+    }
+    for (n, state, closed) in [
+        (20, HostState::Closed, "2026-12-15T09:00:00Z"),
+        (21, HostState::Merged, "2026-12-17T09:00:00Z"),
+        (22, HostState::Closed, "2026-12-01T09:00:00Z"),
+        (23, HostState::Closed, "2026-12-16T09:00:00Z"),
+    ] {
+        let mut i = item("acme/site", n, "Ação antiga", state, closed);
+        i.closed_at = Some(t(closed));
+        items.push(i);
+    }
+    items.push(item(
+        "acme/outro",
+        1,
+        "Não é só isso",
+        HostState::Open,
+        "2026-12-19T10:00:00Z",
+    ));
+    block_on(s.put_host_items(&items)).unwrap();
+    let since = t("2026-12-10T00:00:00Z");
+    let sum = block_on(s.host_summary(&repo("acme/site"), since, 3, 2)).unwrap();
+    let numbers = |v: &[HostItem]| v.iter().map(|i| i.at.number).collect::<Vec<_>>();
+    assert_eq!(numbers(&sum.open), [7, 6, 5]);
+    assert_eq!((sum.issues, sum.prs), (5, 2));
+    assert_eq!(numbers(&sum.closed), [21, 23]);
+    assert_eq!(sum.closed_n, 3, "#22 closed before the instant");
+    let none = block_on(s.host_summary(&repo("acme/site"), since, 0, 0)).unwrap();
+    assert!(none.open.is_empty() && none.closed.is_empty());
+    assert_eq!((none.issues, none.prs, none.closed_n), (5, 2, 3));
+    let all = block_on(s.host_summary(&repo("acme/site"), since, 100, 100)).unwrap();
+    let open: Vec<HostItem> = block_on(s.host_items(&repo("acme/site")))
+        .unwrap()
+        .into_iter()
+        .filter(|i| i.state == HostState::Open)
+        .collect();
+    assert_eq!(all.open, open);
+    let empty = block_on(s.host_summary(&repo("acme/nada"), since, 3, 3)).unwrap();
+    assert_eq!(empty, Default::default());
 }
 
 #[cfg(test)]

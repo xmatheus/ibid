@@ -9,6 +9,8 @@ pub(crate) mod row;
 mod sections;
 pub(crate) mod sent;
 #[cfg(test)]
+mod tests_big;
+#[cfg(test)]
 mod tests_collapse;
 #[cfg(test)]
 mod tests_page;
@@ -59,19 +61,35 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
     }
     // No item at all; "Notas sem projeto" that does not exist in the database yet too.
     let no_items = match &p.page {
-        Some(page) => page.sections.iter().all(|s| {
-            s.current.is_empty()
-                && s.pending.is_empty()
-                && s.replaced.is_empty()
-                && s.concluded.is_empty()
-                && s.undone.is_empty()
-        }),
+        Some(page) => page.listed_n() + page.inactive_n() == 0,
         None => p.inbox() && p.answered && p.asked.is_none() && !p.failed,
     };
     if let Some(page) = &p.page {
         column = column.child(list(s, p, page, t, tr, no_items && !p.failed));
     } else if no_items && !p.failed {
         column = column.child(empty(p, t, tr));
+    } else if p.loading() {
+        // Read on the worker: rows in the shape of the page's until it lands.
+        column = column.child(
+            col()
+                .key("page-skeleton")
+                .mt(space::S24)
+                .gap(space::S4)
+                .children(
+                    [
+                        (320.0, 96.0),
+                        (240.0, 0.0),
+                        (280.0, 96.0),
+                        (200.0, 0.0),
+                        (260.0, 96.0),
+                    ]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, bars)| {
+                        super::parts::skeleton_row(t, &format!("page-skeleton-{i}"), *bars)
+                    }),
+                ),
+        );
     }
     // `.page`: 24 on the sides, the 640 column in the middle; scrolls and fades at the scroll edge.
     let page = col()
@@ -553,11 +571,14 @@ mod tests {
             .filter(|j| {
                 matches!(
                     j,
-                    crate::worker::Job::Project(_) | crate::worker::Job::Inbox
+                    crate::worker::Job::Project(..) | crate::worker::Job::Inbox(_)
                 )
             })
             .collect();
-        assert_eq!(asked, [crate::worker::Job::Project(id)]);
+        assert!(
+            matches!(asked[..], [crate::worker::Job::Project(asked_id, _)] if asked_id == id),
+            "the page is asked again"
+        );
         assert!(rt.find("page-error").is_none(), "asking again");
     }
 

@@ -1,18 +1,20 @@
 //! What the project page, the item panel and the palette search read.
 
+use super::outline::{Judged, judge, reach};
 use super::{
-    ItemError, conclude_plan, in_force, item_lines, reopen_plan, restore_plan, retract_plan,
-    sidebar_row, standings, unreplace_plan,
+    ItemError, PageOrder, conclude_plan, in_force, item_lines, reopen_plan, restore_plan,
+    retract_plan, sidebar_row, standings, unreplace_plan,
 };
+use crate::card::CardLine;
 use crate::fold::fold;
-use crate::host::{HostState, item_ref_of, stale};
+use crate::host::{HostItem, ItemRef, RepoRef, item_ref_of, stale};
 use crate::ids::{ClaimId, EntityId};
 use crate::item_page::{HistoryParts, ItemAction, ItemPage, actions, copied_away, history};
-use crate::model::{Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState};
+use crate::model::{Claim, ClaimKind, Entity, EntityKind, INBOX_NAME, Message, MessageState};
 use crate::palette::{Found, PALETTE_NAMES, PALETTE_ROWS, PALETTE_SCAN, PaletteQuery, matches};
 use crate::ports::{Clock, Repos, SearchMode, Store, StoreError};
-use crate::project_page::{CutList, ProjectPage, sections};
-use crate::project_view::view_with_cache;
+use crate::project_page::{CutList, KINDS, PageGroup, PageWant, ProjectPage, Section, groups};
+use crate::project_view::HostItemView;
 use crate::state::Standing;
 use crate::tags::{TagKind, tag_name, tag_spans};
 use chrono::{DateTime, Duration, Utc};
@@ -24,11 +26,13 @@ const UNORGANIZED_SCAN: usize = 200;
 /// Up to how many days before the read a closed issue or PR still counts as recent.
 const RECENT_DAYS: i64 = 7;
 
-/// The project page; None if there is no project with that id.
+/// The project page; None if there is no project with that id. Every item is judged from the
+/// outline (`Store::outline_of_entity`) for the counts; only the rows `want` shows are read whole.
 pub async fn project_page<S: Store + Repos>(
     store: &S,
     project: EntityId,
     now: DateTime<Utc>,
+    want: &PageWant,
 ) -> Result<Option<ProjectPage>, StoreError> {
     let Some(entity) = store
         .entity(project)
@@ -37,54 +41,231 @@ pub async fn project_page<S: Store + Repos>(
     else {
         return Ok(None);
     };
-    let claims = store.claims_of_entity(project).await?;
-    let lines = item_lines(store, &claims).await?;
-    let current: Vec<Claim> = lines
-        .iter()
-        .filter(|l| l.standing == Standing::Current)
-        .map(|l| l.claim.clone())
-        .collect();
-    let mut repos = Vec::new();
-    let mut open = Vec::new();
-    let mut recently_closed = Vec::new();
-    let mut cut = Vec::new();
-    for repo in store.repos_of_project(project).await? {
-        let read = store.last_read(&repo).await?;
-        let mut shown = 0;
-        for i in store.host_items(&repo).await? {
-            if i.state == HostState::Open {
-                shown += 1;
-                open.push(i);
-            } else if let Some(closed) = i.closed_at
-                && closed >= now - Duration::days(RECENT_DAYS)
-            {
-                recently_closed.push(i);
-            }
+    let seen = super::standing::retractions_seen(store).await?;
+    let j = judge(store, project, &seen).await?;
+    let o = &j.outline;
+    let g = groups(o, &j.standing, &j.copied);
+    let want = match want.reveal.and_then(|id| o.iter().position(|x| x.id == id)) {
+        Some(pos) => want.revealing(&g, o, pos),
+        None => want.clone(),
+    };
+    // The positions of the rows in view, list by list.
+    let by_kind = want.order == PageOrder::ByKind;
+    let mut shown: [(Vec<usize>, Vec<usize>); 5] = Default::default();
+    for (k, kind) in KINDS.into_iter().enumerate() {
+        if !by_kind || want.collapsed.contains(&PageGroup::Kind(kind)) {
+            continue;
         }
-        if let Some(c) = store.read_cap(&repo).await? {
-            cut.push(CutList {
-                repo: repo.clone(),
-                shown,
-                open: c.open,
-            });
+        shown[k].0 = g.listed[k]
+            .iter()
+            .take(want.listed(kind))
+            .copied()
+            .collect();
+        if want.past_open.contains(&kind) {
+            shown[k].1 = g.past(k).take(want.past(kind)).collect();
         }
-        repos.push((repo, read));
     }
-    recently_closed.sort_by_key(|i| Reverse(i.closed_at));
-    let view = view_with_cache(store, current, open).await?;
+    let mut dated = Vec::new();
+    let mut inactive = Vec::new();
+    if !by_kind {
+        dated = g.dated(o);
+        dated.truncate(want.dated());
+        if want.inactive_open {
+            inactive = g.inactive(o);
+            inactive.truncate(want.inactive());
+        }
+    }
+    let mut whole: Vec<usize> = shown
+        .iter()
+        .flat_map(|(a, b)| a.iter().chain(b))
+        .chain(&dated)
+        .chain(&inactive)
+        .copied()
+        .collect();
+    whole.sort_unstable();
+    whole.dedup();
+    let mut claims = Vec::with_capacity(whole.len());
+    for &i in &whole {
+        claims.extend(store.claim(o[i].id).await?);
+    }
+    let lines: HashMap<ClaimId, CardLine> = item_lines(store, &claims)
+        .await?
+        .into_iter()
+        .map(|l| (l.claim.id, l))
+        .collect();
+    let rows = |v: &[usize]| -> Vec<CardLine> {
+        v.iter()
+            .filter_map(|&i| lines.get(&o[i].id).cloned())
+            .collect()
+    };
+    let sections = std::array::from_fn(|k| Section {
+        kind: KINDS[k],
+        listed: rows(&shown[k].0),
+        listed_n: g.listed[k].len(),
+        replaced_n: g.replaced[k].len(),
+        concluded_n: g.concluded[k].len(),
+        undone_n: g.undone[k].len(),
+        past: rows(&shown[k].1),
+    });
+    let host = host_part(store, project, now, &want, &j).await?;
+    let stale = stale_of(store, lines.values()).await?;
+    let (only_here, shared_elsewhere) = reach(store, &j, project).await?;
     Ok(Some(ProjectPage {
         inbox: inbox_id(store).await? == Some(entity.id),
         created_at: entity.id.at(),
         unorganized: unorganized(store, &entity).await?,
         project: entity,
-        repos,
-        sections: sections(lines),
-        host_items: view.host_items,
-        recently_closed,
-        stale: view.stale,
-        cut,
-        shared_elsewhere: super::shared_with_live_projects(store, project).await?,
+        repos: host.repos,
+        sections,
+        dated: rows(&dated),
+        inactive: rows(&inactive),
+        host_items: host.open,
+        open_issues: host.issues,
+        open_prs: host.prs,
+        recently_closed: host.closed,
+        closed_n: host.closed_n,
+        stale,
+        cut: host.cut,
+        only_here,
+        shared_elsewhere,
+        want,
     }))
+}
+
+/// The issues and PRs part of a page.
+struct HostPart {
+    repos: Vec<(RepoRef, Option<DateTime<Utc>>)>,
+    open: Vec<HostItemView>,
+    issues: usize,
+    prs: usize,
+    closed: Vec<HostItem>,
+    closed_n: usize,
+    cut: Vec<CutList>,
+}
+
+/// The counts of every linked repository and the first rows of what the page shows: open, most
+/// recently updated first (tie: the repositories' order), each with the current items of the
+/// project that cite it; closed in the last `RECENT_DAYS`, most recently closed first.
+async fn host_part<S: Store + Repos>(
+    store: &S,
+    project: EntityId,
+    now: DateTime<Utc>,
+    want: &PageWant,
+    j: &Judged,
+) -> Result<HostPart, StoreError> {
+    let open_group = !want.collapsed.contains(&PageGroup::Host);
+    let open_n = if open_group { want.host() } else { 0 };
+    let closed_n = if open_group && want.closed_open {
+        want.closed()
+    } else {
+        0
+    };
+    let mut part = HostPart {
+        repos: Vec::new(),
+        open: Vec::new(),
+        issues: 0,
+        prs: 0,
+        closed: Vec::new(),
+        closed_n: 0,
+        cut: Vec::new(),
+    };
+    let mut open = Vec::new();
+    for repo in store.repos_of_project(project).await? {
+        let read = store.last_read(&repo).await?;
+        let sum = store
+            .host_summary(&repo, now - Duration::days(RECENT_DAYS), open_n, closed_n)
+            .await?;
+        if let Some(c) = store.read_cap(&repo).await? {
+            part.cut.push(CutList {
+                repo: repo.clone(),
+                shown: sum.issues + sum.prs,
+                open: c.open,
+            });
+        }
+        part.issues += sum.issues;
+        part.prs += sum.prs;
+        part.closed_n += sum.closed_n;
+        open.extend(sum.open);
+        part.closed.extend(sum.closed);
+        part.repos.push((repo, read));
+    }
+    // Several repositories: each one's order only holds within it.
+    open.sort_by_key(|i| Reverse((i.updated_at, i.at.number)));
+    open.truncate(open_n);
+    part.closed.sort_by_key(|i| Reverse(i.closed_at));
+    part.closed.truncate(closed_n);
+    for item in open {
+        part.open.push(HostItemView {
+            citing: citing(store, &item.at, j).await?,
+            item,
+        });
+    }
+    Ok(part)
+}
+
+/// The current items of the project that cite `at`, in the order of `project_view`: by kind, tasks
+/// by due date, the rest from the oldest.
+async fn citing<S: Store>(store: &S, at: &ItemRef, j: &Judged) -> Result<Vec<Claim>, StoreError> {
+    let mut out: Vec<(usize, Claim)> = Vec::new();
+    let name = at.to_string();
+    for kind in [EntityKind::Issue, EntityKind::PullRequest] {
+        let Some(e) = store.entity_by_name(kind, &name).await? else {
+            continue;
+        };
+        if item_ref_of(&e).as_ref() != Some(at) {
+            continue;
+        }
+        for c in store.claims_of_entity(e.id).await? {
+            let mine = j.outline.iter().position(|o| o.id == c.id);
+            if let Some(i) = mine
+                && j.standing.get(&c.id) == Some(&Standing::Current)
+                && !out.iter().any(|(_, x)| x.id == c.id)
+            {
+                out.push((i, c));
+            }
+        }
+    }
+    let rank = |k: ClaimKind| KINDS.iter().position(|x| *x == k).unwrap_or(0);
+    out.sort_by_key(|(i, c)| {
+        let due = (c.kind == ClaimKind::Task).then_some((c.due.is_none(), c.due));
+        (rank(c.kind), due, c.created_at, *i)
+    });
+    Ok(out.into_iter().map(|(_, c)| c).collect())
+}
+
+/// Of these rows, the current ones that cite an issue or PR closed after them («possivelmente
+/// vencido»), each with the cache item, by repository and number.
+async fn stale_of<'a, S: Store + Repos>(
+    store: &S,
+    lines: impl Iterator<Item = &'a CardLine>,
+) -> Result<Vec<(ClaimId, HostItem)>, StoreError> {
+    let mut refs: HashMap<EntityId, Option<ItemRef>> = HashMap::new();
+    let mut out = Vec::new();
+    let mut lines: Vec<&CardLine> = lines.filter(|l| l.standing == Standing::Current).collect();
+    lines.sort_by_key(|l| l.claim.id);
+    for l in lines {
+        let mut items: Vec<HostItem> = Vec::new();
+        for e in &l.claim.entities {
+            let at = match refs.get(e) {
+                Some(at) => at.clone(),
+                None => {
+                    let at = store.entity(*e).await?.as_ref().and_then(item_ref_of);
+                    refs.insert(*e, at.clone());
+                    at
+                }
+            };
+            if let Some(at) = at
+                && !items.iter().any(|i| i.at == at)
+                && let Some(item) = store.host_item(&at).await?
+                && stale(&item, l.claim.created_at)
+            {
+                items.push(item);
+            }
+        }
+        items.sort_by_cached_key(|i| (i.at.repo.to_string(), i.at.number));
+        out.extend(items.into_iter().map(|i| (l.claim.id, i)));
+    }
+    Ok(out)
 }
 
 /// Among the recent notes, the unorganized ones that tag the project (following merges), newest

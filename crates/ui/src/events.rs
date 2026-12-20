@@ -63,6 +63,31 @@ pub fn report_to(handle: AppHandle<State>) -> impl Fn(Event) + Send + Sync + 'st
     move |ev| handle.update(move |s, tx| apply(s, tx, ev))
 }
 
+/// The sidebar with the lines of the projects a note touched (`rows`; the inbox's count when it
+/// is `Some`) in place of theirs, and whether the open page is one of them.
+fn touched(
+    s: &State,
+    inbox: Option<usize>,
+    rows: Vec<ibid_core::usecases::SidebarRow>,
+) -> (usize, Vec<ibid_core::usecases::SidebarRow>, bool) {
+    let page = match &s.screen {
+        Screen::Project(p) => match p.id {
+            Some(id) => rows.iter().any(|r| r.id == id) || (p.inbox() && inbox.is_some()),
+            None => inbox.is_some(),
+        },
+        _ => false,
+    };
+    let mut all = s.chat.shell.projects.clone();
+    for row in rows {
+        match all.iter_mut().find(|r| r.id == row.id) {
+            Some(r) => *r = row,
+            None => all.push(row),
+        }
+    }
+    all.sort_by_cached_key(|r| ibid_core::fold::fold(&r.name));
+    (inbox.unwrap_or(s.chat.shell.inbox_open), all, page)
+}
+
 /// Applies what the worker reported and asks for the missing thumbnails.
 pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     // A move of the panel's item (through the project list) that failed: the panel says so too.
@@ -217,6 +242,18 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         Event::Sidebar(inbox, mut rows) => {
             crate::screens::color::listed(s, &mut rows);
             crate::screens::project::refresh(s);
+            crate::screens::item::ask(s);
+            crate::screens::deleted::ask(s);
+            Event::Sidebar(inbox, rows)
+        }
+        // The lines of the projects a note touched take the place of theirs; the open page is read
+        // again only if it is one of them.
+        Event::SidebarRows(inbox, rows) => {
+            let (inbox, mut rows, page) = touched(s, inbox, rows);
+            crate::screens::color::listed(s, &mut rows);
+            if page {
+                crate::screens::project::refresh(s);
+            }
             crate::screens::item::ask(s);
             crate::screens::deleted::ask(s);
             Event::Sidebar(inbox, rows)
@@ -543,6 +580,8 @@ fn change(c: &mut Chat, tx: &mut Tx, tr: &crate::i18n::T, ev: Event) {
             c.shell.inbox_open = inbox;
             c.shell.projects = rows;
         }
+        // Made a whole `Sidebar` in `apply`.
+        Event::SidebarRows(..) => {}
         Event::Source(src) => {
             c.composer.source = src;
             sync_popup(c, None);
@@ -768,6 +807,10 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     if let Screen::Project(p) = screen {
         if let Some(key) = p.reveal.take() {
+            // A row a read revealed is also chosen: the focus goes to it.
+            if std::mem::take(&mut p.reveal_focus) {
+                tx.focus(key.clone(), true);
+            }
             tx.scroll_into_view(key);
         }
         // The page's arrows and Enter act: focus on a row, or nowhere (they walk from the chosen

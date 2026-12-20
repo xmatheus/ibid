@@ -518,6 +518,29 @@ fn projeto_01_the_empty_pages() {
     }
 }
 
+/// A project just opened (`projeto-carregando`): its head at once and skeleton rows where the
+/// rows go, until the worker's read lands; no row, count or empty state that looks read.
+#[test]
+fn projeto_while_its_page_is_read() {
+    for size in [SIZE, MIN_WINDOW] {
+        for dark in [false, true] {
+            let rt = scene("projeto-carregando", Lang::Pt, size, dark);
+            board(
+                &rt,
+                size,
+                &[
+                    "page-head",
+                    "page-name",
+                    "page-skeleton-0",
+                    "page-skeleton-1",
+                    "page-skeleton-2",
+                ],
+                &["page-rows", "page-empty", "page-error", "page-items"],
+            );
+        }
+    }
+}
+
 /// Settings while the database has not answered (`ajustes-carregando`) and while the programs are
 /// being looked for (`ajustes-procurando`): nothing empty that looks saved, no toggle without a
 /// choice, and no compose field.

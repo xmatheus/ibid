@@ -152,7 +152,7 @@ pub(super) fn section(
         end.push(aside(button));
     }
     // Before any read, no number: «0» would say there is none open.
-    let count = read_once.then_some(page.host_items.len());
+    let count = read_once.then_some(page.open_n());
     let mut group = col().key("section-host").mt(space::S24).child(head(
         t,
         p,
@@ -246,7 +246,8 @@ pub(super) fn section(
         ));
     }
     let many = page.repos.len() > 1;
-    for h in &page.host_items {
+    let shown = p.visible_host().min(page.open_n());
+    for h in page.host_items.iter().take(shown) {
         let at = RowKey::Host(h.item.at.clone());
         let off = active != Some(&at);
         group = group.child(outside_tab(off, || {
@@ -280,6 +281,16 @@ pub(super) fn section(
             focusable(line, at.clone(), tr.host_row_name(&h.item))
         }));
     }
+    // As the sections: 50 more at a time, each read from the cache.
+    if page.open_n() > shown {
+        let add = crate::screens::project::more_step(page.open_n() - shown);
+        group = group.child(row().min_h(size::ROW).items_center().child(aside(
+            link(t, "host-more", tr.show_more_host(add), false).on_press(move |s: &mut State| {
+                with_page(s, |p| p.host_shown += add);
+                crate::screens::project::refresh(s);
+            }),
+        )));
+    }
     // The first read stopped at its cap: the list is the most recent, and the page says so.
     for (i, c) in page.cut.iter().enumerate() {
         let repo = many.then(|| c.repo.to_string());
@@ -288,21 +299,34 @@ pub(super) fn section(
             tr.showing_recent(c.shown, c.open, repo.as_deref()),
         ));
     }
-    if !page.recently_closed.is_empty() {
-        let label = tr.closed_this_week(page.recently_closed.len());
+    if page.closed_n > 0 {
+        let label = tr.closed_this_week(page.closed_n);
         group = group.child(row().min_h(size::ROW).items_center().child(aside(
             link(t, "host-closed", label, false).on_press(|s: &mut State| {
                 with_page(s, |p| p.closed_open = !p.closed_open);
+                crate::screens::project::refresh(s);
             }),
         )));
         if p.closed_open {
-            for item in &page.recently_closed {
+            let shown = p.visible_closed().min(page.closed_n);
+            for item in page.recently_closed.iter().take(shown) {
                 let at = RowKey::Host(item.at.clone());
                 let off = active != Some(&at);
                 group = group.child(outside_tab(off, || {
                     let row = host_row(t, tr, p, item, 0, many, true);
                     focusable(row, at.clone(), tr.host_row_name(item))
                 }));
+            }
+            if page.closed_n > shown {
+                let add = crate::screens::project::more_step(page.closed_n - shown);
+                group = group.child(row().min_h(size::ROW).items_center().child(aside(
+                    link(t, "host-closed-more", tr.show_more_host(add), false).on_press(
+                        move |s: &mut State| {
+                            with_page(s, |p| p.closed_shown += add);
+                            crate::screens::project::refresh(s);
+                        },
+                    ),
+                )));
             }
         }
     }

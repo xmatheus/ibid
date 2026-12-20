@@ -4,6 +4,8 @@ use crate::ids::RelationId;
 use crate::item_page::ItemAction;
 use crate::model::{ClaimKind, RelationKind};
 use crate::palette::{PALETTE_SCAN, PaletteQuery};
+use crate::project_page::PageWant;
+use crate::state::Standing;
 use crate::usecases::{
     answer, card_of, find, inbox_id, item_lines, item_page, link_repo, move_claim, project_page,
     undo_message,
@@ -321,36 +323,40 @@ fn board() -> (MemStore, FixedClock, EntityId, ClaimId) {
 #[test]
 fn project_page_of_the_board() {
     let (store, clock, site, ga) = board();
-    let p = block_on(project_page(&store, site, clock.now()))
+    let want = PageWant {
+        closed_open: true,
+        ..Default::default()
+    };
+    let p = block_on(project_page(&store, site, clock.now(), &want))
         .unwrap()
         .unwrap();
     assert_eq!(p.project.name, SITE);
     assert!(!p.inbox);
     assert_eq!(p.created_at, site.at());
-    let count = |s: &crate::project_page::Section| {
-        (
-            s.current.len(),
-            s.pending.len(),
-            s.replaced.len(),
-            s.concluded.len(),
-            s.undone.len(),
-        )
-    };
+    let count =
+        |s: &crate::project_page::Section| (s.listed_n, s.replaced_n, s.concluded_n, s.undone_n);
     let counts: Vec<_> = p.sections.iter().map(count).collect();
     assert_eq!(
         counts,
         [
-            (8, 1, 3, 0, 0),
-            (14, 0, 0, 9, 1),
-            (5, 0, 0, 0, 0),
-            (7, 0, 2, 0, 0),
-            (2, 0, 0, 0, 0)
+            (9, 3, 0, 0),
+            (14, 0, 9, 1),
+            (5, 0, 0, 0),
+            (7, 2, 0, 0),
+            (2, 0, 0, 0)
         ]
     );
-    assert_eq!(
-        p.sections[0].pending[0].claim.text,
-        "Prazo do jurídico passa para 22/01"
-    );
+    let waiting: Vec<&str> = p.sections[0]
+        .listed
+        .iter()
+        .filter(|l| matches!(l.standing, Standing::Pending(_)))
+        .map(|l| l.claim.text.as_str())
+        .collect();
+    assert_eq!(waiting, ["Prazo do jurídico passa para 22/01"]);
+    // The rows of a page: the first of each section, and what no longer holds only when open.
+    let shown: Vec<usize> = p.sections.iter().map(|s| s.listed.len()).collect();
+    assert_eq!(shown, [4, 4, 4, 4, 2]);
+    assert!(p.sections.iter().all(|s| s.past.is_empty()));
     let unorganized: Vec<&str> = p.unorganized.iter().map(|m| m.text.as_str()).collect();
     assert_eq!(
         unorganized,
@@ -372,8 +378,10 @@ fn project_page_of_the_board() {
     );
     let open: Vec<String> = p.host_items.iter().map(|h| h.item.at.to_string()).collect();
     assert_eq!(open.len(), 2);
+    assert_eq!((p.open_issues, p.open_prs), (0, 2));
     let closed: Vec<String> = p.recently_closed.iter().map(|i| i.at.to_string()).collect();
     assert_eq!(closed, [format!("{REPO}#43")]);
+    assert_eq!(p.closed_n, 1);
 }
 
 #[test]
@@ -390,17 +398,23 @@ fn project_page_of_the_inbox_and_of_no_project() {
         None,
     );
     assert_eq!(block_on(inbox_id(&store)), Ok(Some(inbox)));
-    let p = block_on(project_page(&store, inbox, clock.now()))
-        .unwrap()
-        .unwrap();
+    let p = block_on(project_page(
+        &store,
+        inbox,
+        clock.now(),
+        &PageWant::default(),
+    ))
+    .unwrap()
+    .unwrap();
     assert!(p.inbox);
     assert!(p.repos.is_empty());
-    assert_eq!(p.sections[1].current.len(), 1);
+    assert_eq!(p.sections[1].listed.len(), 1);
     assert_eq!(
         block_on(project_page(
             &store,
             EntityId::new(clock.now()),
-            clock.now()
+            clock.now(),
+            &PageWant::default()
         )),
         Ok(None)
     );
@@ -412,7 +426,12 @@ fn project_page_of_the_inbox_and_of_no_project() {
     };
     block_on(store.add_entity(&person)).unwrap();
     assert_eq!(
-        block_on(project_page(&store, person.id, clock.now())),
+        block_on(project_page(
+            &store,
+            person.id,
+            clock.now(),
+            &PageWant::default()
+        )),
         Ok(None)
     );
 }
@@ -667,7 +686,9 @@ fn recently_closed_counts_from_now_not_from_the_reading() {
     );
     block_on(store.put_host_items(&[old])).unwrap();
     block_on(store.set_last_read(&repo, read)).unwrap();
-    let p = block_on(project_page(&store, site, now)).unwrap().unwrap();
+    let p = block_on(project_page(&store, site, now, &PageWant::default()))
+        .unwrap()
+        .unwrap();
     assert_eq!(p.recently_closed, vec![], "closed 25 days ago");
 }
 
@@ -689,7 +710,7 @@ fn a_cut_read_tells_the_page_how_many_it_shows_of_how_many() {
         .collect();
     block_on(store.put_host_items(&items)).unwrap();
     let page = |store: &MemStore| {
-        block_on(project_page(store, site, clock.now()))
+        block_on(project_page(store, site, clock.now(), &PageWant::default()))
             .unwrap()
             .unwrap()
     };

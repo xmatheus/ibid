@@ -22,7 +22,7 @@ use ibid_core::mentions::{MentionSource, Offer};
 use ibid_core::model::ProjectColor;
 use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, HostError, Repos, Store, StoreError, Structurer};
-use ibid_core::project_page::{PageGroup, ProjectPage};
+use ibid_core::project_page::{PageGroup, PageWant, ProjectPage};
 use ibid_core::usecases::{
     ColorError, EditError, ImportError, ItemError, MoveError, NameError, ProjectTrashError,
     PurgePreview, RepoRow, SidebarRow, UndoError,
@@ -92,10 +92,10 @@ pub enum Job {
     /// Reads these issues and PRs alone (read only), on the read thread, then wakes the organizer:
     /// a saved note cites them and they are not in the cache. Sent by the saving thread.
     ReadItems(MessageId, Vec<ibid_core::host::ItemRef>),
-    /// This project's page (`Event::Project`).
-    Project(EntityId),
+    /// This project's page (`Event::Project`), with the rows it shows.
+    Project(EntityId, PageWant),
     /// The page for "Notas sem projeto"; no page if the reserved project does not exist yet.
-    Inbox,
+    Inbox(PageWant),
     /// What settings show (`Event::Settings`).
     Settings,
     /// Looks for the installed model programs (`Event::Installed`), in a separate task: a slow
@@ -188,6 +188,11 @@ pub enum MoveTo {
 }
 
 impl Job {
+    /// A project page's read: a newer one makes it useless.
+    fn page(&self) -> bool {
+        matches!(self, Job::Project(..) | Job::Inbox(_))
+    }
+
     /// Only reads the database (or only wakes whoever structures notes): on close, it is not done.
     fn reads(&self) -> bool {
         matches!(
@@ -203,8 +208,8 @@ impl Job {
                 | Job::RetryStalled
                 | Job::RetryNow
                 | Job::ReadHost
-                | Job::Project(_)
-                | Job::Inbox
+                | Job::Project(..)
+                | Job::Inbox(_)
                 | Job::Settings
                 | Job::Detect
                 | Job::DetectAgain
@@ -230,8 +235,8 @@ impl Job {
                 | Job::Jump(_)
                 | Job::Thumbs(_)
                 | Job::Image(_)
-                | Job::Project(_)
-                | Job::Inbox
+                | Job::Project(..)
+                | Job::Inbox(_)
                 | Job::Settings
                 | Job::Detect
                 | Job::DetectAgain
@@ -303,6 +308,9 @@ pub enum Event {
     Deleted(Seq, Vec<ibid_core::deleted::Deleted>),
     /// The open ones of "Notas sem projeto" and the projects.
     Sidebar(usize, Vec<SidebarRow>),
+    /// The sidebar lines of the projects a newly organized note touched, and the inbox's open
+    /// count when it is one of them: the window keeps the other lines.
+    SidebarRows(Option<usize>, Vec<SidebarRow>),
     Source(MentionSource),
     /// The project or person of "Criar" exists now.
     Created(Offer),
@@ -587,7 +595,15 @@ impl Worker {
                     closing: &shut,
                     forget: &forget,
                 };
-                for (seq, job) in inbox {
+                let mut queue = std::collections::VecDeque::new();
+                while let Some((seq, job)) = queue.pop_front().or_else(|| inbox.recv().ok()) {
+                    queue.extend(inbox.try_iter());
+                    // A page asked again before this one was read: only the newest is read, and
+                    // this one is answered empty (the window drops it by its number).
+                    if job.page() && queue.iter().any(|(_, j)| j.page()) {
+                        (quick.report)(Event::Project(seq, None));
+                        continue;
+                    }
                     quick.run(seq, job);
                 }
             })?;

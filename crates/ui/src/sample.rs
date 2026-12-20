@@ -960,15 +960,62 @@ pub fn by_hand() -> (Notes, ibid_core::ids::EntityId) {
     (n, id)
 }
 
-/// The page of project `id` as the worker reads it, on the notes' clock.
+/// The first page of project `id` as the worker reads it, on the notes' clock.
 pub fn page(n: &Notes, id: ibid_core::ids::EntityId) -> ibid_core::project_page::ProjectPage {
+    page_with(n, id, &Default::default())
+}
+
+/// The page of project `id` with the rows `want` shows.
+pub fn page_with(
+    n: &Notes,
+    id: ibid_core::ids::EntityId,
+    want: &ibid_core::project_page::PageWant,
+) -> ibid_core::project_page::ProjectPage {
     block_on(ibid_core::usecases::project_page(
         &*n.store,
         id,
         n.clock.now(),
+        want,
     ))
     .expect("read the sample page")
     .expect("the sample page exists")
+}
+
+/// Every row of every list by kind, what no longer holds included: to find any item of a page.
+pub fn every_row() -> ibid_core::project_page::PageWant {
+    use ibid_core::project_page::{PageGroup, PageWant};
+    let kinds: Vec<ibid_core::model::ClaimKind> = PageGroup::ALL
+        .iter()
+        .filter_map(|g| match g {
+            PageGroup::Kind(k) => Some(*k),
+            PageGroup::Host => None,
+        })
+        .collect();
+    PageWant {
+        more: kinds.iter().map(|k| (*k, 10_000)).collect(),
+        past_open: kinds.iter().copied().collect(),
+        past_more: kinds.iter().map(|k| (*k, 10_000)).collect(),
+        closed_open: true,
+        ..Default::default()
+    }
+}
+
+/// The page of `id` on `p`, read now, and read again at once from these notes each time the page
+/// asks (scenes and tests have no worker that reads).
+#[cfg(any(test, feature = "scenes"))]
+pub fn attach(
+    p: &mut crate::screens::project::ProjectScreen,
+    n: &Notes,
+    id: ibid_core::ids::EntityId,
+) {
+    let (store, now) = (n.store.clone(), n.clock.now());
+    p.source = Some(std::sync::Arc::new(move |want| {
+        block_on(ibid_core::usecases::project_page(&*store, id, now, want))
+            .ok()
+            .flatten()
+    }));
+    p.page = Some(page_with(n, id, &p.want()));
+    p.answered = true;
 }
 
 /// The three model programs, as the search counts them on a machine with Claude Code and OpenCode
@@ -1292,13 +1339,17 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
         "Quanto tempo o aviso do formulário antigo fica no topo?",
     );
     day(17);
-    let before = page(&n, id);
+    let before = page_with(&n, id, &every_row());
     let tasks = before
         .sections
         .iter()
         .find(|x| x.kind == ibid_core::model::ClaimKind::Task)
         .expect("the tasks section");
-    for line in &tasks.current {
+    let current = tasks
+        .listed
+        .iter()
+        .filter(|l| l.standing == ibid_core::state::Standing::Current);
+    for line in current {
         if done.contains(&line.claim.text.as_str()) {
             n.clock.advance(1);
             block_on(ibid_core::usecases::conclude_item(

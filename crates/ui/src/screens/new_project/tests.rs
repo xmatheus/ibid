@@ -72,7 +72,7 @@ fn asked(inbox: &Inbox) -> Vec<(Seq, Job)> {
                     | Job::Import(_)
                     | Job::Link { .. }
                     | Job::CreateProject(_)
-                    | Job::Project(_)
+                    | Job::Project(..)
             )
         })
         .collect()
@@ -764,7 +764,9 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     );
     assert!(rt.state.new_project.is_none(), "linked: closes");
     assert!(
-        asked(&inbox).iter().any(|(_, j)| *j == Job::Project(id)),
+        asked(&inbox)
+            .iter()
+            .any(|(_, j)| matches!(j, Job::Project(asked_id, _) if *asked_id == id)),
         "the page is asked for again"
     );
 }

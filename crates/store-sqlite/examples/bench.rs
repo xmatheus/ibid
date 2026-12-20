@@ -42,7 +42,7 @@ fn main() {
         args[2..].iter().map(String::as_str).collect()
     } else {
         vec![
-            "organize", "project", "palette", "deleted", "timeline", "bar", "chain",
+            "organize", "project", "inbox", "palette", "deleted", "timeline", "bar", "chain",
         ]
     };
     let project = |name: &str| {
@@ -84,13 +84,78 @@ fn main() {
                     block_on(sidebar(&store)).unwrap();
                 });
                 println!("after organizing, sidebar: {}", ms(d));
+                // What it reads now: the lines of the projects the note touched.
+                let touched = [project("projeto-000")];
+                let d = median(|| {
+                    block_on(ibid_core::usecases::sidebar_rows(&store, &touched)).unwrap();
+                });
+                println!("after organizing, sidebar_rows of projeto-000: {}", ms(d));
+            }
+            "inbox" => {
+                use ibid_core::model::INBOX_NAME;
+                let Some(p) = block_on(store.entity_by_name(EntityKind::Project, INBOX_NAME))
+                    .unwrap()
+                    .map(|e| e.id)
+                else {
+                    println!("no «Notas sem projeto» in this file");
+                    continue;
+                };
+                let n = block_on(store.claims_of_entity(p)).unwrap().len();
+                let d = median(|| {
+                    block_on(project_page(&store, p, clock.now(), &Default::default())).unwrap();
+                });
+                println!("project_page «Notas sem projeto» ({n} items): {}", ms(d));
             }
             "project" => {
                 let p = project("projeto-000");
+                use ibid_core::model::ClaimKind;
+                use ibid_core::project_page::PageWant;
+                use ibid_core::usecases::PageOrder;
+                let wants = [
+                    ("first page, by kind", PageWant::default()),
+                    (
+                        "by date",
+                        PageWant {
+                            order: PageOrder::ByDate,
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        "«Mostrar mais» of tasks (54 rows)",
+                        PageWant {
+                            more: [(ClaimKind::Task, 50)].into(),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        "«não valem mais» of tasks open",
+                        PageWant {
+                            past_open: [ClaimKind::Task].into(),
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        "issues «Mostrar mais» (100 rows)",
+                        PageWant {
+                            host_more: 50,
+                            ..Default::default()
+                        },
+                    ),
+                ];
+                for (name, want) in wants {
+                    let d = median(|| {
+                        block_on(project_page(&store, p, clock.now(), &want)).unwrap();
+                    });
+                    println!("project_page projeto-000, {name}: {}", ms(d));
+                }
                 let d = median(|| {
-                    block_on(project_page(&store, p, clock.now())).unwrap();
+                    block_on(store.outline_of_entity(p)).unwrap();
                 });
-                println!("project_page projeto-000: {}", ms(d));
+                println!("  of which outline_of_entity: {}", ms(d));
+                let d = median(|| {
+                    block_on(sidebar(&store)).unwrap();
+                });
+                println!("sidebar: {}", ms(d));
             }
             "palette" => {
                 let q = PaletteQuery {
@@ -217,6 +282,43 @@ fn main() {
                     block_on(store.oldest_waiting()).unwrap();
                 });
                 println!("  oldest_waiting: {}", ms(d));
+            }
+            "page-parts" => {
+                use ibid_core::ports::Repos;
+                let p = project("projeto-000");
+                let claims = block_on(store.claims_of_entity(p)).unwrap();
+                let d = median(|| {
+                    block_on(store.claims_of_entity(p)).unwrap();
+                });
+                println!("  claims_of_entity ({}): {}", claims.len(), ms(d));
+                let ids: Vec<_> = claims.iter().map(|c| c.id).collect();
+                let d = median(|| {
+                    block_on(store.relations_touching(&ids)).unwrap();
+                });
+                println!("  relations_touching: {}", ms(d));
+                let d = median(|| {
+                    block_on(store.retractions()).unwrap();
+                });
+                println!("  retractions: {}", ms(d));
+                let d = median(|| {
+                    block_on(ibid_core::usecases::item_lines(&store, &claims)).unwrap();
+                });
+                println!("  item_lines (all): {}", ms(d));
+                let d = median(|| {
+                    block_on(ibid_core::usecases::item_lines(&store, &claims[..50])).unwrap();
+                });
+                println!("  item_lines (50): {}", ms(d));
+                let repos = block_on(store.repos_of_project(p)).unwrap();
+                let d = median(|| {
+                    for r in &repos {
+                        block_on(store.host_items(r)).unwrap();
+                    }
+                });
+                println!("  host_items: {}", ms(d));
+                let d = median(|| {
+                    block_on(ibid_core::usecases::shared_with_live_projects(&store, p)).unwrap();
+                });
+                println!("  shared_with_live_projects: {}", ms(d));
             }
             other => panic!("unknown op {other}"),
         }

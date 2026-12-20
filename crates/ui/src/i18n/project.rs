@@ -235,6 +235,16 @@ impl T {
     /// "37 itens" / "1 item": the ones the page lists, or the ones in effect that cite the issue or
     /// PR.
     /// «Por data»: «Mostrar mais 50 itens» / "Show 50 more items".
+    /// The issues and PRs section's «Mostrar mais», like the sections' own.
+    pub fn show_more_host(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Mostrar mais 1 issue ou PR".into(),
+            (Lang::Pt, n) => format!("Mostrar mais {n} issues e PRs"),
+            (Lang::En, 1) => "Show 1 more issue or PR".into(),
+            (Lang::En, n) => format!("Show {n} more issues and PRs"),
+        }
+    }
+
     pub fn show_more_items(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "Mostrar mais 1 item".into(),

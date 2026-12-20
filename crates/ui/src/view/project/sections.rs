@@ -160,7 +160,7 @@ pub(super) fn section(
     let kind = sec.kind;
     let pg = PageGroup::Kind(kind);
     let rows = listed(sec);
-    let gone = sec.replaced.len() + sec.concluded.len() + sec.undone.len();
+    let gone = sec.past_n();
     if !drawn(sec) {
         return None;
     }
@@ -169,9 +169,9 @@ pub(super) fn section(
     // Opens or closes what is no longer valid; the focus of the pressed link passes to the one
     // that stays in its place: «Esconder», or, when closing, the first link of the section.
     let first_link = [
-        ("replaced", sec.replaced.len()),
-        ("completed", sec.concluded.len()),
-        ("undone", sec.undone.len()),
+        ("replaced", sec.replaced_n),
+        ("completed", sec.concluded_n),
+        ("undone", sec.undone_n),
     ]
     .into_iter()
     .find(|(_, n)| *n > 0)
@@ -186,9 +186,10 @@ pub(super) fn section(
                     opened = true;
                 }
             });
-            // What it shows is inside the group: a closed group opens.
+            // What it shows is inside the group: a closed group opens; its rows are read.
             if opened {
                 set_collapsed(s, pg, false);
+                crate::screens::project::refresh(s);
             }
             let to = if opened { hide.clone() } else { first.clone() };
             swap_focus(tx, &from, to);
@@ -203,19 +204,15 @@ pub(super) fn section(
         for (part, n, label) in [
             (
                 "replaced",
-                sec.replaced.len(),
-                tr.replaced_n(sec.replaced.len(), kind),
+                sec.replaced_n,
+                tr.replaced_n(sec.replaced_n, kind),
             ),
             (
                 "completed",
-                sec.concluded.len(),
-                tr.completed_n(sec.concluded.len()),
+                sec.concluded_n,
+                tr.completed_n(sec.concluded_n),
             ),
-            (
-                "undone",
-                sec.undone.len(),
-                tr.undone_n(sec.undone.len(), kind),
-            ),
+            ("undone", sec.undone_n, tr.undone_n(sec.undone_n, kind)),
         ] {
             if n > 0 {
                 end.push(aside(
@@ -233,21 +230,27 @@ pub(super) fn section(
             pg,
             (
                 tr.section_title(kind),
-                Some(rows.len()),
-                Some(tr.items_n(rows.len())),
+                Some(sec.listed_n),
+                Some(tr.items_n(sec.listed_n)),
             ),
             end,
         ));
     if p.collapsed.contains(&pg) {
         return Some(group);
     }
-    let shown = p.visible(kind, rows.len());
+    // Counted over every item; drawn from the rows read (a «Mostrar mais» still being read shows
+    // what is here).
+    let shown = p.visible(kind, sec.listed_n);
     let row_of = |line: &ibid_core::card::CardLine, past: bool| {
         let off = active != Some(&RowKey::Item(line.claim.id));
         outside_tab(off, || page_row(s, p, page, line, past, t, tr))
     };
-    group = group.children(rows[..shown].iter().map(|l| row_of(l, false)));
-    let hidden = rows.len() - shown;
+    group = group.children(
+        rows[..shown.min(rows.len())]
+            .iter()
+            .map(|l| row_of(l, false)),
+    );
+    let hidden = sec.listed_n - shown;
     let (more_key, less_key) = (k("more"), k("less"));
     let more = if hidden > 0 {
         let add = more_step(hidden);
@@ -261,11 +264,12 @@ pub(super) fn section(
             link(t, &more_key, tr.show_more_of(add, kind), false).on_press(
                 move |s: &mut State, tx: &mut Tx| {
                     with_page(s, |p| *p.shown.entry(kind).or_default() += add);
+                    crate::screens::project::refresh(s);
                     swap_focus(tx, &more_key, to.clone());
                 },
             ),
         ))
-    } else if rows.len() > SECTION_FIRST {
+    } else if sec.listed_n > SECTION_FIRST {
         Some(aside(
             link(t, &less_key, tr.show_less().into(), false).on_press(
                 move |s: &mut State, tx: &mut Tx| {
@@ -283,6 +287,7 @@ pub(super) fn section(
         group = group.child(row().min_h(size::ROW).items_center().child(m));
     }
     if open && gone > 0 {
+        let shown = p.visible_past(kind).min(gone);
         group = group
             .child(
                 text(tr.past_head())
@@ -292,7 +297,16 @@ pub(super) fn section(
                     .mt(space::S16)
                     .mb(space::S4),
             )
-            .children(past(sec).map(|l| row_of(l, true)));
+            .children(past(sec).take(shown).map(|l| row_of(l, true)));
+        if gone > shown {
+            let (add, key) = (more_step(gone - shown), k("past-more"));
+            group = group.child(row().min_h(size::ROW).items_center().child(aside(
+                link(t, &key, tr.show_more_items(add), false).on_press(move |s: &mut State| {
+                    with_page(s, |p| *p.past_shown.entry(kind).or_default() += add);
+                    crate::screens::project::refresh(s);
+                }),
+            )));
+        }
     }
     Some(group)
 }
@@ -317,8 +331,9 @@ pub(super) fn by_date(
     let mut out = col().key("page-by-date");
     let mut day = None;
     let all = crate::screens::project::dated(page);
-    let shown = p.visible_dated(all.len());
-    for &line in &all[..shown] {
+    let total = page.listed_n();
+    let shown = p.visible_dated(total);
+    for &line in &all[..shown.min(all.len())] {
         let d = line.claim.created_at.with_timezone(&tz).date_naive();
         if day != Some(d) {
             day = Some(d);
@@ -343,7 +358,7 @@ pub(super) fn by_date(
         out = out.child(row_of(line, false));
     }
     // As «Por tipo»: 50 more at a time, then «Mostrar menos»; the focus goes along.
-    let hidden = all.len() - shown;
+    let hidden = total - shown;
     let (more_key, less_key) = (
         "page-by-date-more".to_owned(),
         "page-by-date-less".to_owned(),
@@ -359,11 +374,12 @@ pub(super) fn by_date(
             link(t, &more_key, tr.show_more_items(add), false).on_press(
                 move |s: &mut State, tx: &mut Tx| {
                     with_page(s, |p| p.dated_shown += add);
+                    crate::screens::project::refresh(s);
                     swap_focus(tx, &more_key, to.clone());
                 },
             ),
         )));
-    } else if all.len() > SECTION_STEP {
+    } else if total > SECTION_STEP {
         out = out.child(row().min_h(size::ROW).items_center().child(aside(
             link(t, &less_key, tr.show_less().into(), false).on_press(
                 move |s: &mut State, tx: &mut Tx| {
@@ -374,11 +390,12 @@ pub(super) fn by_date(
         )));
     }
     let gone = crate::screens::project::inactive(page);
-    if gone.is_empty() {
+    let gone_n = page.inactive_n();
+    if gone_n == 0 {
         return out;
     }
     let open = p.inactive_open;
-    let label = tr.inactive_n(gone.len());
+    let label = tr.inactive_n(gone_n);
     let toggle = disclosure(
         t,
         "page-inactive",
@@ -393,10 +410,25 @@ pub(super) fn by_date(
     )
     .focus_ring(size::FOCUS_RING, 0.0, t.focus)
     .hover_fill(t.tint_hover)
-    .on_press(|s: &mut State| with_page(s, |p| p.inactive_open = !p.inactive_open));
+    .on_press(|s: &mut State| {
+        with_page(s, |p| p.inactive_open = !p.inactive_open);
+        crate::screens::project::refresh(s);
+    });
     out = out.child(row().mt(space::S24).child(aside(toggle)));
     if open {
-        out = out.children(gone.into_iter().map(|l| row_of(l, true)));
+        let shown = (SECTION_STEP + p.inactive_shown).min(gone_n);
+        out = out.children(gone.into_iter().take(shown).map(|l| row_of(l, true)));
+        if gone_n > shown {
+            let add = more_step(gone_n - shown);
+            out = out.child(row().min_h(size::ROW).items_center().child(aside(
+                link(t, "page-inactive-more", tr.show_more_items(add), false).on_press(
+                    move |s: &mut State| {
+                        with_page(s, |p| p.inactive_shown += add);
+                        crate::screens::project::refresh(s);
+                    },
+                ),
+            )));
+        }
     }
     out
 }

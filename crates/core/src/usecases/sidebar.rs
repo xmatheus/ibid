@@ -7,7 +7,7 @@ use crate::mentions::MentionSource;
 use crate::model::{ClaimKind, Entity, EntityKind, INBOX_NAME, ProjectColor, Retraction};
 use crate::ports::{Repos, Store, StoreError};
 use crate::state::Standing;
-use crate::usecases::{in_force, standings_with};
+use crate::usecases::in_force;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +27,34 @@ pub struct SidebarRow {
 /// projects (the items of each): load once per screen refresh, not on every keystroke.
 pub async fn sidebar<S: Store + Repos>(store: &S) -> Result<(usize, Vec<SidebarRow>), StoreError> {
     let (inbox, rows, _) = projects_and_repos(store).await?;
+    Ok((inbox, rows))
+}
+
+/// The sidebar's lines of projects `ids` only, as `sidebar` reads them, and the inbox's open count
+/// when it is among them: what a newly organized note changes, without reading every project.
+/// An id that is no live project gives nothing.
+pub async fn sidebar_rows<S: Store + Repos>(
+    store: &S,
+    ids: &[EntityId],
+) -> Result<(Option<usize>, Vec<SidebarRow>), StoreError> {
+    let inbox_id = store
+        .entity_by_name(EntityKind::Project, INBOX_NAME)
+        .await?
+        .map(|e| e.id);
+    let colors = store.project_colors().await?;
+    let active = in_force(store).await?;
+    let (mut inbox, mut rows) = (None, Vec::new());
+    for e in store.entities(EntityKind::Project).await? {
+        if !ids.contains(&e.id) {
+            continue;
+        }
+        let (row, _) = row_and_repos(store, &e, &colors, &active).await?;
+        if Some(e.id) == inbox_id {
+            inbox = Some(row.open);
+        } else {
+            rows.push(row);
+        }
+    }
     Ok((inbox, rows))
 }
 
@@ -75,13 +103,13 @@ async fn row_and_repos<S: Store + Repos>(
     colors: &HashMap<EntityId, ProjectColor>,
     active: &[Retraction],
 ) -> Result<(SidebarRow, Vec<RepoRef>), StoreError> {
-    // As `load_project` counts tasks and questions, without reading the project's issues and PRs.
-    let claims = store.claims_of_entity(e.id).await?;
-    let st = standings_with(store, &claims, active).await?;
-    let open = claims
+    // As `load_project` counts tasks and questions, from the outline: no item is read whole.
+    let j = super::outline::judge(store, e.id, active).await?;
+    let open = j
+        .outline
         .iter()
-        .filter(|c| matches!(c.kind, ClaimKind::Task | ClaimKind::Question))
-        .filter(|c| st.get(&c.id) == Some(&Standing::Current))
+        .filter(|o| matches!(o.kind, ClaimKind::Task | ClaimKind::Question))
+        .filter(|o| j.standing.get(&o.id) == Some(&Standing::Current))
         .count();
     let repos = store.repos_of_project(e.id).await?;
     let row = SidebarRow {

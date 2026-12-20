@@ -25,7 +25,8 @@ fn next(events: &std::sync::mpsc::Receiver<Event>) -> Event {
                 | Event::Host(_)
                 | Event::Stale(_)
                 | Event::Loaded(_)
-                | Event::Sidebar(..),
+                | Event::Sidebar(..)
+                | Event::SidebarRows(..),
             ) => {}
             Ok(ev) => return ev,
             Err(_) => panic!("no event within 5 s"),

@@ -225,8 +225,10 @@ impl<D: Backend> Quick<'_, D> {
             Job::Cancel(_) => Ok(()),
             // Goes straight to the search thread (`Worker::send`); does not arrive here.
             Job::Find(_) => Ok(()),
-            Job::Project(id) => super::pages::project(store, clock, report, seq, Some(id)),
-            Job::Inbox => super::pages::project(store, clock, report, seq, None),
+            Job::Project(id, want) => {
+                super::pages::project(store, clock, report, seq, Some(id), &want)
+            }
+            Job::Inbox(want) => super::pages::project(store, clock, report, seq, None, &want),
             Job::Thumbs(shas) => {
                 // Reading and drawing takes time: a single task reads and draws them all, in order,
                 // outside this thread that saves the notes and without holding up the window's

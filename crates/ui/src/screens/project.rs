@@ -8,7 +8,9 @@ use ibid_core::fold::fold;
 use ibid_core::host::ItemRef;
 use ibid_core::ids::{ClaimId, EntityId, MessageId};
 use ibid_core::model::ClaimKind;
-use ibid_core::project_page::{PageGroup, ProjectPage, SECTION_FIRST, SECTION_STEP, Section};
+use ibid_core::project_page::{
+    PageGroup, PageWant, ProjectPage, SECTION_FIRST, SECTION_STEP, Section,
+};
 use ibid_core::usecases::{PageOrder, valid_name};
 use rune::{Key, KeyEvent, Tx};
 
@@ -100,6 +102,22 @@ pub struct ProjectScreen {
     pub keys_act: bool,
     /// The head's menus, the name's field and the «Excluir projeto» dialog.
     pub head: crate::screens::project_head::Head,
+    /// Rows of each open «não valem mais» beyond the first `SECTION_STEP`.
+    pub past_shown: HashMap<ClaimKind, usize>,
+    /// «Por data»: rows of «N inativos» beyond the first `SECTION_STEP`.
+    pub inactive_shown: usize,
+    /// Open issues and PRs beyond the first `SECTION_STEP`.
+    pub host_shown: usize,
+    /// Closed this week, beyond the first `SECTION_STEP`.
+    pub closed_shown: usize,
+    /// The item the next read shows wherever it is (`PageWant::reveal`): «ver» on a row not read.
+    pub revealing: Option<ClaimId>,
+    /// `reveal` also takes the focus: the row a read revealed.
+    pub reveal_focus: bool,
+    /// Scenes and tests without a database: reads the page at once from the sample notes, for the
+    /// request the worker would answer.
+    #[cfg(any(test, feature = "scenes"))]
+    pub source: Option<PageSource>,
 }
 
 impl ProjectScreen {
@@ -127,7 +145,38 @@ impl ProjectScreen {
             reveal: None,
             keys_act: true,
             head: Default::default(),
+            past_shown: HashMap::new(),
+            inactive_shown: 0,
+            host_shown: 0,
+            closed_shown: 0,
+            revealing: None,
+            reveal_focus: false,
+            #[cfg(any(test, feature = "scenes"))]
+            source: None,
         }
+    }
+
+    /// What the page shows: what the read builds rows for.
+    pub fn want(&self) -> PageWant {
+        PageWant {
+            order: self.order,
+            more: self.shown.clone(),
+            past_open: self.past_open.clone(),
+            past_more: self.past_shown.clone(),
+            collapsed: self.collapsed.clone(),
+            dated_more: self.dated_shown,
+            inactive_open: self.inactive_open,
+            inactive_more: self.inactive_shown,
+            host_more: self.host_shown,
+            closed_open: self.closed_open,
+            closed_more: self.closed_shown,
+            reveal: self.revealing,
+        }
+    }
+
+    /// Asked, never answered: the head and the skeleton rows.
+    pub fn loading(&self) -> bool {
+        self.page.is_none() && !self.answered && !self.failed
     }
 
     /// «Por data»: how many of the `total` rows are showing.
@@ -138,6 +187,21 @@ impl ProjectScreen {
     /// How many rows of section `kind`, out of `total`, are showing.
     pub fn visible(&self, kind: ClaimKind, total: usize) -> usize {
         (SECTION_FIRST + self.shown.get(&kind).copied().unwrap_or(0)).min(total)
+    }
+
+    /// How many rows of the open «não valem mais» of `kind` show at most.
+    pub fn visible_past(&self, kind: ClaimKind) -> usize {
+        SECTION_STEP + self.past_shown.get(&kind).copied().unwrap_or(0)
+    }
+
+    /// How many open issues and PRs show at most.
+    pub fn visible_host(&self) -> usize {
+        SECTION_STEP + self.host_shown
+    }
+
+    /// How many closed this week show at most, while open.
+    pub fn visible_closed(&self) -> usize {
+        SECTION_STEP + self.closed_shown
     }
 
     /// It is the "Notas sem projeto" page.
@@ -184,33 +248,33 @@ impl ProjectScreen {
     }
 }
 
-/// What the section lists, in the core's order.
+/// Reads a page of the sample notes for a request, as the worker would answer it.
+#[cfg(any(test, feature = "scenes"))]
+pub type PageSource = std::sync::Arc<dyn Fn(&PageWant) -> Option<ProjectPage>>;
+
+/// What the section lists, in the core's order: the rows read.
 pub fn listed(s: &Section) -> Vec<&CardLine> {
-    s.listed()
+    s.listed.iter().collect()
 }
 
 /// The section is drawn: it has a row in some list.
 pub fn drawn(s: &Section) -> bool {
-    !listed(s).is_empty() || past(s).next().is_some()
+    s.listed_n > 0 || s.past_n() > 0
 }
 
-/// What no longer holds in the section: replaced, completed and undone, in that order.
+/// What no longer holds in the section, as read: replaced, completed and undone, in that order.
 pub fn past(s: &Section) -> impl Iterator<Item = &CardLine> {
-    s.replaced.iter().chain(&s.concluded).chain(&s.undone)
+    s.past.iter()
 }
 
-/// «Por data»: every item the sections list, newest first (a tie keeps the sections' order).
+/// «Por data»: the rows read of every item the sections list, newest first.
 pub fn dated(page: &ProjectPage) -> Vec<&CardLine> {
-    let mut v: Vec<&CardLine> = page.sections.iter().flat_map(|s| s.listed()).collect();
-    v.sort_by_key(|l| std::cmp::Reverse(l.claim.created_at));
-    v
+    page.dated.iter().collect()
 }
 
-/// «Por data»: what no longer holds in any section (replaced, completed, undone), newest first.
+/// «Por data»: the rows read of what no longer holds, newest first.
 pub fn inactive(page: &ProjectPage) -> Vec<&CardLine> {
-    let mut v: Vec<&CardLine> = page.sections.iter().flat_map(past).collect();
-    v.sort_by_key(|l| std::cmp::Reverse(l.claim.created_at));
-    v
+    page.inactive.iter().collect()
 }
 
 /// «Por tipo» or «Por data» on the open page, remembered for every project.
@@ -223,6 +287,7 @@ pub fn choose_order(s: &mut State, order: PageOrder) {
     }
     p.order = order;
     s.chat.shell.page_order = order;
+    refresh(s);
     if let Some(w) = &s.worker
         && let Ok(seq) = w.send(Job::SavePageOrder(order))
     {
@@ -247,10 +312,11 @@ pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
     }
     if p.order == PageOrder::ByDate {
         let d = dated(page);
-        let n = p.visible_dated(d.len());
+        let n = p.visible_dated(page.listed_n()).min(d.len());
         out.extend(d[..n].iter().map(|l| RowKey::Item(l.claim.id)));
         if p.inactive_open {
-            out.extend(inactive(page).iter().map(|l| RowKey::Item(l.claim.id)));
+            let n = (SECTION_STEP + p.inactive_shown).min(page.inactive.len());
+            out.extend(page.inactive[..n].iter().map(|l| RowKey::Item(l.claim.id)));
         }
     }
     for s in page
@@ -263,25 +329,27 @@ pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
         if p.collapsed.contains(&g) {
             continue;
         }
-        let l = listed(s);
-        let n = p.visible(s.kind, l.len());
-        out.extend(l[..n].iter().map(|l| RowKey::Item(l.claim.id)));
+        let n = p.visible(s.kind, s.listed_n).min(s.listed.len());
+        out.extend(s.listed[..n].iter().map(|l| RowKey::Item(l.claim.id)));
         if p.past_open.contains(&s.kind) {
-            out.extend(past(s).map(|l| RowKey::Item(l.claim.id)));
+            let n = p.visible_past(s.kind).min(s.past.len());
+            out.extend(s.past[..n].iter().map(|l| RowKey::Item(l.claim.id)));
         }
     }
     if !page.repos.is_empty() {
         out.push(RowKey::Head(PageGroup::Host));
     }
     if !page.repos.is_empty() && !p.collapsed.contains(&PageGroup::Host) {
+        let n = p.visible_host().min(page.host_items.len());
         out.extend(
-            page.host_items
+            page.host_items[..n]
                 .iter()
                 .map(|h| RowKey::Host(h.item.at.clone())),
         );
         if p.closed_open {
+            let n = p.visible_closed().min(page.recently_closed.len());
             out.extend(
-                page.recently_closed
+                page.recently_closed[..n]
                     .iter()
                     .map(|i| RowKey::Host(i.at.clone())),
             );
@@ -337,6 +405,10 @@ pub fn set_collapsed(s: &mut State, g: PageGroup, closed: bool) {
     {
         s.chat.shell.layout_asked = Some(seq);
     }
+    // A closed group had only its count read: opening it reads its rows.
+    if changed && !closed {
+        refresh(s);
+    }
 }
 
 /// Opens or closes group `g` of the open page.
@@ -348,28 +420,42 @@ pub fn toggle(s: &mut State, g: PageGroup) {
 }
 
 /// Chooses item `id` and shows its section up to it, if hidden: a closed group opens on this page;
-/// one that no longer holds first opens the section's «Inativos».
-pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
+/// one that no longer holds first opens the section's «Inativos». An item the page has not read
+/// is asked of the worker (`PageWant::reveal`), which opens what shows it; the row is chosen when
+/// that page lands.
+pub fn reveal(s: &mut State, tx: &mut Tx, id: ClaimId) {
+    let Screen::Project(p) = &mut s.screen else {
+        return;
+    };
     let Some(page) = &p.page else {
         return;
     };
-    if let Some(i) = dated(page).iter().position(|l| l.claim.id == id) {
+    let mut found = false;
+    if let Some(i) = page.dated.iter().position(|l| l.claim.id == id) {
+        found = true;
         p.dated_shown = p.dated_shown.max((i + 1).saturating_sub(SECTION_STEP));
     }
-    for s in &page.sections {
-        let found = listed(s).iter().any(|l| l.claim.id == id) || past(s).any(|l| l.claim.id == id);
-        if found {
-            p.collapsed.remove(&PageGroup::Kind(s.kind));
+    for sec in &page.sections {
+        let listed = sec.listed.iter().position(|l| l.claim.id == id);
+        let past = sec.past.iter().position(|l| l.claim.id == id);
+        if listed.is_some() || past.is_some() {
+            found = true;
+            p.collapsed.remove(&PageGroup::Kind(sec.kind));
         }
-        if let Some(i) = listed(s).iter().position(|l| l.claim.id == id) {
+        if let Some(i) = listed {
             let extra = (i + 1).saturating_sub(SECTION_FIRST);
-            let shown = p.shown.entry(s.kind).or_default();
+            let shown = p.shown.entry(sec.kind).or_default();
             *shown = (*shown).max(extra);
-        } else if past(s).any(|l| l.claim.id == id) {
-            p.past_open.insert(s.kind);
+        } else if past.is_some() {
+            p.past_open.insert(sec.kind);
         }
     }
-    choose(p, tx, RowKey::Item(id));
+    if found {
+        choose(p, tx, RowKey::Item(id));
+    } else {
+        p.revealing = Some(id);
+        refresh(s);
+    }
 }
 
 /// What row `row` does with Enter (`ctrl`: Ctrl Enter): the item is chosen and opens in the item
@@ -486,18 +572,42 @@ fn open(s: &mut State) -> Option<&mut ProjectScreen> {
 /// The answer to request `seq`: it only goes in if it is the last request of the open page; that
 /// of another project, or of an older request, is set aside.
 pub fn landed(s: &mut State, seq: Seq, page: Option<ProjectPage>) {
-    if let Some(p) = open(s).filter(|p| p.asked == Some(seq)) {
-        p.page = page;
-        // The menu of an item that is no longer in the list closes with it.
-        if let (Some(at), Some(page)) = (&p.host_menu, &p.page)
-            && crate::view::project::issue_menu::find(page, at).is_none()
-        {
-            p.host_menu = None;
-        }
-        p.asked = None;
-        p.failed = false;
-        p.answered = true;
+    if let Some(p) = open(s) {
+        land(p, seq, page);
     }
+}
+
+fn land(p: &mut ProjectScreen, seq: Seq, page: Option<ProjectPage>) {
+    if p.asked != Some(seq) {
+        return;
+    }
+    // What the read opened to show an item, the page opens too, and the row is chosen.
+    if let Some(w) = page.as_ref().map(|page| &page.want)
+        && w.reveal.is_some()
+        && w.reveal == p.revealing
+        && let Some(id) = w.reveal
+    {
+        p.shown = w.more.clone();
+        p.past_open = w.past_open.clone();
+        p.past_shown = w.past_more.clone();
+        p.collapsed = w.collapsed.clone();
+        p.dated_shown = w.dated_more;
+        let row = RowKey::Item(id);
+        p.reveal = Some(row.key());
+        p.reveal_focus = true;
+        p.selected = Some(row);
+    }
+    p.revealing = None;
+    p.page = page;
+    // The menu of an item that is no longer in the list closes with it.
+    if let (Some(at), Some(page)) = (&p.host_menu, &p.page)
+        && crate::view::project::issue_menu::find(page, at).is_none()
+    {
+        p.host_menu = None;
+    }
+    p.asked = None;
+    p.failed = false;
+    p.answered = true;
 }
 
 /// Request `seq` failed; says whether it was the open page's.
@@ -521,14 +631,24 @@ pub fn refresh(s: &mut State) {
         page_asks,
         ..
     } = s;
-    let (Screen::Project(p), Some(w)) = (screen, worker.as_ref()) else {
+    let Screen::Project(p) = screen else {
         return;
     };
+    let want = p.want();
     let job = match p.id {
-        Some(id) => Job::Project(id),
-        None => Job::Inbox,
+        Some(id) => Job::Project(id, want.clone()),
+        None => Job::Inbox(want.clone()),
     };
-    if let Ok(seq) = w.send(job) {
+    let seq = worker.as_ref().and_then(|w| w.send(job).ok());
+    // Scenes and tests over sample notes: the page is read at once, as the worker would answer.
+    #[cfg(any(test, feature = "scenes"))]
+    if let Some(read) = p.source.clone() {
+        let seq = seq.unwrap_or_default();
+        p.asked = Some(seq);
+        land(p, seq, read(&want));
+        return;
+    }
+    if let Some(seq) = seq {
         p.asked = Some(seq);
         p.failed = false;
         page_asks.insert(seq);
@@ -605,9 +725,14 @@ mod tests {
     fn board() -> ProjectScreen {
         let (notes, id) = crate::sample::project_01();
         let mut p = ProjectScreen::new(Some(id), crate::sample::SITE.into());
-        p.page = Some(crate::sample::page(&notes, id));
-        p.answered = true;
+        crate::sample::attach(&mut p, &notes, id);
         p
+    }
+
+    /// The page read again for what it now shows, as a «Mostrar mais» or an opened list asks.
+    fn read(p: &mut ProjectScreen) {
+        let source = p.source.clone().expect("the sample notes");
+        p.page = source(&p.want());
     }
 
     fn section(p: &ProjectScreen, k: ClaimKind) -> &ibid_core::project_page::Section {
@@ -621,22 +746,24 @@ mod tests {
         let p = board();
         let count = |k| {
             let s = section(&p, k);
-            (
-                listed(s).len(),
-                s.replaced.len(),
-                s.concluded.len(),
-                s.undone.len(),
-            )
+            (s.listed_n, s.replaced_n, s.concluded_n, s.undone_n)
         };
         assert_eq!(count(ClaimKind::Decision), (9, 3, 0, 0));
         assert_eq!(count(ClaimKind::Task), (14, 0, 9, 1));
         assert_eq!(count(ClaimKind::Question), (5, 0, 0, 0));
         assert_eq!(count(ClaimKind::Fact), (7, 2, 0, 0));
         assert_eq!(count(ClaimKind::Idea), (2, 0, 0, 0));
-        assert_eq!(section(&p, ClaimKind::Decision).pending.len(), 1);
+        let mut p = p;
+        p.shown.insert(ClaimKind::Decision, SECTION_STEP);
+        read(&mut p);
+        let waiting = listed(section(&p, ClaimKind::Decision))
+            .iter()
+            .filter(|l| matches!(l.standing, ibid_core::state::Standing::Pending(_)))
+            .count();
+        assert_eq!(waiting, 1);
         let page = p.page.as_ref().unwrap();
         assert_eq!(page.host_items.len(), 6);
-        assert_eq!(page.recently_closed.len(), 2);
+        assert_eq!(page.closed_n, 2);
         assert_eq!(page.unorganized.len(), 1);
         assert_eq!(
             page.stale.len(),
@@ -650,6 +777,7 @@ mod tests {
     fn by_date_the_rows_are_every_item_newest_first_then_the_inactive_ones_when_open() {
         let mut p = board();
         p.order = ibid_core::usecases::PageOrder::ByDate;
+        read(&mut p);
         let r = rows(&p);
         assert_eq!(r[0], RowKey::Unorganized);
         // 37 listed items (no heads, no «Mostrar mais»), then the six issues and PRs after the
@@ -658,9 +786,8 @@ mod tests {
         let page = p.page.as_ref().unwrap();
         let at = |k: &RowKey| match k {
             RowKey::Item(id) => {
-                page.sections
+                page.dated
                     .iter()
-                    .flat_map(|s| s.listed())
                     .find(|l| l.claim.id == *id)
                     .unwrap()
                     .claim
@@ -672,6 +799,7 @@ mod tests {
         assert!(dates.windows(2).all(|w| w[0] >= w[1]), "newest first");
         assert_eq!(r[38], RowKey::Head(PageGroup::Host));
         p.inactive_open = true;
+        read(&mut p);
         assert_eq!(
             rows(&p).len(),
             r.len() + 3 + 9 + 1 + 2,
@@ -717,11 +845,13 @@ mod tests {
         let mut p = board();
         let before = rows(&p);
         p.shown.insert(ClaimKind::Decision, SECTION_STEP);
+        read(&mut p);
         let more = rows(&p);
         assert_eq!(more.len(), before.len() + 5, "the nine decisions");
         assert_eq!(more[..6], before[..6]);
         assert_eq!(more[11..], before[6..], "the tasks right after");
         p.past_open.insert(ClaimKind::Decision);
+        read(&mut p);
         let with_past = rows(&p);
         let replaced: Vec<RowKey> = past(section(&p, ClaimKind::Decision))
             .map(|l| RowKey::Item(l.claim.id))
@@ -729,6 +859,7 @@ mod tests {
         assert_eq!(with_past[11..14], replaced[..], "under the ones that hold");
         assert_eq!(with_past[14..], before[6..]);
         p.closed_open = true;
+        read(&mut p);
         assert_eq!(rows(&p).len(), with_past.len() + 2);
     }
 }

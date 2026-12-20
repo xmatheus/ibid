@@ -11,6 +11,7 @@ mod gather;
 mod item;
 mod lines;
 mod move_claim;
+mod outline;
 mod pages;
 mod project_trash;
 mod question;
@@ -58,8 +59,8 @@ pub use settings::{
     save_provider, save_sidebar_hidden, sidebar_hidden,
 };
 pub(crate) use sidebar::sidebar_row;
-pub use sidebar::{SidebarRow, mention_source, sidebar};
-pub(crate) use standing::{in_force, restore_conflict, standings, standings_with};
+pub use sidebar::{SidebarRow, mention_source, sidebar, sidebar_rows};
+pub(crate) use standing::{in_force, restore_conflict, standings};
 pub use structure::{
     DETAIL_CAP, FailureDetail, StructureOutcome, mentions_to_read, retry, retryable,
     structure_message, structure_next,

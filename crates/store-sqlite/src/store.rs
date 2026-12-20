@@ -10,14 +10,16 @@ use ibid_core::ids::{
     ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId, RetractionId,
 };
 use ibid_core::model::{
-    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
-    Relation, RelationKind, Retraction, RetractionTarget,
+    AttachmentRef, Claim, ClaimKind, Entity, EntityKind, ItemOutline, Message, MessageState,
+    ProjectColor, Question, Relation, RelationKind, Retraction, RetractionTarget,
 };
 use ibid_core::ports::{
     AskedQuestion, Resolution, SearchMode, Since, Store, StoreError, StructureBatch,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
+use serde::Deserialize;
+use serde::de::IntoDeserializer;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
@@ -437,6 +439,105 @@ impl Store for SqliteStore {
                 )?);
             }
             Ok(out)
+        })
+    }
+
+    async fn outline_of_entity(
+        &self,
+        e: EntityId,
+    ) -> Result<(Vec<ItemOutline>, Vec<Relation>), StoreError> {
+        self.read(|c| {
+            let mine = entity_ids_of(c, e)?;
+            let ids = hex_list(mine.iter().map(|id| id.0));
+            // The project entities that are not this one: few, so each item asks its own rows.
+            let mut st = c.prepare_cached("SELECT id FROM entities WHERE kind = ?1")?;
+            let others: Vec<Uuid> = st
+                .query_map([word(&EntityKind::Project)?], |r| r.get(0))?
+                .collect::<Result<Vec<Uuid>, _>>()?
+                .into_iter()
+                .filter(|id| !mine.contains(&EntityId(*id)))
+                .collect();
+            let others = hex_list(others.into_iter());
+            // One pass over the entity's index; an item tagged twice (a merged id) comes twice and
+            // is kept once, in write order.
+            let mut st = c.prepare_cached(
+                "SELECT c.rowid, c.id, c.message_id, c.kind, c.created_at, c.due, \
+                 c.author_provider IS NULL, c.pending_on, EXISTS (SELECT 1 FROM claim_entities o \
+                 WHERE o.claim_id = c.id AND o.entity_id IN (SELECT unhex(value) FROM json_each(?2))) \
+                 FROM claim_entities ce CROSS JOIN claims c ON c.id = ce.claim_id \
+                 WHERE ce.entity_id IN (SELECT unhex(value) FROM json_each(?1))",
+            )?;
+            let mut rows = st
+                .query_map([&ids, &others], |r| {
+                    // Borrowed text: no allocation per row on a read of every item.
+                    let text = |i: usize| r.get_ref(i)?.as_str_or_null().map_err(|e| bad(i, e));
+                    let kind = text(3)?.unwrap_or_default();
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        ItemOutline {
+                            id: ClaimId(r.get(1)?),
+                            message: MessageId(r.get(2)?),
+                            kind: ClaimKind::deserialize(kind.into_deserializer())
+                                .map_err(|e: serde::de::value::Error| bad(3, e))?,
+                            created_at: DateTime::parse_from_rfc3339(
+                                text(4)?.unwrap_or_default(),
+                            )
+                            .map_err(|e| bad(4, e))?
+                            .to_utc(),
+                            due: text(5)?
+                                .map(|d| d.parse::<chrono::NaiveDate>().map_err(|e| bad(5, e)))
+                                .transpose()?,
+                            by_person: r.get(6)?,
+                            pending_on: r.get::<_, Option<Uuid>>(7)?.map(QuestionId),
+                            elsewhere: r.get(8)?,
+                        },
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows.sort_unstable_by_key(|(rowid, _)| *rowid);
+            rows.dedup_by_key(|(rowid, _)| *rowid);
+            let outline: Vec<ItemOutline> = rows.into_iter().map(|(_, o)| o).collect();
+            // Fewer relations in the whole file than items here: read them all and keep those that
+            // touch an item; otherwise ask each item's two indexes.
+            let relations: i64 = c
+                .prepare_cached("SELECT coalesce(max(rowid), 0) FROM relations")?
+                .query_row([], |r| r.get(0))?;
+            let tail = if usize::try_from(relations).unwrap_or(usize::MAX) < outline.len() {
+                "ORDER BY rowid"
+            } else {
+                "WHERE rowid IN (SELECT r.rowid FROM claim_entities ce \
+                 CROSS JOIN relations r ON r.to_claim = ce.claim_id \
+                 WHERE ce.entity_id IN (SELECT unhex(value) FROM json_each(?1)) \
+                 UNION SELECT r.rowid FROM claim_entities ce \
+                 CROSS JOIN relations r ON r.from_claim = ce.claim_id \
+                 WHERE ce.entity_id IN (SELECT unhex(value) FROM json_each(?1))) ORDER BY rowid"
+            };
+            let mut st = c.prepare_cached(&format!(
+                "SELECT id, kind, from_claim, to_claim, message_id, created_at FROM relations {tail}"
+            ))?;
+            let relation = |r: &rusqlite::Row| {
+                Ok(Relation {
+                    id: RelationId(r.get(0)?),
+                    kind: get_word::<RelationKind>(r, 1)?,
+                    from: ClaimId(r.get(2)?),
+                    to: ClaimId(r.get(3)?),
+                    message: MessageId(r.get(4)?),
+                    created_at: get_ts(r, 5)?,
+                })
+            };
+            let found = if tail.starts_with("ORDER") {
+                st.query_map([], relation)?
+                    .collect::<Result<Vec<_>, _>>()?
+            } else {
+                st.query_map([&ids], relation)?
+                    .collect::<Result<Vec<_>, _>>()?
+            };
+            let items: HashSet<ClaimId> = outline.iter().map(|o| o.id).collect();
+            let relations = found
+                .into_iter()
+                .filter(|r| items.contains(&r.from) || items.contains(&r.to))
+                .collect();
+            Ok((outline, relations))
         })
     }
 

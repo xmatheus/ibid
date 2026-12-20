@@ -140,6 +140,7 @@ pub(super) fn next(events: &Receiver<Event>) -> Event {
         match events.recv_timeout(Duration::from_secs(5)) {
             Ok(
                 Event::Sidebar(..)
+                | Event::SidebarRows(..)
                 | Event::Source(_)
                 | Event::Model(_)
                 | Event::Done(_)
@@ -161,6 +162,7 @@ pub(super) fn quiet(events: &Receiver<Event>, ms: u64) {
         match events.recv_timeout(left) {
             Ok(
                 Event::Sidebar(..)
+                | Event::SidebarRows(..)
                 | Event::Source(_)
                 | Event::Model(_)
                 | Event::Done(_)
@@ -193,6 +195,7 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Jumped(_) => "Jumped",
         Event::Days(_) => "Days",
         Event::Sidebar(..) => "Sidebar",
+        Event::SidebarRows(..) => "SidebarRows",
         Event::Source(_) => "Source",
         Event::Created(_) => "Created",
         Event::Failed(..) => "Failed",
@@ -907,7 +910,7 @@ fn a_project_page_is_read_on_the_quick_lane_while_the_model_is_busy() {
         "água viva",
     ))
     .unwrap();
-    let seq = r.worker.send(Job::Project(id)).unwrap();
+    let seq = r.worker.send(Job::Project(id, Default::default())).unwrap();
     match r.next() {
         Event::Project(s, Some(page)) => {
             assert_eq!(s, seq);
@@ -917,9 +920,12 @@ fn a_project_page_is_read_on_the_quick_lane_while_the_model_is_busy() {
         ev => panic!("expected the page, got {}", name(&ev)),
     }
     let unknown = ibid_core::ids::EntityId::new(r.clock.now());
-    let seq = r.worker.send(Job::Project(unknown)).unwrap();
+    let seq = r
+        .worker
+        .send(Job::Project(unknown, Default::default()))
+        .unwrap();
     assert!(matches!(r.next(), Event::Project(s, None) if s == seq));
-    let seq = r.worker.send(Job::Inbox).unwrap();
+    let seq = r.worker.send(Job::Inbox(Default::default())).unwrap();
     assert!(matches!(r.next(), Event::Project(s, None) if s == seq));
     assert!(
         r.calls.load(Ordering::SeqCst) <= 1,
@@ -927,6 +933,34 @@ fn a_project_page_is_read_on_the_quick_lane_while_the_model_is_busy() {
     );
     r.answer(task("Ação"));
     assert_eq!(r.finished().message.id, a);
+}
+
+/// Pages asked one after another (clicks on the sidebar, «Mostrar mais»): every request gets an
+/// answer, so none stays waiting, and the last one is read whole; one asked again before it was
+/// read is answered empty.
+#[test]
+fn a_page_asked_again_before_it_is_read_answers_every_request_and_reads_the_last() {
+    let r = rig();
+    let id = block_on(ibid_core::usecases::create_project(
+        &*r.store,
+        &*r.clock,
+        "migração",
+    ))
+    .unwrap();
+    let seqs: Vec<super::Seq> = (0..20)
+        .map(|_| r.worker.send(Job::Project(id, Default::default())).unwrap())
+        .collect();
+    let mut answered = std::collections::HashMap::new();
+    while answered.len() < seqs.len() {
+        match r.next() {
+            Event::Project(s, page) => {
+                answered.insert(s, page.is_some());
+            }
+            ev => panic!("expected a page, got {}", name(&ev)),
+        }
+    }
+    assert!(seqs.iter().all(|s| answered.contains_key(s)));
+    assert!(answered[seqs.last().unwrap()], "the last one is read");
 }
 
 /// A new note that replaces an item organized earlier: the older card, open in the chat, shows it
@@ -1015,7 +1049,7 @@ pub(super) fn holding_sidebar(
     let hold = std::sync::Mutex::new((held_tx, gate));
     let tx = std::sync::Mutex::new(tx);
     let worker = Worker::spawn(backend, move |ev| {
-        if matches!(ev, Event::Sidebar(..))
+        if matches!(ev, Event::Sidebar(..) | Event::SidebarRows(..))
             && std::thread::current().name() == Some(lane)
             && armed.swap(false, Ordering::SeqCst)
         {
@@ -1029,15 +1063,29 @@ pub(super) fn holding_sidebar(
     (worker, events, held, release)
 }
 
-/// The names in the last sidebar that arrives before the events go quiet.
+/// The names in the sidebar the window has when the events go quiet: the last whole one, with
+/// the lines that arrived alone after it in place of theirs.
 pub(super) fn last_sidebar(events: &Receiver<Event>) -> Vec<String> {
-    let mut last = None;
+    let mut last: Option<Vec<ibid_core::usecases::SidebarRow>> = None;
     while let Ok(ev) = events.recv_timeout(Duration::from_millis(300)) {
-        if let Event::Sidebar(_, rows) = ev {
-            last = Some(rows.into_iter().map(|r| r.name).collect());
+        match ev {
+            Event::Sidebar(_, rows) => last = Some(rows),
+            Event::SidebarRows(_, rows) => {
+                let all = last.get_or_insert_with(Vec::new);
+                for row in rows {
+                    match all.iter_mut().find(|r| r.id == row.id) {
+                        Some(r) => *r = row,
+                        None => all.push(row),
+                    }
+                }
+            }
+            _ => {}
         }
     }
     last.expect("a sidebar")
+        .into_iter()
+        .map(|r| r.name)
+        .collect()
 }
 
 /// The organizer reads the sidebar after a note; a project created meanwhile on the quick lane is

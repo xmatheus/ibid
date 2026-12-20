@@ -33,7 +33,9 @@ const EXCLUSIONS: &str = include_str!("migrations/005_project_exclusions.sql");
 const CAPS: &str = include_str!("migrations/006_host_caps.sql");
 /// Version 7; the words of the titles already cached are written by `repos::fill_title_words`.
 const BOUNDED: &str = include_str!("migrations/007_bounded_reads.sql");
-const SCHEMA_VERSION: i64 = 7;
+/// Version 8.
+const OPEN_ITEMS: &str = include_str!("migrations/008_open_items.sql");
+const SCHEMA_VERSION: i64 = 8;
 /// Wait for a lock held by another connection.
 const BUSY: Duration = Duration::from_secs(5);
 /// Checkpoint done on the path of a write: does not hold the store waiting for a reader.
@@ -121,6 +123,7 @@ impl SqliteStore {
             (5, EXCLUSIONS),
             (6, CAPS),
             (7, BOUNDED),
+            (8, OPEN_ITEMS),
         ] {
             if found < version {
                 tx.execute_batch(sql)?;

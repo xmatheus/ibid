@@ -3,6 +3,7 @@
 use ibid_core::ids::{ClaimId, EntityId};
 use ibid_core::item_page::ItemAction;
 use ibid_core::ports::{Clock, Repos, Store};
+use ibid_core::project_page::PageWant;
 use ibid_core::usecases::{
     ItemError, conclude_item, delete_item, inbox_id, item_page, project_page, reopen_item,
     restore_item, unreplace_item,
@@ -12,20 +13,23 @@ use pollster::block_on;
 use super::{Event, JobError, Report, Seq};
 
 /// The page of project `id` (`None`: "Notas sem projeto"), with "recent" counted from the
-/// worker's clock.
+/// worker's clock and only the rows `want` shows read whole.
 pub(super) fn project<S: Store + Repos>(
     store: &S,
     clock: &impl Clock,
     report: &Report,
     seq: Seq,
     id: Option<EntityId>,
+    want: &PageWant,
 ) -> Result<(), JobError> {
     let id = match id {
         Some(id) => Some(id),
         None => block_on(inbox_id(store)).map_err(JobError::Store)?,
     };
     let page = match id {
-        Some(id) => block_on(project_page(store, id, clock.now())).map_err(JobError::Store)?,
+        Some(id) => {
+            block_on(project_page(store, id, clock.now(), want)).map_err(JobError::Store)?
+        }
         None => None,
     };
     report(Event::Project(seq, page.map(Box::new)));

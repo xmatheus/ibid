@@ -1,7 +1,8 @@
 use super::*;
 use crate::host::{HostItemKind, HostState};
 use crate::usecases::{
-    NameError, create_person, create_project, link_repo, mention_source, sidebar, undo_message,
+    NameError, create_person, create_project, link_repo, mention_source, sidebar, sidebar_rows,
+    undo_message,
 };
 
 const CONCLUDES: &str = r#"{"claims":[{"label":"c1","kind":"fact","text":"Contrato revisado","entities":[{"kind":"project","name":"notas"}],"due":null,"needs_answer":false}],
@@ -73,6 +74,22 @@ fn sidebar_counts_current_tasks_and_questions_sorted_by_folded_name() {
         ]
     );
     assert_eq!((rows[0].id, rows[1].id), (agua, blog));
+    // The lines of the projects a note touched are the whole sidebar's, read alone.
+    let inbox_id = block_on(store.entity_by_name(EntityKind::Project, INBOX_NAME))
+        .unwrap()
+        .unwrap()
+        .id;
+    let notas = rows[2].id;
+    let (some_inbox, some) = block_on(sidebar_rows(&store, &[notas, inbox_id, notas])).unwrap();
+    assert_eq!(some_inbox, Some(1), "the inbox is touched");
+    assert_eq!(some, [rows[2].clone()]);
+    let (no_inbox, some) = block_on(sidebar_rows(&store, &[agua])).unwrap();
+    assert_eq!((no_inbox, some), (None, vec![rows[0].clone()]));
+    let unknown = EntityId::new(clock.now());
+    assert_eq!(
+        block_on(sidebar_rows(&store, &[unknown])).unwrap(),
+        (None, vec![])
+    );
 }
 
 #[test]

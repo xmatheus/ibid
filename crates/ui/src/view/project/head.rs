@@ -485,13 +485,8 @@ fn repo_menu(s: &State, repo: &RepoRef, anchor: &str, t: &Theme, tr: &T) -> El {
 /// The count, what is open on GitHub, when it was read and the refresh button; without a
 /// repository, only the count.
 fn status(s: &State, page: &ProjectPage, inbox: bool, t: &Theme, tr: &T) -> El {
-    let listed: usize = page.sections.iter().map(|s| s.listed().len()).sum();
-    let issues = page
-        .host_items
-        .iter()
-        .filter(|h| h.item.kind == ibid_core::host::HostItemKind::Issue)
-        .count();
-    let prs = page.host_items.len() - issues;
+    let listed = page.listed_n();
+    let (issues, prs) = (page.open_issues, page.open_prs);
     let dot = |i: usize| {
         text(tr.meta_sep().trim().to_owned())
             .key(format!("page-standing-dot-{i}"))
@@ -584,14 +579,7 @@ fn order_seg(s: &State, t: &Theme, tr: &T) -> El {
 pub(crate) fn dialog(p: &ProjectScreen, d: &ph::Deleting, t: &Theme, tr: &T) -> El {
     let page = p.page.as_ref();
     // An item that also belongs to another project stays there: it does not go with this one.
-    let only_here =
-        |l: &&ibid_core::card::CardLine| l.project_ids.iter().all(|id| Some(*id) == p.id);
-    let items: usize = page.map_or(0, |page| {
-        page.sections
-            .iter()
-            .map(|s| s.current.iter().filter(only_here).count())
-            .sum()
-    });
+    let items: usize = page.map_or(0, |page| page.only_here);
     let github = page.is_some_and(|page| !page.repos.is_empty());
     let title = tr.delete_project_title(p.stored_name());
     let mut panel = col()

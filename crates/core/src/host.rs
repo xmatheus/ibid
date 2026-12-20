@@ -173,6 +173,19 @@ pub const CHANGED_READ_CAP: usize = 500;
 pub const ALONE_READ_CAP: usize = 30;
 
 /// A first read stopped at `FIRST_READ_CAP` with open items left on GitHub.
+/// What a project page shows of one repository (`Repos::host_summary`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HostSummary {
+    /// The first open items, most recently updated first.
+    pub open: Vec<HostItem>,
+    /// Open issues and open PRs in the cache.
+    pub issues: usize,
+    pub prs: usize,
+    /// The first of those closed since the instant asked, most recently closed first.
+    pub closed: Vec<HostItem>,
+    pub closed_n: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capped {
     /// How many items GitHub says are open; None if that count could not be read.

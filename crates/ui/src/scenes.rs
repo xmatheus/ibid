@@ -93,6 +93,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("projeto", projeto),
     #[cfg(any(test, feature = "scenes"))]
+    ("projeto-carregando", projeto_carregando),
+    #[cfg(any(test, feature = "scenes"))]
     ("projeto-issues", projeto_issues),
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-issue-menu", projeto_issue_menu),
@@ -359,8 +361,10 @@ mod item;
 fn page_of(s: &mut State, notes: &crate::sample::Notes, id: Option<ibid_core::ids::EntityId>) {
     use crate::screens::project::ProjectScreen;
     let mut p = ProjectScreen::new(id, String::new());
-    p.page = id.map(|id| crate::sample::page(notes, id));
-    p.answered = true;
+    match id {
+        Some(id) => crate::sample::attach(&mut p, notes, id),
+        None => p.answered = true,
+    }
     s.chat = notes.chat();
     s.screen = Screen::Project(Box::new(p));
 }
@@ -419,6 +423,19 @@ fn projeto(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
+/// `projeto/01` just clicked: the head is drawn and the worker is still reading the rows.
+fn projeto_carregando(s: &mut State) {
+    projeto(s);
+    let p = page_mut(s);
+    // The name comes from the sidebar's row, as `nav::go` gives it.
+    p.name = crate::sample::SITE.into();
+    p.page = None;
+    p.answered = false;
+    p.asked = Some(1);
+    p.selected = None;
+}
+
+#[cfg(any(test, feature = "scenes"))]
 /// `projeto/04`: the decisions closed by the person, on every project; only their head shows.
 fn projeto_grupo_fechado(s: &mut State) {
     projeto(s);
@@ -456,6 +473,16 @@ fn projeto_por_data(s: &mut State) {
     let p = page_mut(s);
     p.order = ibid_core::usecases::PageOrder::ByDate;
     p.selected = None;
+    reread(s);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The open page read again with what it now shows (a scene that opened or extended a list).
+fn reread(s: &mut State) {
+    let p = page_mut(s);
+    if let Some(read) = p.source.clone() {
+        p.page = read(&p.want());
+    }
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -536,6 +563,7 @@ fn projeto_estados(s: &mut State) {
     );
     p.sent_here = sent;
     p.selected = None;
+    reread(s);
 }
 
 #[cfg(any(test, feature = "scenes"))]

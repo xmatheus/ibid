@@ -68,18 +68,9 @@ pub async fn shared_with_live_projects<S: Store>(
     store: &S,
     project: EntityId,
 ) -> Result<usize, StoreError> {
-    let claims = store.claims_of_entity(project).await?;
-    let st = standings_with(store, &claims, &in_force(store).await?).await?;
-    let others = Others::of(store, project).await?;
-    let mut n = 0;
-    for c in &claims {
-        if !matches!(st[&c.id], Standing::Retracted | Standing::Pending(_))
-            && others.share(store, c).await?
-        {
-            n += 1;
-        }
-    }
-    Ok(n)
+    let seen = super::standing::retractions_seen(store).await?;
+    let j = super::outline::judge(store, project, &seen).await?;
+    Ok(super::outline::reach(store, &j, project).await?.1)
 }
 
 /// The live projects other than one: whether an item also belongs to one of them.

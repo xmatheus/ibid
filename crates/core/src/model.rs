@@ -295,6 +295,38 @@ pub struct Claim {
     pub pending_on: Option<QuestionId>,
 }
 
+/// An item without its text and entities (`Store::outline_of_entity`): what a page needs to judge,
+/// group and order every item of a large project before it reads the few it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemOutline {
+    pub id: ClaimId,
+    pub message: MessageId,
+    pub kind: ClaimKind,
+    pub created_at: DateTime<Utc>,
+    pub due: Option<NaiveDate>,
+    pub pending_on: Option<QuestionId>,
+    /// Written by the person (`Author::User`): only such an item can be a moved or edited copy.
+    pub by_person: bool,
+    /// It also mentions a project that is not the one asked for nor merged into it.
+    pub elsewhere: bool,
+}
+
+impl ItemOutline {
+    /// The outline of `c`; `elsewhere` as the reader judged it.
+    pub fn of(c: &Claim, elsewhere: bool) -> Self {
+        Self {
+            id: c.id,
+            message: c.message,
+            kind: c.kind,
+            created_at: c.created_at,
+            due: c.due,
+            pending_on: c.pending_on,
+            by_person: c.author == Author::User,
+            elsewhere,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Relation {
     pub id: RelationId,

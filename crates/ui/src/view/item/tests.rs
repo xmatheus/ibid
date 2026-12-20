@@ -782,7 +782,7 @@ fn esc_after_the_row_left_the_list_goes_to_a_row_never_to_attach() {
     rt.update(move |s, _| {
         if let Screen::Project(p) = &mut s.screen {
             for x in &mut p.page.as_mut().unwrap().sections {
-                x.current.retain(|l| l.claim.id != id);
+                x.listed.retain(|l| l.claim.id != id);
             }
         }
     });

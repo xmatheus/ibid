@@ -1,8 +1,8 @@
 use crate::history::DayCount;
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId, RetractionId};
 use crate::model::{
-    AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, Message, MessageState, Question,
-    Relation, RelationKind, Retraction, RetractionTarget, StructureFailure,
+    AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, ItemOutline, Message,
+    MessageState, Question, Relation, RelationKind, Retraction, RetractionTarget, StructureFailure,
 };
 use crate::ports::{
     AskedQuestion, Resolution, SearchMode, Since, Store, StoreError, StructureBatch,
@@ -30,6 +30,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     claims_of_entity_includes_merged_ones(make());
     claim_with_two_projects_shows_in_both(make());
     claims_of_entity_before_pages_from_the_newest_message(make());
+    outline_of_entity_is_every_item_without_its_text_and_the_relations_touching_them(make());
     retractions_touching_follows_retractions_of_retractions(make());
     search_finds_by_word_and_by_accentless_word(make());
     search_survives_fts_syntax(make());
@@ -906,6 +907,91 @@ fn claim_with_two_projects_shows_in_both<S: Store>(s: S) {
         s.commit_batch(&batch(&m, vec![c.clone()])).await.unwrap();
         assert_eq!(s.claims_of_entity(notas.id).await, Ok(vec![c.clone()]));
         assert_eq!(s.claims_of_entity(ibid.id).await, Ok(vec![c]));
+    })
+}
+
+/// The items of `claims_of_entity`, in its order, each as an outline that says whether it also
+/// mentions another project (a merged one is the same project; a person is not a project), with
+/// every relation that touches them, from or to.
+fn outline_of_entity_is_every_item_without_its_text_and_the_relations_touching_them<S: Store>(
+    s: S,
+) {
+    block_on(async {
+        let notas = entity(EntityKind::Project, "notas");
+        let nota = entity(EntityKind::Project, "Nota");
+        let ibid = entity(EntityKind::Project, "ibid");
+        let joao = entity(EntityKind::Person, "João");
+        for e in [&notas, &nota, &ibid, &joao] {
+            s.add_entity(e).await.unwrap();
+        }
+        s.merge_entities(nota.id, notas.id, t("2026-12-18T14:01:00Z"))
+            .await
+            .unwrap();
+        let m1 = msg(&s, "ação", "2026-12-18T14:02:00Z", vec![]);
+        let m2 = msg(&s, "não é só", "2026-12-18T14:03:00Z", vec![]);
+        let m3 = msg(&s, "migração", "2026-12-18T14:04:00Z", vec![]);
+        let c1 = claim(&s, &m1, "ação", vec![notas.id, joao.id]);
+        let mut c2 = claim(&s, &m2, "não é só", vec![nota.id, ibid.id]);
+        c2.kind = ClaimKind::Task;
+        c2.due = Some(chrono::NaiveDate::from_ymd_opt(2027, 1, 15).unwrap());
+        c2.author = Author::User;
+        let other = claim(&s, &m2, "só do ibid", vec![ibid.id]);
+        let other = Claim {
+            id: ClaimId::new(t("2026-12-18T14:03:01Z")),
+            ..other
+        };
+        let c3 = claim(&s, &m3, "migração", vec![nota.id, notas.id]);
+        let from_ibid = Relation {
+            id: RelationId::new(m2.sent_at),
+            kind: RelationKind::Supersedes,
+            from: other.id,
+            to: c1.id,
+            message: m2.id,
+            created_at: m2.sent_at,
+        };
+        let inside = Relation {
+            id: RelationId::new(m3.sent_at),
+            kind: RelationKind::Concludes,
+            from: c3.id,
+            to: c2.id,
+            message: m3.id,
+            created_at: m3.sent_at,
+        };
+        s.add_message(&m1, &[]).await.unwrap();
+        s.commit_batch(&batch(&m1, vec![c1.clone()])).await.unwrap();
+        s.add_message(&m2, &[]).await.unwrap();
+        let mut b2 = batch(&m2, vec![c2.clone(), other.clone()]);
+        b2.relations = vec![from_ibid.clone()];
+        s.commit_batch(&b2).await.unwrap();
+        s.add_message(&m3, &[]).await.unwrap();
+        let mut b3 = batch(&m3, vec![c3.clone()]);
+        b3.relations = vec![inside.clone()];
+        s.commit_batch(&b3).await.unwrap();
+        let (outline, relations) = s.outline_of_entity(notas.id).await.unwrap();
+        assert_eq!(
+            outline,
+            [
+                ItemOutline::of(&c1, false),
+                ItemOutline::of(&c2, true),
+                ItemOutline::of(&c3, false),
+            ]
+        );
+        assert!(outline[1].by_person && !outline[0].by_person);
+        assert_eq!(relations, [from_ibid.clone(), inside]);
+        // From the merged id, the same.
+        assert_eq!(s.outline_of_entity(nota.id).await.unwrap().0, outline);
+        let (of_ibid, rels) = s.outline_of_entity(ibid.id).await.unwrap();
+        assert_eq!(
+            of_ibid,
+            [ItemOutline::of(&c2, true), ItemOutline::of(&other, false)]
+        );
+        assert_eq!(rels.len(), 2);
+        assert_eq!(
+            s.outline_of_entity(EntityId::new(t("2026-12-18T15:00:00Z")))
+                .await
+                .unwrap(),
+            (vec![], vec![])
+        );
     })
 }
 

@@ -44,9 +44,33 @@ pub fn active_retractions(retractions: &[Retraction]) -> Vec<&Retraction> {
         .collect()
 }
 
+/// What `standing` reads of an item: whole or as an outline.
+pub trait Judged {
+    fn id(&self) -> ClaimId;
+    fn pending_on(&self) -> Option<QuestionId>;
+}
+
+impl Judged for Claim {
+    fn id(&self) -> ClaimId {
+        self.id
+    }
+    fn pending_on(&self) -> Option<QuestionId> {
+        self.pending_on
+    }
+}
+
+impl Judged for crate::model::ItemOutline {
+    fn id(&self) -> ClaimId {
+        self.id
+    }
+    fn pending_on(&self) -> Option<QuestionId> {
+        self.pending_on
+    }
+}
+
 /// State of each item. Precedence: Retracted > Pending > SupersededBy > ConcludedBy > Current.
-pub fn standing(
-    claims: &[Claim],
+pub fn standing<C: Judged>(
+    claims: &[C],
     relations: &[Relation],
     retractions: &[Retraction],
 ) -> HashMap<ClaimId, Standing> {
@@ -65,14 +89,14 @@ pub fn standing(
     let mut out: HashMap<ClaimId, Standing> = claims
         .iter()
         .map(|c| {
-            let s = if retracted_claims.contains(&c.id) {
+            let s = if retracted_claims.contains(&c.id()) {
                 Standing::Retracted
-            } else if let Some(q) = c.pending_on {
+            } else if let Some(q) = c.pending_on() {
                 Standing::Pending(q)
             } else {
                 Standing::Current
             };
-            (c.id, s)
+            (c.id(), s)
         })
         .collect();
 

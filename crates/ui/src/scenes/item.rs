@@ -41,17 +41,11 @@ fn painel(s: &mut State, notes: &Notes, id: ClaimId, back_to: String) {
 /// The line of item `text` on the open page, in any list of the section.
 fn achar(s: &mut State, text: &str) -> CardLine {
     let p = page_mut(s);
-    let page = p.page.as_ref().expect("the page read");
+    let read = p.source.clone().expect("the page reads the sample notes");
+    let page = read(&crate::sample::every_row()).expect("the page read");
     page.sections
         .iter()
-        .flat_map(|x| {
-            x.current
-                .iter()
-                .chain(&x.pending)
-                .chain(&x.replaced)
-                .chain(&x.concluded)
-                .chain(&x.undone)
-        })
+        .flat_map(|x| x.listed.iter().chain(&x.past))
         .find(|l| l.claim.text == text)
         .cloned()
         .expect("the sample item on the page")
@@ -193,13 +187,15 @@ pub(super) fn item_historico(s: &mut State) {
 /// The page re-read after changing the notes, with item `id` open.
 fn no_site_de(s: &mut State, n: &Notes, project: ibid_core::ids::EntityId, id: ClaimId) {
     site_page(s, n, project);
-    let line = page_mut(s)
-        .page
-        .as_ref()
+    let read = page_mut(s)
+        .source
+        .clone()
+        .expect("the page reads the sample notes");
+    let line = read(&crate::sample::every_row())
         .and_then(|pg| {
             pg.sections
                 .iter()
-                .flat_map(|x| x.current.iter().chain(&x.concluded))
+                .flat_map(|x| x.listed.iter().chain(&x.past))
                 .find(|l| l.claim.id == id)
                 .cloned()
         })
@@ -218,7 +214,8 @@ fn escolher(s: &mut State, line: &CardLine) -> String {
     if !matches!(line.standing, Standing::Current | Standing::Pending(_)) {
         p.past_open.insert(kind);
     }
-    let at = p.page.as_ref().and_then(|pg| {
+    let read = p.source.clone().expect("the page reads the sample notes");
+    let at = read(&crate::sample::every_row()).and_then(|pg| {
         pg.sections
             .iter()
             .find(|x| x.kind == kind)
@@ -228,6 +225,7 @@ fn escolher(s: &mut State, line: &CardLine) -> String {
         let shown = p.shown.entry(kind).or_default();
         *shown = (*shown).max((i + 1).saturating_sub(SECTION_FIRST));
     }
+    p.page = read(&p.want());
     let row = RowKey::Item(line.claim.id);
     let key = row.key();
     p.selected = Some(row);
@@ -323,12 +321,13 @@ fn mover(n: &Notes) -> ClaimId {
         n.store(),
         site,
         n.clock().now(),
+        &crate::sample::every_row(),
     ))
     .expect("the sample page")
     .expect("the sample project")
     .sections
     .iter()
-    .flat_map(|x| x.current.iter())
+    .flat_map(|x| x.listed.iter())
     .find(|l| l.claim.text == DOMINIO_RENOVAR)
     .expect("the renewal")
     .claim
