@@ -311,7 +311,9 @@ pub fn choose_item_opening(
         },
         rune::LiveRegion::Polite,
     );
-    save(s, Job::SaveItemOpening(how), Setting::ItemOpening);
+    if let Some(seq) = save(s, Job::SaveItemOpening(how), Setting::ItemOpening) {
+        s.chat.shell.item_opening_asked = Some(seq);
+    }
 }
 
 /// Opens the model menu from `from`, or closes it if it was already open from there.

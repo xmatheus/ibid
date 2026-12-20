@@ -99,6 +99,9 @@ pub struct Shell {
     pub provider: Option<String>,
     /// Where an item opens (Ajustes › Aparência), read at start; applied at once when chosen.
     pub item_opening: ibid_core::usecases::ItemOpening,
+    /// The request that saved the last choice of `item_opening`: a chat read asked before it
+    /// does not bring the old choice back.
+    pub item_opening_asked: Option<crate::worker::Seq>,
     /// No program that structures notes: the notes stay saved, "Na fila".
     pub queued: bool,
     /// On the narrow window, the sidebar open on top of the chat.
@@ -285,6 +288,7 @@ impl Default for Shell {
             tz: FixedOffset::east_opt(0).expect("UTC"),
             provider: None,
             item_opening: Default::default(),
+            item_opening_asked: None,
             queued: false,
             drawer: false,
             health: ProviderHealth::Ready,

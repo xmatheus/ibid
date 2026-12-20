@@ -94,7 +94,12 @@ fn only_settings_rs_knows_the_keys() {
             }
             let text = std::fs::read_to_string(&path).unwrap();
             let code = text.split("#[cfg(test)]\nmod tests {").next().unwrap();
-            for key in ["\"provider\"", "\"model\"", "\"default_prompt\""] {
+            for key in [
+                "\"provider\"",
+                "\"model\"",
+                "\"default_prompt\"",
+                "\"item_opening\"",
+            ] {
                 if code.contains(key) {
                     found.push(format!("{} {key}", path.display()));
                 }

@@ -276,3 +276,30 @@ fn narrow_the_page_is_the_same_and_beside_stays_a_modal() {
     assert!(as_page(&rt));
     assert!(el(&rt, KEY).rect[2] <= 720.0);
 }
+
+#[test]
+fn a_chat_read_asked_before_the_choice_does_not_undo_it() {
+    let (mut rt, _inbox) = scene("ajustes-aparencia", SIZE);
+    let older = rt.state.worker.as_ref().unwrap().send(Job::Reload).unwrap();
+    rt.update(move |s, _| s.chat.shell.reloading = Some(older));
+    click(&mut rt, "opening-seg-page");
+    let stale = |rt: &mut Runtime<State>, opening| {
+        let mut chat = crate::state::Chat::default();
+        chat.shell.item_opening = opening;
+        rt.update(move |s, tx| {
+            crate::events::apply(s, tx, crate::worker::Event::Loaded(Box::new(chat)))
+        });
+        rt.frame(0.016);
+    };
+    stale(&mut rt, ItemOpening::Beside);
+    assert_eq!(
+        rt.state.chat.shell.item_opening,
+        ItemOpening::Page,
+        "the older read does not revert the choice"
+    );
+    // A read asked after the choice holds.
+    let newer = rt.state.worker.as_ref().unwrap().send(Job::Reload).unwrap();
+    rt.update(move |s, _| s.chat.shell.reloading = Some(newer));
+    stale(&mut rt, ItemOpening::Beside);
+    assert_eq!(rt.state.chat.shell.item_opening, ItemOpening::Beside);
+}
