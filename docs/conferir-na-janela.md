@@ -126,3 +126,4 @@ Cada uma diz o que acontece hoje e a alternativa. Nenhuma foi mudada sem você.
 - **«Notas sem projeto» como nome reservado.** Hoje: nenhum projeto pode se chamar «Notas sem projeto» nem «Notes without a project». Alternativa: só «inbox» reservado, como antes.
 - **Notas sem marca que não foram organizadas.** Hoje: uma nota sem `#projeto` que falhou não aparece em nenhuma página de projeto, e a página «Notas sem projeto» mostra só as notas marcadas com `#inbox`. Alternativa: mostrar essas notas em «Notas sem projeto».
 - **Velocidade com 10 000 itens.** Hoje: a busca e a página de projeto levam de 126 a 455 ms num banco de 10 000 itens (medido sem otimização). Alternativa: índices novos no banco.
+- **Rascunho na página do projeto.** Hoje: o texto escrito na página de um projeto segue para a página de outro e é enviado com a marca deste outro (o campo é um só; o texto de ajuda com o nome do projeto some enquanto há texto). Alternativa: um rascunho por página.
