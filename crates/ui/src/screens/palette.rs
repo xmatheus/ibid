@@ -354,17 +354,32 @@ pub fn open_item(s: &mut State, tx: &mut Tx, claim: ClaimId, back_to: &str) {
     crate::screens::item::open(s, tx, claim, back_to);
 }
 
-/// The card's message changed: its items in the recents stay as they are now.
+/// The card's message changed: its items in the recents stay as they are now, and the items its
+/// lines replace or complete end there (tag and date), as the search would show them.
 pub fn refresh_recent(s: &mut State, card: &ibid_core::card::Card) {
+    use ibid_core::state::Standing;
     for r in &mut s.recent {
-        if let Recent::Item(l) = r
-            && let Some(now) = card
-                .lines
-                .iter()
-                .chain(&card.undone_lines)
-                .find(|n| n.claim.id == l.claim.id)
+        let Recent::Item(l) = r else { continue };
+        if let Some(now) = card
+            .lines
+            .iter()
+            .chain(&card.undone_lines)
+            .find(|n| n.claim.id == l.claim.id)
         {
             **l = now.clone();
+            continue;
+        }
+        for by in &card.lines {
+            let at = Some(by.claim.created_at);
+            if by.replaces.iter().any(|o| o.id == l.claim.id) {
+                l.standing = Standing::SupersededBy(by.claim.id);
+                l.replaced_by = Some(by.claim.clone());
+                l.ended_at = at;
+            } else if by.concludes.iter().any(|o| o.id == l.claim.id) {
+                l.standing = Standing::ConcludedBy(by.claim.id);
+                l.concluded_by = Some(by.claim.clone());
+                l.ended_at = at;
+            }
         }
     }
 }
@@ -556,6 +571,32 @@ pub(crate) mod sample {
 
 #[cfg(test)]
 mod tests {
+    /// A recent item that a newly organized note replaced shows it ended (tag and date), not the
+    /// standing it had when it was opened.
+    #[test]
+    fn a_replaced_recent_item_ends_where_the_new_note_says() {
+        use ibid_core::state::Standing;
+        let (n, old, new) = crate::sample::replaced(false);
+        let card = |m| {
+            pollster::block_on(ibid_core::usecases::card_of(&*n.store(), m))
+                .unwrap()
+                .unwrap()
+        };
+        let mut stale = card(old).lines[0].clone();
+        stale.standing = Standing::Current;
+        stale.replaced_by = None;
+        stale.ended_at = None;
+        let mut s = crate::testing::chat_state(Default::default());
+        s.recent = vec![Recent::Item(Box::new(stale))];
+        let new = card(new);
+        super::refresh_recent(&mut s, &new);
+        let Recent::Item(l) = &s.recent[0] else {
+            panic!("an item")
+        };
+        assert_eq!(l.standing, Standing::SupersededBy(new.lines[0].claim.id));
+        assert_eq!(l.ended_at, Some(new.lines[0].claim.created_at));
+    }
+
     use ibid_core::palette::Found;
     use rune::TextEdit;
 
