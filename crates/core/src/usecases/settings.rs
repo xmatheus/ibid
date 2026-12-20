@@ -1,5 +1,5 @@
 //! The person's settings: the model program, the model, the guidance, how an item opens and how
-//! the window is laid out (closed page groups, hidden sidebar). The only place that knows the keys
+//! the window is laid out (closed page groups, hidden sidebar, the content column's width). The only place that knows the keys
 //! the `Store` keeps them under.
 
 use crate::model::ClaimKind;
@@ -165,4 +165,24 @@ pub async fn save_sidebar_hidden<S: Store, C: Clock>(
     store
         .set_setting(SIDEBAR_HIDDEN, flag(hidden), clock.now())
         .await
+}
+
+const CONTENT_WIDTH: &str = "content_width";
+
+/// The content column's maximum width the person dragged, in points; never chosen, set back to
+/// the default (stored empty) or unreadable: `None`, the default width.
+pub async fn content_width<S: Store>(store: &S) -> Result<Option<u32>, StoreError> {
+    Ok(store
+        .setting(CONTENT_WIDTH)
+        .await?
+        .and_then(|w| w.parse().ok()))
+}
+
+pub async fn save_content_width<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    width: Option<u32>,
+) -> Result<(), StoreError> {
+    let stored = width.map(|w| w.to_string()).unwrap_or_default();
+    store.set_setting(CONTENT_WIDTH, &stored, clock.now()).await
 }

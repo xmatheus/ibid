@@ -131,6 +131,7 @@ fn only_settings_rs_knows_the_keys() {
                 "\"item_opening\"",
                 "\"collapsed:",
                 "\"sidebar_hidden\"",
+                "\"content_width\"",
             ] {
                 if code.contains(key) {
                     found.push(format!("{} {key}", path.display()));
@@ -155,4 +156,21 @@ fn an_item_opens_beside_until_the_person_chooses_a_page() {
     clock.advance(60);
     block_on(store.set_setting("item_opening", "janela", clock.now())).unwrap();
     assert_eq!(block_on(item_opening(&store)), Ok(ItemOpening::Beside));
+}
+
+#[test]
+fn the_content_width_is_the_default_until_the_person_drags_it() {
+    use crate::usecases::{content_width, save_content_width};
+    let (store, clock) = setup();
+    assert_eq!(block_on(content_width(&store)), Ok(None));
+    block_on(save_content_width(&store, &clock, Some(832))).unwrap();
+    assert_eq!(block_on(content_width(&store)), Ok(Some(832)));
+    // Back to the default: a new row, nothing overwritten.
+    clock.advance(60);
+    block_on(save_content_width(&store, &clock, None)).unwrap();
+    assert_eq!(block_on(content_width(&store)), Ok(None));
+    // A value this version cannot read is the default.
+    clock.advance(60);
+    block_on(store.set_setting("content_width", "larga", clock.now())).unwrap();
+    assert_eq!(block_on(content_width(&store)), Ok(None));
 }
