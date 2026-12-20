@@ -311,6 +311,36 @@ fn images_go_only_to_models_that_accept_them() {
     assert_eq!(seeing.images_received(), vec![2]);
 }
 
+/// Another writer (the window beside the command line) creates «Notas sem projeto» between building
+/// the batch and writing it: the batch is built again over it and written, not discarded.
+#[test]
+fn an_inbox_created_by_another_writer_meanwhile_does_not_discard_the_response() {
+    let (store, clock) = setup();
+    let theirs = Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Project,
+        name: INBOX_NAME.into(),
+    };
+    let store = SpyStore::over(store).sneaking_in(theirs.clone());
+    let reply = r#"{"claims":[{"label":"c1","kind":"idea","text":"Água viva na migração","entities":[],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+    let model = replying(&[Ok(reply)]);
+    let id = block_on(capture(&store, &clock, "água viva na migração", vec![])).unwrap();
+    let out = block_on(structure_next(&store, &model, &clock)).unwrap();
+    assert!(
+        matches!(out, StructureOutcome::Stored { ref claims, .. } if claims.len() == 1),
+        "{out:?}"
+    );
+    assert_eq!(model.calls().len(), 1, "the model is not asked again");
+    let stored = block_on(store.claims_of_message(id)).unwrap();
+    assert_eq!(stored[0].entities, [theirs.id]);
+    let inboxes = block_on(store.entities(EntityKind::Project))
+        .unwrap()
+        .into_iter()
+        .filter(|e| e.is_inbox())
+        .count();
+    assert_eq!(inboxes, 1);
+}
+
 #[test]
 fn conflict_from_another_cause_keeps_message_retryable() {
     let (store, clock) = setup();

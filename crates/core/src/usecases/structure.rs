@@ -195,19 +195,36 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
         provider,
         model: model_name,
     };
-    let Some(mut batch) = to_batch(store, draft, &candidates, id, author.clone(), now).await?
-    else {
-        return fail(store, id, StructureFailure::InvalidResponse, now).await;
+    let mut first = true;
+    let (batch, committed) = loop {
+        let built = to_batch(store, draft.clone(), &candidates, id, author.clone(), now).await?;
+        let Some(mut batch) = built else {
+            return fail(store, id, StructureFailure::InvalidResponse, now).await;
+        };
+        if let Some((q, _)) = answered {
+            batch.answers = Some(q.id);
+            // Whoever completes the answer retracts what it supersedes.
+            batch.retractions = pending_retractions(store, q.id, id, author.clone(), now).await?;
+        }
+        // The batch stores the next state in the same transaction.
+        let committed = store.commit_batch(&batch).await;
+        // Another writer created the inbox this batch creates: built again over theirs, once.
+        if first
+            && committed == Err(StoreError::Conflict)
+            && batch.new_entities.iter().any(Entity::is_inbox)
+            && store
+                .entity_by_name(EntityKind::Project, INBOX_NAME)
+                .await?
+                .is_some()
+        {
+            first = false;
+            continue;
+        }
+        break (batch, committed);
     };
-    if let Some((q, _)) = answered {
-        batch.answers = Some(q.id);
-        // Whoever completes the answer retracts what it supersedes.
-        batch.retractions = pending_retractions(store, q.id, id, author, now).await?;
-    }
     let question_id = batch.question.as_ref().map(|q| q.id);
     let claim_ids = batch.claims.iter().map(|c| c.id).collect();
-    // The batch stores the next state in the same transaction.
-    match store.commit_batch(&batch).await {
+    match committed {
         Ok(()) => Ok(StructureOutcome::Stored {
             message: id,
             claims: claim_ids,
