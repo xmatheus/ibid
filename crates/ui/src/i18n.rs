@@ -1165,9 +1165,12 @@ strings! {
     fatal_newer:
         "O banco foi criado por uma versão mais nova do ibid. Instale essa versão para abri-lo. O ibid não alterou nada.",
         "The database was created by a newer version of ibid. Install that version to open it. ibid did not change anything.";
+    fatal_already_open_title:
+        "O ibid já está aberto em outra janela",
+        "ibid is already open in another window";
     fatal_already_open:
-        "O ibid já está aberto em outra janela. Feche esta e use a que já está aberta.",
-        "ibid is already open in another window. Close this one and use the one already open.";
+        "Feche esta janela e use a que já está aberta.",
+        "Close this window and use the one already open.";
     close_window: "Fechar", "Close";
     fatal_no_data_dir:
         "O ibid não encontrou onde guardar o banco de notas neste computador. Defina a variável de ambiente IBID_DB com o caminho de um arquivo e abra o ibid de novo.",

@@ -12,14 +12,18 @@ use crate::theme::{Theme, size, space, type_};
 
 pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
     let (sentence, detail) = explain(e, tr);
+    let already_open = *e == OpenError::AlreadyOpen;
     let mut body = col()
         .key("fatal")
         .w_full()
         .max_w(size::EMPTY)
         .py(space::S32)
-        .child(tag(t, Tag::Danger, "fatal-tag", tr.error_tag().into()).self_start())
+        // Another window holds the notes: nothing failed, so no «Erro» tag.
+        .children((!already_open).then(|| {
+            tag(t, Tag::Danger, "fatal-tag", tr.error_tag().into()).self_start()
+        }))
         .child(
-            text(tr.fatal_title())
+            text(title(e, tr))
                 .key("fatal-title")
                 .font(type_::TITLE)
                 .color(t.text)
@@ -96,6 +100,14 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
     frame(body)
 }
 
+/// What failed; another window holding the notes is not a failure of the database.
+fn title(e: &OpenError, tr: &T) -> &'static str {
+    match e {
+        OpenError::AlreadyOpen => tr.fatal_already_open_title(),
+        _ => tr.fatal_title(),
+    }
+}
+
 fn frame(body: El) -> El {
     col()
         .w_full()
@@ -151,7 +163,7 @@ fn report(s: &State, e: &OpenError, tr: &T) -> String {
     let (sentence, detail) = explain(e, tr);
     let path = path_of(s, e).map(|p| p.display().to_string());
     [
-        Some(tr.fatal_title()),
+        Some(title(e, tr)),
         Some(sentence),
         path.as_deref(),
         detail,
@@ -237,9 +249,12 @@ mod tests {
     #[test]
     fn already_open_says_so_and_offers_only_to_close() {
         let mut rt = rt(state(Screen::Fatal(OpenError::AlreadyOpen)));
+        // Its own true title, not «Não foi possível abrir o banco de notas», and no «Erro» tag.
+        assert_eq!(text_of(&rt, "fatal-title"), "O ibid já está aberto em outra janela");
+        assert!(rt.find("fatal-tag").is_none(), "nothing failed: no error tag");
         assert_eq!(
             text_of(&rt, "fatal-body"),
-            "O ibid já está aberto em outra janela. Feche esta e use a que já está aberta."
+            "Feche esta janela e use a que já está aberta."
         );
         for k in ["fatal-retry", "fatal-folder", "fatal-copy", "fatal-path"] {
             assert!(rt.find(k).is_none(), "{k}");
@@ -251,9 +266,10 @@ mod tests {
         let mut s = state(Screen::Fatal(OpenError::AlreadyOpen));
         s.lang = crate::i18n::Lang::En;
         let rt = rt_in(s, true);
+        assert_eq!(text_of(&rt, "fatal-title"), "ibid is already open in another window");
         assert_eq!(
             text_of(&rt, "fatal-body"),
-            "ibid is already open in another window. Close this one and use the one already open."
+            "Close this window and use the one already open."
         );
         assert_eq!(text_of(&rt, "fatal-close"), "Close");
     }

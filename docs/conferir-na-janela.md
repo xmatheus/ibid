@@ -87,7 +87,7 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 
 ## Uma janela só
 
-- Com o ibid aberto, abra outro com o mesmo `IBID_DB`: o segundo mostra «O ibid já está aberto em outra janela. Feche esta e use a que já está aberta.» e só «Fechar», que fecha essa janela.
+- Com o ibid aberto, abra outro com o mesmo `IBID_DB`: o segundo mostra o título «O ibid já está aberto em outra janela», «Feche esta janela e use a que já está aberta.» e só «Fechar», que fecha essa janela.
 - Com a janela aberta, rode `IBID_DB=/tmp/ibid-conferir/notas.db cargo run -q -p ibid-cli -- log`: a linha de comando funciona normalmente.
 - Feche a primeira janela e abra de novo: abre normalmente (o sistema solta a trava quando o programa termina, mesmo se ele travar).
 
