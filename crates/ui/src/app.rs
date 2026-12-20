@@ -178,6 +178,9 @@ mod tests {
                 "barra-recolhida",
                 "projeto-grupo-fechado",
                 "ajustes-procurando-de-novo",
+                "largura-arrastando",
+                "largura-minima",
+                "largura-maxima",
             ]
         );
     }

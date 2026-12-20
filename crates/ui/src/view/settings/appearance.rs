@@ -1,11 +1,12 @@
 //! Settings › Appearance: where an item opens, «Ao lado» or «Em página», in the same `.seg` toggle
 //! as the model (one Tab stop; ← → choose and apply at once). The help line under it becomes the
-//! failure when the choice was not saved, in the same height.
+//! failure when the choice was not saved, in the same height. Below, the content column's width:
+//! how to change it and «Restaurar o padrão», disabled at the default.
 
 use ibid_core::usecases::ItemOpening;
 use rune::{El, FocusGroupAxis, Tx, col, row, text};
 
-use super::super::parts::error_row;
+use super::super::parts::{Button, error_row};
 use super::section;
 use crate::i18n::T;
 use crate::screens::settings::choose_item_opening;
@@ -94,17 +95,52 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
             .min_h(size::STATUS)
             .wrap()
     };
-    section(t, "settings-appearance", tr.appearance_intro()).child(
-        col()
-            .key("settings-opening-field")
-            .child(
-                text(tr.item_opening_label())
-                    .key("settings-opening-label")
-                    .font(type_::SMALL)
-                    .color(t.text)
-                    .mb(space::S4),
-            )
-            .child(seg)
-            .child(under.mt(space::S4)),
-    )
+    section(t, "settings-appearance", tr.appearance_intro())
+        .child(
+            col()
+                .key("settings-opening-field")
+                .child(
+                    text(tr.item_opening_label())
+                        .key("settings-opening-label")
+                        .font(type_::SMALL)
+                        .color(t.text)
+                        .mb(space::S4),
+                )
+                .child(seg)
+                .child(under.mt(space::S4)),
+        )
+        .child(width_field(s, t, tr))
+}
+
+fn width_field(s: &State, t: &Theme, tr: &T) -> El {
+    col()
+        .key("settings-width-field")
+        .mt(space::S24)
+        .child(
+            text(tr.content_width())
+                .key("settings-width-label")
+                .font(type_::SMALL)
+                .color(t.text)
+                .mb(space::S4),
+        )
+        .child(
+            row()
+                .items_center()
+                .gap(space::S8)
+                .child(
+                    text(tr.content_width_how())
+                        .key("settings-width-how")
+                        .font(type_::SMALL)
+                        .color(t.text_muted)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap(),
+                )
+                .child(
+                    Button::new("settings-width-restore", tr.restore_default())
+                        .disabled(s.chat.shell.content_width.is_none())
+                        .on_press(crate::screens::width::reset)
+                        .el(t),
+                ),
+        )
 }

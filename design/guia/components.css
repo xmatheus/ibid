@@ -157,6 +157,12 @@
 .stream { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 var(--space-4);
           -webkit-mask-image: linear-gradient(transparent, #000 var(--space-6)); mask-image: linear-gradient(transparent, #000 var(--space-6)) }
 .col { width: 100%; max-width: var(--width-content); margin: 0 auto }
+/* The content column's edge: an 8 hit area just outside it, the dashed divider on the edge only
+   near the pointer, with keyboard focus or while dragging. */
+.width-handle { width: 8px; align-self: stretch; display: flex; cursor: ew-resize }
+.width-handle.is-left { justify-content: flex-end }
+.width-handle::after { content: ""; width: 0; border-left: 1px dashed var(--color-divider); opacity: 0 }
+.width-handle.is-hover::after, .width-handle.is-focus::after, .width-handle.is-dragging::after { opacity: 1 }
 .dock { padding: var(--space-2) var(--space-4) var(--space-3) }
 
 /* empty state and full-screen error: one piece */

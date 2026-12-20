@@ -410,6 +410,13 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             {
                 c.shell.item_opening = fresh.shell.item_opening;
             }
+            if c.shell
+                .content_width_asked
+                .is_none_or(|saved| c.shell.reloading.is_some_and(|read| read > saved))
+                && c.shell.width_drag.is_none()
+            {
+                c.shell.content_width = fresh.shell.content_width;
+            }
             c.composer.source = fresh.composer.source;
             c.shell.stale = fresh.shell.stale;
             c.shell.loaded = true;

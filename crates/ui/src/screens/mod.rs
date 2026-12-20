@@ -9,3 +9,4 @@ pub mod picker;
 pub mod project;
 pub mod settings;
 pub mod viewer;
+pub mod width;

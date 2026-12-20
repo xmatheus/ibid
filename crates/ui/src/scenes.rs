@@ -272,6 +272,19 @@ pub(crate) const SCENES: &[Scene] = &[
     ("projeto-grupo-fechado", projeto_grupo_fechado),
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes-procurando-de-novo", ajustes_procurando_de_novo),
+    #[cfg(any(test, feature = "scenes"))]
+    ("largura-arrastando", largura_arrastando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("largura-minima", |s| {
+        padrao(s);
+        s.chat.shell.content_width = Some(crate::theme::size::CONTENT_MIN);
+    }),
+    // Wider than any window: the column takes what fits.
+    #[cfg(any(test, feature = "scenes"))]
+    ("largura-maxima", |s| {
+        padrao(s);
+        s.chat.shell.content_width = Some(4000.0);
+    }),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1071,6 +1084,14 @@ fn ajustes(s: &mut State, section: crate::screens::settings::Section) {
 /// Board `ajustes/01` › Modelo: Claude Code chosen; OpenCode and Cursor cannot be chosen.
 fn ajustes_modelo(s: &mut State) {
     ajustes(s, crate::screens::settings::Section::Model);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The chat with the content column dragged wider (832), mid-drag: both dashed edges show.
+fn largura_arrastando(s: &mut State) {
+    padrao(s);
+    s.chat.shell.content_width = Some(832.0);
+    s.chat.shell.width_drag = Some(None);
 }
 
 #[cfg(any(test, feature = "scenes"))]

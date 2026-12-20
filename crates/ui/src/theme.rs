@@ -161,6 +161,11 @@ pub mod size {
     pub const FIELD_LINES: usize = 8;
     /// `.btn.sm { height: 24px }` from `components.css`.
     pub const CONTROL_SM: f32 = 24.0;
+    /// The narrowest content column the person can drag to: the field's widest bar (the three
+    /// tagging hints, «Escolher modelo» and «Enviar», 605 measured) still fits on one line.
+    pub const CONTENT_MIN: f32 = 608.0;
+    /// `.width-handle { width: 8px }`: the hit area of each edge of the content column.
+    pub const WIDTH_HANDLE: f32 = 8.0;
     /// `.msg { grid-template-columns: 48px … }`: the time column.
     pub const TIME: f32 = 48.0;
     /// `.nav-item .count { width: 32px }`.

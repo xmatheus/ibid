@@ -106,6 +106,15 @@ pub struct Shell {
     pub queued: bool,
     /// On the narrow window, the sidebar open on top of the chat.
     pub drawer: bool,
+    /// The content column's maximum width the person dragged (`None`: `size::CONTENT`). Read at
+    /// start; saved when a drag ends (`screens::width`).
+    pub content_width: Option<f32>,
+    /// The request that saved the last `content_width`: a chat read asked before it does not bring
+    /// the old width back.
+    pub content_width_asked: Option<crate::worker::Seq>,
+    /// An edge of the content column is being dragged: the width it had when the drag began, to go
+    /// back to if the drag is cancelled. Both lines show meanwhile.
+    pub width_drag: Option<Option<f32>>,
     /// The person hid the sidebar: the wide window takes the narrow layout (`State::narrow`).
     /// Read from the database at start, saved on each change.
     pub sidebar_hidden: bool,
@@ -301,6 +310,9 @@ impl Default for Shell {
             queued: false,
             drawer: false,
             sidebar_hidden: false,
+            content_width: None,
+            content_width_asked: None,
+            width_drag: None,
             wide: true,
             collapsed: HashSet::new(),
             health: ProviderHealth::Ready,

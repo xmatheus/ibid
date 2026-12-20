@@ -35,6 +35,9 @@ pub fn load_chat<S: Store + Repos>(
         let item_opening = ibid_core::usecases::item_opening(store).await?;
         let collapsed = collapsed_groups(store).await?.into_iter().collect();
         let sidebar_hidden = sidebar_hidden(store).await?;
+        let content_width = ibid_core::usecases::content_width(store)
+            .await?
+            .map(|w| w as f32);
         let now = clock.now();
         Ok(Chat {
             shell: Shell {
@@ -47,6 +50,7 @@ pub fn load_chat<S: Store + Repos>(
                 loaded: true,
                 collapsed,
                 sidebar_hidden,
+                content_width,
                 ..Default::default()
             },
             stream: Stream {

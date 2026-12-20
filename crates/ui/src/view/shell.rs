@@ -48,6 +48,8 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
     };
     let settings = matches!(s.screen, Screen::Settings(_));
     let item_page = crate::screens::item::as_page(s);
+    let width = crate::screens::width::content(&chat.shell);
+    let room = crate::screens::width::room(s, cx.window_width());
     let column = col()
         .grow(1.0)
         .h_full()
@@ -69,7 +71,13 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                     )
                 })
                 .flatten(),
-        )
+        );
+    // Below the strips: the content area, with the edges of its column over it.
+    let body = col()
+        .key("content-body")
+        .grow(1.0)
+        .min_h(0.0)
+        .w_full()
         // The item as a page takes the content's place; the screen it came from stays mounted
         // but hidden, so it comes back as it was (scroll, rows read).
         .children(
@@ -101,7 +109,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                 .px(space::S24)
                 .pt(space::S8)
                 .pb(space::S16)
-                .children(sent.map(|l| col().w_full().max_w(size::CONTENT).child(l)))
+                .children(sent.map(|l| col().w_full().max_w(width).child(l)))
                 .child(composer::view(
                     chat,
                     t,
@@ -111,7 +119,9 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                     super::model_menu::button(s, t, tr),
                     crate::screens::item::editing(s),
                 ))
-        }));
+        }))
+        .children(super::width::handles(s, t, tr, room, narrow));
+    let column = column.child(body);
     // Files dropped anywhere in the window go to the field (in settings, there is no field).
     let mut frame = row().w_full().h_full();
     if !settings {

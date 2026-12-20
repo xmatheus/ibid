@@ -122,7 +122,7 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
                     // arrows move through it.
                     let list = col()
                         .w_full()
-                        .max_w(size::CONTENT)
+                        .max_w(crate::screens::width::content(&chat.shell))
                         .role("list")
                         .label(tr.stream_label())
                         .focus_group()

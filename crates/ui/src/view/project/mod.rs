@@ -27,7 +27,7 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
     let mut column = col()
         .key("page-col")
         .w_full()
-        .max_w(size::CONTENT)
+        .max_w(crate::screens::width::content(&s.chat.shell))
         .child(head(s, p, t, tr, narrow));
     if p.failed {
         column = column.child(

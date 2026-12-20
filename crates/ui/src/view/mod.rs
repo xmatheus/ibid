@@ -27,7 +27,10 @@ pub(crate) mod sidebar;
 pub mod stream;
 #[cfg(test)]
 mod tests_sidebar_hide;
+#[cfg(test)]
+mod tests_width;
 pub(crate) mod viewer;
+pub(crate) mod width;
 
 use rune::{Cursor, Cx, El, HelpLook, col, memo};
 
@@ -140,7 +143,12 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
             actions::undo_key_acts(chat),
             // The 8 s «Desfazer» after moving an item.
             s.moved.as_ref().map(|m| m.now),
-            s.picker.is_some(),
+            // With the column's width, which changes live while an edge is dragged (a tuple
+            // hashes up to 12 fields).
+            (
+                s.picker.is_some(),
+                crate::screens::width::content(&chat.shell).to_bits(),
+            ),
             // Text answers stay in the flow: each key and their cursor redraw it.
             chat.stream
                 .drafts
@@ -164,7 +172,7 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
             let card = s.settings.first_run.as_ref().map(|f| {
                 col()
                     .w_full()
-                    .max_w(size::CONTENT)
+                    .max_w(crate::screens::width::content(&chat.shell))
                     .pt(space::S24)
                     .pb(space::S16)
                     .child(first_run::card(f, s.settings.first_run_looking, t, tr))

@@ -261,7 +261,7 @@ pub(crate) fn view(
     let mut composer = col()
         .key("composer")
         .w_full()
-        .max_w(size::CONTENT)
+        .max_w(crate::screens::width::content(&chat.shell))
         .border(size::STROKE, edge)
         .radius(radius::LG)
         .fill(t.surface)

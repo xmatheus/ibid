@@ -170,6 +170,8 @@ fn board_03_the_notes_already_open_in_another_window() {
 /// they were built, and that their screen's own tests (or the walk) pin. A new scene gets a board test here or joins
 /// this list with that reason.
 const WALK_ONLY: &[&str] = &[
+    "largura-minima",
+    "largura-maxima",
     "campo-lista",
     "campo-issues",
     "campo-criar",
@@ -641,6 +643,32 @@ fn board_12_the_wide_window_with_the_sidebar_hidden() {
 }
 
 #[test]
+fn the_content_column_dragged_wider_with_both_edges_showing() {
+    use crate::screens::width::{LEFT, RIGHT};
+    for dark in [false, true] {
+        let rt = scene("largura-arrastando", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                &[LEFT, RIGHT, "width-left-line", "width-right-line", "msg"],
+                COMPOSER,
+                SIDEBAR,
+            ]
+            .concat(),
+            &[],
+        );
+        let c = el(&rt, "composer").rect;
+        assert_eq!(c[2], 832.0);
+        assert_eq!(el(&rt, LEFT).rect[0] + el(&rt, LEFT).rect[2], c[0]);
+        assert_eq!(el(&rt, RIGHT).rect[0], c[0] + c[2]);
+        for line in ["width-left-line", "width-right-line"] {
+            assert_eq!(el(&rt, line).opacity, 1.0, "{line} shows while dragging");
+        }
+    }
+}
+
+#[test]
 fn busca_01_the_search_over_the_project_page() {
     let common = [
         "palette-scrim",
@@ -908,6 +936,32 @@ fn never_read(s: &mut State) {
 }
 
 const EXTRAS: &[Extra] = &[
+    // The content column at its narrowest and at its widest (what fits) on the pages; the chat's
+    // are the scenes `largura-minima` and `largura-maxima`.
+    (
+        "largura-minima-projeto",
+        "projeto-issues",
+        |s| chat_mut(s).shell.content_width = Some(crate::theme::size::CONTENT_MIN),
+        &["width-left", "page-col"],
+    ),
+    (
+        "largura-maxima-projeto",
+        "projeto-issues",
+        |s| chat_mut(s).shell.content_width = Some(4000.0),
+        &["width-right", "page-col"],
+    ),
+    (
+        "largura-minima-item",
+        "item-pagina",
+        |s| chat_mut(s).shell.content_width = Some(crate::theme::size::CONTENT_MIN),
+        &["width-left", "item-bar"],
+    ),
+    (
+        "largura-maxima-item",
+        "item-pagina",
+        |s| chat_mut(s).shell.content_width = Some(4000.0),
+        &["width-right", "item-bar"],
+    ),
     // `projeto/02`, «Nunca lidos».
     (
         "projeto-nunca-lido",
@@ -1240,6 +1294,8 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
     let wanted: Vec<String> = [
         "attach",
         "send",
+        // The content column's width: one Tab stop, on its right edge.
+        "width-right",
         "sidebar-hide",
         "find-control",
         "nav-chat",

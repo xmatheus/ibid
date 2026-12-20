@@ -88,6 +88,19 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Em página, «Editar» funciona como no painel: Esc fecha a edição primeiro, depois a página.
 - Na janela estreita (720): «Ao lado» continua por cima da lista, com o fundo escurecido; «Em página» é igual à janela larga.
 
+## Largura do conteúdo
+
+- No chat, leve o ponteiro até a borda esquerda ou direita da coluna (logo fora dela): aparece um tracejado bem leve e o cursor vira a seta de redimensionar. Longe da borda, nada aparece.
+- Arraste uma das bordas: a coluna cresce ou diminui dos dois lados ao mesmo tempo, continua no meio, e o texto se reacomoda enquanto arrasta, sem pular. O campo de escrever acompanha.
+- Arraste até o fim: a coluna para no que cabe ao lado da barra lateral; para o outro lado, para quando as dicas do campo de escrever (`#` projeto, `@` pessoa, Shift ↵) ainda cabem numa linha.
+- Solte, feche e abra a janela: a largura continua. Vale também na página do projeto e no item em página; Ajustes não muda.
+- Clique duas vezes numa borda: volta à largura padrão.
+- Com Tab, chegue à borda direita (depois de «Enviar»): o tracejado aparece com o anel de foco; ← → mudam de 16 em 16, Home volta ao padrão. O leitor de tela diz «Largura do conteúdo» e o valor.
+- Esconda a barra lateral (Ctrl B) ou abra um item ao lado: a coluna usa só o que cabe, e volta à largura escolhida quando o espaço volta. Numa janela de 720, a coluna usa o que cabe.
+- Com a imagem aberta por cima, a busca ou um diálogo, as bordas não respondem.
+- Uma rolagem perto da borda direita continua rolando, e as linhas do chat perto da borda continuam clicáveis.
+- Em Ajustes › Aparência, «Restaurar o padrão» fica apagado na largura padrão; depois de arrastar, volta a largura padrão.
+
 ## Mover um item
 
 - Em «escolher projeto» de um item, digite parte do nome e aperte Enter: o item muda de projeto e aparece «Desfazer o movimento» por 8 s (o botão não tem tecla).
@@ -165,6 +178,8 @@ Cada uma diz o que acontece hoje e a alternativa. Nenhuma foi mudada sem você.
 - **Cor numa fusão de projetos.** Hoje: o projeto que fica mantém a própria cor; só um que nunca teve cor recebe a do projeto absorvido. Alternativa: a cor do absorvido ganha.
 - **A paleta de 8 cores.** Hoje: são 8 cores fixas para o ícone do projeto. Alternativa: mais cores, ou uma escolha livre.
 - **«Desfazer o movimento».** Hoje: o botão de 8 s diz «Desfazer o movimento»; o board diz só «Desfazer». Alternativa: voltar ao texto do board.
+- **Largura mínima do conteúdo.** Hoje: 608 px, a menor largura em que a barra do campo de escrever (as três dicas, «Escolher modelo» e «Enviar») cabe numa linha; fica só 32 px abaixo do padrão de 640. Alternativa: deixar as dicas se cortarem e permitir uma coluna mais estreita.
+- **Uma parada de Tab para a largura.** Hoje: só a borda direita recebe o foco do teclado; as duas bordas se movem juntas. Alternativa: as duas bordas no Tab.
 - **Lista de projetos sem limite.** Hoje: a barra lateral e a lista de mover mostram todos os projetos, sem limite nem busca própria na barra. Alternativa: limitar e rolar, ou agrupar.
 - **Largura de «Copiar», «Copiado» e «Não copiado».** Hoje: o botão de copiar muda de largura (64 px, 67,5 px) quando o texto troca para «Não copiado»; reservar a largura maior escondia a versão do `gh` no rodapé da barra. Alternativa: um botão só com ícone, que pede uma peça nova no guia.
 - **Ajustes demora a abrir.** Hoje: a leitura dos ajustes espera atrás da leitura inicial das notas. A busca pelos programas instalados rodava até três vezes na partida e agora roda uma só vez; se era isso que atrasava na máquina do dono, só abrir a janela de verdade confirma. Se ainda demorar: medir e dar à leitura dos ajustes uma fila própria.

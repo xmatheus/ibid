@@ -140,7 +140,7 @@ pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
     let label = tr.panel_label(kind.map_or("", |k| kind_name(tr.0, k)));
     let mut column = col()
         .w_full()
-        .max_w(size::CONTENT)
+        .max_w(crate::screens::width::content(&s.chat.shell))
         .h_full()
         .min_h(0.0)
         .child(bar(s, p, t, tr, true));

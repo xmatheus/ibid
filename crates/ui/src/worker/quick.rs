@@ -276,6 +276,10 @@ impl<D: Backend> Quick<'_, D> {
             Job::SaveSidebarHidden(hidden) => {
                 block_on(save_sidebar_hidden(store, clock, hidden)).map_err(JobError::Store)
             }
+            Job::SaveContentWidth(width) => {
+                block_on(ibid_core::usecases::save_content_width(store, clock, width))
+                    .map_err(JobError::Store)
+            }
             Job::Move { claim, from, to } => {
                 let refused = |e| JobError::Move(MoveError::Store(e));
                 let old = block_on(store.claim(claim))

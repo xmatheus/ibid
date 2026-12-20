@@ -18,6 +18,10 @@ strings! {
     item_opening_applies: "Vale para o próximo item que você abrir.", "Applies to the next item you open.";
     items_open_beside: "Os itens abrem ao lado", "Items open beside";
     items_open_as_page: "Os itens abrem em página", "Items open as a page";
+    content_width: "Largura do conteúdo", "Content width";
+    content_width_how:
+        "Arraste uma das bordas da coluna do conteúdo para mudar.",
+        "Drag either edge of the content column to change it.";
     model_intro:
         "O programa que organiza as notas. Ele recebe cada nota com as ferramentas desligadas e só devolve texto.",
         "The program that organizes the notes. It receives each note with its tools turned off and only returns text.";
