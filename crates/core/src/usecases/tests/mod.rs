@@ -119,6 +119,8 @@ struct SpyStore {
     hide_inbox_once: std::sync::atomic::AtomicBool,
     /// Turn on to fail every write to the issue and PR cache.
     host_writes_fail: std::sync::atomic::AtomicBool,
+    /// How many times `claims_of_entity` was read.
+    entity_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl SpyStore {
@@ -132,6 +134,7 @@ impl SpyStore {
             state_writes_fail: Default::default(),
             hide_inbox_once: Default::default(),
             host_writes_fail: Default::default(),
+            entity_reads: Default::default(),
         }
     }
 
@@ -327,6 +330,8 @@ impl Store for SpyStore {
         self.inner.merge_entities(from, into, at).await
     }
     async fn claims_of_entity(&self, e: EntityId) -> Result<Vec<Claim>, StoreError> {
+        self.entity_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.inner.claims_of_entity(e).await
     }
     async fn claims_of_message(&self, m: MessageId) -> Result<Vec<Claim>, StoreError> {

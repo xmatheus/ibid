@@ -220,3 +220,28 @@ fn the_inbox_is_never_deleted() {
         Err(ProjectTrashError::Inbox)
     );
 }
+
+#[test]
+fn the_exclusions_are_read_once_however_many_deleted_notes() {
+    // Two excluded projects, and `notes` notes the person deleted.
+    let reads = |notes: usize| {
+        let (store, clock) = setup();
+        let n = notas(&store);
+        clock.advance(60);
+        for name in ["ação", "migração"] {
+            let p = block_on(crate::usecases::create_project(&store, &clock, name)).unwrap();
+            one(&store, &clock, ClaimKind::Fact, "Água viva", &[p], None);
+            clock.advance(60);
+            block_on(delete_project(&store, &clock, p)).unwrap();
+        }
+        for _ in 0..notes {
+            let c = one(&store, &clock, ClaimKind::Task, "Não é só", &[n], None);
+            clock.advance(60);
+            block_on(delete_item(&store, &clock, c.id)).unwrap();
+        }
+        let spy = SpyStore::over(store);
+        assert_eq!(block_on(deleted(&spy)).unwrap().len(), 2 + notes);
+        spy.entity_reads.load(std::sync::atomic::Ordering::SeqCst)
+    };
+    assert_eq!(reads(1), reads(4));
+}

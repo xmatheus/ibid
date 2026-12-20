@@ -1,7 +1,8 @@
 //! What «Excluídos» lists: the deleted notes and single items, newest first.
 
+use super::item_lines;
 use super::project_trash::{held_by_exclusions, items_at_exclusion};
-use super::{card_of, item_lines};
+use super::timeline::card_with;
 use crate::deleted::{Deleted, DeletedItem, DeletedNote, DeletedProject, deleted_items};
 use crate::ids::{ClaimId, MessageId};
 use crate::model::{Author, RetractionTarget};
@@ -15,7 +16,8 @@ pub async fn deleted<S: Store>(store: &S) -> Result<Vec<Deleted>, StoreError> {
     let excluded = store.excluded_projects().await?;
     // What a project's exclusion retracted is listed as the project, not item by item.
     let held = held_by_exclusions(store).await?;
-    let mut retractions = store.retractions().await?;
+    let all = store.retractions().await?;
+    let mut retractions = all.clone();
     retractions.retain(|r| !held.contains(&r.id));
     let mut out = Vec::new();
     for (project, at) in excluded {
@@ -37,7 +39,7 @@ pub async fn deleted<S: Store>(store: &S) -> Result<Vec<Deleted>, StoreError> {
         }
     }
     for m in messages {
-        let Some(card) = card_of(store, m).await? else {
+        let Some(card) = card_with(store, m, &all, &held).await? else {
             continue;
         };
         if card.undone {

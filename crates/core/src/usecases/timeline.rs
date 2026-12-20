@@ -27,14 +27,24 @@ pub async fn timeline<S: Store>(
 
 /// A message's card; None if it does not exist.
 pub async fn card_of<S: Store>(store: &S, id: MessageId) -> Result<Option<Card>, StoreError> {
+    let retractions = store.retractions().await?;
+    let held = held_by_exclusions(store).await?;
+    card_with(store, id, &retractions, &held).await
+}
+
+/// `card_of` with the retractions and the held set already read, for many cards in a row.
+pub(super) async fn card_with<S: Store>(
+    store: &S,
+    id: MessageId,
+    retractions: &[Retraction],
+    held: &HashSet<RetractionId>,
+) -> Result<Option<Card>, StoreError> {
     let message = match store.message(id).await {
         Ok(m) => m,
         Err(StoreError::NotFound) => return Ok(None),
         Err(e) => return Err(e),
     };
-    let retractions = store.retractions().await?;
-    let held = held_by_exclusions(store).await?;
-    build(store, message, &retractions, &held).await.map(Some)
+    build(store, message, retractions, held).await.map(Some)
 }
 
 async fn build<S: Store>(
