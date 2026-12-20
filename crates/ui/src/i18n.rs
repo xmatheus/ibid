@@ -1972,6 +1972,7 @@ mod tests {
                 for ie in [
                     ImportError::NameTaken,
                     ImportError::Repo(RepoError::NotAProject),
+                    ImportError::Repo(RepoError::Inbox),
                     ImportError::Repo(RepoError::Store(ibid_core::ports::StoreError::NotFound)),
                 ] {
                     add("fail_why", &|t| t.fail_why(&ie, n));

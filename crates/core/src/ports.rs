@@ -333,8 +333,9 @@ pub trait CodeHost {
 /// - `last_read`: the last write wins, even with an earlier instant.
 pub trait Repos {
     /// Insert-only record; the last row per (project, repository) wins. NotFound if the project
-    /// does not exist or is not of kind Project (link or unlink). Linking the already linked (or
-    /// unlinking the not linked) is Ok and writes nothing.
+    /// does not exist or is not of kind Project (link or unlink); Conflict when linking
+    /// «Notas sem projeto» (`Entity::is_inbox`). Linking the already linked (or unlinking the not
+    /// linked) is Ok and writes nothing.
     async fn set_repo_link(
         &self,
         project: EntityId,

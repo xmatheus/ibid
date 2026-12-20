@@ -813,12 +813,14 @@ impl Repos for MemStore {
         _at: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         let mut db = self.db();
-        if !db
+        match db
             .entities
             .iter()
-            .any(|e| e.id == project && e.kind == EntityKind::Project)
+            .find(|e| e.id == project && e.kind == EntityKind::Project)
         {
-            return Err(StoreError::NotFound);
+            None => return Err(StoreError::NotFound),
+            Some(e) if linked && e.is_inbox() => return Err(StoreError::Conflict),
+            Some(_) => {}
         }
         let target = db.resolve(project);
         if db.linked(Some(target)).contains(repo) != linked {

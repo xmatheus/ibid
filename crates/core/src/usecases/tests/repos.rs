@@ -98,6 +98,22 @@ fn link_to_a_person_is_not_a_project() {
 }
 
 #[test]
+fn link_to_the_inbox_is_refused() {
+    let (store, clock) = setup();
+    let inbox = Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Project,
+        name: INBOX_NAME.into(),
+    };
+    block_on(store.add_entity(&inbox)).unwrap();
+    assert_eq!(
+        block_on(link_repo(&store, &clock, inbox.id, &repo("acme/migracao"))),
+        Err(RepoError::Inbox)
+    );
+    assert!(block_on(store.linked_repos()).unwrap().is_empty());
+}
+
+#[test]
 fn unlink_removes_the_link() {
     let (store, clock) = setup();
     let notas = notas(&store);

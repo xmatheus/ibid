@@ -3,7 +3,7 @@
 use crate::SqliteStore;
 use crate::codec::*;
 use crate::merges::Merges;
-use crate::rows::exists;
+use crate::rows::load_entity;
 use chrono::{DateTime, Utc};
 use ibid_core::host::{HostItem, ItemRef, RepoRef};
 use ibid_core::ids::EntityId;
@@ -80,13 +80,11 @@ impl Repos for SqliteStore {
         at: DateTime<Utc>,
     ) -> Result<(), StoreError> {
         self.write(|c| {
-            let is_project = exists(
-                c,
-                "SELECT 1 FROM entities WHERE id = ?1 AND kind = ?2",
-                params![project.0, word(&EntityKind::Project)?],
-            )?;
-            if !is_project {
+            let Some(e) = load_entity(c, project)?.filter(|e| e.kind == EntityKind::Project) else {
                 return Err(StoreError::NotFound.into());
+            };
+            if linked_now && e.is_inbox() {
+                return Err(StoreError::Conflict.into());
             }
             let target = Merges::load(c)?.resolve(project);
             if linked(c, Some(target))?.contains(repo) != linked_now {

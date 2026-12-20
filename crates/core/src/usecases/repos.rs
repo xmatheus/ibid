@@ -12,6 +12,8 @@ pub enum RepoError {
     NotAProject,
     /// A project with the repository's name already exists (or the name is reserved).
     NameTaken,
+    /// «Notas sem projeto» has no repositories.
+    Inbox,
     Store(StoreError),
 }
 
@@ -40,6 +42,9 @@ pub async fn link_repo<S: Store + Repos, C: Clock>(
     project: EntityId,
     repo: &RepoRef,
 ) -> Result<(), RepoError> {
+    if store.entity(project).await?.is_some_and(|e| e.is_inbox()) {
+        return Err(RepoError::Inbox);
+    }
     Ok(store
         .set_repo_link(project, repo, true, clock.now())
         .await?)

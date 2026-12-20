@@ -21,6 +21,7 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     cache_keeps_kind_state_and_closed_at(make());
     link_is_idempotent(make());
     link_to_unknown_or_non_project_is_not_found(make());
+    the_inbox_links_no_repository(make());
     links_follow_project_merges(make());
     cache_overwrites_by_repo_and_number(make());
     host_item_is_none_when_absent(make());
@@ -238,6 +239,18 @@ fn link_to_unknown_or_non_project_is_not_found<R: Repos + Store>(s: R) {
             );
         }
     }
+    assert!(block_on(s.linked_repos()).unwrap().is_empty());
+}
+
+/// «Notas sem projeto» has no repositories: linking is Conflict and writes nothing; unlinking (there
+/// is nothing linked) is Ok.
+fn the_inbox_links_no_repository<R: Repos + Store>(s: R) {
+    let inbox = add(&s, EntityKind::Project, crate::model::INBOX_NAME);
+    assert_eq!(
+        block_on(s.set_repo_link(inbox, &repo("acme/site"), true, at())),
+        Err(StoreError::Conflict)
+    );
+    block_on(s.set_repo_link(inbox, &repo("acme/site"), false, at())).unwrap();
     assert!(block_on(s.linked_repos()).unwrap().is_empty());
 }
 
