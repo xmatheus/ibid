@@ -186,3 +186,41 @@ fn the_content_width_is_the_default_until_the_person_drags_it() {
     block_on(store.set_setting("content_width", "larga", clock.now())).unwrap();
     assert_eq!(block_on(content_width(&store)), Ok(None));
 }
+
+#[test]
+fn the_last_custom_colour_applied_is_remembered_once_per_change() {
+    use crate::model::{ProjectColor, Rgb};
+    use crate::usecases::{last_custom_color, set_project_color};
+    let (store, clock) = setup();
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap()
+        .id;
+    assert_eq!(block_on(last_custom_color(&store)), Ok(None));
+    block_on(set_project_color(&store, &clock, notas, ProjectColor::Teal)).unwrap();
+    assert_eq!(
+        block_on(last_custom_color(&store)),
+        Ok(None),
+        "a swatch is not one"
+    );
+    let made = Rgb::new(0x3A, 0x7B, 0xD5);
+    block_on(set_project_color(
+        &store,
+        &clock,
+        notas,
+        ProjectColor::Custom(made),
+    ))
+    .unwrap();
+    assert_eq!(block_on(last_custom_color(&store)), Ok(Some(made)));
+    assert_eq!(store.setting_rows("last_custom_color"), 1);
+    // The same colour again writes no second row.
+    block_on(set_project_color(&store, &clock, notas, ProjectColor::Teal)).unwrap();
+    block_on(set_project_color(
+        &store,
+        &clock,
+        notas,
+        ProjectColor::Custom(made),
+    ))
+    .unwrap();
+    assert_eq!(store.setting_rows("last_custom_color"), 1);
+}

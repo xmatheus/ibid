@@ -86,7 +86,8 @@ pub struct Colors {
     /// Colours saved that no sidebar read has shown yet: a read that started before the save
     /// (on another thread) and arrives after it must not bring the old colour back.
     pub saved: BTreeMap<EntityId, ProjectColor>,
-    /// The last colour of the person's own applied in this window: the tenth swatch.
+    /// The last colour of the person's own applied in this window: the tenth swatch (before any,
+    /// the stored one, `Shell::last_custom`).
     pub last_custom: Option<Rgb>,
 }
 
@@ -190,7 +191,7 @@ pub fn choose(s: &mut State, c: ProjectColor) {
 pub fn tenth(s: &State, project: EntityId) -> Option<Rgb> {
     match row_of(s, project).map(|r| r.color) {
         Some(ProjectColor::Custom(c)) => Some(c),
-        _ => s.colors.last_custom,
+        _ => s.colors.last_custom.or(s.chat.shell.last_custom),
     }
 }
 

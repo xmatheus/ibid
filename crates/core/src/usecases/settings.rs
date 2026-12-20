@@ -2,7 +2,7 @@
 //! the window is laid out (closed page groups, hidden sidebar, the content column's width). The only place that knows the keys
 //! the `Store` keeps them under.
 
-use crate::model::ClaimKind;
+use crate::model::{ClaimKind, Rgb};
 use crate::ports::{Clock, Store, StoreError};
 use crate::project_page::PageGroup;
 use crate::prompt::DEFAULT_GUIDANCE;
@@ -12,6 +12,17 @@ const MODEL: &str = "model";
 /// Empty = ibid's guidance (`DEFAULT_GUIDANCE`).
 const GUIDANCE: &str = "default_prompt";
 const ITEM_OPENING: &str = "item_opening";
+/// The last colour of the person's own applied to a project's icon, `#RRGGBB`.
+pub(crate) const LAST_CUSTOM_COLOR: &str = "last_custom_color";
+
+/// The last colour of the person's own applied to any project («Outra cor…», the tenth swatch);
+/// None if never, or if the stored text is not a colour.
+pub async fn last_custom_color<S: Store>(store: &S) -> Result<Option<Rgb>, StoreError> {
+    Ok(store
+        .setting(LAST_CUSTOM_COLOR)
+        .await?
+        .and_then(|t| Rgb::parse(&t).ok()))
+}
 
 /// Where the window opens an item: beside the screen it came from, or as a page of its own.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

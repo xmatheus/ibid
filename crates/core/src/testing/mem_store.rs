@@ -91,6 +91,11 @@ impl MemStore {
         self.setting_failures.store(times, Ordering::SeqCst);
     }
 
+    /// How many rows the setting `key` has (settings only receive INSERT).
+    pub fn setting_rows(&self, key: &str) -> usize {
+        self.db().settings.iter().filter(|(k, ..)| k == key).count()
+    }
+
     /// How many times `repos_of_project` has been called so far.
     pub fn repo_reads(&self) -> usize {
         self.repo_reads.load(Ordering::SeqCst)

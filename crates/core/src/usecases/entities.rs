@@ -228,7 +228,8 @@ pub(crate) async fn is_excluded<S: Store>(
 }
 
 /// The colour of the project's icon. NotFound if it is not a project, or is «Notas sem projeto»,
-/// which has no colour. Choosing the colour in force writes nothing.
+/// which has no colour. Choosing the colour in force writes nothing. A colour of the person's own
+/// is also remembered as the last one applied (`last_custom_color`), one settings row per change.
 pub async fn set_project_color<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -244,5 +245,15 @@ pub async fn set_project_color<S: Store, C: Clock>(
     if is_excluded(store, project).await? {
         return Err(ColorError::Excluded);
     }
-    Ok(store.set_project_color(project, color, clock.now()).await?)
+    let now = clock.now();
+    store.set_project_color(project, color, now).await?;
+    // The tenth swatch remembers it; a row only when it changes.
+    if let ProjectColor::Custom(c) = color
+        && super::settings::last_custom_color(store).await? != Some(c)
+    {
+        store
+            .set_setting(super::settings::LAST_CUSTOM_COLOR, &c.hex_text(), now)
+            .await?;
+    }
+    Ok(())
 }

@@ -126,6 +126,9 @@ pub struct Shell {
     /// How project pages list their items, «Por tipo» or «Por data»: read before the first frame,
     /// saved on each change (guarded by `layout_asked`, like the sidebar).
     pub page_order: ibid_core::usecases::PageOrder,
+    /// The last colour of the person's own applied to a project, as stored: the tenth swatch until
+    /// this window applies another (`Colors::last_custom`).
+    pub last_custom: Option<ibid_core::model::Rgb>,
     /// The request that saved the last layout choice (the sidebar or a closed group): a read asked
     /// before it does not bring the old choice back.
     pub layout_asked: Option<crate::worker::Seq>,
@@ -326,6 +329,7 @@ impl Default for Shell {
             drawer: false,
             sidebar_hidden: false,
             page_order: Default::default(),
+            last_custom: None,
             content_width: None,
             content_width_asked: None,
             width_drag: None,
@@ -666,6 +670,17 @@ mod tests {
                 save_page_order(&store, &clock, PageOrder::ByDate)
                     .await
                     .unwrap();
+                let p = ibid_core::usecases::create_project(&store, &clock, "migração")
+                    .await
+                    .unwrap();
+                ibid_core::usecases::set_project_color(
+                    &store,
+                    &clock,
+                    p,
+                    ibid_core::model::ProjectColor::Custom(MADE),
+                )
+                .await
+                .unwrap();
             });
         }
         let d = db.clone();
@@ -683,5 +698,10 @@ mod tests {
         assert!(shell.collapsed.contains(&PageGroup::Host));
         assert_eq!(shell.item_opening, ItemOpening::Page);
         assert_eq!(shell.page_order, PageOrder::ByDate);
+        // The tenth swatch of any project offers the last colour of the person's own.
+        let other = ibid_core::ids::EntityId::new(chrono::Utc::now());
+        assert_eq!(crate::screens::color::tenth(&s, other), Some(MADE));
     }
+
+    const MADE: ibid_core::model::Rgb = ibid_core::model::Rgb::new(0x3A, 0x7B, 0xD5);
 }

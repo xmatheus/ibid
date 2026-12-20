@@ -36,6 +36,7 @@ pub fn load_chat<S: Store + Repos>(
         let collapsed = collapsed_groups(store).await?.into_iter().collect();
         let sidebar_hidden = sidebar_hidden(store).await?;
         let page_order = ibid_core::usecases::page_order(store).await?;
+        let last_custom = ibid_core::usecases::last_custom_color(store).await?;
         let content_width = ibid_core::usecases::content_width(store)
             .await?
             .map(|w| w as f32);
@@ -52,6 +53,7 @@ pub fn load_chat<S: Store + Repos>(
                 collapsed,
                 sidebar_hidden,
                 page_order,
+                last_custom,
                 content_width,
                 ..Default::default()
             },
@@ -65,7 +67,8 @@ pub fn load_chat<S: Store + Repos>(
     })
 }
 
-/// The layout the person chose (the sidebar, the closed groups, where an item opens), into `shell`,
+/// The layout the person chose (the sidebar, the closed groups, where an item opens, the last colour
+/// of their own), into `shell`,
 /// before the first frame. A choice that cannot be read stays the default: shown, open, beside.
 pub fn layout<S: Store>(shell: &mut Shell, store: &S) {
     block_on(async {
@@ -79,6 +82,9 @@ pub fn layout<S: Store>(shell: &mut Shell, store: &S) {
             .into_iter()
             .collect();
         shell.item_opening = ibid_core::usecases::item_opening(store)
+            .await
+            .unwrap_or_default();
+        shell.last_custom = ibid_core::usecases::last_custom_color(store)
             .await
             .unwrap_or_default();
     });
