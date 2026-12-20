@@ -7,6 +7,12 @@ may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- A scroll bar on the chat that stands for the whole history: month marks when the pointer
+  is over it, and dragging shows the day and its number of notes before jumping there.
+- A thin scroll bar on the project page, «Deleted», Settings and the search list.
+
 ## [0.1.0] - 2026-12-20
 
 The first release.
