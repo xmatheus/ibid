@@ -25,6 +25,7 @@
 <div class="cell"><div class="lab">Os ajustes não foram lidos: o banco não respondeu. A frase fica no alto da seção, com «Tentar de novo»</div>{{LOAD_FAIL}}</div>
 
 <h3>Modelo</h3>
+<div class="cell"><div class="lab">«Procurar de novo» apertado: o próprio ícone vira o anel e gira por pelo menos 600 ms, mesmo com a resposta imediata; o botão não muda de tamanho e fica com o foco</div>{{M_LOOKING}}</div>
 <div class="cell"><div class="lab">Nenhum programa instalado. As notas ficam guardadas. A lista marca Modelo com o aviso</div>{{M_NONE}}</div>
 <div class="cell"><div class="lab">Claude Code deslogado: o que fazer, com os comandos para copiar</div>{{M_LOGGED}}</div>
 <div class="cell"><div class="lab">O modelo não respondeu (causa desconhecida): ícone neutro, sem tom de erro; as notas esperam</div>{{M_NOANSWER}}</div>
@@ -67,6 +68,7 @@ const S = {
   LOAD_PROGS: box('Modelo', MODEL_LEAD + WAIT('Procurando os programas instalados', 'Claude Code · Sonnet')),
   LOAD_GUIDE: box('Orientações', GUIDE_LEAD + `<div class="field is-area is-tall is-disabled" style="height:160px;display:flex;align-items:center;justify-content:center;gap:var(--space-2);color:var(--color-text-muted);font-size:var(--text-small)"><span class="spin"></span>Lendo o que está guardado</div>` + saved('', '', '')),
   LOAD_FAIL: box('Modelo', `<div class="saved" style="margin-bottom:var(--space-3)"><span class="tag danger">Não feito</span><span>o banco de notas não respondeu</span><span class="grow"></span><span class="btn sm bordered">Tentar de novo</span></div>` + MODEL_LEAD + WAIT('Procurando os programas instalados')),
+  M_LOOKING: box('Modelo', MODEL_LEAD + `<div class="group">${PROG_HEAD(true, true)}${PROGRAMS}</div>`),
   M_NONE: box('Modelo', MODEL_LEAD + `<div class="group">${PROG_HEAD()}${NOINST('Claude Code')}${NOINST('OpenCode', NOUSE)}${NOINST('Cursor', NOUSE)}</div><div class="saved"><span class="tag warn">Nenhum instalado</span><span>As notas ficam guardadas, sem organizar, até o Claude Code ser instalado.</span></div>`),
   M_LOGGED: box('Modelo', `<div class="group">${PROG_HEAD()}${prog('Claude Code', 'instalado · 2.1.4', { on: 1 })}</div>
 <div class="health"><i data-ic="warn"></i><div class="grow"><span>O Claude Code está deslogado. Suas notas ficam guardadas, sem organizar.</span><span>O ibid não faz o login por você. Num terminal, rode <span class="mono" style="color:var(--color-text)">claude</span> e, dentro dele, <span class="mono" style="color:var(--color-text)">/login</span>.</span>

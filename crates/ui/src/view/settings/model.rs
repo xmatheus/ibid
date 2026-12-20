@@ -5,13 +5,13 @@ use ibid_providers::{Installed, ProviderKind, kind_named, models};
 use rune::{El, FocusGroupAxis, col, el, icon, row, text};
 
 use super::super::parts::{
-    Button, Prompt, Tag, command_copy, error_row, icon_button, spinner, tag, with_commands,
+    Button, Prompt, Tag, command_copy, error_row, icon_button_with, spinner, tag, with_commands,
 };
 use super::{group_head, section};
 use crate::health::ProviderHealth;
 use crate::i18n::T;
 use crate::icons;
-use crate::screens::settings::{choose_model, choose_provider, detect};
+use crate::screens::settings::{choose_model, choose_provider, look_again};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 
@@ -76,18 +76,21 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
                 );
         }
         (Some(list), false) => {
-            // «Procurar de novo» at the end of the head; while searching, the ring beside it.
-            let again = row()
-                .gap(space::S8)
-                .items_center()
-                .children(set.looking.then(|| spinner(t, "look-again-spin")))
-                // Stays focusable while searching: `detect` ignores a second press.
-                // Owner's call: the icon alone; the name is in the label and in the tooltip.
-                .child(
-                    icon_button(t, "look-again", &icons::REFRESH, tr.look_again())
-                        .help(tr.look_again())
-                        .on_press(detect),
-                );
+            // «Procurar de novo» at the end of the head; while searching, its own icon turns, in
+            // the same box. Stays focusable while searching: a second press is ignored.
+            // Owner's call: the icon alone; the name is in the label and in the tooltip.
+            let turning = crate::screens::settings::turning(set);
+            let glyph = if turning {
+                spinner(t, "look-again-ring")
+            } else {
+                icon(&icons::REFRESH, size::ICON)
+                    .key("look-again-icon")
+                    .color(t.text_muted)
+            };
+            let again = icon_button_with(t, "look-again", glyph, tr.look_again())
+                .busy(turning)
+                .help(tr.look_again())
+                .on_press(look_again);
             let rows = list.iter().map(|i| program(t, tr, i, saved));
             sec = sec
                 .child(group_head(

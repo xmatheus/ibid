@@ -93,6 +93,9 @@ pub enum Job {
     /// Looks for the installed model programs (`Event::Installed`), in a separate task: a slow
     /// `--version` does not delay saving a note.
     Detect,
+    /// «Procurar de novo»: as `Detect`, but each program runs `--version` again, without the
+    /// answers shared from a recent search.
+    DetectAgain,
     /// Saves the model program; the structuring thread swaps before the next note.
     SaveProvider(String),
     /// Saves the model; the structuring thread swaps before the next note.
@@ -180,6 +183,7 @@ impl Job {
                 | Job::Inbox
                 | Job::Settings
                 | Job::Detect
+                | Job::DetectAgain
                 | Job::FirstRun
                 | Job::Find(_)
                 | Job::Repos(_)
@@ -203,6 +207,7 @@ impl Job {
                 | Job::Inbox
                 | Job::Settings
                 | Job::Detect
+                | Job::DetectAgain
                 | Job::FirstRun
                 | Job::Item(_)
                 // The saved settings answer with `Saved`.
@@ -387,6 +392,9 @@ pub trait Backend: Send + Sync + 'static {
     /// The model programs: all three, found or not (it may run `--version`, up to 10 s each); never
     /// on the saving thread nor on the window's.
     fn installed(&self) -> Vec<Installed>;
+    /// Drops the `--version` answers kept from recent searches: the next `installed` runs each
+    /// program again. Nothing to drop by default.
+    fn forget_versions(&self) {}
     /// The size of the notes file; `None` if it could not be read.
     fn db_bytes(&self) -> Option<u64>;
 }

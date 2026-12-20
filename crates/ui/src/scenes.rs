@@ -268,6 +268,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("barra-recolhida", barra_recolhida),
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-grupo-fechado", projeto_grupo_fechado),
+    #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-procurando-de-novo", ajustes_procurando_de_novo),
 ];
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1055,6 +1057,13 @@ fn ajustes(s: &mut State, section: crate::screens::settings::Section) {
 /// Board `ajustes/01` › Modelo: Claude Code chosen; OpenCode and Cursor cannot be chosen.
 fn ajustes_modelo(s: &mut State) {
     ajustes(s, crate::screens::settings::Section::Model);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/02`: «Procurar de novo» just pressed, its own icon turning.
+fn ajustes_procurando_de_novo(s: &mut State) {
+    ajustes_modelo(s);
+    s.settings.looking = true;
 }
 
 #[cfg(any(test, feature = "scenes"))]

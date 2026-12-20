@@ -13,11 +13,18 @@ use pollster::block_on;
 use super::{Backend, Event, JobError, Poke, Report, Seq};
 use crate::state::FirstRun;
 
-/// `Job::Detect`: the three programs, found or not. A search that breaks says so as request
-/// `seq`'s failure, so the settings stop searching.
-pub(super) fn detect<D: Backend>(deps: Arc<D>, report: Report, seq: Seq) {
+/// `Job::Detect`: the three programs, found or not; `again` (`Job::DetectAgain`) runs each one
+/// again instead of reusing a recent answer. A search that breaks says so as request `seq`'s
+/// failure, so the settings stop searching.
+pub(super) fn detect<D: Backend>(deps: Arc<D>, report: Report, seq: Seq, again: bool) {
     let _ = rune::task::spawn("ibid-procurar", move || {
-        match catch_unwind(AssertUnwindSafe(|| deps.installed())) {
+        let search = || {
+            if again {
+                deps.forget_versions();
+            }
+            deps.installed()
+        };
+        match catch_unwind(AssertUnwindSafe(search)) {
             Ok(list) => report(Event::Installed(list)),
             Err(_) => report(Event::Failed(Some(seq), JobError::Panicked)),
         }

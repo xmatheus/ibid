@@ -64,17 +64,60 @@ fn look_again_keeps_the_focus_while_searching_and_after() {
     tab_to(&mut rt, "look-again");
     press(&mut rt, Key::Enter, Mods::default());
     rt.frame(0.016);
-    assert!(jobs.try_iter().any(|(_, j)| j == Job::Detect), "searches");
-    assert!(rt.find("look-again-spin").is_some(), "the ring");
+    assert!(
+        jobs.try_iter().any(|(_, j)| j == Job::DetectAgain),
+        "searches"
+    );
+    assert!(rt.find("look-again-ring").is_some(), "the ring");
     assert_eq!(focused(&rt).as_deref(), Some("look-again"));
     press(&mut rt, Key::Enter, Mods::default());
     assert!(
-        !jobs.try_iter().any(|(_, j)| j == Job::Detect),
+        !jobs.try_iter().any(|(_, j)| j == Job::DetectAgain),
         "one search at a time"
     );
     tell(&mut rt, Event::Installed(crate::sample::programs(true)));
+    for _ in 0..40 {
+        rt.frame(0.016);
+    }
     assert_eq!(focused(&rt).as_deref(), Some("look-again"));
-    assert!(rt.find("look-again-spin").is_none());
+    assert!(rt.find("look-again-ring").is_none());
+}
+
+/// The owner pressed «Procurar de novo» and saw nothing turn: the answer came in the same frame.
+/// The button's own icon turns for at least 600 ms, in the same 28 box, with its name and focus.
+#[test]
+fn look_again_turns_its_own_icon_for_600_ms_even_with_an_instant_answer() {
+    let (mut rt, _) = scene("ajustes-modelo");
+    let before = el(&rt, "look-again");
+    tab_to(&mut rt, "look-again");
+    press(&mut rt, Key::Enter, Mods::default());
+    tell(&mut rt, Event::Installed(crate::sample::programs(true)));
+    let ring_inside = |rt: &Runtime<State>| {
+        let button = el(rt, "look-again").path;
+        rt.elements().iter().any(|e| {
+            e.key.as_deref() == Some("look-again-ring") && e.path.starts_with(&format!("{button}/"))
+        })
+    };
+    let mut t = 0.032;
+    while t < 0.55 {
+        assert!(ring_inside(&rt), "the ring on the button at {t:.3} s");
+        let now = el(&rt, "look-again");
+        assert_eq!(now.rect, before.rect, "the same box");
+        assert_eq!(now.label, before.label, "the same name");
+        assert!(now.focused, "the focus stays");
+        assert!(
+            rt.find("look-again-icon").is_none(),
+            "the ring in place of the arrow"
+        );
+        rt.frame(0.016);
+        t += 0.016;
+    }
+    for _ in 0..10 {
+        rt.frame(0.016);
+    }
+    assert!(!ring_inside(&rt), "gone after 600 ms");
+    assert!(rt.find("look-again-icon").is_some(), "the arrow is back");
+    assert!(el(&rt, "look-again").focused);
 }
 
 /// Finding 2: The GitHub warning counts the repositories not read, true for every reason.

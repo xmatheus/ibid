@@ -97,6 +97,9 @@ pub struct Settings {
     pub looking: bool,
     /// The request of that lookup: its failure ends it.
     pub looking_for: Option<Seq>,
+    /// Until when (frame clock) «Procurar de novo» turns after a press, however fast the answer:
+    /// a press always shows that it searched (`turning`, `events::poll`).
+    pub turning_until: Option<f64>,
     pub guidance: Guidance,
     /// The open model menu, and where from.
     pub model_menu: Option<MenuFrom>,
@@ -158,16 +161,50 @@ pub fn refresh(s: &mut State) {
     }
 }
 
-/// «Procurar de novo»: looks up the installed programs.
+/// How long «Procurar de novo» turns at least, in seconds.
+pub const TURN_AT_LEAST: f64 = 0.6;
+
+/// Looks up the installed programs (on opening the settings), reusing a recent answer.
 pub fn detect(s: &mut State) {
+    ask_programs(s, Job::Detect);
+}
+
+/// «Procurar de novo»: runs each program again, and the button turns for at least
+/// `TURN_AT_LEAST`.
+pub fn look_again(s: &mut State) {
+    if !s.settings.looking {
+        s.settings.turning_until = Some(s.chat.shell.clock + TURN_AT_LEAST);
+    }
+    ask_programs(s, Job::DetectAgain);
+}
+
+fn ask_programs(s: &mut State, job: Job) {
     if s.settings.looking {
         return;
     }
     if let Some(w) = &s.worker
-        && let Ok(seq) = w.send(Job::Detect)
+        && let Ok(seq) = w.send(job)
     {
         s.settings.looking = true;
         s.settings.looking_for = Some(seq);
+    }
+}
+
+/// «Procurar de novo» turns: a lookup in progress, or the least time after a press.
+pub fn turning(s: &Settings) -> bool {
+    s.looking || s.turning_until.is_some()
+}
+
+/// The least turning time ended at `t` (the frame clock): says whether it changed and, if not,
+/// in how many seconds it does.
+pub fn tick(s: &mut Settings, t: f64) -> (bool, Option<f64>) {
+    match s.turning_until {
+        Some(until) if t >= until => {
+            s.turning_until = None;
+            (true, None)
+        }
+        Some(until) => (false, Some(until - t)),
+        None => (false, None),
     }
 }
 

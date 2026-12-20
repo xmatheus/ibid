@@ -44,6 +44,12 @@ pub(crate) const fn strong(style: TextStyle) -> TextStyle {
 
 /// `.btn.sm.plain` with only the icon: 24×24; `name` is what the screen reader says.
 pub(crate) fn icon_button(t: &Theme, key: &str, ic: &'static rune::Icon, name: &str) -> El {
+    icon_button_with(t, key, icon(ic, size::ICON).color(t.text_muted), name)
+}
+
+/// `icon_button` with its own glyph: the turning ring of a search in place of the icon, say, in
+/// the same 28 box.
+pub(crate) fn icon_button_with(t: &Theme, key: &str, glyph: El, name: &str) -> El {
     tab_stop(row())
         .key(key)
         .role("button")
@@ -57,7 +63,7 @@ pub(crate) fn icon_button(t: &Theme, key: &str, ic: &'static rune::Icon, name: &
         .center()
         .hover_fill(t.tint_hover)
         .press_fill(t.tint_pressed)
-        .child(icon(ic, size::ICON).color(t.text_muted))
+        .child(glyph)
 }
 
 /// `.group-head .toggle`: the button that closes and opens a group: the chevron, turned to point

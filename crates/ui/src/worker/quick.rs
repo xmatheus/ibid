@@ -218,8 +218,9 @@ impl<D: Backend> Quick<'_, D> {
                 report(Event::Settings(seq, Box::new(data)));
                 Ok(())
             }
-            Job::Detect => {
-                super::detect::detect(self.deps.clone(), report.clone(), seq);
+            Job::Detect | Job::DetectAgain => {
+                let again = job == Job::DetectAgain;
+                super::detect::detect(self.deps.clone(), report.clone(), seq, again);
                 Ok(())
             }
             Job::FirstRun => {

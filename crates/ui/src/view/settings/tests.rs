@@ -383,8 +383,11 @@ fn opening_settings_looks_for_the_programs_once_and_look_again_looks_again() {
     // What acts is a bordered button, never a link (C6).
     assert_eq!(el(&rt, "look-again").role, "button");
     click(&mut rt, "look-again");
-    assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::Detect));
-    assert!(rt.find("look-again-spin").is_some(), "searching");
+    assert!(
+        jobs(&inbox).iter().any(|(_, j)| *j == Job::DetectAgain),
+        "a press searches again, without the shared answers"
+    );
+    assert!(rt.find("look-again-ring").is_some(), "searching");
 }
 
 #[test]

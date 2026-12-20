@@ -590,6 +590,22 @@ fn projeto_04_a_group_closed_to_its_head() {
 }
 
 #[test]
+fn ajustes_02_look_again_turns_its_own_icon() {
+    for dark in [false, true] {
+        let rt = scene("ajustes-procurando-de-novo", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["look-again", "look-again-ring", "program-claude"],
+            &["look-again-icon"],
+        );
+        let button = el(&rt, "look-again");
+        assert!(button.busy, "busy for the screen reader");
+        assert_eq!(button.rect[2], crate::theme::size::CONTROL_SM);
+    }
+}
+
+#[test]
 fn board_12_the_wide_window_with_the_sidebar_hidden() {
     for dark in [false, true] {
         let rt = scene("barra-recolhida", Lang::Pt, SIZE, dark);

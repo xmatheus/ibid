@@ -110,6 +110,7 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 ## Ajustes
 
 - Abra Ajustes: ↑ ↓ trocam de seção, Tab entra nela; abaixo de 960 px as seções viram abas.
+- Em Modelo, clique em «Procurar de novo» (a seta circular): o próprio ícone vira um anel que gira por pelo menos meio segundo; o botão não muda de tamanho e continua com o foco.
 - Em Modelo, troque haiku, sonnet, opus no seletor: vale na hora para a próxima nota.
 - Em Orientações, escreva algo, troque de seção e volte: o texto não guardado continua lá; Ctrl S guarda.
 - Em GitHub, com o `gh` deslogado: a frase diz o que fazer, com o comando e «Copiar».

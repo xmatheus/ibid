@@ -710,6 +710,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         copied,
         moved,
         panel,
+        settings,
         ..
     } = s;
     // The chat holds on every screen with a compose field: the clocks, the 60 s request and the
@@ -777,6 +778,12 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // «Copiado» goes back to «Copiar» after two seconds.
     let (back, mut next) = crate::clip::tick(copied, t);
     changed |= back;
+    // «Procurar de novo» stops turning once its least time is over.
+    let (stopped, turn_left) = crate::screens::settings::tick(settings, t);
+    changed |= stopped;
+    if let Some(left) = turn_left {
+        next = Some(next.map_or(left, |n| n.min(left)));
+    }
     // After the 8 s of «Desfazer», the «Mover» link comes back, and the focus that was on the
     // button goes to it.
     let was = moved.as_ref().map(|m| m.now);

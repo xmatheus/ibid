@@ -131,9 +131,8 @@ pub struct AppBackend {
     answered: Mutex<Vec<(Detected, Instant)>>,
 }
 
-/// How long an answer to `--version` is shared.
-// shortcut: a fixed window instead of tying it to «Procurar de novo»; a version upgraded within it
-// shows a minute late. Upgrade if the settings need the exact version at every press.
+/// How long an answer to `--version` is shared between the automatic searches; «Procurar de novo»
+/// drops the shared answers (`forget_versions`) and runs each program again.
 const SHARED_FOR: Duration = Duration::from_secs(60);
 
 /// What the model choice reads from the environment, copied on the window thread (`Env` does not
@@ -235,6 +234,12 @@ impl Backend for AppBackend {
                 i
             })
             .collect()
+    }
+    fn forget_versions(&self) {
+        self.answered
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
     fn db_bytes(&self) -> Option<u64> {
         std::fs::metadata(&self.deps.path).ok().map(|m| m.len())
@@ -536,6 +541,54 @@ mod tests {
         }
         // Only Claude Code is usable: the other two are never run.
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "claude --version\n");
+    }
+
+    /// «Procurar de novo» really runs `--version` again inside the 60 s the answers are shared; the
+    /// automatic searches keep sharing them.
+    #[test]
+    fn looking_again_runs_the_programs_again_and_the_automatic_search_does_not() {
+        use crate::worker::{Event, Job, Worker};
+        use std::os::unix::fs::PermissionsExt;
+        let bin = tempfile::tempdir().unwrap();
+        let log = bin.path().join("chamadas de migração.log");
+        let fake = bin.path().join("claude");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\necho \"claude $*\" >> '{}'\necho '9.9.9 (teste)'\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let deps = open(&dir.path().join("ibid de teste.db")).unwrap();
+        let path: OsString = bin.path().into();
+        let backend = AppBackend::new(deps, &move |k: &str| (k == "PATH").then(|| path.clone()));
+        let (tx, events) = std::sync::mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        let worker = Worker::spawn(backend, move |ev| {
+            let _ = tx.lock().unwrap().send(ev);
+        })
+        .unwrap();
+        let listed = |job: Job| {
+            worker.send(job).unwrap();
+            loop {
+                match events.recv_timeout(std::time::Duration::from_secs(10)) {
+                    Ok(Event::Installed(_)) => return,
+                    Ok(_) => {}
+                    Err(e) => panic!("the search did not finish: {e}"),
+                }
+            }
+        };
+        let runs = || std::fs::read_to_string(&log).unwrap().lines().count();
+        listed(Job::Detect);
+        assert_eq!(runs(), 1);
+        listed(Job::Detect);
+        assert_eq!(runs(), 1, "the automatic search shares the answer");
+        listed(Job::DetectAgain);
+        assert_eq!(runs(), 2, "a press runs the program again");
+        worker.close();
     }
 
     /// One window per notes file: a second `open` of the same database finds the lock taken; once

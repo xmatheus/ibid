@@ -143,6 +143,7 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - 2026-12-19 — A coluna de números da barra lateral perdeu o título «abertas»; cada número diz o que conta na dica e para o leitor de tela: «3 tarefas ou dúvidas abertas» (é o que o número conta: tarefas e dúvidas em vigor) — pedido do dono do projeto.
 - 2026-12-19 — A barra lateral se recolhe na janela larga: botão ao lado da marca «ibid» (ícone de painel, «Recolher a barra lateral») ou `Ctrl B`; recolhida, a janela larga fica igual à estreita, e o botão da faixa de cima traz a barra de volta para o lugar («Mostrar a barra lateral»); abaixo de 960 px o `Ctrl B` abre e fecha a barra por cima; a escolha fica guardada — pedido do dono do projeto (board chat/12).
 - 2026-12-19 — Cada grupo da página do projeto (os cinco tipos de item e «Issues e PRs abertos») recolhe pelo título: seta à esquerda (a mesma seta para baixo, virada para o título quando recolhido), título e contagem num botão; os links do fim continuam fora dele; ↑ ↓ passam pelos títulos, ← fecha e → abre; a escolha vale por tipo, para todos os projetos, e fica guardada; abrir um item pela busca abre o grupo só naquela página — pedido do dono do projeto (board projeto/04).
+- 2026-12-20 — «Procurar de novo» (Ajustes › Modelo) gira o próprio ícone, no mesmo quadrado de 28, por pelo menos 600 ms depois de apertado, mesmo com resposta imediata; apertar procura de verdade, sem reaproveitar a resposta dos últimos 60 s (a reaproveitada fica só para as buscas automáticas) — pedido do dono do projeto.
 
 ## Open questions
 

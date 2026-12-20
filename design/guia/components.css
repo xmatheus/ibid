@@ -395,6 +395,8 @@
 /* icon-only button: 28 × 28, the name in the tooltip and for the screen reader */
 .btn-ic { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-md); color: var(--color-text-muted); cursor: pointer }
 .btn-ic:hover { background: var(--color-tint-hover) }
+/* An icon button that starts a search turns its own icon into the ring (.spin) while it searches,
+   for at least 600 ms after a press: same 28 box, same name, same focus. */
 .settings .group-head { align-items: center; padding-bottom: var(--space-2); margin-bottom: var(--space-2) }
 .settings h2 { font-size: var(--text-body); line-height: var(--leading-body); font-weight: var(--weight-strong); margin: 0 }
 .settings .lead { margin: var(--space-1) 0 var(--space-3); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted); max-width: 64ch }

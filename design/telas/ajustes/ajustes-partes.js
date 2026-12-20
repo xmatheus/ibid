@@ -25,7 +25,8 @@ const prog = (name, meta, { on, off, sub } = {}) =>
 const PROGRAMS = prog('Claude Code', 'instalado · 2.1.4', { on: 1 }) + prog('OpenCode', 'instalado', { off: 1, sub: NOUSE }) + prog('Cursor', 'não instalado', { off: 1, sub: NOUSE });
 const SEG = (focus) => `<div class="seg"><span class="opt">Haiku</span><span class="opt is-selected${focus ? ' is-focus' : ''}">Sonnet</span><span class="opt">Opus</span></div>`;
 const MODEL_FIELD = (focus) => `<div class="ffield"><span class="flabel">Modelo do Claude Code</span>${SEG(focus)}<p class="help">Vale a partir da próxima nota; também muda no campo de escrever.</p></div>`;
-const PROG_HEAD = (look = true) => `<div class="group-head">Programa<span class="end">${look ? '<span class="btn-ic" title="Procurar de novo"><i data-ic="refresh"></i></span>' : ''}</span></div>`;
+// turning: «Procurar de novo» right after a press: its own icon becomes the ring, in the same box, for at least 600 ms.
+const PROG_HEAD = (look = true, turning = false) => `<div class="group-head">Programa<span class="end">${look ? `<span class="btn-ic" title="Procurar de novo" aria-busy="${turning}">${turning ? '<span class="spin"></span>' : '<i data-ic="refresh"></i>'}</span>` : ''}</span></div>`;
 const MODEL_LEAD = '<p class="lead">O programa que organiza as notas. Ele recebe cada nota com as ferramentas desligadas e só devolve texto.</p>';
 const MODELO = `${MODEL_LEAD}<div class="group">${PROG_HEAD()}${PROGRAMS}</div>${MODEL_FIELD()}`;
 const GUIDE_LEAD = '<p class="lead">Um texto seu que vai junto com cada nota, para guiar como o ibid organiza. Vale para todos os projetos.</p>';
