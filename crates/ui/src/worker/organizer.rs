@@ -31,6 +31,8 @@ pub(super) struct Lanes<'a> {
     pub(super) running: &'a Running,
     /// The window is closing: no new call to the model starts.
     pub(super) closing: &'a AtomicBool,
+    /// Notes waiting for their cited issues and PRs to be read.
+    pub(super) held: &'a super::Held,
 }
 
 /// The organizer thread: on each wake-up, looks for the model if it has not found it yet, decides
@@ -210,6 +212,10 @@ fn organize_one<D: Backend>(
     let next = {
         let _turn = take(turn);
         let next = block_on(store.oldest_waiting())?;
+        // Its cited items are still being read: the read thread wakes the organizer after them.
+        if next.as_ref().is_some_and(|m| lanes.held.holds(m.id)) {
+            return Ok(false);
+        }
         if let Some(m) = &next {
             let mut current = current();
             // Closing: the note stays in the queue, for the next start.

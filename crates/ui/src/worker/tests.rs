@@ -520,6 +520,7 @@ fn while_closing_reads_are_skipped_and_writes_are_carried_out() {
         turn: &std::sync::Mutex::new(()),
         wake,
         reads: channel().0,
+        held: &Arc::default(),
         closing: &closing,
         forget: &Arc::default(),
     };

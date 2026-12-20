@@ -117,6 +117,7 @@ pub(super) fn reader<D: Backend>(
     cancel: &Cancel,
     turn: &Mutex<()>,
     wake: &Sender<Poke>,
+    held: &super::Held,
 ) {
     // Cited items GitHub said do not exist: not asked for again while the window is open.
     let mut missing: Vec<ibid_core::host::ItemRef> = Vec::new();
@@ -139,7 +140,7 @@ pub(super) fn reader<D: Backend>(
                         Ok(Err(_)) | Err(_) => HostHealth::NotRead,
                     }));
                 }
-                Job::ReadItems(mut items) => {
+                Job::ReadItems(note, mut items) => {
                     items.retain(|i| !missing.contains(i));
                     // A failed read (or an ibid error) leaves the note to go without them.
                     let gone = catch_unwind(AssertUnwindSafe(|| {
@@ -152,6 +153,7 @@ pub(super) fn reader<D: Backend>(
                         }
                     }));
                     missing.extend(gone.unwrap_or_default());
+                    held.release(note);
                     let _ = wake.send(Poke::Organize);
                 }
                 job => {
@@ -681,8 +683,7 @@ mod tests {
             prompts = b.model.lock().unwrap().as_ref().map(|m| m.prompts.clone());
         });
         let prompts = prompts.unwrap();
-        // The start-up round must be over: a round already running would take the note before
-        // its issue is read (the read only holds back the note's own wake-up).
+        // After the start-up round, so the call list below holds only this note's read.
         wait(&r.events, "Model", |e| {
             matches!(e, Event::Model(Some(_))).then_some(())
         });
@@ -702,6 +703,48 @@ mod tests {
         r.captured();
         r.started();
         assert_eq!(host.fake.calls().len(), 1, "{:?}", host.fake.calls());
+    }
+
+    /// Another wake-up (here «Tentar agora») while the cited issue is still being read does not
+    /// take the note: it waits for the read.
+    #[test]
+    fn a_note_waits_for_its_cited_issue_even_when_the_organizer_wakes_for_something_else() {
+        use ibid_core::host::HostItemKind;
+        let store = store();
+        linked(&store);
+        let issue = crate::sample::host_item(
+            &format!("{REPO}#7"),
+            HostItemKind::Issue,
+            "Formulário de adesão não envia no celular",
+        );
+        let (release, gate) = std::sync::mpsc::channel();
+        let host = TestHost {
+            item_gate: Some(Arc::new(std::sync::Mutex::new(gate))),
+            ..TestHost::new(FakeHost::new().with_items(vec![issue]))
+        };
+        let mut prompts = None;
+        let r = super::super::tests::rig_with(store.clone(), |b| {
+            b.host = Some(host.clone());
+            prompts = b.model.lock().unwrap().as_ref().map(|m| m.prompts.clone());
+        });
+        let prompts = prompts.unwrap();
+        wait(&r.events, "Model", |e| {
+            matches!(e, Event::Model(Some(_))).then_some(())
+        });
+        r.quiet(200);
+        r.send(&format!(
+            "ver a #7 antes do lançamento #{}",
+            crate::sample::SITE
+        ));
+        r.captured();
+        r.worker.send(Job::RetryNow).unwrap();
+        r.quiet(300);
+        release.send(()).unwrap();
+        r.started();
+        r.answer(task("Corrigir o formulário no celular"));
+        r.finished();
+        let listed = format!("{REPO}#7 [issue, aberta] Formulário de adesão");
+        assert!(prompts.lock().unwrap()[0].contains(&listed));
     }
 
     #[test]

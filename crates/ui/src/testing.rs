@@ -311,6 +311,8 @@ impl Drop for Counted<'_> {
 pub struct TestHost {
     pub fake: Arc<FakeHost>,
     pub gate: Option<Arc<Mutex<Receiver<()>>>>,
+    /// With it, each read of a single item waits for a signal.
+    pub item_gate: Option<Arc<Mutex<Receiver<()>>>>,
     /// The read panics: an error of the ibid itself in the middle of it.
     pub broken: bool,
     /// The read of this repository panics (the others do not).
@@ -325,6 +327,7 @@ impl TestHost {
         Self {
             fake: Arc::new(fake),
             gate: None,
+            item_gate: None,
             broken: false,
             break_on: None,
             gh: None,
@@ -371,6 +374,9 @@ impl CodeHost for TestHost {
     }
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
         let fake = self.fake.item(at).await;
+        if let Some(gate) = &self.item_gate {
+            let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        }
         match &self.gh {
             Some(gh) => gh.item(at).await,
             None => fake,

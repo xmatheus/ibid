@@ -86,7 +86,7 @@ pub enum Job {
     ReadHost,
     /// Reads these issues and PRs alone (read only), on the read thread, then wakes the organizer:
     /// a saved note cites them and they are not in the cache. Sent by the saving thread.
-    ReadItems(Vec<ibid_core::host::ItemRef>),
+    ReadItems(MessageId, Vec<ibid_core::host::ItemRef>),
     /// This project's page (`Event::Project`).
     Project(EntityId),
     /// The page for "Notas sem projeto"; no page if the reserved project does not exist yet.
@@ -435,6 +435,35 @@ struct Running {
     model: Cancel,
 }
 
+/// Notes whose cited issues and PRs the read thread is reading: the organizer leaves such a note
+/// waiting until its read ends, for `HOLD` at most, so a slow or stuck `gh` never keeps it from the
+/// model. Set on the saving thread's turn, before the organizer can pick the note.
+#[derive(Default)]
+struct Held(Mutex<Vec<(MessageId, Instant)>>);
+
+/// How long a note waits for its cited items at most.
+const HOLD: Duration = Duration::from_secs(30);
+
+impl Held {
+    fn list(&self) -> std::sync::MutexGuard<'_, Vec<(MessageId, Instant)>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn hold(&self, id: MessageId) {
+        self.list().push((id, Instant::now()));
+    }
+
+    fn release(&self, id: MessageId) {
+        self.list().retain(|(m, _)| *m != id);
+    }
+
+    fn holds(&self, id: MessageId) -> bool {
+        self.list()
+            .iter()
+            .any(|(m, at)| *m == id && at.elapsed() < HOLD)
+    }
+}
+
 /// How long closing waits, after cutting, for the model and `gh` to exit (the process group is
 /// killed within 10 ms). The whole close has `QUIT_WAIT` as its ceiling.
 const STOP_WAIT: Duration = Duration::from_secs(2);
@@ -495,13 +524,14 @@ impl Worker {
         let host_cancel = Cancel::default();
         // A model setting changed: the structuring thread forgets the model before the next note.
         let forget = Arc::new(AtomicBool::new(false));
+        let held = Arc::new(Held::default());
         let _ = wake.send(Poke::Stalled);
         let reader = {
             let (deps, report, cancel) = (deps.clone(), report.clone(), host_cancel.clone());
-            let (turn, wake) = (turn.clone(), wake.clone());
+            let (turn, wake, held) = (turn.clone(), wake.clone(), held.clone());
             std::thread::Builder::new()
                 .name("ibid-ler".into())
-                .spawn(move || reader(&*deps, &report, to_read, &cancel, &turn, &wake))?
+                .spawn(move || reader(&*deps, &report, to_read, &cancel, &turn, &wake, &held))?
         };
         {
             let (deps, report) = (deps.clone(), report.clone());
@@ -512,6 +542,7 @@ impl Worker {
         {
             let (deps, report, turn) = (deps.clone(), report.clone(), turn.clone());
             let (forget, running, closing) = (forget.clone(), running.clone(), closing.clone());
+            let held = held.clone();
             std::thread::Builder::new()
                 .name("ibid-organizar".into())
                 .spawn(move || {
@@ -520,6 +551,7 @@ impl Worker {
                         forget: &forget,
                         running: &running,
                         closing: &closing,
+                        held: &held,
                     };
                     organizer(&*deps, &report, woken, &lanes)
                 })?;
@@ -536,6 +568,7 @@ impl Worker {
                     turn: &turn,
                     wake,
                     reads: to_reader,
+                    held: &held,
                     closing: &shut,
                     forget: &forget,
                 };
@@ -561,7 +594,7 @@ impl Worker {
         let seq = self.next.fetch_add(1, Ordering::Relaxed);
         let to = match job {
             Job::ReadHost
-            | Job::ReadItems(_)
+            | Job::ReadItems(..)
             | Job::Repos(_)
             | Job::Import(_)
             | Job::Link { .. } => &self.reads,

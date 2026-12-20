@@ -35,6 +35,8 @@ pub(super) struct Quick<'a, D: Backend> {
     pub(super) wake: Sender<Poke>,
     /// The GitHub read thread: reads a note's cited items missing from the cache.
     pub(super) reads: Sender<(Seq, Job)>,
+    /// The notes waiting for that read.
+    pub(super) held: &'a Arc<super::Held>,
     pub(super) closing: &'a AtomicBool,
     /// Set when the program or the model is saved: the organizer forgets what it found.
     pub(super) forget: &'a Arc<AtomicBool>,
@@ -95,10 +97,14 @@ impl<D: Backend> Quick<'_, D> {
                 if let Some(c) = shown {
                     report(Event::Captured(seq, c));
                 }
-                // Cited issues and PRs missing from the cache are read first; the read thread
-                // wakes the organizer after them.
+                // Cited issues and PRs missing from the cache are read first; the note is held
+                // (still on this turn) and the read thread releases it and wakes the organizer.
                 let cited = block_on(mentions_to_read(store, &text)).unwrap_or_default();
-                if cited.is_empty() || self.reads.send((seq, Job::ReadItems(cited))).is_err() {
+                if !cited.is_empty() {
+                    self.held.hold(id);
+                }
+                if cited.is_empty() || self.reads.send((seq, Job::ReadItems(id, cited))).is_err() {
+                    self.held.release(id);
                     self.organize(Poke::Organize);
                 }
                 done.then_some(()).ok_or(JobError::NotShown)
@@ -190,7 +196,7 @@ impl<D: Backend> Quick<'_, D> {
             }
             // Goes straight to the read thread (`Worker::send`); does not arrive here.
             Job::ReadHost
-            | Job::ReadItems(_)
+            | Job::ReadItems(..)
             | Job::Repos(_)
             | Job::Import(_)
             | Job::Link { .. } => Ok(()),
