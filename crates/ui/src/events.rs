@@ -230,6 +230,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             if let Event::Failed(_, e) = &ev {
                 crate::screens::picker::failed(s, tx, seq, e);
                 crate::screens::project::not_captured(s, seq);
+                crate::screens::settings::not_looked_up(s, seq);
             }
             crate::screens::picker::answered(s, tx, seq);
             crate::screens::picker::undo_answered(s, seq);

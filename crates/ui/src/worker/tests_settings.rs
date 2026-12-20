@@ -354,3 +354,21 @@ fn the_first_run_choice_organizes_the_waiting_note() {
     r.answer(task("Rever a migração"));
     r.finished();
 }
+
+/// «Procurar de novo» whose search breaks on its thread: the window hears it failed, and the
+/// settings stop saying they are searching.
+#[test]
+fn a_broken_program_search_stops_searching_and_says_it_failed() {
+    let notes = crate::sample::Notes::new();
+    let mut backend = TestBackend::new(notes.shared(), FixedClock::at(AT), None);
+    backend.detect_panics = true;
+    let mut rt = crate::testing::worker_rt(notes.chat(), backend);
+    rt.update(|s, _| crate::screens::settings::detect(s));
+    assert!(rt.state.settings.looking);
+    crate::testing::settle(&mut rt, "a busca parou", |rt| !rt.state.settings.looking);
+    assert_eq!(rt.state.settings.installed, None, "no list was made up");
+    assert!(
+        rt.state.chat.composer.send_error.is_some(),
+        "the error line says ibid failed"
+    );
+}

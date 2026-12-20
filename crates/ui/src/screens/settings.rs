@@ -92,6 +92,8 @@ pub struct Settings {
     pub installed: Option<Vec<Installed>>,
     /// A lookup of the programs in progress.
     pub looking: bool,
+    /// The request of that lookup: its failure ends it.
+    pub looking_for: Option<Seq>,
     pub guidance: Guidance,
     /// The open model menu, and where from.
     pub model_menu: Option<MenuFrom>,
@@ -157,9 +159,19 @@ pub fn detect(s: &mut State) {
         return;
     }
     if let Some(w) = &s.worker
-        && w.send(Job::Detect).is_ok()
+        && let Ok(seq) = w.send(Job::Detect)
     {
         s.settings.looking = true;
+        s.settings.looking_for = Some(seq);
+    }
+}
+
+/// Request `seq` failed: if it was the lookup of the programs, it is no longer in progress (the
+/// list stays as it was).
+pub fn not_looked_up(s: &mut State, seq: Seq) {
+    if s.settings.looking_for == Some(seq) {
+        s.settings.looking = false;
+        s.settings.looking_for = None;
     }
 }
 
@@ -216,6 +228,7 @@ pub fn not_read(s: &mut State, seq: Seq) {
 pub fn installed(s: &mut State, tx: &mut rune::Tx, list: Vec<Installed>) {
     s.settings.installed = Some(list);
     s.settings.looking = false;
+    s.settings.looking_for = None;
     focus_program_if_shown(s, tx);
 }
 

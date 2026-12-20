@@ -1,6 +1,7 @@
 //! Look for the model programs and the first start, in a separate task: a slow `--version`
 //! (up to 10 s per program) does not delay saving a note.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -9,13 +10,17 @@ use ibid_core::usecases::{provider, save_model, save_provider};
 use ibid_providers::{DEFAULT_MODEL, ProviderKind};
 use pollster::block_on;
 
-use super::{Backend, Event, Poke, Report};
+use super::{Backend, Event, JobError, Poke, Report, Seq};
 use crate::state::FirstRun;
 
-/// `Job::Detect`: the three programs, found or not.
-pub(super) fn detect<D: Backend>(deps: Arc<D>, report: Report) {
+/// `Job::Detect`: the three programs, found or not. A search that breaks says so as request
+/// `seq`'s failure, so the settings stop searching.
+pub(super) fn detect<D: Backend>(deps: Arc<D>, report: Report, seq: Seq) {
     let _ = rune::task::spawn("ibid-procurar", move || {
-        report(Event::Installed(deps.installed()));
+        match catch_unwind(AssertUnwindSafe(|| deps.installed())) {
+            Ok(list) => report(Event::Installed(list)),
+            Err(_) => report(Event::Failed(Some(seq), JobError::Panicked)),
+        }
     });
 }
 

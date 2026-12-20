@@ -208,7 +208,7 @@ impl<D: Backend> Quick<'_, D> {
                 Ok(())
             }
             Job::Detect => {
-                super::detect::detect(self.deps.clone(), report.clone());
+                super::detect::detect(self.deps.clone(), report.clone(), seq);
                 Ok(())
             }
             Job::FirstRun => {
