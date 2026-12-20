@@ -58,6 +58,14 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - «Concluir» e depois «Desfazer a conclusão» dentro de 8 s, ou Ctrl Z nesses 8 s: o item volta a «aberta».
 - Num item que cita um PR já mesclado: o histórico diz «lido do GitHub às …» com a hora da última leitura.
 
+## Editar um item
+
+- Num item valendo, aperte «Editar»: o texto vira um campo com o cursor no fim, e as outras ações somem. «Guardar» só acende quando o texto muda.
+- Escreva um texto longo: o campo cresce até umas 8 linhas e depois rola por dentro; nada mais no painel muda de tamanho.
+- Aperte Ctrl ↵: o painel mostra o texto novo, «Editada por você às …» embaixo dele e, no histórico, «Editada. Antes: «…»». No card do chat, «Desfazer a edição» aparece por 8 s no lugar de «Mover».
+- Esc com o campo aberto fecha só a edição, sem guardar; o segundo Esc fecha o painel.
+- «Desfazer a edição» (no card ou no painel): o texto anterior volta a valer, uma vez só na página do projeto e na busca.
+
 ## Mover um item
 
 - Em «escolher projeto» de um item, digite parte do nome e aperte Enter: o item muda de projeto e aparece «Desfazer o movimento» por 8 s (o botão não tem tecla).

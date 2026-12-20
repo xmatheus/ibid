@@ -72,6 +72,7 @@ cargo test --workspace
 | `ibid github …` commands and the issues and PRs section of `show` | `cli` |
 | Read models the screens show: `project_page`, `item_page`, `palette` (search), `card` | `core` |
 | Use cases of the item panel, the settings and the upkeep (`usecases/{item,settings,upkeep}.rs`) | `core` |
+| Editing an item's text by hand (`usecases/edit_claim.rs`: a new item by the person plus `Supersedes`, like `move_claim`; `item_page::is_edit`) | `core` |
 | The colour of a project's icon (`Store::set_project_color`, rule `model::colors_in_force`) | `core` (port), `store-sqlite` (table) |
 | State and keys of each screen and overlay (`ui/src/screens/<screen>.rs`); a screen reads another only through the functions it exports | `ui` |
 | Drawing of each screen (`ui/src/view/<screen>…`); shared pieces (buttons, tags, skeleton rows) in `ui/src/view/parts.rs` | `ui` |
