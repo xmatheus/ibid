@@ -1,5 +1,5 @@
-/* ibid · componentes. Só papéis de tokens.css; nenhum valor de cor solto.
-   Regras de interação: ver guide-foundations.html. Estados forçados na guia por classes .is-*. */
+/* ibid · components. Only roles from tokens.css; no loose colour value.
+   Interaction rules: see guide-foundations.html. States forced in the guide by .is-* classes. */
 
 * { box-sizing: border-box }
 .ibid { font: var(--text-body)/var(--leading-body) var(--font-sans); color: var(--color-text); background: var(--color-surface) }
@@ -8,11 +8,11 @@
 .muted { color: var(--color-text-muted) }
 .small { font-size: var(--text-small); line-height: var(--leading-small) }
 
-/* tecla de atalho */
+/* shortcut key */
 .kbd { font: 11px/16px var(--font-mono); color: var(--color-text-muted); border: var(--stroke) solid var(--color-border);
        border-radius: var(--radius-sm); padding: 0 var(--space-1); white-space: nowrap }
 
-/* botão: com borda, sem borda, principal */
+/* button: bordered, plain, primary */
 .btn { height: var(--control-height); padding: 0 var(--space-3); border-radius: var(--radius-md); border: var(--stroke) solid transparent;
        font: inherit; font-size: var(--text-small); display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap;
        background: transparent; color: var(--color-text) }
@@ -25,11 +25,11 @@
 .btn.primary { background: var(--color-primary); color: var(--color-on-primary); font-weight: var(--weight-strong) }
 .btn.primary:hover, .btn.primary.is-hover { background: var(--color-primary-hover) }
 .btn.primary.is-pressed { background: var(--color-primary-pressed) }
-/* atalho dentro do botão principal: só o símbolo, sem caixa */
+/* shortcut inside the primary button: the symbol only, no box */
 .btn.primary .kbd { color: inherit; border: 0; padding: 0; opacity: .75; font-size: 13px }
 .btn.is-disabled { color: var(--color-text-disabled); border-color: var(--color-divider) }
 .btn.primary.is-disabled { background: var(--color-fill-2); color: var(--color-text-disabled) }
-/* carregando: o texto some sob o indicador e o botão mantém o tamanho */
+/* loading: the text hides under the spinner and the button keeps its size */
 .btn.is-loading { position: relative; color: transparent }
 .btn.is-loading .kbd, .btn.is-loading .ic { visibility: hidden }
 .btn.is-loading::after { content: ""; position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; border-radius: var(--radius-full); border: 2px solid var(--color-text-muted); border-right-color: transparent }
@@ -37,7 +37,7 @@
 .is-focus { outline: var(--focus-ring) solid var(--color-focus); outline-offset: 2px }
 .spin { width: 12px; height: 12px; flex: none; border-radius: var(--radius-full); border: 2px solid currentColor; border-right-color: transparent; opacity: .7 }
 
-/* item da barra lateral: selecionado é só o fundo, nunca barra colorida */
+/* sidebar item: selected is only the background, never a coloured bar */
 .nav-item { height: var(--row-height); padding: 0 var(--space-2); border-radius: var(--radius-md); display: flex; align-items: center; gap: var(--space-2);
             font-size: var(--text-small); color: var(--color-text-muted); margin-bottom: 2px }
 .nav-item .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
@@ -47,25 +47,25 @@
 .nav-item.is-pressed { background: var(--color-tint-pressed) }
 .nav-group { font-size: 11px; line-height: 16px; color: var(--color-text-muted); padding: var(--space-3) var(--space-2) var(--space-1); letter-spacing: .04em; text-transform: uppercase }
 
-/* marcação dentro do texto: #projeto, @pessoa, issue */
+/* mark inside running text: #project, @person, issue */
 .chip { background: var(--color-fill-2); border-radius: var(--radius-sm); padding: 0 var(--space-1); white-space: nowrap }
 
-/* etiqueta de estado */
+/* state tag */
 .tag { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border-radius: var(--radius-sm);
        font-size: 12px; line-height: 20px; white-space: nowrap; background: var(--color-fill-1); color: var(--color-text-muted) }
 .tag.warn { background: var(--color-warn-bg); color: var(--color-warn-text) }
 .tag.danger { background: var(--color-danger-bg); color: var(--color-danger-text) }
 .tag.success { background: var(--color-success-bg); color: var(--color-success-text) }
 
-/* faixa de aviso do app inteiro */
-/* fundo neutro; só o ícone leva a cor do aviso */
+/* app-wide warning strip */
+/* neutral ground; only the icon carries the warning colour */
 .banner { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-4); font-size: var(--text-small); line-height: var(--leading-small);
           background: var(--color-fill-1); border-bottom: var(--stroke) solid var(--color-divider) }
 .banner .ic { color: var(--color-text-muted) }
 .banner.warn .ic { color: var(--color-warn-text) }
 .banner .grow { flex: 1; min-width: 0 }
 
-/* mensagem do fluxo: sem bolha, sem avatar; hora na margem */
+/* message in the flow: no bubble, no avatar; time in the margin */
 .day { display: flex; align-items: center; gap: var(--space-3); font-size: 12px; line-height: 16px; color: var(--color-text-muted); margin: var(--space-4) 0 var(--space-3) }
 .day::before, .day::after { content: ""; flex: 1; border-top: var(--stroke) solid var(--color-divider) }
 .msg { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: var(--space-2); margin-bottom: var(--space-4) }
@@ -80,7 +80,7 @@
 .link { color: var(--color-primary); font-size: var(--text-small) }
 .link.neutral { color: var(--color-text-muted); text-decoration: underline; text-decoration-color: var(--color-border-hover); text-underline-offset: 3px }
 
-/* cartão de resultado: o que o modelo fez com a mensagem */
+/* result card: what the model did with the message */
 .result { margin-top: var(--space-2); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; font-size: var(--text-small); line-height: var(--leading-small) }
 .result .claim { padding: var(--space-2) var(--space-3); border-top: var(--stroke) solid var(--color-divider) }
 .result .claim:first-child { border-top: 0 }
@@ -95,16 +95,16 @@
 .diff .add { background: var(--color-added-bg); color: var(--color-added-text) }
 .result .foot { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3); border-top: var(--stroke) solid var(--color-divider); background: var(--color-fill-1) }
 .result .foot .grow { flex: 1 }
-/* compacto: uma linha, para mensagens antigas */
+/* compact: one line, for old messages */
 .result.compact { border: 0; border-radius: 0; margin-top: var(--space-1); display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--color-text-muted) }
 .result.is-undone .what, .result.is-undone .diff { opacity: .5 }
-/* pergunta do modelo esperando resposta */
+/* model question waiting for an answer */
 .ask { margin-top: var(--space-2); border: var(--stroke) solid var(--color-border-hover); border-radius: var(--radius-lg); padding: var(--space-3); font-size: var(--text-small); line-height: var(--leading-small) }
 .ask .q { color: var(--color-text); margin-bottom: var(--space-2) }
 .ask .opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) }
 .ask .opts .link { margin-left: var(--space-2) }
 
-/* campo de escrever */
+/* writing field */
 .composer { border: var(--stroke) solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface) }
 .composer:hover, .composer.is-hover { border-color: var(--color-border-hover) }
 .composer.is-focus { outline-offset: 0; border-color: var(--color-focus) }
@@ -121,7 +121,7 @@
 .composer .bar .btn.primary { padding: 0 var(--space-3) }
 .composer .hint, .ask .hint, .popup .hint { font-size: 12px; line-height: 16px; color: var(--color-text-muted); display: flex; align-items: center; gap: var(--space-2); white-space: nowrap; overflow: hidden }
 
-/* popup de # e @ */
+/* # and @ popup */
 .popup { width: 320px; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: var(--space-1); font-size: var(--text-small) }
 .popup .opt { height: var(--row-height); padding: 0 var(--space-2); border-radius: var(--radius-md); display: flex; align-items: center; gap: var(--space-2); margin-bottom: 2px }
 .popup .opt .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
@@ -134,7 +134,7 @@
 .popup .sec { font-size: 11px; line-height: 16px; color: var(--color-text-muted); padding: var(--space-2) var(--space-2) var(--space-1); letter-spacing: .04em; text-transform: uppercase }
 .popup .note { padding: var(--space-2); color: var(--color-text-muted) }
 
-/* moldura da janela */
+/* window frame */
 .app { display: grid; grid-template-columns: var(--width-sidebar) minmax(0, 1fr); height: 100%; overflow: hidden }
 .sidebar { background: var(--color-fill-1); border-right: var(--stroke) solid var(--color-divider); padding: var(--space-3) var(--space-2); display: flex; flex-direction: column; min-height: 0 }
 .sidebar .brand { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--weight-strong); padding: 0 var(--space-2) var(--space-3) }
@@ -145,12 +145,12 @@
 .sidebar .status { padding: 0 var(--space-2); font-size: 12px; line-height: 24px; color: var(--color-text-muted); display: flex; align-items: center; gap: var(--space-2); white-space: nowrap }
 .sidebar .status .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .sidebar .status .ic.danger { color: var(--color-danger-text) }
-/* campo de busca da barra lateral: abre o Ctrl K */
+/* sidebar search field: opens Ctrl K */
 .find { height: var(--control-height); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface);
         display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); font-size: var(--text-small); color: var(--color-text-placeholder) }
 .find:hover, .find.is-hover { border-color: var(--color-border-hover) }
 .find .grow { flex: 1 }
-/* cabeçalho de grupo com rótulo da coluna de números */
+/* group header with the label of the numbers column */
 .nav-head { display: flex; justify-content: space-between; align-items: baseline }
 .nav-head .nav-group:last-child { text-transform: none; letter-spacing: 0 }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
@@ -159,7 +159,7 @@
 .col { width: 100%; max-width: var(--width-content); margin: 0 auto }
 .dock { padding: var(--space-2) var(--space-4) var(--space-3) }
 
-/* estado vazio e erro de tela inteira: uma peça só */
+/* empty state and full-screen error: one piece */
 .empty { width: 100%; max-width: 56ch; margin: auto; padding: var(--space-5) 0 }
 .empty h2 { font-size: var(--text-title); line-height: var(--leading-title); font-weight: var(--weight-strong); margin: 0 0 var(--space-2) }
 .empty p { margin: 0 0 var(--space-2); color: var(--color-text-muted) }
@@ -167,62 +167,62 @@
 .empty .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4) }
 .fatal { height: 100%; display: flex; padding: var(--space-4) }
 
-/* diálogo */
+/* dialog */
 .scrim { position: absolute; inset: 0; background: var(--color-overlay); display: flex; align-items: center; justify-content: center }
 .dialog { width: var(--width-panel); max-width: 100%; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-strong); padding: var(--space-4) }
 .dialog h2 { font-size: var(--text-body); line-height: var(--leading-body); font-weight: var(--weight-strong); margin: 0 0 var(--space-2) }
 .dialog p { margin: 0; font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
 .dialog .actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4) }
-/* ação destrutiva: com borda, só o texto muda de cor */
+/* destructive action: bordered, only the text changes colour */
 .btn.danger { border-color: var(--color-border); background: var(--color-surface); color: var(--color-danger-text) }
 .btn.danger:hover, .btn.danger.is-hover { border-color: var(--color-border-hover) }
 
-/* botão flutuante do fluxo */
+/* floating button of the flow */
 .jump { position: absolute; left: 50%; bottom: var(--space-3); transform: translateX(-50%); height: var(--control-height); padding: 0 var(--space-3) 0 var(--space-2); border-radius: var(--radius-full); box-shadow: var(--shadow) }
 .thumb { position: relative }
 .thumb .x { position: absolute; top: -8px; right: -8px; width: 20px; height: 20px; border-radius: var(--radius-full); background: var(--color-surface); border: var(--stroke) solid var(--color-border); display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1 }
 
-/* janela estreita: a barra lateral some e vira uma faixa */
+/* narrow window: the sidebar goes away and becomes a strip */
 .app.is-narrow { grid-template-columns: minmax(0, 1fr) }
 .topbar { height: 48px; flex: none; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); border-bottom: var(--stroke) solid var(--color-divider); background: var(--color-fill-1) }
 .topbar .find { flex: 1 }
 .btn.danger.is-disabled { color: var(--color-text-disabled); border-color: var(--color-divider) }
 .btn.danger.is-loading { color: transparent }
 
-/* ——— peças de 19/12: resposta em texto, mover item, menu de modelo, barra lateral sobreposta ——— */
+/* ——— pieces of 19/12: text answer, move item, model menu, overlaid sidebar ——— */
 
-/* campo de uma linha: cresce até 4 linhas e depois rola (o topo esmaece) */
+/* one-line field: grows up to 4 lines and then scrolls (the top fades) */
 .field { flex: 1; min-width: 0; min-height: var(--control-height); max-height: 104px; overflow: hidden; padding: calc(var(--space-1) - var(--stroke)) var(--space-2);
          border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface);
          font-size: var(--text-body); line-height: var(--leading-body); color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere }
 .field:hover, .field.is-hover { border-color: var(--color-border-hover) }
 .field.is-focus { outline-offset: 0; border-color: var(--color-focus) }
 .field .ph { color: var(--color-text-placeholder) }
-/* rolando: a borda fica inteira; só o texto, dentro, esmaece no topo */
+/* scrolling: the border stays whole; only the text inside fades at the top */
 .field.is-scrolled { height: 104px }
 .field.is-scrolled .scroll { height: 96px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
                              -webkit-mask-image: linear-gradient(transparent, #000 var(--space-4)); mask-image: linear-gradient(transparent, #000 var(--space-4)) }
 
-/* resposta em texto dentro do cartão de pergunta: o campo fica no lugar das opções */
+/* text answer inside the question card: the field takes the place of the options */
 .ask .reply { display: flex; align-items: flex-end; gap: var(--space-2) }
 .ask .reply .btn { flex: none; margin-bottom: var(--space-1) }
 .ask .hint { margin-top: var(--space-2) }
-/* a resposta já enviada, citada acima do estado */
+/* the answer already sent, quoted above the state */
 .ask .said { color: var(--color-text-muted); overflow-wrap: anywhere }
 .ask .said b { font-weight: var(--weight-regular); color: var(--color-text) }
 
-/* ação no fim da linha de um item do resultado (escolher projeto, Mover, Desfazer) */
+/* action at the end of a result item's line (choose project, Move, Undo) */
 .result .head .end { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap }
 .result .claim .status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); min-height: 24px; color: var(--color-text-muted) }
 
-/* lista de escolha: popup com filtro no topo e atalhos no rodapé */
+/* choice list: popup with a filter on top and shortcuts in the footer */
 .popup .filter { height: var(--control-height); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) var(--space-1);
                  border-bottom: var(--stroke) solid var(--color-divider); font-size: var(--text-body); color: var(--color-text) }
 .popup .filter .ic { color: var(--color-text-muted) }
 .popup .filter .ph { color: var(--color-text-placeholder) }
 .popup .filter .caret { display: inline-block; width: 1px; height: 18px; background: var(--color-text); vertical-align: -3px }
 .popup .list.is-scroll { max-height: 272px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 calc(100% - var(--space-5)), transparent); mask-image: linear-gradient(#000 calc(100% - var(--space-5)), transparent) }
-/* onde o item está agora: marca de texto, não seleção */
+/* where the item is now: a text mark, not a selection */
 .popup .opt .here { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 12px; color: var(--color-text-muted); white-space: nowrap }
 .popup .sep { border-top: var(--stroke) solid var(--color-divider); margin: var(--space-1) calc(-1 * var(--space-1)) }
 .popup .hint { padding: var(--space-2) var(--space-2) var(--space-1); margin: var(--space-1) calc(-1 * var(--space-1)) 0; border-top: var(--stroke) solid var(--color-divider); padding-left: var(--space-3) }
@@ -230,20 +230,20 @@
 .popup.is-floating { position: absolute; z-index: 2; box-shadow: var(--shadow-strong) }
 .anchor { position: relative }
 
-/* barra lateral por cima do chat, na janela estreita */
+/* sidebar over the chat, in the narrow window */
 .sidebar.is-drawer { position: absolute; top: 0; bottom: 0; left: 0; width: var(--width-sidebar); z-index: 3; box-shadow: var(--shadow-strong); border-right: 0 }
 .sidebar .brand .btn { margin-left: auto }
-/* o botão (24 px) cabe na linha de 20 px sem empurrar o item quando troca com um link */
+/* the button (24 px) fits the 20 px line without pushing the item when it swaps with a link */
 .result .head .end { height: 20px }
 .result .head .end .btn { margin: -2px 0 }
 .sidebar .brand .btn svg { width: 16px; height: 16px }
 
-/* ——— peças de 19/12, noite: página de projeto, linha de item, painel do item, busca, diálogo largo, marcar, área de texto, ajustes (proposta) ——— */
+/* ——— pieces of 19/12, evening: project page, item row, item panel, search, wide dialog, checkbox, text area, settings (proposal) ——— */
 
-/* página que rola: cabeçalho, grupos e linhas */
+/* scrolling page: header, groups and rows */
 .page { flex: 1; min-height: 0; overflow: hidden; padding: 0 var(--space-4);
         -webkit-mask-image: linear-gradient(#000 calc(100% - var(--space-5)), transparent); mask-image: linear-gradient(#000 calc(100% - var(--space-5)), transparent) }
-/* rolada: esmaece também no topo */
+/* scrolled: fades at the top too */
 .page.is-scrolled { -webkit-mask-image: linear-gradient(transparent, #000 var(--space-6), #000 calc(100% - var(--space-5)), transparent); mask-image: linear-gradient(transparent, #000 var(--space-6), #000 calc(100% - var(--space-5)), transparent) }
 .page-head { padding: var(--space-5) 0 var(--space-3) }
 .page-head h1 { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; font-size: var(--text-title); line-height: var(--leading-title); font-weight: var(--weight-strong); overflow-wrap: anywhere }
@@ -252,7 +252,7 @@
 .page-head .meta .ic { color: var(--color-text-muted) }
 .page-head .meta > span { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0 }
 
-/* grupo de linhas com título e contagem */
+/* group of rows with title and count */
 .group { margin-top: var(--space-4) }
 .group-head { display: flex; align-items: baseline; gap: var(--space-2); padding-bottom: var(--space-1); margin-bottom: var(--space-1); border-bottom: var(--stroke) solid var(--color-divider);
               font-size: var(--text-small); line-height: var(--leading-small); font-weight: var(--weight-strong) }
@@ -260,7 +260,7 @@
 .group-head .end { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-2); font-weight: var(--weight-regular); color: var(--color-text-muted) }
 .group .more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--row-height); font-size: var(--text-small); color: var(--color-text-muted) }
 
-/* linha de item: selecionada é só o fundo; o peso da letra não muda */
+/* item row: selected is only the background; the font weight does not change */
 .item { display: flex; align-items: flex-start; gap: var(--space-2); min-height: var(--row-height); padding: var(--space-1) var(--space-2); margin: 0 calc(-1 * var(--space-2)); border-radius: var(--radius-md) }
 .item > .ic { margin-top: var(--space-1); color: var(--color-text-muted) }
 .item > .ic.open { color: var(--color-success) }
@@ -272,11 +272,11 @@
 .item:hover, .item.is-hover { background: var(--color-tint-hover) }
 .item.is-selected { background: var(--color-tint-selected) }
 .item.is-focus { outline-offset: 0 }
-/* substituído, concluído, desfeito: o texto fica no tom secundário */
+/* replaced, completed, undone: the text takes the secondary tone */
 .item.is-past .tx { color: var(--color-text-muted) }
 .item.is-undone .tx > .t { text-decoration: line-through; text-decoration-color: var(--color-border-hover) }
 
-/* painel do item, ao lado da lista */
+/* item panel, beside the list */
 .split { display: flex; min-height: 0; flex: 1 }
 .split > .main { flex: 1 }
 .panel { width: var(--width-panel); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--color-surface); border-left: var(--stroke) solid var(--color-divider) }
@@ -292,13 +292,13 @@
 .facts dt { color: var(--color-text-muted) }
 .facts dd { margin: 0; overflow-wrap: anywhere }
 .panel h3 { font-size: var(--text-small); line-height: var(--leading-small); font-weight: var(--weight-strong); margin: var(--space-4) 0 var(--space-2) }
-/* a mensagem de onde o item veio, citada como foi escrita */
+/* the message the item came from, quoted as written */
 .origin { background: var(--color-fill-1); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3) }
 .origin .text { white-space: pre-wrap; overflow-wrap: anywhere }
 .origin .text.is-clamped { max-height: 72px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent) }
 .origin .by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin-top: var(--space-1); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
 .origin.is-gone .text { color: var(--color-text-muted) }
-/* histórico: data na margem, o que aconteceu e quem fez */
+/* history: date in the margin, what happened and who did it */
 .steps { font-size: var(--text-small); line-height: var(--leading-small) }
 .steps .step { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: var(--space-2); padding: var(--space-1) 0 }
 .steps .when { font: 12px/20px var(--font-mono); color: var(--color-text-muted) }
@@ -307,7 +307,7 @@
 .panel .actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-3); border-top: var(--stroke) solid var(--color-divider) }
 .panel .actions .grow { flex: 1 }
 
-/* busca (Ctrl K): a lista de escolha, larga e presa no alto da janela */
+/* search (Ctrl K): the choice list, wide and pinned to the top of the window */
 .scrim.is-top { align-items: flex-start; padding-top: 96px }
 .popup.is-palette { width: var(--width-content); max-width: calc(100% - var(--space-5)); box-shadow: var(--shadow-strong) }
 .popup.is-palette .filter { height: 48px; padding: 0 var(--space-3) }
@@ -315,10 +315,10 @@
 .popup.is-palette .opt.is-past .label { color: var(--color-text-muted) }
 .popup.is-palette .list.is-scroll { max-height: 416px }
 .popup.is-palette .opt .meta { max-width: 200px; overflow: hidden; text-overflow: ellipsis }
-/* o trecho que bate com o que foi digitado */
+/* the stretch that matches what was typed */
 .hit { font-weight: var(--weight-strong); color: var(--color-text) }
 
-/* diálogo largo, com lista: novo projeto */
+/* wide dialog with a list: new project */
 .dialog.is-wide { width: var(--width-content) }
 .dialog .seg { margin: var(--space-3) 0 var(--space-4) }
 .dialog .flabel { display: block; font-size: var(--text-small); line-height: var(--leading-small); margin-bottom: var(--space-1) }
@@ -327,7 +327,7 @@
 .dialog .actions .grow { flex: 1 }
 .dialog .actions .count { font-size: var(--text-small); color: var(--color-text-muted); align-self: center }
 .field.is-error { border-color: var(--color-danger) }
-/* lista dentro do diálogo: mesma linha do popup, com caixa de marcar; altura fixa em todos os estados */
+/* list inside the dialog: the popup's row, with a checkbox; fixed height in every state */
 .pick { border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); font-size: var(--text-small); overflow: hidden }
 .pick .filter { height: var(--control-height); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border-bottom: var(--stroke) solid var(--color-divider); font-size: var(--text-body) }
 .pick .filter .ic { color: var(--color-text-muted) }
@@ -352,7 +352,7 @@
 .skel .bar { height: var(--space-2); border-radius: var(--radius-sm); background: var(--color-fill-2) }
 .skel .bar.is-end { margin-left: auto }
 
-/* alternância de dois modos: o escolhido é o fundo da superfície sobre o trilho */
+/* two-way toggle: the chosen one is the surface ground over the track */
 .seg { display: flex; gap: var(--space-1); padding: var(--space-1); height: 40px; background: var(--color-fill-1); border-radius: var(--radius-md) }
 .seg .opt { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-small); color: var(--color-text-muted); white-space: nowrap }
 .seg .opt .ic { color: var(--color-text-muted) }
@@ -360,7 +360,7 @@
 .seg .opt.is-selected { background: var(--color-surface); color: var(--color-text); box-shadow: 0 0 0 var(--stroke) var(--color-border) }
 .seg .opt.is-focus { outline-offset: 0 }
 
-/* caixa de marcar e escolha única */
+/* checkbox and single choice */
 .check { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: var(--stroke) solid var(--color-border-hover); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-on-primary) }
 .check.is-on { background: var(--color-primary); border-color: var(--color-primary) }
 .check.is-on::after { content: ""; width: 8px; height: 4px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-1px) rotate(-45deg) }
@@ -369,7 +369,7 @@
 .check.radio { border-radius: var(--radius-full) }
 .check.radio.is-on::after { width: 6px; height: 6px; border: 0; border-radius: var(--radius-full); background: currentColor; transform: none }
 
-/* área de texto: o campo de uma linha, alto e sem limite de linhas */
+/* text area: the one-line field, tall and without a line limit */
 .field.is-area { flex: none; width: 100%; height: 192px; max-height: none; padding: var(--space-2) var(--space-3) }
 .field.is-disabled { color: var(--color-text-muted); background: var(--color-fill-1) }
 .saved { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
@@ -377,7 +377,7 @@
 .saved .ic.ok { color: var(--color-success) }
 .link.is-disabled { color: var(--color-text-disabled); text-decoration-color: var(--color-divider) }
 
-/* ajustes: uma coluna de seções */
+/* settings: one column of sections */
 .settings { max-width: var(--width-content); margin: 0 auto; padding: var(--space-5) 0 }
 .settings > h1 { font-size: var(--text-title); line-height: var(--leading-title); font-weight: var(--weight-strong); margin: 0 0 var(--space-3) }
 .settings section { padding: var(--space-4) 0; border-top: var(--stroke) solid var(--color-divider) }
@@ -387,23 +387,23 @@
 .settings .line .grow { flex: 1 }
 .settings .line .k { width: 128px; color: var(--color-text-muted) }
 
-/* linha fina do fluxo que resume uma escolha já feita */
+/* thin flow line that sums up a choice already made */
 .quiet { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted); margin-bottom: var(--space-4) }
 
-/* ——— peças de 19/12, madrugada: ícone de projeto com cor, escolher cor, dica, ajustes com seções ao lado ——— */
+/* ——— pieces of 19/12, small hours: coloured project icon, colour choice, tooltip, settings with sections beside ——— */
 
-/* ícone de projeto: repositório (tem repositório do GitHub ligado) ou pasta (criado à mão). A cor é só do traço do ícone;
-   o nome, o fundo e a linha não mudam. Sem cor escolhida, o tom secundário. */
+/* project icon: repository (a GitHub repository is linked) or folder (made by hand). The colour is only the icon's stroke;
+   the name, the ground and the row do not change. With no colour chosen, the secondary tone. */
 .ibid svg.ic.pic { color: var(--pc, var(--color-project-default)) }
 .pc-amber { --pc: var(--color-project-amber) }   .pc-olive { --pc: var(--color-project-olive) }
 .pc-moss { --pc: var(--color-project-moss) }     .pc-green { --pc: var(--color-project-green) }
 .pc-teal { --pc: var(--color-project-teal) }     .pc-indigo { --pc: var(--color-project-indigo) }
 .pc-violet { --pc: var(--color-project-violet) } .pc-plum { --pc: var(--color-project-plum) }
-/* linha sem ação (projeto arquivado, "já é um projeto"): o ícone perde a cor, como o nome */
+/* row without action (archived project, "already a project"): the icon loses its colour, like the name */
 .ibid .is-disabled svg.ic.pic, .ibid svg.ic.pic.is-muted { color: var(--color-text-muted) }
 .nav-item.is-disabled .label { color: var(--color-text-muted) }
 
-/* o ícone no título do projeto é um botão: 32 × 32, o ícone de 20 no meio; a margem de −6 deixa o ícone onde estava (só compensa, não é espaço) */
+/* the icon in the project title is a button: 32 × 32, the 20 icon in the middle; the −6 margin keeps the icon where it was (it only compensates, it is not spacing) */
 .page-head h1 .pic-btn { flex: none; width: 32px; height: 32px; margin: 0 -6px; border-radius: var(--radius-md);
                          display: inline-flex; align-items: center; justify-content: center; position: relative }
 .page-head h1 .pic-btn .ic { margin: 0 }
@@ -411,13 +411,13 @@
 .pic-btn.is-pressed, .pic-btn.is-open { background: var(--color-tint-pressed) }
 .pic-btn.is-focus { outline-offset: 0 }
 
-/* dica: aparece no hover e no foco do teclado, depois de 500 ms; some ao abrir o que o botão abre */
+/* tooltip: shows on hover and keyboard focus after 500 ms; hides when what the button opens opens */
 .tip { position: absolute; z-index: 4; white-space: nowrap; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm);
        background: var(--color-text); color: var(--color-surface); font: 12px/16px var(--font-sans); font-weight: var(--weight-regular); pointer-events: none }
 .tip .kbd { color: inherit; border-color: currentColor; opacity: .75; margin-left: var(--space-2) }
 
-/* escolher cor: nove amostras numa linha, a padrão primeiro. Alvo de 24, vão de 8. A escolhida leva anel e visto, nunca só a cor.
-   ← → andam, Enter (ou clique) aplica e fecha, Esc fecha sem mudar. Muda na hora; sem botão de guardar. */
+/* colour choice: nine swatches in a row, the default first. 24 target, 8 gap. The chosen one has a ring and a check, never colour alone.
+   ← → move, Enter (or click) applies and closes, Esc closes without change. Applies at once; no save button. */
 .popup.is-colors { width: auto; padding: var(--space-3); color: var(--color-text); font-weight: var(--weight-regular); line-height: var(--leading-small); text-transform: none; letter-spacing: 0 }
 .popup.is-colors .name { margin-top: var(--space-2); min-height: 20px; line-height: 20px; color: var(--color-text) }
 .popup.is-colors .name .muted { margin-left: var(--space-1) }
@@ -430,15 +430,15 @@
 .sw.is-on { box-shadow: inset 0 0 0 2px var(--color-text) }
 .sw.is-focus { outline-offset: 2px }
 
-/* ajustes: a lista das seções à esquerda e só a escolhida à direita, numa coluna de 560. A 720 a lista vira abas no alto.
-   ↑ ↓ trocam de seção na lista (a seção segue o foco); Tab entra na seção. */
+/* settings: the section list on the left and only the chosen one on the right, in a 560 column. At 720 the list becomes tabs on top.
+   ↑ ↓ change section in the list (the section follows focus); Tab enters the section. */
 .settings-split { display: flex; gap: var(--space-6); max-width: calc(192px + var(--space-6) + 560px); margin: 0 auto; padding: var(--space-5) 0 }
 .settings-split > .sections { width: 192px; flex: none }
 .settings-split > .body { width: 560px; min-width: 0 }
 .settings-split h1, .settings-narrow h1 { font-size: var(--text-title); line-height: var(--leading-title); font-weight: var(--weight-strong); margin: 0 0 var(--space-3) }
 .settings-split .sections .nav-item { margin-bottom: 0 }
 .settings-split .sections .nav-item + .nav-item { margin-top: var(--space-1) }
-/* marca de atenção (algo não foi lido ou não respondeu): o ícone de aviso no tom de erro, sempre com nome para leitor de tela */
+/* attention mark (something was not read or did not answer): the warning icon in the error tone, always named for screen readers */
 .ibid svg.ic.attn { color: var(--color-danger-text) }
 .sections .keys { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); padding: 0 var(--space-2); font-size: 12px; line-height: 16px; color: var(--color-text-muted) }
 .settings-split .body > .lead, .settings-narrow .lead { margin: 0 0 var(--space-3); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
@@ -447,19 +447,19 @@
 .settings-split .body .line .k, .settings-narrow .line .k { width: 128px; color: var(--color-text-muted) }
 .settings-narrow { padding: var(--space-4) 0 }
 .settings-narrow .seg { margin-bottom: var(--space-3) }
-/* uma linha de programa: escolha única, ícone do programa num lugar fixo, nome; a explicação embaixo, alinhada ao nome */
+/* a program row: single choice, the program's icon in a fixed place, name; the explanation below, aligned to the name */
 .prog > .check { margin-top: var(--space-1) }
 .prog > .ic { margin-top: var(--space-1); color: var(--color-text-muted) }
 .prog.is-past > .ic { color: var(--color-text-disabled) }
-/* o editor das orientações: a área de texto, alta */
+/* the guidance editor: the text area, tall */
 .field.is-area.is-tall { height: 400px }
 .settings-narrow .field.is-area.is-tall { height: 160px }
-/* campo de rótulo acima: modelo */
+/* field with the label above: model */
 .ffield { margin-top: var(--space-4) }
 .ffield .flabel { display: block; font-size: var(--text-small); line-height: var(--leading-small); margin-bottom: var(--space-1) }
 .ffield .help { margin: var(--space-1) 0 0; font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
 .ffield .seg { width: 320px }
-/* por que quem organiza não está pronto: ícone na primeira linha, frase e o que fazer */
+/* why the organizer is not ready: icon on the first line, sentence and what to do */
 .health { display: flex; gap: var(--space-2); align-items: flex-start; margin-top: var(--space-3); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
 .health > .ic { margin-top: 2px; color: var(--color-warn-text) }
 .health > .ic.quiet { color: var(--color-text-muted) }
@@ -474,5 +474,5 @@
 .ibid svg.ic.mark { fill: currentColor; stroke: none }
 .prog > .ic.mark { color: var(--color-text) }
 .prog.is-past > .ic.mark { color: var(--color-text-muted) }
-/* um comando não quebra no meio */
+/* a command does not break in the middle */
 .saved .mono, .health .mono { white-space: nowrap }

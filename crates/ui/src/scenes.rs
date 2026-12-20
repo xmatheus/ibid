@@ -257,7 +257,7 @@ mod item;
 
 #[cfg(any(test, feature = "scenes"))]
 /// The page of `id`, already read, over the sample notes.
-fn pagina(s: &mut State, notes: &crate::sample::Notes, id: Option<ibid_core::ids::EntityId>) {
+fn page_of(s: &mut State, notes: &crate::sample::Notes, id: Option<ibid_core::ids::EntityId>) {
     use crate::screens::project::ProjectScreen;
     let mut p = ProjectScreen::new(id, String::new());
     p.page = id.map(|id| crate::sample::page(notes, id));
@@ -270,20 +270,20 @@ fn pagina(s: &mut State, notes: &crate::sample::Notes, id: Option<ibid_core::ids
 /// `projeto/01`, third screen without the GitHub section: created from a repository, no item.
 fn projeto_vazio(s: &mut State) {
     let (notes, id) = crate::sample::portal();
-    pagina(s, &notes, Some(id));
+    page_of(s, &notes, Some(id));
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// A project created by hand on 02/12, with no repository and no item.
 fn projeto_a_mao_vazio(s: &mut State) {
     let (notes, id) = crate::sample::by_hand();
-    pagina(s, &notes, Some(id));
+    page_of(s, &notes, Some(id));
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// The page of `projeto/01` read, with the issues and PRs read at 13:08 (12 minutes ago).
-fn pagina_do_site(s: &mut State, notes: &crate::sample::Notes, id: ibid_core::ids::EntityId) {
-    pagina(s, notes, Some(id));
+fn site_page(s: &mut State, notes: &crate::sample::Notes, id: ibid_core::ids::EntityId) {
+    page_of(s, notes, Some(id));
     let now = ibid_core::ports::Clock::now(notes.clock());
     s.chat.shell.wall = now;
     s.chat.shell.now = now;
@@ -294,7 +294,7 @@ fn pagina_do_site(s: &mut State, notes: &crate::sample::Notes, id: ibid_core::id
 
 #[cfg(any(test, feature = "scenes"))]
 /// The project page open.
-fn pagina_mut(s: &mut State) -> &mut crate::screens::project::ProjectScreen {
+fn page_mut(s: &mut State) -> &mut crate::screens::project::ProjectScreen {
     match &mut s.screen {
         Screen::Project(p) => p,
         _ => panic!("the scene opens a project page"),
@@ -305,8 +305,8 @@ fn pagina_mut(s: &mut State) -> &mut crate::screens::project::ProjectScreen {
 /// `projeto/01`, first screen: at the top, with the first task chosen by keyboard.
 fn projeto(s: &mut State) {
     let (notes, id) = crate::sample::project_01();
-    pagina_do_site(s, &notes, id);
-    let p = pagina_mut(s);
+    site_page(s, &notes, id);
+    let p = page_mut(s);
     let rows = crate::screens::project::rows(p);
     p.selected = rows.get(5).cloned();
 }
@@ -315,7 +315,7 @@ fn projeto(s: &mut State) {
 /// `projeto/01`, second screen: scrolled down to the issues and PRs.
 fn projeto_issues(s: &mut State) {
     projeto(s);
-    let p = pagina_mut(s);
+    let p = page_mut(s);
     p.selected = None;
     p.reveal = Some("section-host".into());
 }
@@ -324,7 +324,7 @@ fn projeto_issues(s: &mut State) {
 /// `projeto/01`, fourth screen: the project with no linked repository, without the GitHub section.
 fn projeto_a_mao(s: &mut State) {
     let (notes, id) = crate::sample::project_by_hand();
-    pagina_do_site(s, &notes, id);
+    site_page(s, &notes, id);
     s.chat.shell.host = crate::health::HostHealth::NoRepos;
 }
 
@@ -352,7 +352,7 @@ fn projeto_estados(s: &mut State) {
         .iter()
         .find(|c| c.message.text == "sai do ar só depois")
         .map(|c| c.message.id);
-    let p = pagina_mut(s);
+    let p = page_mut(s);
     p.past_open.extend([ClaimKind::Decision, ClaimKind::Task]);
     p.shown
         .insert(ClaimKind::Task, ibid_core::project_page::SECTION_STEP);
@@ -383,7 +383,7 @@ fn projeto_cancelando(s: &mut State) {
     let at = s.chat.shell.clock - 12.0;
     s.chat.stream.started.insert(id, at);
     s.chat.stream.cancelling.insert(id);
-    let p = pagina_mut(s);
+    let p = page_mut(s);
     p.sent_here = Some(id);
     p.selected = None;
 }
@@ -394,7 +394,7 @@ fn sem_projeto(s: &mut State) {
     let notes = crate::sample::Notes::new();
     notes.project("notas");
     notes.project("api");
-    pagina(s, &notes, None);
+    page_of(s, &notes, None);
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -410,7 +410,7 @@ fn fechando(s: &mut State) {
 /// Board 10, first screen: in the narrow window, the sidebar open over the chat, reading GitHub. In
 /// the wide one, board 01.
 fn barra_aberta(s: &mut State) {
-    com_github(s, crate::health::HostHealth::Reading);
+    with_github(s, crate::health::HostHealth::Reading);
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         chat.shell.drawer = true;
     }
@@ -433,7 +433,7 @@ fn barra_aberta_renomeados(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// The `#` list with three renamed repositories: the note with all the sentences, capped.
 fn campo_renomeados(s: &mut State) {
-    com_campo(s, "rever o #");
+    with_field(s, "rever o #");
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         let (host, linked) = crate::sample::renamed(3);
         chat.shell.host = host;
@@ -463,7 +463,7 @@ fn utc(s: &str) -> chrono::DateTime<chrono::Utc> {
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 01 with the GitHub read in `host`, at 14:20 Brasília time.
-fn com_github(s: &mut State, host: crate::health::HostHealth) {
+fn with_github(s: &mut State, host: crate::health::HostHealth) {
     let mut chat = crate::sample::board_01().chat();
     chat.shell.host = host;
     chat.shell.wall = utc("2026-12-18T17:20:00Z");
@@ -479,20 +479,20 @@ fn com_github(s: &mut State, host: crate::health::HostHealth) {
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, status line: reading.
 fn github_lendo(s: &mut State) {
-    com_github(s, crate::health::HostHealth::Reading);
+    with_github(s, crate::health::HostHealth::Reading);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, status line: read 2 min ago.
 fn github_lido(s: &mut State) {
     let at = utc("2026-12-18T17:18:00Z");
-    com_github(s, crate::health::HostHealth::Read { at });
+    with_github(s, crate::health::HostHealth::Read { at });
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Status line with the longest sentence: two of three repositories read, one renamed.
 fn github_renomeado(s: &mut State) {
-    com_github(
+    with_github(
         s,
         crate::health::HostHealth::Failed {
             failed: vec![(
@@ -510,7 +510,7 @@ fn github_renomeado(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, status line: GitHub did not answer, with "Tentar".
 fn github_falhou(s: &mut State) {
-    com_github(
+    with_github(
         s,
         crate::sample::failed_read(
             ibid_core::ports::HostError::Offline,
@@ -590,7 +590,7 @@ fn vencida(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, "# com o GitHub fora do ar".
 fn campo_github_fora(s: &mut State) {
-    com_campo(s, "rever o #");
+    with_field(s, "rever o #");
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         chat.composer.source.projects.truncate(2);
         chat.shell.host = crate::sample::failed_read(
@@ -703,7 +703,7 @@ fn apagar(s: &mut State) {
 /// PDF.
 fn campo_imagens(s: &mut State) {
     use crate::attach::{Attached, Pending, Refused, Why};
-    com_campo(s, "print do erro");
+    with_field(s, "print do erro");
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         for (id, (w, h)) in [(1, (1280, 800)), (2, (640, 960))] {
             let png = crate::sample::print_png(w, h);
@@ -731,7 +731,7 @@ fn campo_imagens(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, "Arquivo sendo arrastado para a janela".
 fn campo_soltar(s: &mut State) {
-    com_campo(s, "");
+    with_field(s, "");
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         chat.composer.dropping = true;
     }
@@ -812,7 +812,7 @@ fn organizando(s: &mut State) {
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 01 with `texto` in the field, the cursor at the end and the sample list.
-fn com_campo(s: &mut State, texto: &str) {
+fn with_field(s: &mut State, texto: &str) {
     let mut chat = crate::sample::board_01().chat();
     chat.composer.source = crate::sample::mentions();
     chat.composer.field = rune::TextEdit::new(texto).rich();
@@ -826,13 +826,13 @@ fn com_campo(s: &mut State, texto: &str) {
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, "# com resultados": the `#` list open above the cursor.
 fn campo_lista(s: &mut State) {
-    com_campo(s, "reunião do #");
+    with_field(s, "reunião do #");
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, "# com resultados": two projects, the issues and the PR.
 fn campo_issues(s: &mut State) {
-    com_campo(s, "rever o #");
+    with_field(s, "rever o #");
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         chat.composer.source.projects.truncate(2);
         chat.composer.popup = None;
@@ -843,14 +843,14 @@ fn campo_issues(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, "# sem resultado".
 fn campo_criar(s: &mut State) {
-    com_campo(s, "levantamento para o #relat");
+    with_field(s, "levantamento para o #relat");
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 07, "Várias linhas, com marcações".
 fn campo_marcacoes(s: &mut State) {
     use crate::sample::{MARIA, SITE};
-    com_campo(s, "reunião com a ");
+    with_field(s, "reunião com a ");
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         let f = &mut chat.composer.field;
         f.insert_pill(format!("@{MARIA}"), &format!("@{MARIA}"));
@@ -908,7 +908,7 @@ fn banco_nao_abre(s: &mut State) {
 
 #[cfg(any(test, feature = "scenes"))]
 /// The settings read over the chat of `chat`, with the programs of `claude`.
-fn com_ajustes(s: &mut State, chat: Chat, claude: bool) {
+fn with_settings(s: &mut State, chat: Chat, claude: bool) {
     let wall = chat.shell.wall;
     s.chat = chat;
     s.settings.data = Some(crate::sample::settings_data(wall));
@@ -932,7 +932,7 @@ fn ajustes(s: &mut State, section: crate::screens::settings::Section) {
         last: Some(wall - chrono::Duration::minutes(252)),
     };
     chat.shell.host_failed_at = Some(wall - chrono::Duration::minutes(180));
-    com_ajustes(s, chat, true);
+    with_settings(s, chat, true);
     s.db = Some(crate::sample::DB_PATH.into());
     s.settings.section = section;
     s.screen = Screen::Settings(Box::default());
@@ -1038,7 +1038,7 @@ fn ajustes_procurando(s: &mut State) {
 /// Board `chat/09`, second half: the model menu open in the field.
 fn modelo_menu(s: &mut State) {
     s.screen = Screen::Chat;
-    com_ajustes(s, crate::sample::board_01().chat(), true);
+    with_settings(s, crate::sample::board_01().chat(), true);
     s.settings.model_menu = Some(crate::screens::settings::MenuFrom::Field);
 }
 
@@ -1047,7 +1047,7 @@ fn modelo_menu(s: &mut State) {
 fn modelo_menu_organizando(s: &mut State) {
     organizando(s);
     let chat = std::mem::take(&mut s.chat);
-    com_ajustes(s, chat, true);
+    with_settings(s, chat, true);
     s.settings.model_menu = Some(crate::screens::settings::MenuFrom::Field);
 }
 
@@ -1056,7 +1056,7 @@ fn modelo_menu_organizando(s: &mut State) {
 fn modelo_sem_programa(s: &mut State) {
     sem_modelo(s);
     let chat = std::mem::take(&mut s.chat);
-    com_ajustes(s, chat, false);
+    with_settings(s, chat, false);
     if let Some(d) = &mut s.settings.data {
         d.provider = None;
         d.model = None;
@@ -1069,7 +1069,7 @@ fn modelo_sem_programa(s: &mut State) {
 fn primeira_abertura(s: &mut State) {
     vazio(s);
     let chat = std::mem::take(&mut s.chat);
-    com_ajustes(s, chat, true);
+    with_settings(s, chat, true);
     s.settings.first_run = Some(crate::state::FirstRun::Chosen {
         provider: "claude".into(),
         model: "sonnet".into(),
@@ -1081,7 +1081,7 @@ fn primeira_abertura(s: &mut State) {
 fn primeira_abertura_nenhum(s: &mut State) {
     vazio(s);
     let chat = std::mem::take(&mut s.chat);
-    com_ajustes(s, chat, false);
+    with_settings(s, chat, false);
     if let Some(d) = &mut s.settings.data {
         d.provider = None;
         d.model = None;
@@ -1108,7 +1108,7 @@ fn rodape_gh_quebrado(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// Board 08: the note with the model for 12 s, with «Cancelar», and another in the queue, without
 /// it. Returns the notes and the one with the model.
-fn com_o_modelo(s: &mut State) -> (crate::sample::Notes, ibid_core::ids::MessageId) {
+fn with_the_model(s: &mut State) -> (crate::sample::Notes, ibid_core::ids::MessageId) {
     use crate::sample::{Notes, item, reply};
     let notes = Notes::new();
     notes.project("notas");
@@ -1137,20 +1137,20 @@ fn com_o_modelo(s: &mut State) -> (crate::sample::Notes, ibid_core::ids::Message
 
 #[cfg(any(test, feature = "scenes"))]
 fn ainda_organizando(s: &mut State) {
-    com_o_modelo(s);
+    with_the_model(s);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// «Cancelar» pressed: «Cancelando…» and the button disabled, at the same size.
 fn cancelando(s: &mut State) {
-    let (_, slow) = com_o_modelo(s);
+    let (_, slow) = with_the_model(s);
     s.chat.stream.cancelling.insert(slow);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Cancelled: «Não organizada», «você cancelou» and «Organizar».
 fn cancelada(s: &mut State) {
-    let (notes, slow) = com_o_modelo(s);
+    let (notes, slow) = with_the_model(s);
     pollster::block_on(ibid_core::usecases::mark_cancelled(
         notes.store(),
         notes.clock(),
@@ -1321,7 +1321,7 @@ pub(crate) mod busca {
 
 #[cfg(any(test, feature = "scenes"))]
 /// The text line `text` of the loaded notes, with its message.
-fn linha(chat: &Chat, text: &str) -> ibid_core::card::CardLine {
+fn line_of(chat: &Chat, text: &str) -> ibid_core::card::CardLine {
     chat.stream
         .cards
         .iter()
@@ -1332,15 +1332,15 @@ fn linha(chat: &Chat, text: &str) -> ibid_core::card::CardLine {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-const DOMINIO: &str = "Renovar o domínio da cooperativa no registro.br";
+const DOMAIN: &str = "Renovar o domínio da cooperativa no registro.br";
 
 #[cfg(any(test, feature = "scenes"))]
-const DOIS: &str = "Autenticação via gh CLI";
+const TWO_PROJECTS: &str = "Autenticação via gh CLI";
 
 #[cfg(any(test, feature = "scenes"))]
 /// Board 09: the list open over the item `text` of the notes, with `filter` typed. On the item in
 /// two projects, `from`: the chosen project and whether the list is already at the second step.
-fn com_lista(
+fn with_list(
     s: &mut State,
     notes: &crate::sample::Notes,
     text: &str,
@@ -1353,7 +1353,7 @@ fn com_lista(
     if let (Some(first), Some(_)) = (chat.stream.cards.first().map(|c| c.message.id), from) {
         chat.stream.expanded.insert(first);
     }
-    let line = linha(&chat, text);
+    let line = line_of(&chat, text);
     let mut p = picker::new(&line, &picker::link_key(line.claim.id, line.claim.message))
         .expect("the item has a project");
     if let Some((name, second)) = from {
@@ -1377,19 +1377,19 @@ fn com_lista(
 
 #[cfg(any(test, feature = "scenes"))]
 fn mover(s: &mut State) {
-    com_lista(s, &crate::sample::board_09(), DOMINIO, "", None);
+    with_list(s, &crate::sample::board_09(), DOMAIN, "", None);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Typing filters: «site» leaves two lines, the first one chosen.
 fn mover_filtro(s: &mut State) {
-    com_lista(s, &crate::sample::board_09(), DOMINIO, "site", None);
+    with_list(s, &crate::sample::board_09(), DOMAIN, "site", None);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Nothing matches «relat»: the note and «Criar o projeto».
 fn mover_criar(s: &mut State) {
-    com_lista(s, &crate::sample::board_09(), DOMINIO, "relat", None);
+    with_list(s, &crate::sample::board_09(), DOMAIN, "relat", None);
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1405,16 +1405,16 @@ fn mover_muitos(s: &mut State) {
     ] {
         notes.project(p);
     }
-    com_lista(s, &notes, DOMINIO, "", None);
+    with_list(s, &notes, DOMAIN, "", None);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// The item in notas and api, step 1: which one it leaves (api chosen, as on the board).
 fn mover_dois_1(s: &mut State) {
-    com_lista(
+    with_list(
         s,
         &crate::sample::board_09(),
-        DOIS,
+        TWO_PROJECTS,
         "",
         Some(("api", false)),
     );
@@ -1423,14 +1423,20 @@ fn mover_dois_1(s: &mut State) {
 #[cfg(any(test, feature = "scenes"))]
 /// Step 2: leaves api and goes to; notas «já está aqui».
 fn mover_dois_2(s: &mut State) {
-    com_lista(s, &crate::sample::board_09(), DOIS, "", Some(("api", true)));
+    with_list(
+        s,
+        &crate::sample::board_09(),
+        TWO_PROJECTS,
+        "",
+        Some(("api", true)),
+    );
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// Moved to api: the line says the new project and «Desfazer» takes the place of the link.
 fn movido(s: &mut State) {
     let notes = crate::sample::board_09();
-    let line = linha(&notes.chat(), DOMINIO);
+    let line = line_of(&notes.chat(), DOMAIN);
     let api = crate::sample::project_id(&notes, "api");
     let now = pollster::block_on(ibid_core::usecases::move_claim(
         notes.store(),
@@ -1457,7 +1463,7 @@ fn desfeita_depois_de_mover(s: &mut State) {
     use ibid_core::usecases::{inbox_id, move_claim};
     use pollster::block_on;
     let notes = crate::sample::board_09();
-    let line = linha(&notes.chat(), DOMINIO);
+    let line = line_of(&notes.chat(), DOMAIN);
     let api = crate::sample::project_id(&notes, "api");
     let inbox = block_on(inbox_id(notes.store()))
         .unwrap()
@@ -1477,7 +1483,7 @@ fn nao_movido(s: &mut State) {
     use crate::worker::{Job, JobError, MoveTo};
     let notes = crate::sample::board_09();
     let mut chat = notes.chat();
-    let line = linha(&chat, DOMINIO);
+    let line = line_of(&chat, DOMAIN);
     chat.stream.card_errors.insert(
         line.claim.message,
         (
@@ -1497,7 +1503,7 @@ fn nao_movido(s: &mut State) {
 
 #[cfg(any(test, feature = "scenes"))]
 /// `novo-projeto/01`, second screen: «Criar à mão» with a name typed, over the chat of board 01.
-fn novo_projeto_com(s: &mut State, name: &str) {
+fn new_project_with(s: &mut State, name: &str) {
     use crate::screens::new_project::{NewProject, Purpose, name_edited};
     s.screen = Screen::Chat;
     s.chat = crate::sample::board_01().chat();
@@ -1510,22 +1516,22 @@ fn novo_projeto_com(s: &mut State, name: &str) {
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto(s: &mut State) {
-    novo_projeto_com(s, "orçamento da sede nova");
+    new_project_with(s, "orçamento da sede nova");
 }
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_nome_errado(s: &mut State) {
-    novo_projeto_com(s, "#sede");
+    new_project_with(s, "#sede");
 }
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_existe(s: &mut State) {
-    novo_projeto_com(s, "Api");
+    new_project_with(s, "Api");
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// The dialog in the second mode, with the list in `repos`.
-fn novo_projeto_lista(s: &mut State, repos: crate::screens::new_project::Repos) {
+fn new_project_list(s: &mut State, repos: crate::screens::new_project::Repos) {
     use crate::screens::new_project::{NewProject, Purpose, Way};
     s.screen = Screen::Chat;
     s.chat = crate::sample::board_01().chat();
@@ -1550,7 +1556,7 @@ fn api_id(s: &State) -> Option<ibid_core::ids::EntityId> {
 /// `novo-projeto/01`, first screen: the list of 81 with three chosen.
 fn novo_projeto_github(s: &mut State) {
     use crate::screens::new_project::Repos;
-    novo_projeto_lista(s, Repos::Asking(0));
+    new_project_list(s, Repos::Asking(0));
     let rows = crate::sample::repo_rows(api_id(s));
     let n = s.new_project.as_mut().expect("the dialog");
     n.marked = [1, 4, 6].iter().map(|&i| rows[i].repo.clone()).collect();
@@ -1575,23 +1581,23 @@ fn novo_projeto_escolhidos(s: &mut State) {
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_lendo(s: &mut State) {
-    novo_projeto_lista(s, crate::screens::new_project::Repos::Asking(0));
+    new_project_list(s, crate::screens::new_project::Repos::Asking(0));
 }
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_sem_gh(s: &mut State) {
-    novo_projeto_lista(s, crate::screens::new_project::Repos::NoGh);
+    new_project_list(s, crate::screens::new_project::Repos::NoGh);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_sem_conta(s: &mut State) {
-    novo_projeto_lista(s, crate::screens::new_project::Repos::NoAccount);
+    new_project_list(s, crate::screens::new_project::Repos::NoAccount);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 /// GitHub did not answer at 14:20.
 fn novo_projeto_falhou(s: &mut State) {
-    novo_projeto_lista(s, crate::screens::new_project::Repos::Asking(0));
+    new_project_list(s, crate::screens::new_project::Repos::Asking(0));
     // 14:20 in the notes' time zone.
     let at = "2026-12-18T17:20:00Z".parse().expect("time");
     s.new_project.as_mut().expect("the dialog").repos =
@@ -1629,7 +1635,7 @@ fn novo_projeto_parcial(s: &mut State) {
 fn ligar_repositorios(s: &mut State) {
     use crate::screens::new_project::{NewProject, Purpose, Repos};
     let (notes, id) = crate::sample::by_hand();
-    pagina(s, &notes, Some(id));
+    page_of(s, &notes, Some(id));
     let mut rows = crate::sample::repo_rows(None);
     rows[1].taken = Some(ibid_core::usecases::Taken::Here);
     let mut n = NewProject::new(
@@ -1659,7 +1665,7 @@ fn ligar_desmarcado(s: &mut State) {
 
 #[cfg(any(test, feature = "scenes"))]
 /// `n` chosen that did not become projects, for three reasons: one block per reason.
-fn novo_projeto_falhas(s: &mut State, n: usize) {
+fn new_project_failures(s: &mut State, n: usize) {
     use ibid_core::ports::HostError;
     use ibid_core::usecases::ImportError;
     novo_projeto_github(s);
@@ -1686,7 +1692,7 @@ fn novo_projeto_falhas(s: &mut State, n: usize) {
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_falhas_10(s: &mut State) {
-    novo_projeto_falhas(s, 10);
+    new_project_failures(s, 10);
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1718,7 +1724,7 @@ fn ligar_sumido(s: &mut State) {
 fn novo_projeto_mesmo_nome(s: &mut State) {
     use crate::screens::new_project::Repos;
     use ibid_core::usecases::{ImportError, RepoRow, Taken};
-    novo_projeto_lista(s, Repos::Asking(0));
+    new_project_list(s, Repos::Asking(0));
     let id = ibid_core::ids::EntityId::new(s.chat.shell.wall);
     let row = |r: &str, taken| RepoRow {
         repo: r.parse().expect("repository"),
@@ -1752,12 +1758,12 @@ fn novo_projeto_mesmo_nome(s: &mut State) {
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_falhas_6(s: &mut State) {
-    novo_projeto_falhas(s, 6);
+    new_project_failures(s, 6);
 }
 
 #[cfg(any(test, feature = "scenes"))]
 fn novo_projeto_falhas_30(s: &mut State) {
-    novo_projeto_falhas(s, 30);
+    new_project_failures(s, 30);
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1775,7 +1781,7 @@ fn cor_projeto(s: &mut State) {
     use crate::screens::color::{ColorFrom, ColorPopover};
     let notes = crate::sample::colored();
     let api = crate::sample::project_id(&notes, "api");
-    pagina(s, &notes, Some(api));
+    page_of(s, &notes, Some(api));
     s.colors.open = Some(ColorPopover {
         project: api,
         from: ColorFrom::Head,

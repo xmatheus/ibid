@@ -12,7 +12,7 @@
   @font-face { font-family: "Atkinson Hyperlegible Mono"; font-weight: 600; src: url(../../crates/ui/assets/fonts/AtkinsonHyperlegibleMono-SemiBold.ttf) }
   .index { margin-top: var(--space-1) } .index a { margin-right: var(--space-3); white-space: nowrap }
   body.solo > .top, body.solo .frame:not(.x-solo), body.solo .x-solo section:not(.x-solo) { display: none } body.solo { background: none } body.solo .frame { margin: 0; border: 0; border-radius: 0 } body.solo .guide section.x-solo { margin-top: 0 }
-  /* Moldura da guia. Não é estilo do app. */
+  /* Frame of the guide. Not the app's style. */
   body { margin: 0; background: var(--color-fill-2); font-family: var(--font-sans) }
   .top { padding: var(--space-3) var(--space-4); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
   .top b { color: var(--color-text) } .top a { color: inherit }
@@ -47,7 +47,7 @@
 <script>for (const th of ['light','dark']) { const f=document.createElement('div'); f.className='frame'; f.dataset.theme=th; f.append(document.getElementById('g').content.cloneNode(true)); document.body.append(f) }</script>
 <script src="../telas/parts.js"></script>
 <script>
-// índice das peças (do primeiro quadro) e modo de uma seção só para as imagens: index.html#solo=icone-projeto-dark
+// index of the pieces (from the first frame) and single-section mode for the images: index.html#solo=icone-projeto-dark
 const first = document.querySelector('.frame');
 first.querySelectorAll('.guide section').forEach((sec, i) => { const id = sec.dataset.id || 's' + i; sec.id = id;
   document.querySelector('.index').insertAdjacentHTML('beforeend', `<a href="#${id}">${sec.querySelector('h2').textContent.replace(/ \(.*\)$/, '')}</a>`) });

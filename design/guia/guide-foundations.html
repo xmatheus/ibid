@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <title>ibid · guia · fundações</title>
 <link rel="stylesheet" href="tokens.css">
-<!-- só para a guia: no app as fontes vão embutidas -->
+<!-- guide only: in the app the fonts are embedded -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=block">
 <style>
   * { box-sizing:border-box }
@@ -35,7 +35,7 @@
   th { text-align:left; font-weight:var(--weight-regular); color:var(--color-text-muted); padding:var(--space-1) var(--space-3) var(--space-1) 0 }
   td { padding:var(--space-2) var(--space-3) var(--space-2) 0; border-top:var(--stroke) solid var(--color-divider); vertical-align:middle }
 
-  /* peças de exemplo para as regras de interação */
+  /* sample pieces for the interaction rules */
   .b { height:var(--control-height); padding:0 var(--space-3); border-radius:var(--radius-md); font:inherit; font-size:var(--text-small);
        display:inline-flex; align-items:center; gap:var(--space-2); white-space:nowrap }
   .bordered { background:var(--color-surface); color:var(--color-text); border:var(--stroke) solid var(--color-border) }
@@ -162,7 +162,7 @@
 </div>
 
 <script>
-  // a mesma guia nos dois temas, a partir de um só molde
+  // the same guide in both themes, from one template
   for (const t of document.querySelectorAll('.themes .theme')) t.append(document.getElementById('guide').content.cloneNode(true));
 </script>
 </html>

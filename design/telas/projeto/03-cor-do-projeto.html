@@ -57,7 +57,7 @@ for (const t of document.querySelectorAll('template[data-screen]')) t.innerHTML 
 <script src="../shell.js"></script>
 <script src="../parts.js"></script>
 <script>
-// Só arranjo do board: na 720 a barra lateral vira a sobreposta, com o foco na linha api e «escolher cor» preso ao ícone dela.
+// Board layout only: at 720 the sidebar becomes the overlaid one, with focus on the api row and «escolher cor» anchored to its icon.
 for (const f of document.querySelectorAll('.frame[data-id="cor-720"]')) {
   const side = f.querySelector('.sidebar'); side.classList.add('is-drawer'); side.setAttribute('role', 'dialog');
   side.querySelector('.brand').insertAdjacentHTML('beforeend', '<span class="btn sm plain" aria-label="Fechar a barra lateral"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/></svg></span>');
@@ -65,7 +65,7 @@ for (const f of document.querySelectorAll('.frame[data-id="cor-720"]')) {
   row.classList.add('is-focus', 'anchor');
   row.insertAdjacentHTML('beforeend', pop('teal', 'indigo', 'left:0;top:calc(100% + var(--space-1))'));
 }
-// hover numa linha que não é a escolhida, para comparar: hover mais quieto que escolhida
+// hover on a row that is not the chosen one, to compare: hover quieter than chosen
 for (const f of document.querySelectorAll('.frame[data-id^="cor-"]:not([data-id="cor-720"])'))
   [...f.querySelectorAll('.sidebar .nav-item')].find(n => n.querySelector('.label')?.textContent === 'notas')?.classList.add('is-hover');
 </script>

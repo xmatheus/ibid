@@ -1,9 +1,9 @@
-/* As fontes vêm dos arquivos que o app embute, não da rede: os boards abrem sem internet. */
+/* The fonts come from the files the app embeds, not the network: the boards open offline. */
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 400; src: url(../../crates/ui/assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf) }
 @font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 600; src: url(../../crates/ui/assets/fonts/AtkinsonHyperlegibleNext-SemiBold.ttf) }
 @font-face { font-family: "Atkinson Hyperlegible Mono"; font-weight: 400; src: url(../../crates/ui/assets/fonts/AtkinsonHyperlegibleMono-Regular.ttf) }
 @font-face { font-family: "Atkinson Hyperlegible Mono"; font-weight: 600; src: url(../../crates/ui/assets/fonts/AtkinsonHyperlegibleMono-SemiBold.ttf) }
-/* Moldura dos boards de tela. Não é estilo do app. */
+/* Frame of the screen boards. Not the app's style. */
 body { margin: 0; background: var(--color-fill-2); font-family: var(--font-sans) }
 .note { padding: var(--space-3) var(--space-4); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted); max-width: 100ch }
 .note b { color: var(--color-text) }
@@ -12,7 +12,7 @@ body { margin: 0; background: var(--color-fill-2); font-family: var(--font-sans)
 .sheet h3 { grid-column: 1 / -1; margin: var(--space-3) 0 0; font-size: var(--text-small); line-height: var(--leading-small); font-weight: var(--weight-strong); border-bottom: var(--stroke) solid var(--color-divider); padding-bottom: var(--space-1) }
 .sheet .lab { font-size: 12px; line-height: 16px; color: var(--color-text-muted); margin-bottom: var(--space-2) }
 .sheet .msg { margin-bottom: 0 }
-/* boards de opções (19/12, noite): cartão de legenda e linha dos 800 px da janela real */
+/* option boards (19/12, evening): caption card and the line at the real window's 800 px */
 .legend { margin: 0 var(--space-4) var(--space-4); max-width: 1280px; padding: var(--space-4); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); font-size: var(--text-small); line-height: var(--leading-small); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4) var(--space-5) }
 .legend .rec { grid-column: 1 / -1; font-size: var(--text-body); line-height: var(--leading-body); padding-bottom: var(--space-3); border-bottom: var(--stroke) solid var(--color-divider) }
 .legend h4 { margin: 0 0 var(--space-1); font-size: var(--text-body); line-height: var(--leading-body) }
@@ -21,7 +21,7 @@ body { margin: 0; background: var(--color-fill-2); font-family: var(--font-sans)
 .optlabel { margin: var(--space-4) var(--space-4) var(--space-2); font-size: var(--text-body); font-weight: var(--weight-strong); color: var(--color-text) }
 .fold { position: absolute; left: 0; right: 0; top: 800px; border-top: 2px dashed var(--color-warn); z-index: 9; pointer-events: none }
 .fold span { position: absolute; right: var(--space-2); top: var(--space-1); font: 11px/16px var(--font-mono); color: var(--color-warn-text); background: var(--color-warn-bg); padding: 0 var(--space-1); border-radius: var(--radius-sm) }
-/* modo de uma tela só (shell.js, #solo=nome-tema) */
+/* single-screen mode (shell.js, #solo=name-theme) */
 body.solo > *:not(.x-solo) { display: none !important }
 body.solo { background: none }
 body.solo .frame.x-solo { margin: 0; border: 0; border-radius: 0 }

@@ -1,4 +1,4 @@
-// Moldura comum dos boards: barra lateral, campo de escrever e cópia claro/escuro. Só para os boards, não é código do app.
+// Common frame of the boards: sidebar, writing field and light/dark copy. Boards only, not app code.
 const SIDEBAR = `<aside class="sidebar">
     <div class="brand"><svg viewBox="0 0 89 89"><rect x="42" y="23" width="5" height="55" fill="currentColor"/><circle cx="44.5" cy="61" r="14.5" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="44.5" cy="14" r="4" fill="var(--color-primary)"/></svg>ibid</div>
     <div class="find"><svg class="ic" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><span class="grow">Buscar ou ir para</span><span class="kbd">Ctrl K</span></div>
@@ -31,7 +31,7 @@ for (const t of document.querySelectorAll('template[data-screen]'))
     if (t.dataset.name) f.dataset.id = `${t.dataset.name}-${t.dataset.w === '720' ? '720' : th}`;
     f.append(t.content.cloneNode(true)); t.before(f);
   }
-// Uma tela só, para as imagens: board.html#solo=nome-dark mostra só a moldura data-name="nome" no escuro.
+// One screen alone, for the images: board.html#solo=name-dark shows only the frame data-name="name" in dark.
 const SOLO = location.hash.match(/^#solo=(.+)/);
 if (SOLO) { document.body.classList.add('solo'); document.querySelector(`.frame[data-id="${SOLO[1]}"]`)?.classList.add('x-solo') }
 for (const e of document.querySelectorAll('[data-sidebar]')) {
@@ -42,8 +42,8 @@ for (const e of document.querySelectorAll('[data-sidebar]')) {
   e.outerHTML = h;
 }
 for (const e of document.querySelectorAll('[data-composer]')) e.outerHTML = composer(e.dataset.composer === 'en', e.dataset.composer === 'idle');
-// Ícone de projeto (19/12, madrugada): repositório se tem repositório do GitHub ligado, pasta se foi criado à mão; a cor é a que a pessoa escolheu.
-// Pinta todo ícone seguido do nome de um projeto conhecido e põe o ícone nas linhas de projeto da barra lateral. Só para os boards.
+// Project icon (19/12, small hours): repository when a GitHub repository is linked, folder when made by hand; the colour is the person's choice.
+// Paints every icon followed by a known project's name and puts the icon on the sidebar's project rows. Boards only.
 const PGLYPH = { book: '<path d="M3.5 12V3.5a1 1 0 0 1 1-1h8v9h-8a1 1 0 0 0 0 2h8"/>', folder: '<path d="M2 4h4l1.5 1.5H14v7H2z"/>' };
 const PROJECTS = {
   'site-institucional-da-cooperativa-2027': ['book', 'amber'], 'api': ['book', 'teal'], 'notas': ['folder', 'violet'], 'infra': ['folder', ''],

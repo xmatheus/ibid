@@ -1,4 +1,4 @@
-"""Gera candidatas de cor de destaque em OKLCH, mede cada uma e escreve o quadro de opções."""
+"""Generates accent colour candidates in OKLCH, measures each one and writes the options board."""
 import math, sys
 
 def oklch_to_lin(L, C, h):
@@ -33,7 +33,7 @@ def oklab(rgb):
             1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
             0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
 
-# Machado et al. 2009, severidade 1.0, em RGB linear
+# Machado et al. 2009, severity 1.0, in linear RGB
 CVD = {'normal': ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
        'protanopia': ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
        'deuteranopia': ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881))}
@@ -128,7 +128,7 @@ html = f'''<!DOCTYPE html>
   .opt > header {{ display:flex; justify-content:space-between; padding:var(--space-2) var(--space-3); font-size:var(--text-small); border-bottom:var(--stroke) solid var(--color-divider); color:var(--color-text-muted) }}
   .opt > header b {{ color:var(--color-text) }}
 
-  /* tela de chat em miniatura, igual em todas as opções */
+  /* miniature chat screen, the same in every option */
   .slot {{ display:grid; grid-template-columns:104px 1fr; height:304px; background:var(--color-surface); color:var(--color-text); font-size:12px; line-height:16px }}
   .side {{ background:var(--color-fill-1); border-right:var(--stroke) solid var(--color-divider); padding:var(--space-2) }}
   .side .brand {{ display:flex; align-items:center; gap:var(--space-1); font-weight:600; margin-bottom:var(--space-2) }}

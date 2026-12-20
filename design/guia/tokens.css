@@ -1,32 +1,32 @@
-/* ibid · fundações. Fonte única de valores; telas e componentes usam só estes papéis.
-   Mapeia para o Kit do rune-kit: bg = --color-surface, fg = --color-text, accent = --color-primary. */
+/* ibid · foundations. Single source of values; screens and components use only these roles.
+   Maps to rune-kit's Kit: bg = --color-surface, fg = --color-text, accent = --color-primary. */
 
 :root, [data-theme="light"] {
-  /* texto */
+  /* text */
   --color-text: #1b1c1d;
   --color-text-muted: #5a5f64;
   --color-text-placeholder: #8b9095;
   --color-text-disabled: #a9adb1;
   --color-on-primary: #ffffff;
 
-  /* fundos */
+  /* grounds */
   --color-surface: #fbfbfa;
   --color-fill-1: #f2f2f0;
   --color-fill-2: #e9e9e6;
   /* command block ground: darker than the page (1.29:1 here; 1.18:1 in dark, black, the most a darker ground can give), with a --divider hairline */
   --color-code-bg: #dfdfdb;
 
-  /* linhas */
+  /* lines */
   --color-border: #1b1c1d24;
   --color-border-hover: #1b1c1d47;
   --color-divider: #1b1c1d14;
 
-  /* sobreposições para peças sem borda */
+  /* overlays for borderless pieces */
   --color-tint-hover: #1b1c1d0a;
   --color-tint-selected: #1b1c1d12;
   --color-tint-pressed: #1b1c1d1c;
 
-  /* a única cor de destaque: azul-aço, OKLCH matiz 230, saturação 0,14 (L 0,50 no claro, 0,78 no escuro) */
+  /* the only accent colour: steel blue, OKLCH hue 230, chroma 0.14 (L 0.50 light, 0.78 dark) */
   --color-primary: #006d91;
   --color-primary-hover: #005e7d;
   --color-primary-pressed: #00526e;
@@ -37,18 +37,18 @@
   --shadow: 0 4px 8px #1b1c1d1f, 0 0 0 1px #1b1c1d14;
   --shadow-strong: 0 16px 32px #1b1c1d33, 0 0 0 1px #1b1c1d14;
 
-  /* estado */
+  /* state */
   --color-success: #1d7a4f;  --color-success-bg: #e4f3ea;  --color-success-text: #145c3a;
   --color-warn: #b4531a;     --color-warn-bg: #fbe9dd;     --color-warn-text: #8a3d10;
   --color-danger: #c0392f;   --color-danger-bg: #fbe6e3;   --color-danger-text: #962a22;
 
-  /* diff: o que saiu e o que passou a valer */
+  /* diff: what left and what came into force */
   --color-removed-text: #7a4a45;  --color-removed-bg: #fbe6e3;
   --color-added-text: #145c3a;    --color-added-bg: #e4f3ea;
 
-  /* projeto: cor do ícone, escolhida pela pessoa. Só no ícone de 16, nunca no nome, em barra ou em fundo.
-     OKLCH L 0,56 e saturação 0,12 nas oito (mesma luminosidade: nenhuma grita); matizes fora do erro (≈28°) e do destaque (230°).
-     Contraste medido com medir-cores.py, no pior fundo (linha escolhida na barra lateral): 3,42 a 3,86; na página, 4,24 a 4,79. */
+  /* project: icon colour, chosen by the person. Only on the 16 icon, never on the name, a bar or a ground.
+     OKLCH L 0.56 and chroma 0.12 for all eight (same lightness: none shouts); hues away from error (≈28°) and the accent (230°).
+     Contrast measured with medir-cores.py on the worst ground (selected sidebar row): 3.42 to 3.86; on the page, 4.24 to 4.79. */
   --color-project-default: var(--color-text-muted);
   --color-project-amber: #9f6700;   /* 72° */
   --color-project-olive: #857501;   /* 100° */
@@ -97,7 +97,7 @@
   --color-removed-text: #d9a39d;  --color-removed-bg: #351a17;
   --color-added-text: #86d5ab;    --color-added-bg: #13291e;
 
-  /* projeto: as mesmas oito, OKLCH L 0,68; linha escolhida 4,11 a 4,61; página 5,84 a 6,55 */
+  /* project: the same eight, OKLCH L 0.68; selected row 4.11 to 4.61; page 5.84 to 6.55 */
   --color-project-default: var(--color-text-muted);
   --color-project-amber: #c68b39;
   --color-project-olive: #aa9935;
@@ -110,7 +110,7 @@
 }
 
 :root {
-  /* tipo: nomeado por uso, tamanho/entrelinha */
+  /* type: named by use, size/line height */
   --font-sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
   --text-small: 13px;   --leading-small: 20px;
@@ -120,13 +120,13 @@
   --text-mono: 13px;    --leading-mono: 20px;
   --weight-regular: 400; --weight-strong: 600;
 
-  /* espaço: múltiplos de 8; o 4 é o único meio-passo, para vãos internos pequenos */
+  /* space: multiples of 8; 4 is the only half step, for small inner gaps */
   --space-1: 4px; --space-2: 8px; --space-3: 16px; --space-4: 24px;
   --space-5: 32px; --space-6: 48px; --space-7: 64px;
 
   --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-full: 999px;
 
-  /* medidas */
+  /* sizes */
   --control-height: 32px;
   --row-height: 32px;
   --width-sidebar: 240px;
@@ -135,7 +135,7 @@
   --stroke: 1px;
   --focus-ring: 2px;
 
-  /* movimento: abrir é mais lento que fechar */
+  /* motion: opening is slower than closing */
   --motion-quick: 89ms; --motion-fast: 144ms; --motion-medium: 233ms;
   --ease: cubic-bezier(.2, 0, 0, 1);
 }

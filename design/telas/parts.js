@@ -1,5 +1,5 @@
-// Atalhos dos boards novos (19/12, noite): ícones por nome e item escolhido na barra lateral. Só para os boards, não é código do app.
-// Carregar depois de shell.js. <i data-ic="book" class="open"></i> vira o svg; <div class="app" data-at="api"> escolhe "api" na barra; data-add="a|b" acrescenta projetos à barra.
+// Shortcuts for the new boards (19/12, evening): icons by name and the item chosen in the sidebar. Boards only, not app code.
+// Load after shell.js. <i data-ic="book" class="open"></i> becomes the svg; <div class="app" data-at="api"> picks "api" in the sidebar; data-add="a|b" adds projects to the sidebar.
 const IC = {
   book: '<path d="M3.5 12V3.5a1 1 0 0 1 1-1h8v9h-8a1 1 0 0 0 0 2h8"/>',
   folder: '<path d="M2 4h4l1.5 1.5H14v7H2z"/>',
@@ -22,11 +22,11 @@ const IC = {
   out: '<path d="M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 8 8"/>',
   panel: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/>',
   clip: '<path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.5 5"/>',
-  // 19/12, madrugada: seções dos ajustes (Modelo, Orientações, Dados; GitHub usa book)
+  // 19/12, small hours: settings sections (Modelo, Orientações, Dados; GitHub uses book)
   cpu: '<rect x="4" y="4" width="8" height="8" rx="1"/><path d="M6.5 1.5V4M9.5 1.5V4M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/>',
   lines: '<path d="M2.5 4h11M2.5 8h11M2.5 12h6.5"/>',
   database: '<ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>',
-  offline: '<path d="M2 6.5a9 9 0 0 1 12 0M4.5 9.2a5.2 5.2 0 0 1 7 0M8 12.2v.1M2.5 2.5l11 11"/>', // já existia no código (icons.rs), faltava aqui
+  offline: '<path d="M2 6.5a9 9 0 0 1 12 0M4.5 9.2a5.2 5.2 0 0 1 7 0M8 12.2v.1M2.5 2.5l11 11"/>', // already in the code (icons.rs), missing here
 };
 // Third-party marks, only to name the model programs in settings: 24×24 paths copied as fetched,
 // filled in the row's text colour (never the brand colour). The same as crates/ui/assets/icons.rs.

@@ -9,7 +9,7 @@ use ibid_core::state::Standing;
 use ibid_core::usecases::{ItemError, conclude_item, item_page, restore_item, retract_item};
 use pollster::block_on;
 
-use super::{linha, pagina_do_site, pagina_mut};
+use super::{line_of, page_mut, site_page};
 use crate::sample::{Item, Notes, reply};
 use crate::screens::item::{ItemPanel, action_key};
 use crate::screens::picker::{self, Moved, Took, UNDO_FOR};
@@ -38,7 +38,7 @@ fn painel(s: &mut State, notes: &Notes, id: ClaimId, back_to: String) {
 
 /// The line of item `text` on the open page, in any list of the section.
 fn achar(s: &mut State, text: &str) -> CardLine {
-    let p = pagina_mut(s);
+    let p = page_mut(s);
     let page = p.page.as_ref().expect("the page read");
     page.sections
         .iter()
@@ -60,7 +60,7 @@ fn achar(s: &mut State, text: &str) -> CardLine {
 fn no_site(s: &mut State, text: &str, notes: impl FnOnce(&Notes)) -> (Notes, ClaimId) {
     let (n, project) = crate::sample::project_01();
     notes(&n);
-    pagina_do_site(s, &n, project);
+    site_page(s, &n, project);
     let line = achar(s, text);
     let key = escolher(s, &line);
     painel(s, &n, line.claim.id, key);
@@ -76,7 +76,7 @@ pub(super) fn item(s: &mut State) {
 pub(super) fn item_no_chat(s: &mut State) {
     let notes = crate::sample::board_09();
     let chat = notes.chat();
-    let line = linha(
+    let line = line_of(
         &chat,
         "Autenticação por OAuth device flow, no lugar do gh CLI",
     );
@@ -98,7 +98,7 @@ pub(super) fn item_no_chat(s: &mut State) {
 pub(super) fn item_dois_projetos(s: &mut State) {
     let notes = crate::sample::board_09();
     let chat = notes.chat();
-    let line = linha(&chat, "Autenticação via gh CLI");
+    let line = line_of(&chat, "Autenticação via gh CLI");
     s.screen = Screen::Chat;
     s.chat = chat;
     painel(s, &notes, line.claim.id, "field".into());
@@ -171,18 +171,18 @@ fn idas_e_voltas(n: &Notes, id: ClaimId, times: usize) {
 
 /// History with eight steps: the newest on top, « · 8 passos» in the title.
 pub(super) fn item_historico(s: &mut State) {
-    const DOMINIO: &str = "O domínio continua coopsul.com.br";
+    const DOMAIN: &str = "O domínio continua coopsul.com.br";
     let (n, project) = crate::sample::project_01();
-    pagina_do_site(s, &n, project);
-    let id = achar(s, DOMINIO).claim.id;
+    site_page(s, &n, project);
+    let id = achar(s, DOMAIN).claim.id;
     idas_e_voltas(&n, id, 3);
     no_site_de(s, &n, project, id);
 }
 
 /// The page re-read after changing the notes, with item `id` open.
 fn no_site_de(s: &mut State, n: &Notes, project: ibid_core::ids::EntityId, id: ClaimId) {
-    pagina_do_site(s, n, project);
-    let line = pagina_mut(s)
+    site_page(s, n, project);
+    let line = page_mut(s)
         .page
         .as_ref()
         .and_then(|pg| {
@@ -202,7 +202,7 @@ fn no_site_de(s: &mut State, n: &Notes, project: ibid_core::ids::EntityId, id: C
 fn escolher(s: &mut State, line: &CardLine) -> String {
     use crate::screens::project::listed;
     use ibid_core::project_page::SECTION_FIRST;
-    let p = pagina_mut(s);
+    let p = page_mut(s);
     let kind = line.claim.kind;
     if !matches!(line.standing, Standing::Current | Standing::Pending(_)) {
         p.past_open.insert(kind);
@@ -238,7 +238,7 @@ pub(super) fn item_movida(s: &mut State) {
     let original = ibid_core::item_page::moved_from(&page.line)
         .expect("the original")
         .id;
-    pagina_do_site(s, &n, project);
+    site_page(s, &n, project);
     painel(s, &n, original, "field".into());
 }
 
@@ -246,7 +246,7 @@ pub(super) fn item_movida(s: &mut State) {
 pub(super) fn item_copia_movida(s: &mut State) {
     let (n, project) = crate::sample::project_01();
     let copy = mover(&n);
-    pagina_do_site(s, &n, project);
+    site_page(s, &n, project);
     s.chat = n.chat();
     painel(s, &n, copy, "field".into());
 }
@@ -257,7 +257,7 @@ pub(super) fn item_movimento_desfeito(s: &mut State) {
     let copy = mover(&n);
     n.clock().advance(60);
     block_on(retract_item(n.store(), n.clock(), copy)).expect("undo the sample move");
-    pagina_do_site(s, &n, project);
+    site_page(s, &n, project);
     let line = achar(s, DOMINIO_RENOVAR);
     let key = escolher(s, &line);
     painel(s, &n, line.claim.id, key);
@@ -334,7 +334,7 @@ pub(super) fn item_nao_concluida(s: &mut State) {
 /// Right after concluding: «Desfazer» stays 8 s in place of the actions.
 pub(super) fn item_concluida_agora(s: &mut State) {
     let (n, project) = crate::sample::project_01();
-    pagina_do_site(s, &n, project);
+    site_page(s, &n, project);
     let id = achar(s, ANALYTICS).claim.id;
     n.clock().advance(60);
     block_on(conclude_item(n.store(), n.clock(), id)).expect("conclude sample");

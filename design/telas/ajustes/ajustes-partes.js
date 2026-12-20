@@ -1,5 +1,5 @@
-// Peças repetidas dos boards de ajustes (01 e 02). Trocadas nos templates ({{NOME}}) antes de shell.js montar as molduras.
-// Só para os boards, não é código do app. Textos como estão em crates/ui/src/i18n/settings.rs.
+// Repeated pieces of the settings boards (01 and 02). Swapped into the templates ({{NAME}}) before shell.js builds the frames.
+// Boards only, not app code. Texts as they are in crates/ui/src/i18n/settings.rs.
 const GUIDE = `Você estrutura notas pessoais. Leia a mensagem do usuário e devolva afirmações organizadas.
 
 1. Quebre a mensagem em itens que se sustentam sozinhos: cada item deve fazer sentido lido fora da mensagem.
@@ -10,7 +10,7 @@ const ADDED = `\n"site" sem projeto marcado quer dizer site-institucional-da-coo
 const NOUSE = 'o ibid não usa: as ferramentas dele não podem ser desligadas';
 const SECS = [['Modelo', 'cpu'], ['Orientações', 'lines'], ['GitHub', 'book'], ['Dados', 'database']];
 const ATTN = '<i data-ic="warn" class="attn" aria-label="1 repositório não respondeu"></i>';
-// lista das seções: sel = a escolhida; focus = com o foco do teclado; attn = seção com o aviso à direita
+// section list: sel = the chosen one; focus = has keyboard focus; attn = section with the warning on the right
 const nav = (sel, focus, attn = 'GitHub', keys = true) => SECS.map(([n, ic]) =>
   `<div class="nav-item${n === sel ? ' is-selected' : ''}${n === focus ? ' is-focus' : ''}" role="tab"><i data-ic="${ic}"></i><span class="label">${n}</span>${n === attn ? ATTN : ''}</div>`).join('')
   + (keys ? `<div class="keys"><span class="kbd">↑ ↓</span>seções<span class="kbd">Tab</span>entra</div>` : '');
@@ -32,7 +32,7 @@ const saved = (left, btn = '<span class="btn sm bordered is-disabled">Guardar <s
 const ORIENT = `${GUIDE_LEAD}<div class="field is-area is-tall is-focus" aria-label="Orientações para o modelo">${GUIDE}${ADDED}<span class="caret"></span></div>
 ${saved('<span>Mudou; ainda não guardado</span>', '<span class="btn sm primary">Guardar <span class="kbd">Ctrl S</span></span>')}`;
 const GH_LEAD = '<p class="lead">O ibid só lê issues e PRs dos repositórios ligados aos seus projetos. Nada é escrito, comentado ou fechado no GitHub.</p>';
-// o erro sai inteiro, numa linha embaixo do nome, nunca cortado na coluna da direita
+// the error comes out whole, on a line below the name, never cut in the right column
 const repo = (name, meta, bad) => bad
   ? `<div class="item"><i data-ic="warn" class="attn"></i><div class="tx"><span class="mono">${name}</span><div class="sub" style="color:var(--color-danger-text)">${meta}</div></div></div>`
   : `<div class="item"><i data-ic="book"></i><div class="tx mono" style="line-height:24px">${name}</div><span class="meta">${meta}</span></div>`;
@@ -46,7 +46,7 @@ const DADOS_LEAD = '<p class="lead">Todas as notas ficam num arquivo só, nesta 
 const DADOS = `${DADOS_LEAD}<div class="line"><span class="k">Arquivo</span><span class="mono">${PATH}</span></div><div class="line"><span class="k">Tamanho</span><span>2,4 MB</span><span class="grow"></span><span class="btn sm bordered">Abrir a pasta</span></div>`;
 const SIDE = `<aside data-sidebar data-foot='<i data-ic="warn" class="danger"></i><span class="grow">3 de 4 repositórios lidos</span><span class="link neutral">Tentar</span>'></aside>`;
 const TOP = `<div class="topbar"><span class="btn sm plain" aria-label="Abrir a barra lateral: issues e PRs não lidos"><i data-ic="panel"></i><i data-ic="warn" class="attn"></i></span><div class="find"><i data-ic="search"></i><span class="grow">Buscar ou ir para</span><span class="kbd">Ctrl K</span></div></div>`;
-// tela inteira: wide (1280) ou estreita (720), com a seção escolhida e o corpo
+// whole screen: wide (1280) or narrow (720), with the chosen section and the body
 const wide = (sel, body, focus) => `<div class="app ibid" data-at="Ajustes">${SIDE}<main class="main"><div class="page"><div class="settings-split"><div class="sections" role="tablist" aria-orientation="vertical"><h1>Ajustes</h1>${nav(sel, focus)}</div><div class="body" role="tabpanel"><h1>${sel}</h1>${body}</div></div></div></main></div>`;
 const narrow = (sel, body, focus) => `<div class="app is-narrow ibid"><main class="main">${TOP}<div class="page"><div class="col settings-narrow"><h1>Ajustes</h1>${tabs(sel, focus)}${body}</div></div></main></div>`;
 const P = {
@@ -56,7 +56,7 @@ const P = {
   W_GITHUB: wide('GitHub', GITHUB, 'GitHub'), N_GITHUB: narrow('GitHub', GITHUB),
   W_DADOS: wide('Dados', DADOS), N_DADOS: narrow('Dados', DADOS),
 };
-// cada board chama depois de definir as peças próprias dele
+// each board calls this after defining its own pieces
 function fillTemplates(extra = {}) {
   const all = { ...P, ...extra };
   for (const t of document.querySelectorAll('template[data-screen]'))
