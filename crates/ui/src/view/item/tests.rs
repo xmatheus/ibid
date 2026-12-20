@@ -365,6 +365,10 @@ fn completing_shows_undo_for_eight_seconds_then_the_reopen_action() {
     assert_eq!(text_of(&rt, "item-strip-what"), "Concluída agora");
     assert_eq!(text_of(&rt, "item-strip-undo"), "Desfazer");
     assert_eq!(text_of(&rt, "item-strip-note"), "some em 8 s");
+    // Completed with a click: «Desfazer» holds the focus (the pressed button is gone) but draws
+    // no ring, which is only for the keyboard.
+    let undo = el(&rt, "item-strip-undo");
+    assert!(undo.focused && !undo.focus_visible, "focus without a ring");
     assert!(
         rt.take_announcements()
             .iter()

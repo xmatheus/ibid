@@ -368,13 +368,15 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
         ItemAction::Complete if free => {
             s.moved = window(Took::Completion);
             s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
-            tx.focus_when_shown(STRIP_UNDO, true);
+            // The ring only for who is on the keyboard: after a click the button takes the focus quietly.
+            tx.focus_when_shown(STRIP_UNDO, tx.focus_visible());
         }
         // «Excluir»: the item stays shown, deleted, with 8 s to take it back.
         ItemAction::Undo if free => {
             s.moved = window(Took::Delete);
             s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
-            tx.focus_when_shown(STRIP_UNDO, true);
+            // The ring only for who is on the keyboard: after a click the button takes the focus quietly.
+            tx.focus_when_shown(STRIP_UNDO, tx.focus_visible());
         }
         ItemAction::Reopen => {
             s.moved

@@ -293,7 +293,8 @@ pub(super) fn strip(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T
             .items_center()
             .gap(space::S8)
             .py(space::S8)
-            .px(space::S24)
+            // Starts where the text above it starts: the page's main column is padded 32.
+            .px(if p.as_page { space::S32 } else { space::S24 })
             .border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider)
             .fill(t.fill_1)
             .child(
