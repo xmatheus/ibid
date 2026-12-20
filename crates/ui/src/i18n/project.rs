@@ -20,7 +20,7 @@ strings! {
     hide_past: "Ocultar", "Hide";
     past_head: "Inativos", "Inactive";
     show_less: "Mostrar menos", "Show less";
-    pending_tag: "Pendente", "Pending";
+    pending_tag: "Aguardando resposta", "Awaiting answer";
     pending_why: "espera sua resposta a uma pergunta", "waiting for your answer to a question";
     answer_in_chat: "responder no chat", "answer in chat";
     completed_by_you: "por você", "by you";
@@ -448,7 +448,10 @@ mod tests {
                     "replaces “Lançamento em fevereiro”, from 02/12",
                 ),
             ),
-            (both(&|t| t.pending_tag().into()), ("Pendente", "Pending")),
+            (
+                both(&|t| t.pending_tag().into()),
+                ("Aguardando resposta", "Awaiting answer"),
+            ),
             (
                 both(&|t| t.pending_why().into()),
                 (

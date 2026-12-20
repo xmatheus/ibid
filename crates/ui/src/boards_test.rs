@@ -2117,3 +2117,59 @@ fn board_item_excluir_and_page_columns() {
         );
     }
 }
+
+/// «Mover de projeto» (the link in a card's row) and «Aguardando resposta» (the pending row on the
+/// project page) are longer than the words they replaced: at 720×480, in both languages and both
+/// themes, no scene cuts them, and at least one scene shows each.
+#[test]
+fn the_move_link_and_the_pending_tag_fit_at_720_in_both_languages() {
+    let want = [
+        (Lang::Pt, "Mover de projeto", "Aguardando resposta"),
+        (Lang::En, "Move to project", "Awaiting answer"),
+    ];
+    let (mut moves, mut pendings) = (0, 0);
+    let mut bad = Vec::new();
+    // The chat with items in projects, and the project page with a pending item.
+    for (name, apply) in SCENES
+        .iter()
+        .filter(|(n, _)| ["padrao", "projeto", "mover-dois-1"].contains(n))
+    {
+        for dark in [false, true] {
+            let mut s = chat_state(Default::default());
+            apply(&mut s);
+            let mut rt = rt_sized(s, MIN_WINDOW, dark);
+            for (lang, mv, pend) in want {
+                rt.update(move |s, _| s.lang = lang);
+                rt.set_viewport(MIN_WINDOW, 1.0);
+                rt.frame(0.016);
+                let cuts = cut(&rt, MIN_WINDOW);
+                let all = rt.elements();
+                for e in &all {
+                    let Some(text) = e.text.as_deref() else {
+                        continue;
+                    };
+                    // The tag's own row carries the key; its text does not.
+                    let key = e
+                        .key
+                        .as_deref()
+                        .or_else(|| e.parent.and_then(|p| all[p].key.as_deref()))
+                        .unwrap_or("");
+                    let is_move = text == mv && key.starts_with("move-");
+                    let is_pending = text == pend && key.contains("-pending");
+                    moves += usize::from(is_move);
+                    pendings += usize::from(is_pending);
+                    if (is_move || is_pending)
+                        && cuts.iter().any(|c| c.contains(&format!("{key} «")))
+                    {
+                        bad.push(format!(
+                            "{name} {lang:?} dark={dark}: {key} «{text}» is cut"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(moves > 0, "a scene shows «Mover de projeto»");
+    assert!(pendings > 0, "a scene shows «Aguardando resposta»");
+}

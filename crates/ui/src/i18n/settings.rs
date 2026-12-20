@@ -45,7 +45,7 @@ strings! {
         "O ibid não faz o login por você. Num terminal, rode `claude` e, dentro dele, `/login`.",
         "ibid cannot log in for you. In a terminal, run `claude` and, inside it, `/login`.";
     guidance_intro:
-        "Um texto seu que vai junto com cada nota, para guiar como o ibid organiza. Vale para todos os projetos.",
+        "Um texto seu que vai junto com cada nota para o modelo, dizendo como organizar. Vale para todos os projetos.",
         "A text of yours that goes with each note, to guide how ibid organizes. It applies to all projects.";
     guidance_label: "Instruções para o modelo", "Instructions for the model";
     restore_default: "Restaurar o padrão", "Restore the default";

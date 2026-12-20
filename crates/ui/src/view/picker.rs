@@ -467,7 +467,7 @@ mod tests {
             &rt,
             "Autenticação por OAuth device flow, no lugar do gh CLI",
         );
-        assert_eq!(text_of(&rt, &link_key(&rt, oauth)), "Mover");
+        assert_eq!(text_of(&rt, &link_key(&rt, oauth)), "Mover de projeto");
     }
 
     #[test]
@@ -534,7 +534,7 @@ mod tests {
         assert!(rt.find(&undo_key(&rt, now)).is_none(), "8.1 s: gone");
         assert_eq!(
             text_of(&rt, &link_key(&rt, now)),
-            "Mover",
+            "Mover de projeto",
             "the link comes back"
         );
 

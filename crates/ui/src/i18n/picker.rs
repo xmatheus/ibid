@@ -4,7 +4,7 @@ use super::{Lang, T};
 
 strings! {
     choose_project: "Escolher projeto", "Choose project";
-    move_item: "Mover", "Move";
+    move_item: "Mover de projeto", "Move to project";
     filter_projects: "Filtrar projetos", "Filter projects";
     picker_list: "Projetos para onde o item vai", "Projects the item can go to";
     already_here: "já está aqui", "already here";
