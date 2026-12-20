@@ -398,6 +398,8 @@ pub trait Repos {
     /// Items of the repository in the cache, from the last updated to the first.
     async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
+    /// Cache: removes these items (those not there are ignored). One transaction.
+    async fn forget_host_items(&self, items: &[ItemRef]) -> Result<(), StoreError>;
     /// When the repository was last read successfully; None = never.
     async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;
     async fn set_last_read(&self, repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError>;

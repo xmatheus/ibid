@@ -160,6 +160,17 @@ impl Repos for SqliteStore {
         })
     }
 
+    async fn forget_host_items(&self, items: &[ItemRef]) -> Result<(), StoreError> {
+        self.write(|c| {
+            let mut st =
+                c.prepare_cached("DELETE FROM host_item WHERE repo = ?1 AND number = ?2")?;
+            for at in items {
+                st.execute(params![at.repo.to_string(), number(at.number)?])?;
+            }
+            Ok(())
+        })
+    }
+
     async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError> {
         self.read(|c| {
             Ok(c.query_row(

@@ -25,6 +25,7 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     links_follow_project_merges(make());
     cache_overwrites_by_repo_and_number(make());
     host_item_is_none_when_absent(make());
+    forget_removes_only_the_items_named(make());
     last_read_round_trips(make());
     read_cap_round_trips(make());
 }
@@ -387,6 +388,43 @@ fn host_item_is_none_when_absent<R: Repos + Store>(s: R) {
             .unwrap()
             .is_empty()
     );
+}
+
+fn forget_removes_only_the_items_named<R: Repos + Store>(s: R) {
+    let keep = item(
+        "acme/site",
+        2,
+        "Exportação",
+        HostState::Open,
+        "2026-12-18T13:00:00Z",
+    );
+    let other = item(
+        "acme/api",
+        1,
+        "Migração",
+        HostState::Open,
+        "2026-12-18T13:00:00Z",
+    );
+    block_on(s.put_host_items(&[
+        item(
+            "acme/site",
+            1,
+            "Ação",
+            HostState::Open,
+            "2026-12-18T12:00:00Z",
+        ),
+        keep.clone(),
+        other.clone(),
+    ]))
+    .unwrap();
+    // One absent and one of another repository with the same number: ignored and kept.
+    block_on(s.forget_host_items(&[
+        "acme/site#1".parse().unwrap(),
+        "acme/site#9".parse().unwrap(),
+    ]))
+    .unwrap();
+    assert_eq!(block_on(s.host_items(&repo("acme/site"))).unwrap(), [keep]);
+    assert_eq!(block_on(s.host_items(&repo("acme/api"))).unwrap(), [other]);
 }
 
 fn last_read_round_trips<R: Repos + Store>(s: R) {

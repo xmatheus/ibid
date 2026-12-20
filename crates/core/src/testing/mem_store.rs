@@ -987,6 +987,14 @@ impl Repos for MemStore {
         Ok(self.db().host_items.get(at).cloned())
     }
 
+    async fn forget_host_items(&self, items: &[ItemRef]) -> Result<(), StoreError> {
+        let mut db = self.db();
+        for at in items {
+            db.host_items.remove(at);
+        }
+        Ok(())
+    }
+
     async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError> {
         Ok(self.db().last_reads.get(repo).copied())
     }

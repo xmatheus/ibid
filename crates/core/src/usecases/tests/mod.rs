@@ -179,6 +179,9 @@ impl Repos for SpyStore {
     async fn host_item(&self, at: &ItemRef) -> Result<Option<HostItem>, StoreError> {
         self.inner.host_item(at).await
     }
+    async fn forget_host_items(&self, items: &[ItemRef]) -> Result<(), StoreError> {
+        self.inner.forget_host_items(items).await
+    }
     async fn last_read(&self, repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError> {
         self.inner.last_read(repo).await
     }

@@ -812,6 +812,7 @@ mod slow_search {
             put_host_items(items: &[HostItem]) -> Result<(), StoreError>;
             host_items(repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
             host_item(at: &ItemRef) -> Result<Option<HostItem>, StoreError>;
+            forget_host_items(items: &[ItemRef]) -> Result<(), StoreError>;
             last_read(repo: &RepoRef) -> Result<Option<DateTime<Utc>>, StoreError>;
             set_last_read(repo: &RepoRef, at: DateTime<Utc>) -> Result<(), StoreError>;
             read_cap(repo: &RepoRef) -> Result<Option<ibid_core::host::Capped>, StoreError>;

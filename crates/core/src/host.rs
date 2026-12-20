@@ -167,6 +167,9 @@ pub fn item_ref_of(e: &Entity) -> Option<ItemRef> {
 pub const FIRST_READ_CAP: usize = 300;
 /// A later read takes at most this many changed items; reaching it falls back to a first read.
 pub const CHANGED_READ_CAP: usize = 500;
+/// A first read (or a fallback) reads at most this many cached open items alone that did not come
+/// back in its lists; the others are forgotten.
+pub const ALONE_READ_CAP: usize = 30;
 
 /// A first read stopped at `FIRST_READ_CAP` with open items left on GitHub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

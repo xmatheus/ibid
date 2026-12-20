@@ -1,5 +1,7 @@
 use super::*;
-use crate::host::{CHANGED_READ_CAP, Capped, FIRST_READ_CAP, HostItemKind, HostState};
+use crate::host::{
+    ALONE_READ_CAP, CHANGED_READ_CAP, Capped, FIRST_READ_CAP, HostItemKind, HostState,
+};
 use crate::ids::RelationId;
 use crate::model::{ClaimKind, RelationKind};
 use crate::ports::{CodeHost, HostError};
@@ -209,13 +211,11 @@ fn a_later_read_takes_only_what_changed_since_the_last_one() {
     // #13 did not change: it stays as the first read left it.
     let later = FakeHost::new().with_items(vec![closed.clone(), open("acme/site#13"), new.clone()]);
     let report = block_on(read_host(&store, &later, &clock, None)).unwrap();
-    // Five minutes before the last read: a clock ahead of GitHub's skips nothing.
+    // Five minutes before the newest change cached (GitHub's clock), earlier than the local
+    // instant of the read: a clock ahead of GitHub's skips nothing.
     assert_eq!(
         later.calls(),
-        [format!(
-            "changed_items acme/site {}",
-            (read_at - chrono::Duration::minutes(5)).to_rfc3339()
-        )]
+        ["changed_items acme/site 2026-12-18T12:55:00+00:00"]
     );
     assert_eq!(report.read, [(repo("acme/site"), 2)]);
     assert_eq!(report.closed, std::slice::from_ref(&closed));
@@ -247,33 +247,161 @@ fn a_later_read_with_too_much_changed_falls_back_to_the_first_read() {
             "open_count acme/site"
         ]
     );
-    assert_eq!(report.read, [(repo("acme/site"), FIRST_READ_CAP)]);
+    // The open list and the newest changes, here all open.
+    assert_eq!(report.read, [(repo("acme/site"), CHANGED_READ_CAP)]);
+}
+
+/// The local clock runs an hour ahead of GitHub's: a closing GitHub dates ten minutes after the
+/// first read is still asked for.
+#[test]
+fn a_local_clock_ahead_of_githubs_skips_no_change() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    // Local 14:02 is GitHub's 13:02; the newest open item changed at GitHub's 13:00.
+    block_on(read_host(
+        &store,
+        &FakeHost::new().with_items(vec![open("acme/site#12")]),
+        &clock,
+        None,
+    ))
+    .unwrap();
+    clock.advance(15 * 60);
+    let closed = HostItem {
+        updated_at: t("2026-12-18T13:10:00Z"),
+        ..item(
+            "acme/site#12",
+            HostState::Closed,
+            Some("2026-12-18T13:10:00Z"),
+        )
+    };
+    let host = FakeHost::new().with_items(vec![closed.clone()]);
+    block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(block_on(store.host_item(&closed.at)).unwrap(), Some(closed));
 }
 
 #[test]
-fn a_cut_first_read_remembers_the_open_count_and_reads_none_alone() {
+fn a_cut_first_read_remembers_the_open_count_and_reads_alone_the_cached_ones_missing() {
     let (store, clock) = setup();
     link(&store, &clock, notas(&store), "acme/site");
-    // Open in the cache but older than the 300 listed: maybe still open, so not read alone.
+    // Open in the cache but older than the 300 listed: maybe still open, maybe closed since it
+    // was cached, so it is read alone.
     block_on(store.put_host_items(&[open_at(999, -60)])).unwrap();
-    let items: Vec<HostItem> = (1..=FIRST_READ_CAP as u64 + 1)
+    let mut items: Vec<HostItem> = (1..=FIRST_READ_CAP as u64 + 1)
         .map(|n| open_at(n, n as i64))
         .collect();
+    items.push(open_at(999, -60));
     let host = FakeHost::new().with_items(items);
     let report = block_on(read_host(&store, &host, &clock, None)).unwrap();
     assert_eq!(
         host.calls(),
-        ["open_items acme/site", "open_count acme/site"]
+        [
+            "open_items acme/site",
+            "open_count acme/site",
+            "item acme/site#999"
+        ]
     );
     assert_eq!(
         block_on(store.read_cap(&repo("acme/site"))).unwrap(),
-        Some(Capped { open: Some(301) })
+        Some(Capped { open: Some(302) })
     );
-    // The 300 most recently updated, and the older one already in the cache.
+    // The 300 most recently updated, and the older one already in the cache, still open.
     assert_eq!(report.read, [(repo("acme/site"), 301)]);
     assert_eq!(
         block_on(store.host_item(&"acme/site#1".parse().unwrap())).unwrap(),
         None
+    );
+}
+
+/// The reviewer's case: a cut repository, a few weeks away, more than `CHANGED_READ_CAP` changes,
+/// and a cached open item closed in the part of the changes the read could not reach.
+#[test]
+fn an_item_closed_while_the_read_falls_back_is_not_open_forever() {
+    let (store, clock) = setup();
+    link(&store, &clock, notas(&store), "acme/site");
+    let old = open_at(1, 0);
+    block_on(read_host(
+        &store,
+        &FakeHost::new().with_items(vec![old]),
+        &clock,
+        None,
+    ))
+    .unwrap();
+    clock.advance(30 * 24 * 3600);
+    let closed = HostItem {
+        updated_at: clock.now() - chrono::Duration::days(20),
+        ..item(
+            "acme/site#1",
+            HostState::Closed,
+            Some("2026-12-25T10:00:00Z"),
+        )
+    };
+    // 600 others changed ten days ago; the 400 first are still open.
+    let mut items = vec![closed.clone()];
+    items.extend((2..=601u64).map(|n| {
+        let at = clock.now() - chrono::Duration::days(10) + chrono::Duration::minutes(n as i64);
+        match n > 401 {
+            true => HostItem {
+                updated_at: at,
+                ..item(
+                    &format!("acme/site#{n}"),
+                    HostState::Closed,
+                    Some("2027-01-07T10:00:00Z"),
+                )
+            },
+            false => HostItem {
+                updated_at: at,
+                ..open(&format!("acme/site#{n}"))
+            },
+        }
+    }));
+    let host = FakeHost::new().with_items(items);
+    block_on(read_host(&store, &host, &clock, None)).unwrap();
+    clock.advance(15 * 60);
+    block_on(read_host(&store, &host, &clock, None)).unwrap();
+    assert_eq!(block_on(store.host_item(&closed.at)).unwrap(), Some(closed));
+}
+
+/// A fallback reads at most `ALONE_READ_CAP` cached open items alone; the others are forgotten,
+/// since nothing says whether they are still open, and the read still counts as done.
+#[test]
+fn a_fallback_reads_a_bounded_number_alone_and_forgets_the_rest() {
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    let extra = ALONE_READ_CAP as u64 + 5;
+    // Cached open, older than anything GitHub lists now.
+    let cached: Vec<HostItem> = (1..=extra).map(|n| open_at(1000 + n, -600)).collect();
+    block_on(store.put_host_items(&cached)).unwrap();
+    // A note cites the oldest one: it is read alone before the others.
+    let cited = &cached[0];
+    block_on(store.add_entity(&Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Issue,
+        name: cited.at.to_string(),
+    }))
+    .unwrap();
+    block_on(store.set_last_read(&repo("acme/site"), t("2026-12-18T12:00:00Z"))).unwrap();
+    let mut items: Vec<HostItem> = (1..=CHANGED_READ_CAP as u64)
+        .map(|n| open_at(n, n as i64))
+        .collect();
+    items.extend(cached.iter().cloned());
+    let host = FakeHost::new().with_items(items);
+    block_on(read_host(&store, &host, &clock, None)).unwrap();
+    let alone: Vec<String> = host
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("item "))
+        .collect();
+    assert_eq!(alone.len(), ALONE_READ_CAP);
+    assert_eq!(alone[0], format!("item {}", cited.at));
+    let held = cached
+        .iter()
+        .filter(|c| block_on(store.host_item(&c.at)).unwrap().is_some())
+        .count();
+    assert_eq!(held, ALONE_READ_CAP);
+    assert_eq!(
+        block_on(store.last_read(&repo("acme/site"))).unwrap(),
+        Some(clock.now())
     );
 }
 
