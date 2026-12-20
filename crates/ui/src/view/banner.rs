@@ -638,8 +638,8 @@ mod tests {
         crate::testing::rt_sized(crate::testing::chat_state(chat), size, false)
     }
 
-    /// Board 07 with one, two and three renamed repositories: the note has all the sentences, but
-    /// stops at one height and scrolls (Page Down, with focus in the field); the list keeps three
+    /// Board 07 with one, two and three renamed repositories: the note spells out the first
+    /// sentence whole (never cut), counts the rest, stops at one height; the list keeps three
     /// lines, and nothing goes past the list or covers the field.
     #[test]
     fn renamed_repositories_never_squeeze_the_hash_list_or_cover_the_field() {
@@ -659,13 +659,15 @@ mod tests {
                 );
                 assert!(popup[1] >= -0.5, "{at}: above the window");
                 let note = el(&rt, "popup-host-notes");
+                let text = el(&rt, "popup-host-note");
                 assert!(
-                    note.visible[3] >= 3.0 * crate::theme::type_::SMALL.line_height - 0.5,
-                    "{at}: three lines of the note in view: {:?}",
-                    note.visible
+                    note.visible[3] >= text.rect[3] - 0.5,
+                    "{at}: the note is cut: {:?} of {:?}",
+                    note.visible,
+                    text.rect
                 );
                 assert!(
-                    note.rect[3] <= 3.0 * size::ROW + 0.5,
+                    note.rect[3] <= 5.0 * size::ROW + 0.5,
                     "{at}: the note has a ceiling"
                 );
                 assert!(
@@ -674,11 +676,30 @@ mod tests {
                 );
                 let all = text_of(&rt, "popup-host-note");
                 assert!(all.contains("site-institucional-um"), "{at}: {all}");
-                if n == 3 {
-                    assert!(all.contains("site-institucional-tres"), "{at}: all: {all}");
-                }
+                assert!(all.contains("No projeto «notas»"), "{at}: names the project: {all}");
+                assert_eq!(
+                    all.contains("Mais"),
+                    n > 1,
+                    "{at}: the rest is counted: {all}"
+                );
             }
         }
+    }
+
+    /// One read that failed with a very long detail from `gh`: the only way a note goes past its
+    /// ceiling now that the note spells out one sentence.
+    fn long_failure() -> (HostHealth, Vec<(ibid_core::host::RepoRef, String)>) {
+        let repo: ibid_core::host::RepoRef = "cooperativa-sul/site".parse().unwrap();
+        let detail = "falha de leitura ".repeat(40);
+        let failed = vec![(repo, ibid_core::ports::HostError::Failed(detail))];
+        (
+            HostHealth::Failed {
+                failed,
+                of: 1,
+                last: None,
+            },
+            Vec::new(),
+        )
     }
 
     /// Page Up and Page Down only stay with the note when it goes past the ceiling and scrolls; a
@@ -694,7 +715,7 @@ mod tests {
         assert!(!crate::view::popup::note_scrolls(crate::testing::chat_of(
             &rt
         )));
-        let (host, linked) = crate::sample::renamed(3);
+        let (host, linked) = long_failure();
         let rt = popup_sized("rever o #", host, linked, crate::theme::size::MIN_WINDOW);
         assert!(crate::view::popup::note_scrolls(crate::testing::chat_of(
             &rt
@@ -723,7 +744,7 @@ mod tests {
 
     #[test]
     fn page_down_in_the_field_scrolls_the_long_github_note_of_the_hash_list() {
-        let (host, linked) = crate::sample::renamed(3);
+        let (host, linked) = long_failure();
         let mut rt = popup_sized("rever o #", host, linked, crate::theme::size::MIN_WINDOW);
         let before = el(&rt, "popup-host-note").rect[1];
         crate::testing::press(&mut rt, rune::Key::PageDown, rune::Mods::default());

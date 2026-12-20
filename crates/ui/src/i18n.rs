@@ -711,7 +711,12 @@ impl T {
             (Lang::Pt, HostError::CannotRun) => {
                 "o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`.".to_owned()
             }
-            (Lang::Pt, HostError::NotFound) => "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, no projeto dele, em «Ligar outro», marque o novo e desmarque este.".to_owned(),
+            (Lang::Pt, HostError::NotFound) => {
+                let place = project.map_or("no projeto dele".to_owned(), |p| format!("no projeto «{p}»"));
+                format!(
+                    "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, {place}, em «Ligar outro», marque o novo e desmarque este."
+                )
+            }
             (Lang::Pt, HostError::Timeout) => {
                 "o gh demorou demais para responder. Tente de novo daqui a pouco.".to_owned()
             }
@@ -747,7 +752,12 @@ impl T {
             (Lang::En, HostError::CannotRun) => {
                 "gh was found but could not be run. Check the installation with `gh --version`.".to_owned()
             }
-            (Lang::En, HostError::NotFound) => "the repository does not exist or your account has no access. If it moved, in its project, under “Link another”, mark the new one and unmark this one.".to_owned(),
+            (Lang::En, HostError::NotFound) => {
+                let place = project.map_or("in its project".to_owned(), |p| format!("in the project “{p}”"));
+                format!(
+                    "the repository does not exist or your account has no access. If it moved, {place}, under “Link another”, mark the new one and unmark this one."
+                )
+            }
             (Lang::En, HostError::Timeout) => {
                 "gh took too long to respond. Try again in a moment.".to_owned()
             }
@@ -825,6 +835,16 @@ impl T {
             .join(" ")
     }
 
+    /// After the first sentence of the `#` list's note: the repositories it does not spell out.
+    pub fn host_more_not_read(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Mais 1 repositório não foi lido.".into(),
+            (Lang::Pt, _) => format!("Mais {n} repositórios não foram lidos."),
+            (Lang::En, 1) => "1 more repository was not read.".into(),
+            (Lang::En, _) => format!("{n} more repositories were not read."),
+        }
+    }
+
     /// Under the first sentence of the footer, how many other repositories failed (the `#` list has
     /// all the sentences).
     pub fn host_more(&self, n: usize) -> String {
@@ -881,8 +901,17 @@ impl T {
 
     /// The note of the `#` list when the last read failed: the whole sentences and, if there was
     /// one, the last read (`when`, from `read_at`).
-    pub fn host_note(&self, failed: &[(RepoRef, HostError)], when: Option<String>) -> String {
-        let why = self.host_sentences(failed);
+    pub fn host_note(
+        &self,
+        failed: &[(RepoRef, HostError)],
+        linked: &[(RepoRef, String)],
+        when: Option<String>,
+    ) -> String {
+        // The first sentence whole and a count of the rest: all of them are in Ajustes › GitHub.
+        let mut why = self.host_sentences_in(&failed[..1.min(failed.len())], linked);
+        if failed.len() > 1 {
+            why = format!("{why} {}", self.host_more_not_read(failed.len() - 1));
+        }
         match (self.0, when) {
             (Lang::Pt, Some(w)) => format!("{why} Lidos pela última vez {w}."),
             (Lang::En, Some(w)) => format!("{why} Last read {w}."),
@@ -1774,7 +1803,7 @@ mod tests {
                 });
                 let failed = [(repo.clone(), e.clone())];
                 add("host_label", &|t| t.host_label(&failed, 2));
-                add("host_note", &|t| t.host_note(&failed, None));
+                add("host_note", &|t| t.host_note(&failed, &[], None));
             }
             add("host_more", &|t| t.host_more(2));
             for m in [0, 5, 90, 3000] {
@@ -2186,7 +2215,7 @@ mod tests {
                     [
                         tr.host_sentences(&failed),
                         tr.host_label(&failed, 1),
-                        tr.host_note(&failed, Some("às 14h18".into())),
+                        tr.host_note(&failed, &[], Some("às 14h18".into())),
                         tr.host_more(2),
                     ]
                 })
@@ -2216,7 +2245,7 @@ mod tests {
             "Issues e PRs lidos em 17/12"
         );
         assert_eq!(
-            tr.host_note(&offline, Some("às 14h18".into())),
+            tr.host_note(&offline, &[], Some("às 14h18".into())),
             "Não foi possível ler cooperativa-sul/site: o GitHub não respondeu. Confira a internet e tente de novo. Lidos pela última vez às 14h18."
         );
         assert_eq!(
@@ -2263,6 +2292,15 @@ mod tests {
         assert_eq!(
             T(Lang::En).host_sentences(&missing),
             "Could not read cooperativa-sul/site: the repository does not exist or your account has no access. If it moved, in its project, under “Link another”, mark the new one and unmark this one."
+        );
+        let linked = [(repo.clone(), "notas".to_owned())];
+        assert_eq!(
+            tr.host_sentences_in(&missing, &linked),
+            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, no projeto «notas», em «Ligar outro», marque o novo e desmarque este."
+        );
+        assert_eq!(
+            T(Lang::En).host_sentences_in(&missing, &linked),
+            "Could not read cooperativa-sul/site: the repository does not exist or your account has no access. If it moved, in the project “notas”, under “Link another”, mark the new one and unmark this one."
         );
         assert_eq!(
             tr.no_repos_linked(),

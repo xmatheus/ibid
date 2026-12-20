@@ -751,6 +751,6 @@ fn issues_never_read_show_no_number() {
         s.chat.shell.host = crate::health::HostHealth::NotYet;
     });
     rt.frame(0.016);
-    assert_eq!(text_of(&rt, "host-said"), "ainda não lidos");
+    assert_eq!(text_of(&rt, "host-said"), "issues e PRs ainda não lidos");
     assert!(rt.find("section-host-head-count").is_none());
 }

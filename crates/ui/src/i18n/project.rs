@@ -20,7 +20,7 @@ strings! {
     completed_by_you: "por você", "by you";
     see_in_chat_lc: "ver no chat", "see in chat";
     see: "ver", "see";
-    not_read_yet: "ainda não lidos", "not read yet";
+    not_read_yet: "issues e PRs ainda não lidos", "issues and PRs not read yet";
     reading_host: "lendo do GitHub", "reading from GitHub";
     reading_host_body: "Aparecem aqui quando a leitura terminar. Dá para escrever enquanto isso.", "They appear here when the reading ends. Writing works meanwhile.";
     note_is_saved: "a nota está guardada", "the note is saved";
@@ -484,7 +484,7 @@ mod tests {
             (both(&|t| t.read_now().into()), ("Ler agora", "Read now")),
             (
                 both(&|t| t.not_read_yet().into()),
-                ("ainda não lidos", "not read yet"),
+                ("issues e PRs ainda não lidos", "issues and PRs not read yet"),
             ),
             (
                 both(&|t| t.not_read_yet_of("cooperativa-sul/site")),

@@ -45,8 +45,9 @@ pub(crate) fn shown(chat: &Chat) -> Option<&PopupState> {
 const NOTE: &str = "popup-host-notes";
 
 /// The GitHub read has a note for the `#` list.
-/// The ceiling of the GitHub note in the list: three lines of the list.
-const NOTE_MAX: f32 = 3.0 * size::ROW;
+/// The ceiling of the GitHub note in the list: five lines of the list, so the first sentence
+/// (the longest one is a rename, with both names) is never cut.
+const NOTE_MAX: f32 = 5.0 * size::ROW;
 
 /// The GitHub note is in the list and goes past the ceiling: Page Up and Page Down scroll it.
 pub(crate) fn note_scrolls(c: &Chat) -> bool {
@@ -177,7 +178,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
         .role("listbox")
         .label(tr.popup_list())
         .w_full()
-        // Always three lines; the GitHub note shrinks first.
+        // Always three lines; the list shrinks before the GitHub note does.
         .min_h((3.0 * size::ROW).min(size::ROW * all.len() as f32))
         .shrink()
         .max_h(size::POPUP_LIST)
@@ -291,7 +292,7 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
                 .date_naive();
             let when =
                 last.map(|l| tr.read_at(l.with_timezone(&chat.shell.tz).naive_local(), today));
-            Some(tr.host_note(failed, when))
+            Some(tr.host_note(failed, &chat.composer.source.linked, when))
         }
         HostHealth::NoGh => Some(tr.no_gh_items().to_owned()),
         HostHealth::NoRepos => Some(tr.no_repos_items().to_owned()),
@@ -308,15 +309,13 @@ pub(crate) fn view(chat: &Chat, p: &PopupState, (t, tr): (&Theme, &T), at: [f32;
                 tr.see_settings_github()
             );
         }
-        // All the sentences (the sidebar shows only the first), up to three lines of the
-        // list; the rest scrolls, with the wheel or with Page Up and Page Down in the
-        // field, which keeps focus.
+        // The first sentence whole, up to five lines of the list; what goes past that scrolls,
+        // with the wheel or with Page Up and Page Down in the field, which keeps focus.
         list_and_note = list_and_note.child(
             col()
                 .key(NOTE)
                 .max_h(NOTE_MAX)
                 .min_h(0.0)
-                .shrink()
                 .scroll(ScrollSpec::default())
                 .scroll_edge_fade(space::S16)
                 .child(
