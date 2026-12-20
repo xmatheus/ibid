@@ -178,6 +178,9 @@ pub struct Capped {
     pub open: Option<u64>,
 }
 
+/// How many cited items one note reads alone before it goes to the model.
+pub const MENTION_READ_CAP: usize = 10;
+
 /// How many open items the prompt lists besides the mentioned ones.
 pub const HOST_ITEM_CAP: usize = 12;
 

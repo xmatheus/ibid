@@ -132,22 +132,25 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
 }
 
 /// Reads these items alone and saves in the cache those GitHub returns; one that fails (missing,
-/// no access, offline) is skipped, and a cut read (the window closing) stops. Never writes to
-/// GitHub.
+/// no access, offline) is skipped, and a cut read (the window closing) stops. Returns those GitHub
+/// says do not exist. Never writes to GitHub.
 pub async fn read_items<S: Repos, H: CodeHost>(
     store: &S,
     host: &H,
     items: &[ItemRef],
-) -> Result<(), StoreError> {
+) -> Result<Vec<ItemRef>, StoreError> {
     let mut read = Vec::new();
+    let mut missing = Vec::new();
     for at in items {
         match host.item(at).await {
             Ok(item) => read.push(item),
             Err(HostError::Cancelled) => break,
+            Err(HostError::NotFound) => missing.push(at.clone()),
             Err(_) => {}
         }
     }
-    store.put_host_items(&read).await
+    store.put_host_items(&read).await?;
+    Ok(missing)
 }
 
 /// A later read asks for what changed since a little before the previous one: GitHub's own

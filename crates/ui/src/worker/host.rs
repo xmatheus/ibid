@@ -118,6 +118,8 @@ pub(super) fn reader<D: Backend>(
     turn: &Mutex<()>,
     wake: &Sender<Poke>,
 ) {
+    // Cited items GitHub said do not exist: not asked for again while the window is open.
+    let mut missing: Vec<ibid_core::host::ItemRef> = Vec::new();
     while let Ok(first) = inbox.recv() {
         let waiting: Vec<_> = inbox.try_iter().collect();
         let mut read = false;
@@ -137,13 +139,19 @@ pub(super) fn reader<D: Backend>(
                         Ok(Err(_)) | Err(_) => HostHealth::NotRead,
                     }));
                 }
-                Job::ReadItems(items) => {
+                Job::ReadItems(mut items) => {
+                    items.retain(|i| !missing.contains(i));
                     // A failed read (or an ibid error) leaves the note to go without them.
-                    let _ = catch_unwind(AssertUnwindSafe(|| {
-                        if let Some(host) = deps.find_host(cancel) {
-                            let _ = block_on(read_items(deps.store(), &host, &items));
+                    let gone = catch_unwind(AssertUnwindSafe(|| {
+                        match (items.is_empty(), deps.find_host(cancel)) {
+                            (false, Some(host)) => {
+                                block_on(read_items(deps.store(), &host, &items))
+                                    .unwrap_or_default()
+                            }
+                            _ => Vec::new(),
                         }
                     }));
+                    missing.extend(gone.unwrap_or_default());
                     let _ = wake.send(Poke::Organize);
                 }
                 job => {
@@ -694,6 +702,30 @@ mod tests {
         r.captured();
         r.started();
         assert_eq!(host.fake.calls().len(), 1, "{:?}", host.fake.calls());
+    }
+
+    #[test]
+    fn a_cited_issue_github_does_not_have_is_asked_for_once_per_session() {
+        let store = store();
+        linked(&store);
+        let host = TestHost::new(FakeHost::new());
+        let r = super::super::tests::rig_with(store.clone(), |b| {
+            b.host = Some(host.clone());
+        });
+        wait(&r.events, "Model", |e| {
+            matches!(e, Event::Model(Some(_))).then_some(())
+        });
+        r.quiet(200);
+        let text = format!("a #99 não existe mais? #{}", crate::sample::SITE);
+        r.send(&text);
+        r.captured();
+        r.started();
+        r.answer(task("Conferir a issue que sumiu"));
+        r.finished();
+        r.send(&text);
+        r.captured();
+        r.started();
+        assert_eq!(host.fake.calls(), [format!("item {REPO}#99")]);
     }
 
     /// The next state of the organizer.

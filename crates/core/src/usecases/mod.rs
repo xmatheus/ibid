@@ -61,8 +61,8 @@ pub(crate) use sidebar::sidebar_row;
 pub use sidebar::{SidebarRow, mention_source, sidebar};
 pub(crate) use standing::{in_force, restore_conflict, standings, standings_with};
 pub use structure::{
-    DETAIL_CAP, FailureDetail, StructureOutcome, retry, retryable, structure_message,
-    structure_next, uncached_mentions,
+    DETAIL_CAP, FailureDetail, StructureOutcome, mentions_to_read, retry, retryable,
+    structure_message, structure_next,
 };
 pub use timeline::{PurgePreview, card_of, purge_preview, timeline};
 pub use undo::{UndoError, redo_message, undo_message};

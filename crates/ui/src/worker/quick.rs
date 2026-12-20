@@ -12,11 +12,11 @@ use ibid_core::ports::{Repos, Store, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
     ColorError, ItemError, MoveError, answer, capture, card_of, create_person, create_project,
-    delete_project, dismiss, edit_claim, guidance, inbox_or_new, mention_source, model, move_claim,
-    oldest_read, provider, purge, purge_preview, purge_touches, redo_message,
+    delete_project, dismiss, edit_claim, guidance, inbox_or_new, mention_source, mentions_to_read,
+    model, move_claim, oldest_read, provider, purge, purge_preview, purge_touches, redo_message,
     rename_and_restore_project, rename_project, reset_guidance, restore_project, retract_item,
     retry, save_collapsed, save_guidance, save_model, save_provider, save_sidebar_hidden,
-    set_project_color, sidebar, uncached_mentions, undo_message,
+    set_project_color, sidebar, undo_message,
 };
 use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
 use pollster::block_on;
@@ -97,7 +97,7 @@ impl<D: Backend> Quick<'_, D> {
                 }
                 // Cited issues and PRs missing from the cache are read first; the read thread
                 // wakes the organizer after them.
-                let cited = block_on(uncached_mentions(store, &text)).unwrap_or_default();
+                let cited = block_on(mentions_to_read(store, &text)).unwrap_or_default();
                 if cited.is_empty() || self.reads.send((seq, Job::ReadItems(cited))).is_err() {
                     self.organize(Poke::Organize);
                 }

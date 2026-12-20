@@ -2,7 +2,7 @@ use super::batch::to_batch;
 use super::gather::gather_candidates;
 use super::question::pending_retractions;
 use super::standings;
-use crate::host::{HOST_ITEM_CAP, HostItem, ItemRef, pick_host_items};
+use crate::host::{HOST_ITEM_CAP, HostItem, ItemRef, MENTION_READ_CAP, pick_host_items};
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use crate::model::{
     Author, Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState, StructureFailure,
@@ -414,16 +414,22 @@ async fn tagged_entities<S: Store>(store: &S, text: &str) -> Result<Vec<Entity>,
     Ok(tagged)
 }
 
-/// The issues and PRs the text cites, as organizing it would resolve them, that are not in the
-/// cache: what the window reads alone from GitHub before the note goes to the model.
-pub async fn uncached_mentions<S: Store + Repos>(
+/// The issues and PRs the text cites, as organizing it would resolve them, that the window reads
+/// alone from GitHub before the note goes to the model, at most `MENTION_READ_CAP`: those missing
+/// from the cache, and those of a repository no project links (no read keeps them fresh, so each
+/// note citing one reads it again).
+pub async fn mentions_to_read<S: Store + Repos>(
     store: &S,
     text: &str,
 ) -> Result<Vec<ItemRef>, StoreError> {
     let tagged = tagged_entities(store, text).await?;
+    let linked = store.linked_repos().await?;
     let mut out = Vec::new();
     for at in mentioned_items(store, text, &tagged).await? {
-        if store.host_item(&at).await?.is_none() {
+        if out.len() == MENTION_READ_CAP {
+            break;
+        }
+        if !linked.contains(&at.repo) || store.host_item(&at).await?.is_none() {
             out.push(at);
         }
     }

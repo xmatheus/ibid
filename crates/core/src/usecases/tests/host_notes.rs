@@ -1,7 +1,7 @@
 //! Notes that cite issues and PRs from the linked repositories.
 
 use super::*;
-use crate::host::{HOST_ITEM_CAP, HostItemKind, HostState};
+use crate::host::{HOST_ITEM_CAP, HostItemKind, HostState, MENTION_READ_CAP};
 use crate::usecases::structure::{ItemTag, item_tags};
 
 fn repo(s: &str) -> RepoRef {
@@ -553,29 +553,53 @@ fn prompt_size_with_three_hundred_cached_items() {
 }
 
 #[test]
-fn uncached_mentions_are_the_cited_items_missing_from_the_cache() {
+fn mentions_to_read_are_the_cited_items_missing_from_the_cache_or_of_an_unlinked_repo() {
     let (store, clock) = setup();
     link(&store, &clock, project(&store, "notas"), "acme/site");
-    block_on(store.put_host_items(&[cached("acme/site#12", HostItemKind::Issue, HostState::Open)]))
-        .unwrap();
-    let got = block_on(uncached_mentions(
+    // A cached item of a linked repository is kept fresh by the reads; one of an unlinked
+    // repository is not, so a note citing it reads it again.
+    block_on(store.put_host_items(&[
+        cached("acme/site#12", HostItemKind::Issue, HostState::Open),
+        cached("acme/api-de-notas#4", HostItemKind::Issue, HostState::Open),
+    ]))
+    .unwrap();
+    let got = block_on(mentions_to_read(
         &store,
-        "#notas a #12 já foi, falta a #7 e a acme/api-de-notas#3; de novo a #7",
+        "#notas a #12 já foi, falta a #7, a acme/api-de-notas#3 e a acme/api-de-notas#4; de novo a #7",
     ))
     .unwrap();
     assert_eq!(
         got,
         [
             "acme/site#7".parse::<ItemRef>().unwrap(),
-            "acme/api-de-notas#3".parse().unwrap()
+            "acme/api-de-notas#3".parse().unwrap(),
+            "acme/api-de-notas#4".parse().unwrap()
         ]
     );
     // Without a tagged project, a bare number points nowhere.
     assert!(
-        block_on(uncached_mentions(&store, "a #7 não é só cópia"))
+        block_on(mentions_to_read(&store, "a #7 não é só cópia"))
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn a_note_citing_many_items_reads_at_most_the_cap() {
+    let (store, _) = setup();
+    let text: Vec<String> = (1..=MENTION_READ_CAP as u64 + 5)
+        .map(|n| format!("acme/site#{n}"))
+        .collect();
+    let got = block_on(mentions_to_read(
+        &store,
+        &format!("migração: {}", text.join(" ")),
+    ))
+    .unwrap();
+    let want: Vec<ItemRef> = text[..MENTION_READ_CAP]
+        .iter()
+        .map(|t| t.parse().unwrap())
+        .collect();
+    assert_eq!(got, want);
 }
 
 #[test]
@@ -584,7 +608,11 @@ fn read_items_saves_what_github_returns_and_skips_what_fails() {
     let seven = cached("acme/site#7", HostItemKind::PullRequest, HostState::Merged);
     let host = crate::testing::FakeHost::new().with_items(vec![seven.clone()]);
     let refs: Vec<ItemRef> = vec!["acme/site#8".parse().unwrap(), seven.at.clone()];
-    block_on(read_items(&store, &host, &refs)).unwrap();
+    // The ones GitHub says do not exist come back, so the window does not ask again.
+    assert_eq!(
+        block_on(read_items(&store, &host, &refs)).unwrap(),
+        &refs[..1]
+    );
     assert_eq!(host.calls(), ["item acme/site#8", "item acme/site#7"]);
     assert_eq!(block_on(store.host_item(&seven.at)).unwrap(), Some(seven));
     assert_eq!(block_on(store.host_item(&refs[0])).unwrap(), None);
