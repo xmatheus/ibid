@@ -3,13 +3,13 @@
 //! `projeto/03`).
 
 use ibid_core::ids::EntityId;
-use ibid_core::model::ProjectColor;
+use ibid_core::model::{ProjectColor, Rgb};
 use ibid_core::usecases::SidebarRow;
 use rune::{
     Align, El, FocusGroupAxis, FocusGroupMove, Side, Tx, col, el, icon, row, text, text_input,
 };
 
-use super::parts::{Button, FieldLook, Kind, field_box, key_hints, link};
+use super::parts::{Button, FieldLook, Size, field_box, key_hints};
 use crate::i18n::T;
 use crate::icons;
 use crate::screens::color::{
@@ -89,7 +89,7 @@ fn swatch(t: &Theme, tr: &T, c: ProjectColor, on: bool, focus: bool) -> El {
 /// with the focus shows below), Enter or a click saves and closes, Esc closes with no change; the
 /// modal gives the focus back to what had it, the button or the row it was opened from. `None` if
 /// the project left the sidebar.
-pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T) -> Option<El> {
+pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T, window_h: f32) -> Option<El> {
     let project = row_of(s, p.project)?;
     let anchor = match p.from {
         ColorFrom::Head => HEAD_BUTTON.to_owned(),
@@ -109,14 +109,18 @@ pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T) -> Option<
         .no_focus_follows()
         .gap(space::S8)
         .on_focus_group_move(move |s: &mut State, mv: FocusGroupMove, _: &mut Tx| {
-            if let Some(c) = moves.get(mv.index) {
-                focused(s, *c);
-            }
+            focused(s, moves.get(mv.index).copied());
         })
-        .children(
-            all.into_iter()
-                .map(|c| swatch(t, tr, c, c == chosen, c == p.focus && p.custom.is_none())),
-        );
+        .children(all.into_iter().map(|c| {
+            swatch(
+                t,
+                tr,
+                c,
+                c == chosen,
+                c == p.focus && p.custom.is_none() && !p.on_other,
+            )
+        }))
+        .child(other_swatch(t, tr));
     let name = row()
         .key("colors-name")
         .mt(space::S8)
@@ -124,30 +128,39 @@ pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T) -> Option<
         .gap(space::S4)
         .items_center()
         .child(
-            text(tr.color_name(p.focus))
-                .key("colors-name-text")
-                .font(type_::SMALL)
-                .color(t.text),
+            text(if p.custom.is_some() {
+                tr.other_color_name().to_owned()
+            } else if p.on_other {
+                tr.other_color().to_owned()
+            } else {
+                tr.color_name(p.focus)
+            })
+            .key("colors-name-text")
+            .font(type_::SMALL)
+            .color(t.text),
         )
-        .children((p.focus == chosen).then(|| {
-            text(format!("· {}", tr.color_chosen()))
-                .key("colors-name-chosen")
-                .font(type_::SMALL)
-                .color(t.text_muted)
-        }))
-        .child(row().grow(1.0))
-        .children(p.custom.is_none().then(|| {
-            link(t, "colors-other", tr.other_color().into(), false)
-                .on_press(crate::screens::color::expand)
-        }));
+        .children(
+            match (p.custom.is_some(), p.on_other, p.focus == chosen) {
+                (false, true, _) => Some(tr.opens_picker()),
+                (false, false, true) => Some(tr.color_chosen()),
+                _ => None,
+            }
+            .map(|said| {
+                text(format!("· {said}"))
+                    .key("colors-name-chosen")
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+            }),
+        );
     let hints = if p.custom.is_some() {
         key_hints(
             t,
             "colors-hint",
             &[
-                (tr.tab_parts(), tr.hint_parts()),
+                (tr.tab_key(), tr.hint_switch()),
+                (tr.left_right(), tr.hint_move()),
                 (tr.enter(), tr.hint_apply()),
-                (tr.esc(), tr.hint_back_to_options()),
+                (tr.esc(), tr.hint_back()),
             ],
         )
     } else {
@@ -161,7 +174,10 @@ pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T) -> Option<
             ],
         )
     };
-    let made = p.custom.as_ref().map(|c| custom(project, c, t, tr));
+    let made = p
+        .custom
+        .as_ref()
+        .map(|c| custom(project, c, t, tr, window_h));
     Some(
         col()
             .key("colors")
@@ -210,12 +226,41 @@ pub(crate) fn popover(s: &State, p: &ColorPopover, t: &Theme, tr: &T) -> Option<
 
 /// The area's and the strip's marker: a ring that shows on any colour.
 const MARK: f32 = 12.0;
-/// The area's height: the open popover fits under the page's icon in the 720 × 480 window.
-const AREA_H: f32 = 120.0;
+/// The area's height as drawn (board `projeto/cabecalho`, colour A·2), and in a window too short for
+/// it (720 × 480), where the open popover must still fit under the page's icon.
+const AREA_H: f32 = 144.0;
+const AREA_SHORT: f32 = 56.0;
+/// The window height from which the area has its drawn height.
+const TALL_WINDOW: f32 = 640.0;
 /// The hue strip's height.
-const STRIP: f32 = 12.0;
-/// A preview tile: the icon on the dark ground and on the light one.
-const TILE: f32 = 32.0;
+const STRIP: f32 = 16.0;
+/// «Hex» before the field, and the field.
+const HEX_LABEL: f32 = 32.0;
+const HEX_FIELD: f32 = 128.0;
+
+/// «Outra cor…»: the last target of the swatches' row, a disc of every hue; ↵ or a click opens the
+/// picker under the swatches.
+fn other_swatch(t: &Theme, tr: &T) -> El {
+    el().key("colors-other")
+        .role("radio")
+        .label(tr.other_color_name())
+        .help(tr.other_color())
+        .checked(false)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+        .size(SWATCH, SWATCH)
+        .radius(radius::FULL)
+        .center()
+        .hover_fill(t.tint_hover)
+        .child(
+            el().key("colors-other-disc")
+                .size(DISC, DISC)
+                .radius(radius::FULL)
+                .linear_gradient(std::f32::consts::FRAC_PI_2, crate::theme::hue_stops()),
+        )
+        .on_press(crate::screens::color::expand)
+}
 
 fn marker(t: &Theme, key: &str, x: f32, y: f32) -> El {
     el().key(key)
@@ -225,11 +270,60 @@ fn marker(t: &Theme, key: &str, x: f32, y: f32) -> El {
         .border(size::FOCUS_RING, t.surface)
 }
 
-/// «Outra cor…»: the saturation and lightness area, the hue strip, the hex field with «Aplicar»
-/// and the icon on a dark and on a light ground, in the popover's same width.
-fn custom(project: &SidebarRow, c: &Custom, t: &Theme, tr: &T) -> El {
+/// A preview tile: the project's icon and name in one theme's own colours.
+fn tile(project: &SidebarRow, shown: Option<Rgb>, dark: bool, tr: &T) -> El {
+    let look = crate::theme::preview(dark);
+    let glyph = icon(
+        if project.from_host {
+            &icons::BOOK
+        } else {
+            &icons::FOLDER
+        },
+        size::ICON,
+    )
+    .color(shown.map_or(look.text_muted, crate::theme::chosen));
+    let caption = if dark { tr.on_dark() } else { tr.on_light() };
+    col()
+        .key(if dark {
+            "colors-preview-dark"
+        } else {
+            "colors-preview-light"
+        })
+        .label(caption)
+        .grow(1.0)
+        .min_w(0.0)
+        .px(space::S8)
+        .py(space::S8)
+        .radius(radius::MD)
+        .border(size::STROKE, look.border)
+        .fill(look.surface)
+        .child(
+            row().gap(space::S8).items_center().child(glyph).child(
+                text(project.name.clone())
+                    .font(type_::SMALL)
+                    .color(look.text)
+                    .min_w(0.0)
+                    .truncate(),
+            ),
+        )
+        .child(
+            text(caption)
+                .font(type_::HINT)
+                .color(look.text_muted)
+                .mt(space::S4),
+        )
+}
+
+/// «Outra cor…» open (board `projeto/cabecalho`, colour A·2): under a divider, the saturation and
+/// lightness area, the hue strip, «Hex» with its field and «Aplicar», the line that says what is
+/// wrong with the hex, and the icon in each theme; the popover keeps its width.
+fn custom(project: &SidebarRow, c: &Custom, t: &Theme, tr: &T, window_h: f32) -> El {
     let inner = size::COLORS - 2.0 * space::S16;
-    let tall = AREA_H;
+    let area_h = if window_h >= TALL_WINDOW {
+        AREA_H
+    } else {
+        AREA_SHORT
+    };
     let (across, down) = crate::theme::area_stops(c.h);
     let area = el()
         .key(AREA)
@@ -238,13 +332,13 @@ fn custom(project: &SidebarRow, c: &Custom, t: &Theme, tr: &T) -> El {
         .focusable(true)
         .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
         .w(inner)
-        .h(tall)
+        .h(area_h)
         .radius(radius::MD)
         .linear_gradient(std::f32::consts::FRAC_PI_2, across)
         .child(
             el().absolute(0.0, 0.0)
                 .w(inner)
-                .h(tall)
+                .h(area_h)
                 .radius(radius::MD)
                 .linear_gradient(std::f32::consts::PI, down),
         )
@@ -252,7 +346,7 @@ fn custom(project: &SidebarRow, c: &Custom, t: &Theme, tr: &T) -> El {
             t,
             "colors-area-mark",
             c.s * inner,
-            (1.0 - c.l) * tall,
+            (1.0 - c.l) * area_h,
         ))
         .on_drag(|s: &mut State, d: &mut rune::Drag, _: &mut Tx| {
             crate::screens::color::area_at(s, d.x, d.y, d.w, d.h)
@@ -263,7 +357,7 @@ fn custom(project: &SidebarRow, c: &Custom, t: &Theme, tr: &T) -> El {
         .label(tr.hue_said(c.h))
         .focusable(true)
         .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-        .mt(space::S16)
+        .mt(space::S8)
         .w(inner)
         .h(STRIP)
         .radius(radius::FULL)
@@ -295,35 +389,20 @@ fn custom(project: &SidebarRow, c: &Custom, t: &Theme, tr: &T) -> El {
         .on_input_key(|s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx| {
             ev.key == rune::Key::Escape && crate::screens::color::on_key(s, ev, tx)
         });
-    let shown = (!c.bad).then(|| c.color());
-    let (dark, light) = crate::theme::preview_grounds();
-    let tile = |key: &str, ground, label: &str| {
-        let glyph = icon(
-            if project.from_host {
-                &icons::BOOK
-            } else {
-                &icons::FOLDER
-            },
-            size::ICON,
-        );
-        let glyph = match shown {
-            Some(made) => glyph.color(crate::theme::chosen(made)),
-            None => glyph.color(t.text_muted),
-        };
-        el().key(key)
-            .label(label.to_owned())
-            .size(TILE, TILE)
-            .radius(radius::MD)
-            .border(size::STROKE, t.border)
-            .fill(ground)
-            .center()
-            .child(glyph)
-    };
+    // The last colour that was one: the preview keeps it while the field is wrong.
+    let shown = Some(c.color());
     let hex_row = row()
         .key("colors-hex-row")
-        .mt(space::S16)
+        .mt(space::S8)
         .gap(space::S8)
         .items_center()
+        .child(
+            text(tr.hex_label())
+                .key("colors-hex-label")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .w(HEX_LABEL),
+        )
         .child(
             field_box(
                 t,
@@ -335,36 +414,48 @@ fn custom(project: &SidebarRow, c: &Custom, t: &Theme, tr: &T) -> El {
                 },
                 field,
             )
-            .grow(1.0)
-            .min_w(0.0),
+            .w(HEX_FIELD),
         )
+        .child(row().grow(1.0))
         .child(
             Button::new("colors-apply", tr.apply())
-                .kind(Kind::Primary)
+                .size(Size::Sm)
                 .disabled(c.bad)
                 .on_press(crate::screens::color::apply)
                 .el(t),
-        )
-        .child(tile("colors-preview-dark", dark, tr.on_dark()))
-        .child(tile("colors-preview-light", light, tr.on_light()));
-    let mut out = col()
+        );
+    let help = text(if c.bad {
+        tr.not_a_color(c.hex.text.trim())
+    } else {
+        String::new()
+    })
+    .key("colors-hex-error")
+    .role(if c.bad { "alert" } else { "status" })
+    .font(type_::HINT)
+    .color(t.danger_text)
+    .min_h(type_::SMALL.line_height)
+    .mt(space::S4)
+    .pl(HEX_LABEL + space::S8)
+    .wrap();
+    col()
         .key("colors-custom")
-        .mt(space::S16)
+        .mt(space::S8)
+        .mx(-space::S16)
+        .px(space::S16)
+        .pt(space::S8)
+        .border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider)
         .child(area)
         .child(hue)
-        .child(hex_row);
-    if c.bad {
-        out = out.child(
-            text(tr.not_a_color(c.hex.text.trim()))
-                .key("colors-hex-error")
-                .role("alert")
-                .font(type_::SMALL)
-                .color(t.danger_text)
+        .child(hex_row)
+        .child(help)
+        .child(
+            row()
+                .key("colors-preview")
+                .gap(space::S8)
                 .mt(space::S4)
-                .wrap(),
-        );
-    }
-    out
+                .child(tile(project, shown, true, tr))
+                .child(tile(project, shown, false, tr)),
+        )
 }
 
 #[cfg(test)]

@@ -138,9 +138,9 @@ pub fn area_stops(h: f32) -> (Stops, Stops) {
     )
 }
 
-/// The preview grounds of «Outra cor…»: the icon on the dark theme's page and on the light one's.
-pub fn preview_grounds() -> (Color, Color) {
-    (theme(true).surface, theme(false).surface)
+/// The preview tiles of «Outra cor…» show the icon in each theme: that theme's own colours.
+pub fn preview(dark: bool) -> Theme {
+    theme(dark)
 }
 
 /// `--shadow: 0 4px 8px <colour>, …` from `tokens.css`, light and dark.

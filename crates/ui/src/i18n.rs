@@ -1299,7 +1299,7 @@ mod tests {
     const SAME: &[&str] = &[
         "f2",
         "hex_label",
-        "tab_parts",
+        "tab_key",
         "brand",
         "chat",
         "hash",

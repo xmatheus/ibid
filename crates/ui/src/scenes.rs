@@ -2112,6 +2112,7 @@ fn cor_projeto(s: &mut State) {
         project: api,
         from: ColorFrom::Head,
         focus: ibid_core::model::ProjectColor::Indigo,
+        on_other: false,
         custom: None,
     });
 }

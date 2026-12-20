@@ -116,7 +116,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .as_ref()
             .filter(|p| !(row_hidden && p.from == crate::screens::color::ColorFrom::Row))
         {
-            root = root.children(color::popover(s, p, &t, &tr));
+            root = root.children(color::popover(s, p, &t, &tr, cx.window_size().1));
         }
         if let Some(p) = s.panel.as_ref().filter(|p| narrow && !p.as_page) {
             root = root.child(item::view(s, p, &t, &tr, true));

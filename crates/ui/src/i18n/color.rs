@@ -6,14 +6,16 @@ use super::{Lang, T};
 
 strings! {
     other_color: "Outra cor…", "Other color…";
+    other_color_name: "Outra cor", "Other color";
+    opens_picker: "abre o seletor", "opens the picker";
+    hint_switch: "mudar", "switch";
     hex_label: "Hex", "Hex";
     apply: "Aplicar", "Apply";
     on_dark: "No tema escuro", "In the dark theme";
     on_light: "No tema claro", "In the light theme";
     hue: "Matiz", "Hue";
     color_area: "Saturação e claridade", "Saturation and lightness";
-    tab_parts: "Tab", "Tab";
-    hint_parts: "área, matiz, hex", "area, hue, hex";
+    tab_key: "Tab", "Tab";
     color_project_gone: "O projeto não está mais na lista; a cor do ícone não foi trocada.", "The project is no longer in the list; the icon color was not changed.";
     change_color: "Trocar a cor", "Change the color";
     color_group: "Cor", "Color";

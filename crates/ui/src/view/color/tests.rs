@@ -762,6 +762,19 @@ fn a_dropped_popover_on_the_settings_focuses_the_settings_and_says_why() {
     );
 }
 
+/// → along the swatches up to «Outra cor…», the last one; it says it opens the picker.
+fn to_other(rt: &mut Runtime<State>) {
+    for _ in 0..12 {
+        if focused(rt).as_deref() == Some("colors-other") {
+            assert_eq!(text_of(rt, "colors-name-text"), "Outra cor…");
+            assert_eq!(text_of(rt, "colors-name-chosen"), "· abre o seletor");
+            return;
+        }
+        press(rt, Key::Right, Mods::NONE);
+    }
+    panic!("→ never reaches «Outra cor…»");
+}
+
 /// «Outra cor…»: the popover keeps its width, Tab goes area, strip, hex; the arrows move 1 % (10 %
 /// with Shift) and say where they are; a bad hex says why and turns «Aplicar» off; ↵ saves the
 /// colour exactly, it is heard, and it becomes the tenth swatch.
@@ -774,7 +787,7 @@ fn another_color_is_made_on_the_area_the_strip_or_the_hex_and_saved_exactly() {
     press(&mut rt, Key::Function(10), SHIFT);
     let narrow = el(&rt, "colors").rect;
     assert_eq!(narrow[2], 376.0);
-    tab_to(&mut rt, "colors-other");
+    to_other(&mut rt);
     press(&mut rt, Key::Enter, Mods::NONE);
     rt.frame(0.016);
     assert_eq!(el(&rt, "colors").rect[2], 376.0, "the same width open");
@@ -810,7 +823,8 @@ fn another_color_is_made_on_the_area_the_strip_or_the_hex_and_saved_exactly() {
     assert!(el(&rt, "colors-apply").disabled);
     press(&mut rt, Key::Text("a".into()), crate::testing::CTRL);
     crate::testing::typ(&mut rt, "#3A7BD5");
-    assert!(rt.find("colors-hex-error").is_none());
+    assert_eq!(text_of(&rt, "colors-hex-error"), "", "nothing wrong to say");
+    assert!(!el(&rt, "colors-apply").disabled);
     rt.take_announcements();
     press(&mut rt, Key::Enter, Mods::NONE);
     let blue = ProjectColor::Custom(ibid_core::model::Rgb::new(0x3A, 0x7B, 0xD5));
@@ -837,7 +851,7 @@ fn esc_goes_back_to_the_swatches_then_closes() {
     let api = id_of(&rt, "api");
     tab_to(&mut rt, &row_key(api));
     press(&mut rt, Key::Function(10), SHIFT);
-    tab_to(&mut rt, "colors-other");
+    to_other(&mut rt);
     press(&mut rt, Key::Enter, Mods::NONE);
     assert!(rt.find("colors-custom").is_some());
     press(&mut rt, Key::Escape, Mods::NONE);
@@ -856,7 +870,7 @@ fn esc_in_the_hex_field_goes_back_to_the_swatches() {
     let api = id_of(&rt, "api");
     tab_to(&mut rt, &row_key(api));
     press(&mut rt, Key::Function(10), SHIFT);
-    tab_to(&mut rt, "colors-other");
+    to_other(&mut rt);
     press(&mut rt, Key::Enter, Mods::NONE);
     tab_to(&mut rt, color::HEX);
     press(&mut rt, Key::Escape, Mods::NONE);

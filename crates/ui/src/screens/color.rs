@@ -28,6 +28,8 @@ pub struct ColorPopover {
     pub from: ColorFrom,
     /// The swatch with the focus: its name shows under the swatches.
     pub focus: ProjectColor,
+    /// The focus is on «Outra cor…», the last target of the swatches' row.
+    pub on_other: bool,
     /// «Outra cor…» open: the area, the hue strip and the hex field.
     pub custom: Option<Custom>,
 }
@@ -121,6 +123,7 @@ pub fn open(s: &mut State, project: EntityId, from: ColorFrom) {
             project,
             from,
             focus,
+            on_other: false,
             custom: None,
         });
     }
@@ -147,10 +150,13 @@ pub fn close(s: &mut State) {
     s.colors.open = None;
 }
 
-/// The arrows moved the focus to another swatch.
-pub fn focused(s: &mut State, c: ProjectColor) {
+/// The arrows moved the focus to another swatch (`None`: to «Outra cor…»).
+pub fn focused(s: &mut State, c: Option<ProjectColor>) {
     if let Some(p) = &mut s.colors.open {
-        p.focus = c;
+        p.on_other = c.is_none();
+        if let Some(c) = c {
+            p.focus = c;
+        }
     }
 }
 
@@ -205,6 +211,7 @@ pub fn expand(s: &mut State, tx: &mut Tx) {
 pub fn collapse(s: &mut State, tx: &mut Tx) {
     if let Some(p) = &mut s.colors.open {
         p.custom = None;
+        p.on_other = true;
         tx.focus_when_shown("colors-other", tx.focus_visible());
     }
 }
