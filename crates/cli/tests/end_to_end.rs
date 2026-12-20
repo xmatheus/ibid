@@ -158,6 +158,34 @@ fn undo_then_redo_brings_the_note_back() {
     assert!(e.run(&["show", "notas"]).stdout.contains("Banco: Postgres"));
 }
 
+/// `delete` and `restore` are the documented names; `undo` and `redo` keep working as aliases.
+#[test]
+fn delete_then_restore_say_so_and_show_marks_the_item_excluded() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let (_, id) = e.note("banco vai ser postgres #notas");
+    let deleted = e.run(&["delete", &id]);
+    assert_eq!(deleted.code, 0, "{}", deleted.stderr);
+    assert_eq!(
+        deleted.stdout.trim(),
+        "Excluída: os itens dessa nota não aparecem mais nos projetos."
+    );
+    assert!(!e.run(&["show", "notas"]).stdout.contains("Postgres"));
+    let found = e.run(&["search", "postgres", "--all"]).stdout;
+    assert!(found.contains("excluído"), "{found}");
+    assert!(!found.contains("desfeito"), "{found}");
+    let again = e.run(&["delete", &id]);
+    assert_ne!(again.code, 0);
+    assert_eq!(again.stderr.trim(), "Essa nota não tem nada para excluir.");
+    let restored = e.run(&["restore", &id]);
+    assert_eq!(restored.code, 0, "{}", restored.stderr);
+    assert_eq!(
+        restored.stdout.trim(),
+        "Restaurada: os itens dessa nota voltaram a aparecer nos projetos."
+    );
+    assert!(e.run(&["show", "notas"]).stdout.contains("Banco: Postgres"));
+}
+
 #[test]
 fn note_without_provider_is_kept() {
     let e = Env::new();
@@ -788,7 +816,7 @@ fn usage_errors_are_portuguese_with_exit_2_and_help_too() {
         }
     }
     let h = e.run(&["--help"]).stdout;
-    for word in ["log", "purge", "undo", "providers"] {
+    for word in ["log", "purge", "delete", "restore", "providers"] {
         assert!(h.contains(word), "{h}");
     }
 }
@@ -877,6 +905,8 @@ fn every_help_screen_is_free_of_english_placeholders() {
         &["retry"],
         &["undo"],
         &["redo"],
+        &["delete"],
+        &["restore"],
         &["answer"],
         &["dismiss"],
         &["show"],
@@ -2062,13 +2092,13 @@ fn undo_and_redo_of_a_note_with_nothing_shown_say_so() {
     assert_eq!(undo.code, 0, "{}", undo.stderr);
     assert_eq!(
         undo.stdout.trim(),
-        "Desfeito. Nenhum item dessa nota aparecia nos projetos."
+        "Excluída. Nenhum item dessa nota aparecia nos projetos."
     );
     let redo = e.run(&["redo", &code]);
     assert_eq!(redo.code, 0, "{}", redo.stderr);
     assert_eq!(
         redo.stdout.trim(),
-        "Refeito. Nenhum item dessa nota aparece nos projetos agora."
+        "Restaurada. Nenhum item dessa nota aparece nos projetos agora."
     );
     assert!(e.run(&["show", "notas"]).stdout.contains(empty));
 }

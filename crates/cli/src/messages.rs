@@ -23,7 +23,7 @@ pub fn standing(s: Standing) -> &'static str {
         Standing::Current => "vigente",
         Standing::SupersededBy(_) => "substituído",
         Standing::ConcludedBy(_) => "concluído",
-        Standing::Retracted => "desfeito",
+        Standing::Retracted => "excluído",
         Standing::Pending(_) => "aguarda resposta",
     }
 }
@@ -125,10 +125,11 @@ pub fn answer_hint(q: &str) -> String {
 pub const ANSWER_SAVED: &str = "Resposta salva.";
 pub const DISMISSED: &str =
     "Pergunta descartada. Os itens que dependiam da resposta não aparecem nos projetos.";
-pub const UNDONE: &str = "Desfeito: os itens dessa nota não aparecem mais nos projetos.";
-pub const REDONE: &str = "Refeito: os itens dessa nota voltaram a aparecer nos projetos.";
-pub const UNDONE_NONE_SHOWN: &str = "Desfeito. Nenhum item dessa nota aparecia nos projetos.";
-pub const REDONE_NONE_SHOWN: &str = "Refeito. Nenhum item dessa nota aparece nos projetos agora.";
+pub const UNDONE: &str = "Excluída: os itens dessa nota não aparecem mais nos projetos.";
+pub const REDONE: &str = "Restaurada: os itens dessa nota voltaram a aparecer nos projetos.";
+pub const UNDONE_NONE_SHOWN: &str = "Excluída. Nenhum item dessa nota aparecia nos projetos.";
+pub const REDONE_NONE_SHOWN: &str =
+    "Restaurada. Nenhum item dessa nota aparece nos projetos agora.";
 pub fn project_added(name: &str) -> String {
     format!("Projeto «{name}» criado.")
 }
@@ -276,11 +277,11 @@ pub fn store(e: &StoreError) -> String {
 }
 pub fn undo(e: &UndoError, redo: bool) -> String {
     match e {
-        UndoError::NothingToUndo if redo => "Essa nota não tem nada para refazer: ela não foi desfeita.".into(),
-        UndoError::NothingToUndo => "Essa nota não tem nada para desfazer.".into(),
-        UndoError::Blocked { .. } if redo => "Não dá para refazer: outra nota já substituiu ou concluiu um item que essa nota substituía ou concluía. Desfaça primeiro a nota mais nova.".into(),
-        UndoError::Blocked { .. } => "Não dá para desfazer: um item dessa nota já foi substituído ou concluído por outra nota. Desfaça primeiro a nota mais nova.".into(),
-        UndoError::AwaitingAnswer => "Não dá para desfazer: essa nota espera a resposta de uma pergunta. Responda com `ibid answer` ou descarte com `ibid dismiss` antes.".into(),
+        UndoError::NothingToUndo if redo => "Essa nota não tem nada para restaurar: ela não foi excluída.".into(),
+        UndoError::NothingToUndo => "Essa nota não tem nada para excluir.".into(),
+        UndoError::Blocked { .. } if redo => "Não dá para restaurar: outra nota já substituiu ou concluiu um item que essa nota substituía ou concluía. Exclua primeiro a nota mais nova.".into(),
+        UndoError::Blocked { .. } => "Não dá para excluir: um item dessa nota já foi substituído ou concluído por outra nota. Exclua primeiro a nota mais nova.".into(),
+        UndoError::AwaitingAnswer => "Não dá para excluir: essa nota espera a resposta de uma pergunta. Responda com `ibid answer` ou descarte com `ibid dismiss` antes.".into(),
         UndoError::Store(e) => store(e),
     }
 }
@@ -642,9 +643,9 @@ mod tests {
     fn a_blocked_redo_says_redo() {
         let by = ibid_core::ids::ClaimId::new(chrono::Utc::now());
         assert!(
-            undo(&UndoError::Blocked { by }, true).starts_with("Não dá para refazer: outra nota")
+            undo(&UndoError::Blocked { by }, true).starts_with("Não dá para restaurar: outra nota")
         );
-        assert!(undo(&UndoError::Blocked { by }, false).starts_with("Não dá para desfazer:"));
+        assert!(undo(&UndoError::Blocked { by }, false).starts_with("Não dá para excluir:"));
     }
 
     #[test]

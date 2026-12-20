@@ -64,14 +64,16 @@ enum Command {
         #[arg(value_name = "CÓDIGO")]
         message: String,
     },
-    /// Desfaz o que uma nota produziu
-    Undo {
+    /// Exclui uma nota e o que veio dela (volta com `ibid restore`)
+    #[command(alias = "undo")]
+    Delete {
         /// Código da nota (8 caracteres)
         #[arg(value_name = "CÓDIGO")]
         message: String,
     },
-    /// Refaz o que uma nota produziu
-    Redo {
+    /// Restaura uma nota excluída
+    #[command(alias = "redo")]
+    Restore {
         /// Código da nota (8 caracteres)
         #[arg(value_name = "CÓDIGO")]
         message: String,
@@ -102,7 +104,7 @@ enum Command {
         /// O que procurar
         #[arg(value_name = "TEXTO")]
         text: String,
-        /// Inclui itens substituídos, concluídos e desfeitos
+        /// Inclui itens substituídos, concluídos e excluídos
         #[arg(long)]
         all: bool,
     },
@@ -393,7 +395,7 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
         Command::Note { text, images } => note(s, text.as_deref(), &images).await,
         Command::Log { count, full } => log(s, count, full).await,
         Command::Retry { message } => retry(s, &message).await,
-        Command::Undo { message } => {
+        Command::Delete { message } => {
             let id = find_message(s, &message).await?;
             let shown = shown_items(s, id).await?;
             usecases::undo_message(s, &SystemClock, id)
@@ -409,7 +411,7 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
             );
             Ok(0)
         }
-        Command::Redo { message } => {
+        Command::Restore { message } => {
             let id = find_message(s, &message).await?;
             usecases::redo_message(s, &SystemClock, id)
                 .await
