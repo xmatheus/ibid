@@ -13,7 +13,7 @@ pub async fn item_lines<S: Store>(
     store: &S,
     claims: &[Claim],
 ) -> Result<Vec<CardLine>, StoreError> {
-    let retractions = store.retractions().await?;
+    let retractions = super::standing::retractions_seen(store).await?;
     Ok(card_lines(
         &parts_of(store, claims.to_vec(), retractions).await?,
     ))

@@ -142,8 +142,11 @@ pub async fn restore_project<S: Store, C: Clock>(
                 .filter(|r| matches!(r.target, RetractionTarget::Claim(c) if mine.contains(&c))),
         );
     }
+    // Only stored retractions: an orphan hold (`state::orphan_holds`) just stops once it is live.
+    let stored: HashSet<RetractionId> = store.retractions().await?.iter().map(|r| r.id).collect();
     let rs: Vec<Retraction> = back
         .into_iter()
+        .filter(|r| stored.contains(&r.id))
         .map(|r| retraction(RetractionTarget::Retraction(r.id), now))
         .collect();
     match store.set_project_excluded(project, false, &rs, now).await {

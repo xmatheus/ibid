@@ -15,6 +15,8 @@ pub enum MoveError {
     NotAProject,
     /// The item is not in the source project.
     NotInProject,
+    /// The destination is in «Excluídos».
+    Excluded,
     Store(StoreError),
 }
 
@@ -54,6 +56,9 @@ pub async fn move_claim<S: Store, C: Clock>(
     let to = survivor(store, &project(store, to).await?).await?;
     if from == to {
         return Err(MoveError::SameProject);
+    }
+    if super::entities::excluded_ids(store).await?.contains(&to) {
+        return Err(MoveError::Excluded);
     }
     if standings(store, std::slice::from_ref(&old))
         .await?

@@ -1,5 +1,6 @@
-use crate::ids::{ClaimId, QuestionId, RetractionId};
-use crate::model::{Claim, Relation, RelationKind, Retraction, RetractionTarget};
+use crate::ids::{ClaimId, EntityId, QuestionId, RetractionId};
+use crate::model::{Author, Claim, Relation, RelationKind, Retraction, RetractionTarget};
+use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,12 +116,60 @@ pub fn current_claims<'a>(
     v
 }
 
+/// The holds the exclusions in force stand for on items left in force with every project
+/// excluded (a database written before projects were resolved by id, or any other path): one per
+/// such item, as its last project's exclusion would have written it, so every read judges it gone
+/// with that exclusion and back when any of its projects is restored. Nothing is stored.
+///
+/// `excluded`: each excluded project with its exclusion instant and its items; `survivor`: the
+/// survivor of each project entity those items mention (non-projects are absent); `active`: the
+/// retractions in force. Skips items already retracted or pending, like the exclusion itself. A
+/// hold's id is the item's own UUID (one per item, never stored).
+pub fn orphan_holds(
+    excluded: &[(EntityId, DateTime<Utc>, Vec<Claim>)],
+    survivor: &HashMap<EntityId, EntityId>,
+    active: &[&Retraction],
+) -> Vec<Retraction> {
+    let gone: HashSet<ClaimId> = active
+        .iter()
+        .filter_map(|r| match r.target {
+            RetractionTarget::Claim(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    let at: HashMap<EntityId, DateTime<Utc>> =
+        excluded.iter().map(|(p, at, _)| (*p, *at)).collect();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for c in excluded.iter().flat_map(|(_, _, cs)| cs) {
+        if !seen.insert(c.id) || gone.contains(&c.id) || c.pending_on.is_some() {
+            continue;
+        }
+        let instants: Option<Vec<DateTime<Utc>>> = c
+            .entities
+            .iter()
+            .filter_map(|e| survivor.get(e))
+            .map(|s| at.get(s).copied())
+            .collect();
+        // Some project of it is live (None), or it has no project at all (empty).
+        if let Some(last) = instants.and_then(|v| v.into_iter().max()) {
+            out.push(Retraction {
+                id: RetractionId(c.id.0),
+                target: RetractionTarget::Claim(c.id),
+                at: last,
+                author: Author::User,
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ids::{DeviceId, MessageId, RelationId};
     use crate::model::{Author, ClaimKind};
-    use chrono::{DateTime, Duration, Utc};
+    use chrono::Duration;
 
     fn t0() -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-12-18T14:00:00Z")
@@ -289,6 +338,48 @@ mod tests {
         assert_eq!(st[&c.id], Standing::Retracted);
         // without retraction: a is superseded even with Concludes listed first.
         assert_eq!(standing(&cs, &r, &[])[&a.id], Standing::SupersededBy(b.id));
+    }
+
+    #[test]
+    fn an_item_whose_projects_are_all_excluded_is_held_by_the_last_exclusion() {
+        let e = |n: i64| EntityId::new(t0() + Duration::minutes(n));
+        let (a, b, live, merged) = (e(1), e(2), e(3), e(4));
+        let with = |n: i64, entities: Vec<EntityId>| Claim {
+            entities,
+            ..claim(n)
+        };
+        let both = with(10, vec![a, merged]);
+        let shared = with(11, vec![a, live]);
+        let pending = Claim {
+            pending_on: Some(QuestionId::new(t0())),
+            ..with(12, vec![a])
+        };
+        let gone = with(13, vec![a]);
+        let (ta, tb) = (t0() + Duration::hours(1), t0() + Duration::hours(2));
+        let excluded = vec![
+            (a, ta, vec![both.clone(), shared, pending, gone.clone()]),
+            (b, tb, vec![both.clone()]),
+        ];
+        // `merged` was merged into `b`; `live` is its own live survivor.
+        let survivor = HashMap::from([(a, a), (b, b), (merged, b), (live, live)]);
+        let x = Retraction {
+            id: RetractionId::new(t0()),
+            target: RetractionTarget::Claim(gone.id),
+            at: t0(),
+            author: Author::User,
+        };
+        let holds = orphan_holds(&excluded, &survivor, &[&x]);
+        assert_eq!(
+            holds,
+            [Retraction {
+                id: RetractionId(both.id.0),
+                target: RetractionTarget::Claim(both.id),
+                at: tb,
+                author: Author::User,
+            }],
+            "only the item with no live project, held at its last project's exclusion"
+        );
+        assert!(orphan_holds(&[], &survivor, &[]).is_empty());
     }
 
     #[test]

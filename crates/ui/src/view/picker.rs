@@ -347,6 +347,7 @@ pub(crate) fn not_moved<'a>(chat: &Chat, job: &Job, e: &JobError, tr: &'a T) -> 
             return (what, why.into());
         }
         JobError::Move(MoveError::Store(_)) => still(),
+        JobError::Move(MoveError::Excluded) => tr.project_in_deleted().into(),
         JobError::Move(_) => tr.item_changed().into(),
         _ => tr.internal_error().into(),
     };
@@ -671,6 +672,13 @@ mod tests {
         assert!(
             rt.find(&part(&rt, "move-retry", id)).is_none(),
             "trying again would not work"
+        );
+        // A destination excluded while the list was open says so.
+        let tr = crate::i18n::T(crate::i18n::Lang::Pt);
+        let e = JobError::Move(MoveError::Excluded);
+        assert_eq!(
+            super::not_moved(chat_of(&rt), job, &e, &tr).1,
+            "Este projeto está em Excluídos. Restaure o projeto antes."
         );
         assert_eq!(
             chat_of(&rt).composer.send_error,

@@ -304,3 +304,56 @@ fn importable_names_the_project_on_both_stores() {
     let clock = FixedClock::at("2026-12-18T14:00:00Z");
     importable_names_the_project(&MemStore::new(DeviceId::new(clock.now())));
 }
+
+const SHARED: &str = r#"{"claims":[{"label":"c1","kind":"fact","text":"Água viva no lote","entities":[{"kind":"project","name":"notas"},{"kind":"project","name":"ação"}],"due":null,"needs_answer":false}],"relations":[],"question":null}"#;
+
+/// An older database's orphan: an item of «notas» and «ação», both excluded by rows that wrote
+/// no retraction. Every read takes it as gone with «ação», the last exclusion; restoring either
+/// brings it back.
+fn an_orphan_is_held_by_its_last_exclusion<S: Store + Repos>(s: &S) {
+    use ibid_core::deleted::Deleted;
+    use ibid_core::usecases::{card_of, deleted, restore_project};
+    block_on(async {
+        let clock = FixedClock::at("2026-12-18T14:00:00Z");
+        let model = FakeStructurer::replying(vec![Ok(SHARED)]);
+        let notas = create_project(s, &clock, "notas").await.unwrap();
+        let acao = create_project(s, &clock, "ação").await.unwrap();
+        clock.advance(60);
+        let m = capture(s, &clock, "água viva #notas #ação", vec![])
+            .await
+            .unwrap();
+        structure_next(s, &model, &clock).await.unwrap();
+        for p in [notas, acao] {
+            clock.advance(60);
+            s.set_project_excluded(p, true, &[], clock.now())
+                .await
+                .unwrap();
+        }
+        assert!(search(s, "água viva", false, 10).await.unwrap().is_empty());
+        let card = card_of(s, m).await.unwrap().unwrap();
+        assert!(card.left_with_project && !card.undone);
+        let counts: Vec<(String, usize)> = deleted(s)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|d| match d {
+                Deleted::Project(p) => (p.project.name, p.items),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(counts, [("ação".to_owned(), 1), ("notas".to_owned(), 0)]);
+        clock.advance(60);
+        restore_project(s, &clock, notas).await.unwrap();
+        assert_eq!(search(s, "água viva", false, 10).await.unwrap().len(), 1);
+    })
+}
+
+#[test]
+fn an_orphan_is_held_by_its_last_exclusion_on_both_stores() {
+    let dir = tempfile::tempdir().unwrap();
+    an_orphan_is_held_by_its_last_exclusion(
+        &SqliteStore::open(&dir.path().join("ibid.db")).unwrap(),
+    );
+    let clock = FixedClock::at("2026-12-18T14:00:00Z");
+    an_orphan_is_held_by_its_last_exclusion(&MemStore::new(DeviceId::new(clock.now())));
+}

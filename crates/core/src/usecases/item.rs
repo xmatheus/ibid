@@ -354,7 +354,7 @@ impl Around {
         let mut all = vec![claim.clone()];
         all.extend(others.iter().cloned());
         let st = standings(store, &all).await?;
-        let retractions = store.retractions().await?;
+        let retractions = super::standing::retractions_seen(store).await?;
         let retracted = active_retractions(&retractions)
             .into_iter()
             .filter_map(|r| match r.target {

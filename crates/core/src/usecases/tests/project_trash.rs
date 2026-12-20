@@ -115,10 +115,16 @@ fn an_item_deleted_before_its_project_is_listed_alone_and_restores_alone() {
     assert!(!card.undone, "X left with its project, not by an undo");
     clock.advance(60);
     block_on(redo_message(&store, &clock, items[0].message)).unwrap();
+    // Y is restored, but its only project is excluded: it now waits with the project, not alone.
     assert_eq!(
         (st(&store, x), st(&store, y)),
-        (Standing::Retracted, Standing::Current)
+        (Standing::Retracted, Standing::Retracted)
     );
+    assert_eq!(rows(&store), ["projeto:notas"]);
+    match &block_on(deleted(&store)).unwrap()[..] {
+        [Deleted::Project(p)] => assert_eq!(p.items, 2),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -127,10 +133,12 @@ fn restoring_the_single_item_leaves_the_project_items_with_the_project() {
     clock.advance(60);
     block_on(restore_item(&store, &clock, items[1].id)).unwrap();
     assert_eq!(st(&store, items[0].id), Standing::Retracted);
-    assert_eq!(st(&store, items[1].id), Standing::Current);
+    // Never in force with no live project: it comes back with the project.
+    assert_eq!(st(&store, items[1].id), Standing::Retracted);
     clock.advance(60);
     block_on(restore_project(&store, &clock, n)).unwrap();
     assert_eq!(st(&store, items[0].id), Standing::Current);
+    assert_eq!(st(&store, items[1].id), Standing::Current);
 }
 
 #[test]
@@ -494,4 +502,113 @@ fn a_name_absorbed_down_a_merge_chain_and_reused_does_not_keep_the_item_alive() 
         block_on(restore_project(&store, &clock, n)),
         Err(ProjectTrashError::Taken { own: false, .. })
     ));
+}
+
+/// The orphan shapes an older database may hold, written straight into the store (exclusions
+/// with no retractions): (a) an item of «notas» and «ação», both excluded, still in force; (b) an
+/// item whose only project, «migração», is excluded, still in force. Returns the store, clock,
+/// the projects (notas, ação, migração) and the items (a, b).
+fn orphans() -> (MemStore, FixedClock, [EntityId; 3], [Claim; 2]) {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    clock.advance(60);
+    let acao = block_on(create_project(&store, &clock, "ação")).unwrap();
+    let migracao = block_on(create_project(&store, &clock, "migração")).unwrap();
+    let a = one(
+        &store,
+        &clock,
+        ClaimKind::Fact,
+        "Água viva",
+        &[n, acao],
+        None,
+    );
+    let b = one(
+        &store,
+        &clock,
+        ClaimKind::Task,
+        "Não é só a migração",
+        &[migracao],
+        None,
+    );
+    for p in [n, acao, migracao] {
+        clock.advance(60);
+        block_on(store.set_project_excluded(p, true, &[], clock.now())).unwrap();
+    }
+    clock.advance(60);
+    (store, clock, [n, acao, migracao], [a, b])
+}
+
+#[test]
+fn an_item_left_in_force_with_every_project_excluded_is_gone_with_the_exclusion() {
+    let (store, _clock, _, [a, b]) = orphans();
+    for c in [&a, &b] {
+        assert_eq!(st(&store, c.id), Standing::Retracted, "{}", c.text);
+        let line = block_on(item_lines(&store, std::slice::from_ref(c))).unwrap()[0].clone();
+        assert_eq!(line.standing, Standing::Retracted);
+        let card = block_on(card_of(&store, c.message)).unwrap().unwrap();
+        assert!(card.left_with_project && !card.undone, "{}", c.text);
+    }
+    let hits = block_on(crate::usecases::search(&store, "Água", false, 10)).unwrap();
+    assert!(hits.is_empty(), "{hits:?}");
+    let message = block_on(store.message(a.message)).unwrap();
+    let cands = block_on(crate::usecases::gather::gather_candidates(
+        &store,
+        &message,
+        &[],
+    ))
+    .unwrap();
+    assert!(!cands.iter().any(|c| c.id == a.id));
+    // Listed with the last of its projects to be excluded, not alone.
+    assert_eq!(
+        rows(&store),
+        ["projeto:migração", "projeto:ação", "projeto:notas"]
+    );
+    let items: Vec<usize> = block_on(deleted(&store))
+        .unwrap()
+        .into_iter()
+        .map(|d| match d {
+            Deleted::Project(p) => p.items,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(items, [1, 1, 0]);
+    // It comes back only with a project.
+    assert_eq!(
+        block_on(restore_item(&store, &_clock, a.id)),
+        Err(ItemError::NothingToUndo)
+    );
+}
+
+#[test]
+fn an_orphan_comes_back_when_any_of_its_projects_is_restored() {
+    let (store, clock, [n, acao, migracao], [a, b]) = orphans();
+    block_on(restore_project(&store, &clock, n)).unwrap();
+    assert_eq!(st(&store, a.id), Standing::Current);
+    assert_eq!(shown(&store, a.id), (vec!["notas".into()], vec![n]));
+    clock.advance(60);
+    block_on(restore_project(&store, &clock, migracao)).unwrap();
+    assert_eq!(st(&store, b.id), Standing::Current);
+    // Excluding «notas» again now writes the retraction for good.
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, n)).unwrap();
+    assert_eq!(st(&store, a.id), Standing::Retracted);
+    clock.advance(60);
+    block_on(restore_project(&store, &clock, acao)).unwrap();
+    assert_eq!(st(&store, a.id), Standing::Current);
+}
+
+#[test]
+fn moving_an_item_into_an_excluded_project_is_refused() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    clock.advance(60);
+    let acao = block_on(create_project(&store, &clock, "ação")).unwrap();
+    let x = one(&store, &clock, ClaimKind::Fact, "Água viva", &[acao], None);
+    clock.advance(60);
+    block_on(delete_project(&store, &clock, n)).unwrap();
+    assert_eq!(
+        block_on(move_claim(&store, &clock, x.id, acao, n)),
+        Err(crate::usecases::MoveError::Excluded)
+    );
+    assert_eq!(st(&store, x.id), Standing::Current);
 }

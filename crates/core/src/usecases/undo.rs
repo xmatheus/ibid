@@ -194,7 +194,7 @@ impl Graph {
         let ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
         let relations = store.relations_touching(&ids).await?;
         let st = standings(store, &own).await?;
-        let retractions = store.retractions().await?;
+        let retractions = super::standing::retractions_seen(store).await?;
         Ok(Self {
             own,
             st,

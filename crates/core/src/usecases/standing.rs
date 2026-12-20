@@ -2,9 +2,9 @@
 
 use crate::ids::{ClaimId, RelationId, RetractionId};
 use crate::item_page::is_copy;
-use crate::model::{Claim, Relation, RelationKind, Retraction, RetractionTarget};
+use crate::model::{Claim, EntityKind, Relation, RelationKind, Retraction, RetractionTarget};
 use crate::ports::{Store, StoreError};
-use crate::state::{Standing, active_retractions, standing};
+use crate::state::{Standing, active_retractions, orphan_holds, standing};
 use std::collections::{HashMap, HashSet};
 
 /// State of each given item. `standing` ignores a relation whose `from` it does not know: load
@@ -16,10 +16,54 @@ pub(crate) async fn standings<S: Store>(
     standings_with(store, claims, &in_force(store).await?).await
 }
 
-/// The retractions in force: read once for a use case that judges many groups of items.
+/// The retractions in force, with the holds orphans of the exclusions stand for
+/// (`state::orphan_holds`): read once for a use case that judges many groups of items.
 pub(crate) async fn in_force<S: Store>(store: &S) -> Result<Vec<Retraction>, StoreError> {
-    let all = store.retractions().await?;
-    Ok(active_retractions(&all).into_iter().cloned().collect())
+    let mut active: Vec<Retraction> = active_retractions(&store.retractions().await?)
+        .into_iter()
+        .cloned()
+        .collect();
+    let holds = orphan_holds_of(store, &active).await?;
+    active.extend(holds);
+    Ok(active)
+}
+
+/// Every stored retraction plus the orphan holds: what reads judge items with. Plans that write
+/// read `store.retractions()`, so no write ever targets a hold.
+pub(crate) async fn retractions_seen<S: Store>(store: &S) -> Result<Vec<Retraction>, StoreError> {
+    let mut all = store.retractions().await?;
+    let active: Vec<Retraction> = active_retractions(&all).into_iter().cloned().collect();
+    let holds = orphan_holds_of(store, &active).await?;
+    all.extend(holds);
+    Ok(all)
+}
+
+/// Loads what `state::orphan_holds` needs: nothing past one read with no project excluded.
+pub(crate) async fn orphan_holds_of<S: Store>(
+    store: &S,
+    active: &[Retraction],
+) -> Result<Vec<Retraction>, StoreError> {
+    let mut excluded = Vec::new();
+    for (p, at) in store.excluded_projects().await? {
+        excluded.push((p.id, at, store.claims_of_entity(p.id).await?));
+    }
+    let mut survivor = HashMap::new();
+    for e in excluded
+        .iter()
+        .flat_map(|(_, _, cs)| cs.iter().flat_map(|c| &c.entities))
+    {
+        if survivor.contains_key(e) {
+            continue;
+        }
+        if let Some(x) = store.entity(*e).await?
+            && x.kind == EntityKind::Project
+            && let Some(s) = store.survivor(*e).await?
+        {
+            survivor.insert(*e, s);
+        }
+    }
+    let active: Vec<&Retraction> = active.iter().collect();
+    Ok(orphan_holds(&excluded, &survivor, &active))
 }
 
 /// `standings` with `active` as `in_force` gives it.

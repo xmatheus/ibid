@@ -238,7 +238,7 @@ pub async fn item_page<S: Store + Repos>(
         questions,
         claims,
         relations,
-        retractions: store.retractions().await?,
+        retractions: super::standing::retractions_seen(store).await?,
         entities,
         cited: cites.clone(),
         read,

@@ -16,7 +16,7 @@ pub async fn timeline<S: Store>(
     before: Option<MessageId>,
     limit: usize,
 ) -> Result<Vec<Card>, StoreError> {
-    let retractions = store.retractions().await?;
+    let retractions = super::standing::retractions_seen(store).await?;
     let held = held_by_exclusions(store).await?;
     let mut out = Vec::new();
     for m in store.messages_before(before, limit).await? {
@@ -27,7 +27,7 @@ pub async fn timeline<S: Store>(
 
 /// A message's card; None if it does not exist.
 pub async fn card_of<S: Store>(store: &S, id: MessageId) -> Result<Option<Card>, StoreError> {
-    let retractions = store.retractions().await?;
+    let retractions = super::standing::retractions_seen(store).await?;
     let held = held_by_exclusions(store).await?;
     card_with(store, id, &retractions, &held).await
 }
@@ -66,7 +66,11 @@ async fn build<S: Store>(
             .flat_map(|l| l.replaces.iter().chain(&l.concludes))
             .cloned()
             .collect();
-        let now = standings(store, &back).await?;
+        let active: Vec<Retraction> = crate::state::active_retractions(retractions)
+            .into_iter()
+            .cloned()
+            .collect();
+        let now = super::standing::standings_with(store, &back, &active).await?;
         c.holds_again = back
             .into_iter()
             .filter(|b| now.get(&b.id) == Some(&Standing::Current))
@@ -91,7 +95,7 @@ pub struct PurgePreview {
 pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePreview, StoreError> {
     let message = store.message(id).await?;
     let own = store.claims_of_message(id).await?;
-    let retractions = store.retractions().await?;
+    let retractions = super::standing::retractions_seen(store).await?;
     let ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
     let own_ids: HashSet<ClaimId> = ids.iter().copied().collect();
     let mut targets: Vec<Claim> = Vec::new();
