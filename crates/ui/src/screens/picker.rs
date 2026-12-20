@@ -77,6 +77,8 @@ pub struct Moved {
 pub enum Took {
     Move,
     Completion,
+    /// The text rewritten in the item panel.
+    Edit,
 }
 
 /// What the flow's cards know about the list: the 8 s «Desfazer» and whether it is open (open,

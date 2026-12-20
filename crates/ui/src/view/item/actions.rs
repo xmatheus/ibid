@@ -2,7 +2,9 @@
 //! primary button; and, above them, why the last action did not work.
 
 use ibid_core::ids::ClaimId;
-use ibid_core::item_page::{ItemAction, ItemPage, Step, moved_away, moved_from};
+use ibid_core::item_page::{
+    ItemAction, ItemPage, Step, copied_away, edited_away, edited_from, moved_away, moved_from,
+};
 use ibid_core::model::INBOX_NAME;
 use ibid_core::state::Standing;
 use ibid_core::usecases::{ItemError, MoveError};
@@ -26,13 +28,27 @@ pub(super) fn of_a_move(page: &ItemPage, a: ItemAction) -> bool {
     }
 }
 
+/// The panel's item is one end of an edit: «Desfazer» on the copy and «Desfazer a troca» on the
+/// original undo the edit.
+fn of_an_edit(page: &ItemPage, a: ItemAction) -> bool {
+    match a {
+        ItemAction::Undo => edited_from(&page.line).is_some(),
+        ItemAction::Unreplace => edited_away(&page.line),
+        _ => false,
+    }
+}
+
 fn label(tr: &T, page: &ItemPage, a: ItemAction) -> &'static str {
     if of_a_move(page, a) {
         return tr.undo_move();
     }
+    if of_an_edit(page, a) {
+        return tr.undo_edit();
+    }
     match a {
         ItemAction::Complete => tr.act_complete(),
         ItemAction::Move => tr.move_item(),
+        ItemAction::Edit => tr.edit_item(),
         ItemAction::Undo => tr.undo(),
         ItemAction::Unreplace => tr.act_unreplace(),
         ItemAction::Reopen => tr.act_reopen(),
@@ -45,17 +61,18 @@ fn not_done(tr: &T, a: ItemAction) -> &'static str {
     match a {
         ItemAction::Complete => tr.not_completed(),
         ItemAction::Move => tr.not_moved(),
+        ItemAction::Edit => tr.edit_not_saved(),
         ItemAction::Redo => tr.redo_not_done(),
         ItemAction::Undo | ItemAction::Unreplace | ItemAction::Reopen => tr.undo_not_done(),
     }
 }
 
 /// Whether item `by` concluded (`Some(true)`) or replaced (`Some(false)`) the panel's item,
-/// when the panel knows. The copy of a move does not count: it is the item itself.
+/// when the panel knows. The copy of a move or an edit does not count: it is the item itself.
 fn concluded(page: &ItemPage, by: ClaimId) -> Option<bool> {
     let line = &page.line;
     let is_copy =
-        |c: &ibid_core::model::Claim| moved_away(line) && line.replaced_by.as_ref() == Some(c);
+        |c: &ibid_core::model::Claim| copied_away(line) && line.replaced_by.as_ref() == Some(c);
     if line.concluded_by.as_ref().is_some_and(|c| c.id == by) {
         return Some(true);
     }
@@ -133,7 +150,8 @@ pub(super) fn foot(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T)
     } else {
         page.actions.clone()
     };
-    if offered.is_empty() {
+    // While the text is being edited, only the field's own buttons.
+    if offered.is_empty() || p.editing.is_some() {
         return None;
     }
     let picker_open = s
@@ -169,7 +187,7 @@ pub(super) fn foot(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T)
         buttons = buttons.child(b.el(t));
         let beside = match a {
             _ if completing => Some(tr.gone_in_8().to_owned()),
-            ItemAction::Unreplace if !of_a_move(page, a) => {
+            ItemAction::Unreplace if !of_a_move(page, a) && !of_an_edit(page, a) => {
                 Some(tr.earlier_back(page.line.claim.kind))
             }
             _ => None,

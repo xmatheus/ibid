@@ -1604,10 +1604,32 @@ fn item_01_the_item_panel() {
                 &["item-act-reopen"],
                 &["item-act-complete"],
             ),
+            (
+                "item-editada-agora",
+                &["item-notice-text", "item-act-edit", "item-act-undo"],
+                &["item-edit"],
+            ),
         ] {
             let rt = scene(name, Lang::Pt, SIZE, dark);
             board(&rt, SIZE, &[PANEL, keys].concat(), absent);
         }
+        // «Editar» open: the field takes the text's place and the foot's actions go.
+        let rt = scene("item-editando", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                &PANEL[..PANEL.len() - 1],
+                &[
+                    "item-edit",
+                    "item-edit-field",
+                    "item-edit-save",
+                    "item-edit-cancel",
+                ],
+            ]
+            .concat(),
+            &["item-foot", "item-text"],
+        );
     }
 }
 

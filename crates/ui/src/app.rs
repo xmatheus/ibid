@@ -160,6 +160,8 @@ mod tests {
                 "item-movida",
                 "item-copia-movida",
                 "item-movimento-desfeito",
+                "item-editando",
+                "item-editada-agora",
                 "item-historico-ano-que-vem",
                 "ligar-desmarcado",
                 "novo-projeto-falhas-10",

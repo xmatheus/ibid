@@ -222,6 +222,11 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::palette::moved_recent(s, was, now);
             return;
         }
+        Event::Edited { seq, was, now } => {
+            crate::screens::item::edited(s, tx, seq, was, now);
+            crate::screens::palette::moved_recent(s, was, now);
+            return;
+        }
         // The move request answered: the list that was waiting for it closes; the 8 s «Desfazer»
         // that was waiting goes away.
         // A note written on the page that was not saved (or not shown): the line does not keep
@@ -546,6 +551,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         | Event::FirstRunSkipped
         | Event::Found(..)
         | Event::Moved { .. }
+        | Event::Edited { .. }
         | Event::Repos(..)
         | Event::Imported { .. }
         | Event::Linked { .. }
@@ -663,7 +669,7 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         // Said in settings or in the model menu (`apply`), never in the field.
         JobError::Setting(_) => return,
         // Said on the item's line, never in the field; a request that no longer holds disappears.
-        JobError::Move(_) | JobError::Item(_) => return,
+        JobError::Move(_) | JobError::Item(_) | JobError::Edit(_) => return,
     };
 }
 

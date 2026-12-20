@@ -119,7 +119,7 @@ fn board_item_01_on_the_project_page() {
     assert_eq!(text_of(&rt, "item-origin-see"), "Ver no chat");
     assert_eq!(panel.role, "complementary");
     // No primary button: only the three bordered ones, in the core's order.
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer"]);
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
     // The GitHub step says when the repository was read.
     let host: Vec<String> = (0..8)
         .filter_map(|i| {
@@ -298,7 +298,7 @@ fn a_long_item_scrolls_inside_and_keeps_the_bar_and_the_actions() {
             "the history stays at the bottom, scrolling"
         );
         assert_eq!(text_of(&rt, "item-history-count"), " · 30 passos");
-        assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer"]);
+        assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
         assert!(
             rt.find("item-origin-more").is_some(),
             "the long note with «Mostrar tudo»"
@@ -384,7 +384,7 @@ fn undo_within_eight_seconds_reopens_the_item() {
             })
     });
     assert_eq!(text_of(&rt, "item-state"), "aberta");
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer"]);
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
 }
 
 #[test]
@@ -404,7 +404,10 @@ fn a_failed_completion_keeps_the_item_open_and_offers_to_try_again() {
         "O banco de notas não respondeu. O item continua aberto."
     );
     assert_eq!(text_of(&rt, "item-state"), "aberta");
-    assert_eq!(actions(&rt), ["Tentar de novo", "Mover", "Desfazer"]);
+    assert_eq!(
+        actions(&rt),
+        ["Tentar de novo", "Mover", "Editar", "Desfazer"]
+    );
     assert!(
         rt.state.chat.composer.send_error.is_none(),
         "the failure stays in the panel, never in the field"
@@ -866,9 +869,12 @@ fn after_undoing_the_move_the_item_is_open_where_it_was() {
     let (rt, _) = scene("item-movimento-desfeito", SIZE);
     assert_eq!(text_of(&rt, "item-state"), "aberta");
     assert!(rt.find("item-notice").is_none());
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer"]);
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
     let (rt, _) = scene("item-copia-movida", SIZE);
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer o movimento"]);
+    assert_eq!(
+        actions(&rt),
+        ["Concluir", "Mover", "Editar", "Desfazer o movimento"]
+    );
     assert_eq!(text_of(&rt, "item-fact-projects"), "financeiro");
 }
 
@@ -921,7 +927,10 @@ fn undoing_the_move_from_the_panel_follows_the_item_back() {
     let copy = panel_id(&rt).unwrap();
     // Item 18: «Desfazer o movimento» also in the panel (on the copy, «Desfazer» is that, and
     // it does not go away after 8 s).
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer o movimento"]);
+    assert_eq!(
+        actions(&rt),
+        ["Concluir", "Mover", "Editar", "Desfazer o movimento"]
+    );
     rt.take_announcements();
     click(&mut rt, "item-act-undo");
     settle(&mut rt, "o painel de volta no item", |rt| {
@@ -1005,4 +1014,241 @@ fn a_late_reply_and_a_pending_move_undo_are_left_alone() {
     let m = rt.state.moved.as_ref().unwrap();
     assert_eq!((m.now, m.what), (other, crate::screens::picker::Took::Move));
     let _ = id;
+}
+
+// ---- «Editar» ----
+
+fn ctrl() -> Mods {
+    Mods {
+        ctrl: true,
+        ..Mods::default()
+    }
+}
+
+fn editing(rt: &Runtime<State>) -> bool {
+    rt.state.panel.as_ref().is_some_and(|p| p.editing.is_some())
+}
+
+fn field_text(rt: &Runtime<State>) -> String {
+    rt.state
+        .panel
+        .as_ref()
+        .and_then(|p| p.editing.as_ref())
+        .map(|e| e.field.text.clone())
+        .expect("the field")
+}
+
+fn save_disabled(rt: &Runtime<State>) -> bool {
+    el(rt, "item-edit-save").disabled
+}
+
+#[test]
+fn edit_saves_a_new_item_and_offers_to_undo_the_edit() {
+    let notes = crate::sample::board_09();
+    let mut rt = domain_on(&notes, notes.shared());
+    let was = panel_id(&rt).unwrap();
+    let old = page_of(&rt).line.claim.text;
+    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Desfazer"]);
+    click(&mut rt, "item-act-edit");
+    rt.frame(0.016);
+    assert_eq!(focused(&rt).as_deref(), Some("item-edit-field"));
+    assert_eq!(field_text(&rt), old);
+    assert!(rt.find("item-foot").is_none(), "the other actions hide");
+    assert!(save_disabled(&rt), "unchanged: nothing to save");
+    assert_eq!(text_of(&rt, "item-edit-save-cap"), "Ctrl ↵");
+    crate::testing::typ(&mut rt, " até 10/01");
+    assert_eq!(
+        field_text(&rt),
+        format!("{old} até 10/01"),
+        "caret at the end"
+    );
+    assert!(!save_disabled(&rt));
+    rt.take_announcements();
+    press(&mut rt, Key::Enter, ctrl());
+    settle(&mut rt, "guardado, o painel no novo item", |rt| {
+        rt.state.panel.as_ref().is_some_and(|p| {
+            p.id != was
+                && p.editing.is_none()
+                && p.page.as_ref().is_some_and(|pg| pg.line.claim.id == p.id)
+        })
+    });
+    assert_eq!(text_of(&rt, "item-text"), format!("{old} até 10/01"));
+    assert!(text_of(&rt, "item-notice-text").starts_with("Editada por você às "));
+    assert!(text_of(&rt, "item-step-0-what").starts_with("Editada. Antes: «"));
+    assert_eq!(text_of(&rt, "item-step-0-who"), "você");
+    assert_eq!(
+        actions(&rt),
+        ["Concluir", "Mover", "Editar", "Desfazer a edição"]
+    );
+    assert!(
+        rt.take_announcements()
+            .iter()
+            .any(|(a, _)| a == "Item editado"),
+        "the screen reader hears it"
+    );
+    let m = rt.state.moved.clone().expect("the 8 s undo");
+    assert_eq!((m.was, m.what), (was, crate::screens::picker::Took::Edit));
+    // The card in the chat shows the new text and «Desfazer a edição» in the link's place.
+    let msg = rt
+        .state
+        .chat
+        .stream
+        .cards
+        .iter()
+        .find(|c| c.lines.iter().any(|l| l.claim.id == m.now))
+        .map(|c| c.message.id)
+        .expect("the card has the new item");
+    let undo = crate::screens::picker::undo_key(m.now, msg);
+    assert_eq!(text_of(&rt, &undo), "Desfazer a edição");
+    assert!(
+        rt.find(&format!("{undo}-cap")).is_none(),
+        "a button without a key"
+    );
+    // «Desfazer a edição» in the panel: the old text is back.
+    click(&mut rt, "item-act-undo");
+    settle(&mut rt, "edição desfeita", |rt| {
+        rt.state.panel.as_ref().is_some_and(|p| {
+            p.id == was && p.page.as_ref().is_some_and(|pg| pg.line.claim.id == was)
+        })
+    });
+    assert_eq!(text_of(&rt, "item-text"), old);
+    assert_eq!(text_of(&rt, "item-state"), "aberta");
+}
+
+#[test]
+fn esc_closes_the_edit_first_then_the_panel() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    click(&mut rt, "item-act-edit");
+    crate::testing::typ(&mut rt, " não");
+    press(&mut rt, Key::Escape, Mods::default());
+    assert!(!editing(&rt), "Esc closes the edit");
+    assert!(rt.state.panel.is_some(), "the panel stays");
+    rt.frame(0.016);
+    assert_eq!(focused(&rt).as_deref(), Some("item-act-edit"));
+    assert_eq!(
+        text_of(&rt, "item-text"),
+        "Remover o Google Analytics de todas as páginas",
+        "nothing saved"
+    );
+    assert!(
+        !inbox.try_iter().any(|(_, j)| matches!(j, Job::Edit { .. })),
+        "no request"
+    );
+    press(&mut rt, Key::Escape, Mods::default());
+    assert!(rt.state.panel.is_none(), "then the panel closes");
+}
+
+#[test]
+fn save_is_disabled_while_the_text_is_empty_or_unchanged() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    click(&mut rt, "item-act-edit");
+    assert!(save_disabled(&rt));
+    rt.update(|s, _| {
+        let e = s.panel.as_mut().unwrap().editing.as_mut().unwrap();
+        e.field = rune::TextEdit::new("   ");
+    });
+    rt.frame(0.016);
+    assert!(save_disabled(&rt), "only spaces");
+    press(&mut rt, Key::Enter, ctrl());
+    rt.update(|s, _| {
+        let e = s.panel.as_mut().unwrap().editing.as_mut().unwrap();
+        e.field = rune::TextEdit::new(" Remover o Google Analytics de todas as páginas  ");
+    });
+    rt.frame(0.016);
+    assert!(save_disabled(&rt), "the same text, trimmed");
+    click(&mut rt, "item-edit-save");
+    assert!(
+        !inbox.try_iter().any(|(_, j)| matches!(j, Job::Edit { .. })),
+        "nothing goes out"
+    );
+}
+
+/// The edit request that went out from scene `item` with `text`.
+fn sent_edit(rt: &mut Runtime<State>, inbox: &Receiver<(Seq, Job)>, text: &str) -> Seq {
+    click(rt, "item-act-edit");
+    crate::testing::typ(rt, text);
+    inbox.try_iter().count();
+    click(rt, "item-edit-save");
+    let sent: Vec<Seq> = inbox
+        .try_iter()
+        .filter(|(_, j)| matches!(j, Job::Edit { .. }))
+        .map(|(s, _)| s)
+        .collect();
+    assert_eq!(sent.len(), 1, "one request");
+    sent[0]
+}
+
+#[test]
+fn a_failed_save_keeps_the_text_and_offers_to_try_again() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let seq = sent_edit(&mut rt, &inbox, " já");
+    rt.take_announcements();
+    tell(
+        &mut rt,
+        Event::Failed(
+            Some(seq),
+            crate::worker::JobError::Edit(ibid_core::usecases::EditError::Store(
+                ibid_core::ports::StoreError::Backend("ocupado".into()),
+            )),
+        ),
+    );
+    assert!(editing(&rt));
+    assert!(field_text(&rt).ends_with(" já"), "the text stays");
+    assert_eq!(text_of(&rt, "item-edit-error"), "Não guardado");
+    assert_eq!(text_of(&rt, "item-edit-why"), "O texto continua aqui.");
+    assert_eq!(text_of(&rt, "item-edit-save"), "Tentar de novo");
+    assert!(!save_disabled(&rt));
+    assert!(
+        rt.take_announcements()
+            .iter()
+            .any(|(a, _)| a == "Não guardado O texto continua aqui."),
+    );
+}
+
+#[test]
+fn an_item_replaced_meanwhile_keeps_the_text_and_cannot_be_saved() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let seq = sent_edit(&mut rt, &inbox, " já");
+    tell(
+        &mut rt,
+        Event::Failed(
+            Some(seq),
+            crate::worker::JobError::Edit(ibid_core::usecases::EditError::NotCurrent),
+        ),
+    );
+    assert!(field_text(&rt).ends_with(" já"));
+    assert_eq!(
+        text_of(&rt, "item-edit-status"),
+        "Este item já foi substituído. O texto que você escreveu continua aqui."
+    );
+    assert!(save_disabled(&rt));
+    // A read that arrives while the field is open and finds it replaced says the same.
+    let (mut rt, _inbox) = scene("item", SIZE);
+    click(&mut rt, "item-act-edit");
+    rt.update(|s, _| crate::screens::item::ask(s));
+    let seq = rt.state.panel.as_ref().unwrap().asked.unwrap();
+    let mut gone = page_of(&rt);
+    gone.line.standing = ibid_core::state::Standing::SupersededBy(ClaimId::new(chrono::Utc::now()));
+    tell(&mut rt, Event::Item(seq, Some(Box::new(gone))));
+    assert!(save_disabled(&rt));
+    assert!(rt.find("item-edit-status").is_some());
+}
+
+#[test]
+fn a_saved_reply_for_a_panel_that_moved_on_is_dropped() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let was = panel_id(&rt).unwrap();
+    let seq = sent_edit(&mut rt, &inbox, " já");
+    let other = ClaimId::new(chrono::Utc::now());
+    rt.update(move |s, _| crate::screens::item::follow(s, other, None));
+    tell(
+        &mut rt,
+        Event::Edited {
+            seq,
+            was,
+            now: ClaimId::new(chrono::Utc::now()),
+        },
+    );
+    assert_eq!(panel_id(&rt), Some(other));
+    assert!(rt.state.moved.is_none());
 }

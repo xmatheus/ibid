@@ -24,7 +24,8 @@ use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, HostError, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::ProjectPage;
 use ibid_core::usecases::{
-    ImportError, ItemError, MoveError, NameError, PurgePreview, RepoRow, SidebarRow, UndoError,
+    EditError, ImportError, ItemError, MoveError, NameError, PurgePreview, RepoRow, SidebarRow,
+    UndoError,
 };
 use ibid_providers::Installed;
 
@@ -115,6 +116,11 @@ pub enum Job {
     /// «Desfazer» after moving: retracts the moved copy, and the item is back in force where it
     /// was.
     UndoItem(ClaimId),
+    /// Rewrites the item's text by hand (`Event::Edited`); an item no longer current is not edited.
+    Edit {
+        claim: ClaimId,
+        text: String,
+    },
     /// The repositories the account reads, for «Novo projeto» or to link to this project
     /// (`Event::Repos`), on the read thread. Only when the person asks.
     Repos(Option<EntityId>),
@@ -275,6 +281,12 @@ pub enum Event {
         was: ClaimId,
         now: ClaimId,
     },
+    /// The item `was` was edited; `now` is the new item (what «Desfazer» retracts).
+    Edited {
+        seq: Seq,
+        was: ClaimId,
+        now: ClaimId,
+    },
     /// The request's repository list; without `gh`, also the answer to `Import` and `Link`.
     Repos(Seq, Result<Vec<RepoRow>, ReposError>),
     /// The projects created (id and name, in the marked order) and the repositories that did not
@@ -328,6 +340,8 @@ pub enum JobError {
     Move(MoveError),
     /// «Desfazer» of an item (or another action of the item's panel) was not done.
     Item(ItemError),
+    /// The item's new text was not saved.
+    Edit(EditError),
 }
 
 /// How many recent messages `RetryStalled` looks at.

@@ -57,8 +57,8 @@ pub(super) fn item_act<S: Store>(
         ItemAction::Unreplace => block_on(unreplace_item(store, clock, id)),
         ItemAction::Undo => block_on(retract_item(store, clock, id)),
         ItemAction::Redo => block_on(restore_item(store, clock, id)),
-        // Goes through the project list (`Job::Move`).
-        ItemAction::Move => Err(ItemError::NotCurrent),
+        // Go through the project list (`Job::Move`) and the panel's field (`Job::Edit`).
+        ItemAction::Move | ItemAction::Edit => Err(ItemError::NotCurrent),
     };
     done.map_err(JobError::Item)
 }

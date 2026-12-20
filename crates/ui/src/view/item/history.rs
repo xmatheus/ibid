@@ -63,6 +63,10 @@ pub(super) fn whats(tr: &T, kind: ClaimKind, steps: &[Step], notes: &[Message]) 
                 last = Reopened::Move;
                 tr.step_moved(&names(tr, from), &names(tr, to))
             }
+            Step::Edited { before } => {
+                last = Reopened::Edit;
+                tr.step_edited(kind, before)
+            }
             Step::HostClosed(i) => tr.closed_what(i, false),
         })
         .collect();

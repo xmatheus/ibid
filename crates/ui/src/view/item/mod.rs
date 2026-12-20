@@ -4,12 +4,15 @@
 //! the screen, from the right edge.
 
 mod actions;
+mod edit;
 mod history;
 #[cfg(test)]
 mod tests;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
-use ibid_core::item_page::{HistoryStep, ItemAction, ItemPage, Step, moved_away, moved_from};
+use ibid_core::item_page::{
+    HistoryStep, ItemAction, ItemPage, Step, edited_away, edited_from, moved_away, moved_from,
+};
 use ibid_core::model::{ClaimKind, INBOX_NAME};
 use ibid_core::state::Standing;
 use rune::tok::TextStyle;
@@ -193,18 +196,30 @@ fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
         .font(LEAD)
         .color(if in_effect { t.text } else { t.text_muted })
         .wrap_anywhere();
-    // An undone moved copy was not struck through by the person: the move is what was undone.
-    if line.standing == Standing::Retracted && moved_from(line).is_none() {
+    // An undone moved or edited copy was not struck through by the person: the move or the edit
+    // is what was undone.
+    if line.standing == Standing::Retracted
+        && moved_from(line).is_none()
+        && edited_from(line).is_none()
+    {
         lead = lead.strike(0, line.claim.text.len(), Some(t.border_hover));
     }
+    let (lead, under) = match &p.editing {
+        // The field says itself what happened to the save.
+        Some(e) => (edit::view(p, e, t, tr), None),
+        // The action that did not work takes the notice's place: the item stays as it was.
+        None => (
+            lead,
+            match &p.error {
+                Some((a, e)) => Some(actions::error_line(s, p, page, *a, e, t, tr).mt(space::S16)),
+                None => notice(s, page, t, tr),
+            },
+        ),
+    };
     let content = col()
         .padding(space::S24)
         .child(lead)
-        // The action that did not work takes the notice's place: the item stays as it was.
-        .children(match &p.error {
-            Some((a, e)) => Some(actions::error_line(s, p, page, *a, e, t, tr).mt(space::S16)),
-            None => notice(s, page, t, tr),
-        })
+        .children(under)
         .children(facts(s, page, t, tr))
         .child(heading(t, "item-origin-title", tr.where_from().to_owned()))
         .child(origin(s, p, page, t, tr))
@@ -293,6 +308,19 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
                 .grow(1.0),
             ]
         }
+        // Edited: says so, and leads to the text that holds now.
+        Standing::SupersededBy(_) if edited_away(line) => {
+            let mut v = vec![small(t, "item-notice-text", tr.edited_now_reads(kind))];
+            if let Some(new) = &line.replaced_by {
+                let id = new.id;
+                v.push(opener(
+                    "item-notice-link",
+                    start(&new.text),
+                    Box::new(move |s, _| item::follow(s, id, None)),
+                ));
+            }
+            v
+        }
         Standing::SupersededBy(_) => {
             let mut v = vec![small(t, "item-notice-text", tr.not_in_effect_instead(kind))];
             if let Some(new) = &line.replaced_by {
@@ -333,6 +361,14 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
             }
             v
         }
+        // An undone edited copy: the edit is what was undone.
+        Standing::Retracted if edited_from(line).is_some() => {
+            vec![small(
+                t,
+                "item-notice-text",
+                tr.step_reopened(crate::i18n::Reopened::Edit).into(),
+            )]
+        }
         // An undone moved copy: the move is what was undone.
         Standing::Retracted if moved_from(line).is_some() => {
             vec![small(
@@ -362,6 +398,15 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
                     Box::new(move |s, tx| crate::nav::go(s, tx, crate::nav::Dest::ChatAt(msg))),
                 ),
             ]
+        }
+        // The edited copy: who rewrote it, and when.
+        Standing::Current if edited_from(line).is_some() => {
+            let at = line.claim.created_at.with_timezone(&days.tz).naive_local();
+            vec![small(
+                t,
+                "item-notice-text",
+                tr.edited_by_you(kind, at, days.today),
+            )]
         }
         Standing::Current => return None,
     };
@@ -528,6 +573,7 @@ pub(crate) fn said_done(tr: &T, a: ItemAction, k: ClaimKind) -> String {
         ItemAction::Undo => tr.step_undone(k),
         ItemAction::Redo => tr.step_redone(k),
         ItemAction::Move => tr.move_item().into(),
+        ItemAction::Edit => tr.item_edited().into(),
     }
 }
 

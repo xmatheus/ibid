@@ -3,10 +3,11 @@
 //! an open card and from the search; `Esc` closes it and returns the focus to whoever opened it.
 
 use ibid_core::ids::{ClaimId, MessageId};
-use ibid_core::item_page::{ItemAction, ItemPage, moved_from};
+use ibid_core::item_page::{ItemAction, ItemPage, edited_from, moved_from};
 use ibid_core::ports::StoreError;
-use ibid_core::usecases::ItemError;
-use rune::{Key, KeyEvent, LiveRegion, Tx};
+use ibid_core::state::Standing;
+use ibid_core::usecases::{EditError, ItemError};
+use rune::{Key, KeyEvent, LiveRegion, TextEdit, Tx};
 
 use crate::i18n::T;
 use crate::screens::picker::{Moved, Took, UNDO_FOR};
@@ -17,11 +18,15 @@ use crate::worker::{Job, JobError, Seq};
 /// The key of the panel: it gets the focus on opening.
 pub const KEY: &str = "item-panel";
 
+/// The key of the field that rewrites the item's text.
+pub const EDIT_FIELD: &str = "item-edit-field";
+
 /// The key of an action button in the panel footer.
 pub fn action_key(a: ItemAction) -> String {
     let name = match a {
         ItemAction::Complete => "complete",
         ItemAction::Move => "move",
+        ItemAction::Edit => "edit",
         ItemAction::Undo => "undo",
         ItemAction::Unreplace => "unreplace",
         ItemAction::Reopen => "reopen",
@@ -47,6 +52,19 @@ pub struct ItemPanel {
     /// The neighbouring row of `back_to` when an action was requested: it gets the focus if the row
     /// left the list (completed, undone, moved).
     pub after: Option<String>,
+    /// «Editar» is open: the item's text is a field.
+    pub editing: Option<Editing>,
+}
+
+/// The text being rewritten in the panel.
+pub struct Editing {
+    pub field: TextEdit,
+    /// The save request still without an answer.
+    pub asked: Option<Seq>,
+    /// The save failed; the typed text stays.
+    pub failed: bool,
+    /// The item stopped being in effect while the field was open (another note replaced it).
+    pub replaced: bool,
 }
 
 /// Opens the panel on item `id` over the current screen, with the focus on it; on closing, the
@@ -71,6 +89,7 @@ pub fn open(s: &mut State, tx: &mut Tx, id: ClaimId, back_to: &str) {
         origin_full: false,
         back_to,
         after: None,
+        editing: None,
     });
     ask(s);
     tx.focus_when_shown(KEY, false);
@@ -87,6 +106,7 @@ pub fn follow(s: &mut State, id: ClaimId, back_to: Option<String>) {
         p.acting = None;
         p.error = None;
         p.origin_full = false;
+        p.editing = None;
     }
     if let Some(k) = back_to {
         p.back_to = k;
@@ -155,7 +175,15 @@ pub fn landed(s: &mut State, tx: &mut Tx, seq: Seq, page: Option<ItemPage>) {
     };
     p.asked = None;
     match page {
-        Some(page) => p.page = Some(page),
+        Some(page) => {
+            // Replaced while the field was open: the text stays, and «Guardar» cannot save it.
+            if let Some(e) = &mut p.editing
+                && page.line.standing != Standing::Current
+            {
+                e.replaced = true;
+            }
+            p.page = Some(page);
+        }
         None => close(s, tx),
     }
 }
@@ -196,6 +224,18 @@ pub fn act(s: &mut State, tx: &mut Tx, a: ItemAction) {
         crate::screens::picker::open(s, tx, &line, &action_key(a));
         return;
     }
+    if a == ItemAction::Edit {
+        p.error = None;
+        // `TextEdit::new` leaves the caret at the end.
+        p.editing = Some(Editing {
+            field: TextEdit::new(page.line.claim.text.clone()),
+            asked: None,
+            failed: false,
+            replaced: false,
+        });
+        tx.focus_when_shown(EDIT_FIELD, false);
+        return;
+    }
     let Some(w) = &s.worker else {
         return;
     };
@@ -230,6 +270,23 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     let id = p.id;
     // «Desfazer» on a moved copy undid the move: the panel goes back to the item, which holds again
     // where it was.
+    // «Desfazer» on an edited copy undid the edit: the panel goes back to the item and its text.
+    let unedited = p
+        .page
+        .as_ref()
+        .filter(|_| a == ItemAction::Undo)
+        .and_then(|pg| edited_from(&pg.line))
+        .map(|c| c.id);
+    if let Some(original) = unedited {
+        s.moved.take_if(|m| m.what == Took::Edit && m.now == id);
+        s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
+        tx.announce(
+            tr.step_reopened(crate::i18n::Reopened::Edit),
+            LiveRegion::Polite,
+        );
+        follow(s, original, None);
+        return true;
+    }
     let back = p
         .page
         .as_ref()
@@ -250,8 +307,13 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
         return true;
     }
     match a {
-        // The 8 s of a move still standing stay: completing does not erase them.
-        ItemAction::Complete if !s.moved.as_ref().is_some_and(|m| m.what == Took::Move) => {
+        // The 8 s of a move (or an edit) still standing stay: completing does not erase them.
+        ItemAction::Complete
+            if !s
+                .moved
+                .as_ref()
+                .is_some_and(|m| matches!(m.what, Took::Move | Took::Edit)) =>
+        {
             s.moved = Some(Moved {
                 was: id,
                 now: id,
@@ -274,9 +336,103 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     true
 }
 
+/// The edit's field is open in the panel.
+pub fn editing(s: &State) -> bool {
+    s.panel.as_ref().is_some_and(|p| p.editing.is_some())
+}
+
+/// «Guardar» can save: a request is not on its way, the item is still in effect and the trimmed
+/// text is neither empty nor the item's own.
+pub fn can_save(p: &ItemPanel) -> bool {
+    let (Some(e), Some(page)) = (&p.editing, &p.page) else {
+        return false;
+    };
+    let text = e.field.text.trim();
+    e.asked.is_none() && !e.replaced && !text.is_empty() && text != page.line.claim.text.trim()
+}
+
+/// «Guardar» (or `Ctrl ↵`): asks the worker for the new text, once.
+pub fn save_edit(s: &mut State) {
+    let State { panel, worker, .. } = s;
+    let (Some(p), Some(w)) = (panel.as_mut(), worker.as_ref()) else {
+        return;
+    };
+    if !can_save(p) {
+        return;
+    }
+    let Some(e) = &mut p.editing else {
+        return;
+    };
+    let job = Job::Edit {
+        claim: p.id,
+        text: e.field.text.clone(),
+    };
+    if let Ok(seq) = w.send(job) {
+        e.asked = Some(seq);
+        e.failed = false;
+    }
+}
+
+/// «Cancelar» (or `Esc`): the field closes without saving and the focus goes back to «Editar».
+pub fn cancel_edit(s: &mut State, tx: &mut Tx) {
+    if let Some(p) = &mut s.panel
+        && p.editing.take().is_some()
+    {
+        tx.focus_when_shown(action_key(ItemAction::Edit), true);
+    }
+}
+
+/// The new text was saved: the panel follows the new item, the 8 s «Desfazer a edição» starts and
+/// the screen reader hears it. A reply for a field the panel no longer has is dropped.
+pub fn edited(s: &mut State, tx: &mut Tx, seq: Seq, was: ClaimId, now: ClaimId) {
+    let ours = s
+        .panel
+        .as_ref()
+        .is_some_and(|p| p.id == was && p.editing.as_ref().is_some_and(|e| e.asked == Some(seq)));
+    if !ours {
+        return;
+    }
+    s.moved = Some(Moved {
+        was,
+        now,
+        until: tx.clock() + UNDO_FOR,
+        what: Took::Edit,
+    });
+    s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
+    tx.announce(T(s.lang).item_edited(), LiveRegion::Polite);
+    follow(s, now, None);
+    tx.focus_when_shown(action_key(ItemAction::Edit), true);
+}
+
+/// The save request `seq` failed; says whether it was the panel's. The text stays in the field:
+/// the panel says it was not saved, or that the item was replaced meanwhile.
+fn edit_failed(s: &mut State, tx: &mut Tx, seq: Seq, e: &JobError) -> bool {
+    let tr = T(s.lang);
+    let Some(p) = s.panel.as_mut() else {
+        return false;
+    };
+    let Some(ed) = p.editing.as_mut().filter(|ed| ed.asked == Some(seq)) else {
+        return false;
+    };
+    ed.asked = None;
+    let said = if matches!(e, JobError::Edit(EditError::NotCurrent)) {
+        ed.replaced = true;
+        tr.replaced_while_editing().to_owned()
+    } else {
+        ed.failed = true;
+        format!("{} {}", tr.edit_not_saved(), tr.text_still_here())
+    };
+    tx.announce(said, LiveRegion::Assertive);
+    ask(s);
+    true
+}
+
 /// Action request `seq` failed; says whether it was the panel's. The item stays as it was: the
 /// panel says why and reads the item again (it may have been changed by another note).
 pub fn failed(s: &mut State, tx: &mut Tx, seq: Seq, e: &JobError) -> bool {
+    if edit_failed(s, tx, seq, e) {
+        return true;
+    }
     let Some(p) = s
         .panel
         .as_mut()
@@ -344,6 +500,15 @@ pub fn has_focus(s: &State, tx: &Tx) -> bool {
 /// list's items and the panel follows; with the focus in the panel, no
 /// page key acts on it.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // `Ctrl ↵` in the edit's field saves the new text.
+    let ctrl = ev.mods.ctrl || ev.mods.cmd;
+    if ev.key == Key::Enter && ctrl && !ev.mods.alt && !ev.mods.shift && editing(s) {
+        if tx.focused() != Some(EDIT_FIELD) {
+            return false;
+        }
+        save_edit(s);
+        return true;
+    }
     // `Ctrl Z` within the 8 s after completing undoes the completion.
     if ev.is_command('z') && !ev.mods.shift && !ev.mods.alt && completion_window(s) {
         if tx.text_focused() {

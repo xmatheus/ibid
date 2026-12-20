@@ -40,6 +40,13 @@ strings! {
     item_changed_panel: "O item mudou; o painel mostra como ele está agora.", "The item changed; the panel shows it as it is now.";
     hint_panel_follows: "o painel acompanha", "the panel follows";
     open_that_item: "Abrir esse item", "Open that item";
+    edit_item: "Editar", "Edit";
+    edit_label: "Texto do item", "Item text";
+    item_edited: "Item editado", "Item edited";
+    undo_edit: "Desfazer a edição", "Undo the edit";
+    edit_not_saved: "Não guardado", "Not saved";
+    text_still_here: "O texto continua aqui.", "The text is still here.";
+    replaced_while_editing: "Este item já foi substituído. O texto que você escreveu continua aqui.", "This item was already replaced. The text you wrote is still here.";
 }
 
 use super::gender as g;
@@ -101,6 +108,10 @@ impl T {
             (Ended::Moved, Some(d), Lang::En) => format!("Moved on {}", self.date(d, today)),
             (Ended::Moved, None, Lang::Pt) => format!("Movid{g}"),
             (Ended::Moved, None, Lang::En) => "Moved".into(),
+            (Ended::Edited, Some(d), Lang::Pt) => format!("Editad{g} em {}", self.date(d, today)),
+            (Ended::Edited, Some(d), Lang::En) => format!("Edited on {}", self.date(d, today)),
+            (Ended::Edited, None, Lang::Pt) => format!("Editad{g}"),
+            (Ended::Edited, None, Lang::En) => "Edited".into(),
             (Ended::Completed, Some(d), _) => self.concluded_on(d, today),
             (Ended::Completed, None, _) => self.tag_completed().into(),
             (Ended::Undone, Some(d), _) => self.undone_on(k, d, today),
@@ -280,9 +291,11 @@ impl T {
             (Lang::Pt, Reopened::Completion) => "Conclusão desfeita",
             (Lang::Pt, Reopened::Replacement) => "Troca desfeita",
             (Lang::Pt, Reopened::Move) => "Mudança de projeto desfeita",
+            (Lang::Pt, Reopened::Edit) => "Edição desfeita",
             (Lang::En, Reopened::Completion) => "Completion undone",
             (Lang::En, Reopened::Replacement) => "Replacement undone",
             (Lang::En, Reopened::Move) => "Project move undone",
+            (Lang::En, Reopened::Edit) => "Edit undone",
         }
     }
 
@@ -302,6 +315,34 @@ impl T {
         }
     }
 
+    /// «Editada. Antes: «…»» (editado, in a fact): the text the item had before the edit.
+    pub fn step_edited(&self, k: ClaimKind, before: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("Editad{}. Antes: «{before}»", g(k)),
+            Lang::En => format!("Edited. Before: “{before}”"),
+        }
+    }
+
+    /// «Editada por você às 14h32» (today) / «Editada por você em 18/12»: under an edited item's
+    /// text.
+    pub fn edited_by_you(&self, k: ClaimKind, at: NaiveDateTime, today: NaiveDate) -> String {
+        let (time, date) = (self.time(at.time()), self.date(at.date(), today));
+        match (self.0, at.date() == today) {
+            (Lang::Pt, true) => format!("Editad{} por você às {time}", g(k)),
+            (Lang::Pt, false) => format!("Editad{} por você em {date}", g(k)),
+            (Lang::En, true) => format!("Edited by you at {time}"),
+            (Lang::En, false) => format!("Edited by you on {date}"),
+        }
+    }
+
+    /// «Editada por você. Agora:» (editado, in a fact), before the link to the new text.
+    pub fn edited_now_reads(&self, k: ClaimKind) -> String {
+        match self.0 {
+            Lang::Pt => format!("Editad{} por você. Agora:", g(k)),
+            Lang::En => "Edited by you. Now:".into(),
+        }
+    }
+
     /// «Saiu de api; fica em notas»: a project change says where the item left and where it stayed
     /// (all its projects after the change).
     pub fn step_moved(&self, from: &str, stays: &str) -> String {
@@ -318,6 +359,8 @@ pub enum Ended {
     Replaced,
     /// Replaced by its own copy in another project.
     Moved,
+    /// Replaced by its own copy with the text the person wrote.
+    Edited,
     Completed,
     Undone,
 }
@@ -328,6 +371,9 @@ impl Ended {
         match line.standing {
             Standing::SupersededBy(_) if ibid_core::item_page::moved_away(line) => {
                 Some(Ended::Moved)
+            }
+            Standing::SupersededBy(_) if ibid_core::item_page::edited_away(line) => {
+                Some(Ended::Edited)
             }
             Standing::SupersededBy(_) => Some(Ended::Replaced),
             Standing::ConcludedBy(_) => Some(Ended::Completed),
@@ -343,6 +389,7 @@ pub enum Reopened {
     Completion,
     Replacement,
     Move,
+    Edit,
 }
 
 #[cfg(test)]
@@ -396,6 +443,58 @@ mod tests {
         );
         assert_eq!(pt.step_moved("api", "notas"), "Saiu de api; fica em notas");
         assert_eq!(pt.step_asked("muda onde?"), "Pergunta feita: «muda onde?»");
+    }
+
+    #[test]
+    fn an_edit_reads_with_the_kind_and_the_panel_time() {
+        let (pt, en) = (T(Lang::Pt), T(Lang::En));
+        let today = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
+        let at = today.and_hms_opt(14, 32, 0).unwrap();
+        let before = NaiveDate::from_ymd_opt(2026, 12, 18)
+            .unwrap()
+            .and_hms_opt(9, 0, 0)
+            .unwrap();
+        assert_eq!(
+            pt.edited_by_you(ClaimKind::Task, at, today),
+            "Editada por você às 14h32"
+        );
+        assert_eq!(
+            en.edited_by_you(ClaimKind::Task, at, today),
+            "Edited by you at 14:32"
+        );
+        assert_eq!(
+            pt.edited_by_you(ClaimKind::Fact, before, today),
+            "Editado por você em 18/12"
+        );
+        assert_eq!(
+            en.edited_by_you(ClaimKind::Fact, before, today),
+            "Edited by you on Dec 18"
+        );
+        assert_eq!(
+            pt.step_edited(ClaimKind::Decision, "Banco: Postgres"),
+            "Editada. Antes: «Banco: Postgres»"
+        );
+        assert_eq!(
+            en.step_edited(ClaimKind::Decision, "Banco: Postgres"),
+            "Edited. Before: “Banco: Postgres”"
+        );
+        assert_eq!(
+            pt.edited_now_reads(ClaimKind::Fact),
+            "Editado por você. Agora:"
+        );
+        assert_eq!(
+            pt.ended(Ended::Edited, ClaimKind::Idea, Some(today), today),
+            "Editada em 19/12"
+        );
+        assert_eq!(
+            pt.ended(Ended::Edited, ClaimKind::Fact, None, today),
+            "Editado"
+        );
+        assert_eq!(
+            en.ended(Ended::Edited, ClaimKind::Fact, None, today),
+            "Edited"
+        );
+        assert_eq!(pt.step_reopened(Reopened::Edit), "Edição desfeita");
     }
 
     /// No recorded day: the word alone, never today's date; a moved original says «Movida».

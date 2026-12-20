@@ -12,9 +12,9 @@ use ibid_core::ports::{Repos, Store, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
     ItemError, MoveError, answer, capture, card_of, create_person, create_project, dismiss,
-    guidance, inbox_or_new, mention_source, model, move_claim, oldest_read, provider, purge,
-    purge_preview, purge_touches, redo_message, reset_guidance, retract_item, retry, save_guidance,
-    save_model, save_provider, set_project_color, sidebar, undo_message,
+    edit_claim, guidance, inbox_or_new, mention_source, model, move_claim, oldest_read, provider,
+    purge, purge_preview, purge_touches, redo_message, reset_guidance, retract_item, retry,
+    save_guidance, save_model, save_provider, set_project_color, sidebar, undo_message,
 };
 use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
 use pollster::block_on;
@@ -278,6 +278,21 @@ impl<D: Backend> Quick<'_, D> {
                     now,
                 });
                 report(Event::Changed(card(old.message)?));
+                sidebar_now()
+            }
+            Job::Edit { claim, text } => {
+                let now =
+                    block_on(edit_claim(store, clock, claim, &text)).map_err(JobError::Edit)?;
+                report(Event::Edited {
+                    seq,
+                    was: claim,
+                    now,
+                });
+                let message = block_on(store.claim(now))
+                    .map_err(JobError::Store)?
+                    .ok_or(JobError::Store(StoreError::NotFound))?
+                    .message;
+                report(Event::Changed(card(message)?));
                 sidebar_now()
             }
             Job::UndoItem(id) => {

@@ -238,9 +238,14 @@ pub(crate) fn line_control(
     }
     let msg = card.message.id;
     let id = line.claim.id;
-    if moved.is_some_and(|m| m.now == id && m.what == Took::Move) {
+    if let Some(m) = moved.filter(|m| m.now == id && matches!(m.what, Took::Move | Took::Edit)) {
+        let label = if m.what == Took::Edit {
+            tr.undo_edit()
+        } else {
+            tr.undo_move()
+        };
         return Some(
-            Button::new(&undo_key(id, msg), tr.undo_move())
+            Button::new(&undo_key(id, msg), label)
                 .disabled(busy(chat, msg))
                 .on_press(move |s: &mut State| picker::undo(s, msg, id))
                 .el(t),

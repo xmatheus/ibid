@@ -33,6 +33,7 @@ fn painel(s: &mut State, notes: &Notes, id: ClaimId, back_to: String) {
         origin_full: false,
         back_to,
         after: None,
+        editing: None,
     });
 }
 
@@ -261,6 +262,44 @@ pub(super) fn item_movimento_desfeito(s: &mut State) {
     let line = achar(s, DOMINIO_RENOVAR);
     let key = escolher(s, &line);
     painel(s, &n, line.claim.id, key);
+}
+
+/// «Editar» open on the site's domain renewal, with a word already added at the end.
+pub(super) fn item_editando(s: &mut State) {
+    no_site(s, DOMINIO_RENOVAR, |_| {});
+    if let Some(p) = &mut s.panel {
+        let mut field = rune::TextEdit::new(format!("{DOMINIO_RENOVAR} até 10/01"));
+        field.focused = true;
+        p.editing = Some(crate::screens::item::Editing {
+            field,
+            asked: None,
+            failed: false,
+            replaced: false,
+        });
+    }
+}
+
+/// Right after «Guardar»: the panel on the new item, «Editada por você às …» under its text and,
+/// on the card, «Desfazer a edição» for 8 s.
+pub(super) fn item_editada_agora(s: &mut State) {
+    let (n, project) = crate::sample::project_01();
+    site_page(s, &n, project);
+    let old = achar(s, DOMINIO_RENOVAR).claim.id;
+    n.clock().advance(60);
+    let now = block_on(ibid_core::usecases::edit_claim(
+        n.store(),
+        n.clock(),
+        old,
+        "Renovar o domínio coopsul.com.br até 10/01 (o boleto vai para o email antigo)",
+    ))
+    .expect("edit sample");
+    no_site_de(s, &n, project, now);
+    s.moved = Some(Moved {
+        was: old,
+        now,
+        until: s.chat.shell.clock + UNDO_FOR,
+        what: Took::Edit,
+    });
 }
 
 /// Moves the site's domain renewal to «financeiro»; returns the copy.

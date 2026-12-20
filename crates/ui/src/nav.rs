@@ -175,16 +175,21 @@ pub fn escape(s: &mut State, tx: &mut Tx) -> bool {
     }
     // The colour popover: after the search, before the item panel.
     let colors = crate::screens::color::is_open(s);
-    let c = &mut s.chat;
     // Opened on top, with their own Esc: Rune closes them and returns the focus.
-    if c.stream.menu.is_some()
-        || c.stream.purge.is_some()
-        || c.shell.drawer
+    if s.chat.stream.menu.is_some()
+        || s.chat.stream.purge.is_some()
+        || s.chat.shell.drawer
         || s.settings.model_menu.is_some()
         || colors
     {
         return false;
     }
+    // The item panel's edit closes before anything else of the panel (the text is not saved).
+    if crate::screens::item::editing(s) {
+        crate::screens::item::cancel_edit(s, tx);
+        return true;
+    }
+    let c = &mut s.chat;
     // The guidance editor goes back to its section's row.
     if matches!(s.screen, Screen::Settings(_)) && tx.focused() == Some("guidance-field") {
         focus_home(s, tx);

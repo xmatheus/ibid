@@ -230,6 +230,11 @@ pub(crate) const SCENES: &[Scene] = &[
     ("item-copia-movida", item::item_copia_movida),
     #[cfg(any(test, feature = "scenes"))]
     ("item-movimento-desfeito", item::item_movimento_desfeito),
+    // «Editar» open on the item's text, and the item right after saving the new text.
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-editando", item::item_editando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-editada-agora", item::item_editada_agora),
     // The history seen in the following year: the date of each step carries the year.
     #[cfg(any(test, feature = "scenes"))]
     (
