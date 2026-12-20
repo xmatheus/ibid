@@ -1,19 +1,19 @@
 //! Times the operations a large notes file makes slow, on a file the `seed` example filled:
 //! `cargo run --release -p ibid-store-sqlite --example bench -- <db> [op...]`. Each read runs three
 //! times and prints the median; `organize` captures and organizes one note per run (fake model).
-//! Ops: organize (and what the worker reads after it), project, palette, deleted, timeline, chain, exclude (excludes projeto-001..005
+//! Ops: organize (and what the worker reads after it), project, palette, deleted, timeline, bar, chain, exclude (excludes projeto-001..005
 //! for good: run it on a copy).
 
 use std::time::{Duration, Instant};
 
 use ibid_core::model::EntityKind;
 use ibid_core::palette::PaletteQuery;
-use ibid_core::ports::{Clock, Store};
+use ibid_core::ports::{Clock, Since, Store};
 use ibid_core::project_view::stale_notes;
 use ibid_core::testing::{FakeStructurer, FixedClock};
 use ibid_core::usecases::{
     capture, card_of, delete_project, deleted, edit_claim, find, item_page, project_page, sidebar,
-    structure_next, timeline,
+    structure_next, timeline, timeline_from,
 };
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
@@ -42,7 +42,7 @@ fn main() {
         args[2..].iter().map(String::as_str).collect()
     } else {
         vec![
-            "organize", "project", "palette", "deleted", "timeline", "chain",
+            "organize", "project", "palette", "deleted", "timeline", "bar", "chain",
         ]
     };
     let project = |name: &str| {
@@ -119,6 +119,27 @@ fn main() {
                     block_on(deleted(&store)).unwrap();
                 });
                 println!("deleted: {}", ms(d));
+            }
+            "bar" => {
+                // The chat's scroll bar: the notes per day it reads at start and after each note,
+                // and the page from an instant it reads when the thumb is let go.
+                let tz = chrono::FixedOffset::west_opt(3 * 3600).unwrap();
+                let d = median(|| {
+                    block_on(store.notes_per_day(tz)).unwrap();
+                });
+                let days = block_on(store.notes_per_day(tz)).unwrap();
+                println!("notes per day ({} days): {}", days.len(), ms(d));
+                let mid = days[days.len() / 2].day;
+                let at = mid
+                    .and_hms_opt(0, 0, 0)
+                    .unwrap()
+                    .and_local_timezone(tz)
+                    .unwrap()
+                    .to_utc();
+                let d = median(|| {
+                    block_on(timeline_from(&store, Since::At(at), 50)).unwrap();
+                });
+                println!("page of 50 from {mid}: {}", ms(d));
             }
             "timeline" => {
                 let d = median(|| {
