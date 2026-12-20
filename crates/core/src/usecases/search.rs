@@ -6,7 +6,7 @@ use crate::item_page::is_move;
 use crate::model::Claim;
 use crate::ports::{Hit, SearchMode, Store, StoreError};
 use crate::state::Standing;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Items with all the words of the query, newest first. Without `include_superseded` only what is
 /// in effect comes back; with it, superseded, completed, retracted and pending ones also come back,
@@ -26,7 +26,7 @@ pub async fn search<S: Store>(
     // The moved item appears through its copy, as in `find`; a copy has its item's text, so it is
     // among the hits too.
     let by_id: HashMap<ClaimId, &Claim> = claims.iter().map(|c| (c.id, c)).collect();
-    let moved: Vec<ClaimId> = claims
+    let moved: HashSet<ClaimId> = claims
         .iter()
         .filter(|c| match st[&c.id] {
             Standing::SupersededBy(n) => by_id.get(&n).is_some_and(|new| is_move(new, c)),
