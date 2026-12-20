@@ -24,6 +24,8 @@ fn shown(s: &State, narrow: bool) -> bool {
         && chat.stream.purge.is_none()
         && !(narrow && chat.shell.drawer)
         && !(narrow && s.panel.as_ref().is_some_and(|p| !p.as_page))
+        // Under the item as a page the field takes the page's edges: no reading column to size.
+        && !crate::screens::item::as_page(s)
 }
 
 /// The layer over the content area (`room` wide less the padding), with the handles at the column's

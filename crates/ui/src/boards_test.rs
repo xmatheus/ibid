@@ -934,8 +934,11 @@ fn in_hidden(all: &[rune::ElementInfo], e: &rune::ElementInfo) -> bool {
     false
 }
 
+/// The widest window the walk checks: the item page is capped (`PAGE_MAX`) and centered there.
+const WIDE: (f32, f32) = (2000.0, 900.0);
+
 /// A quarter of the scenes (`part` from 0 to 3, so they run in parallel), each one in both
-/// languages, at 720×480 and at 1280; the ones with the GitHub line also with the sidebar open on
+/// languages, at 720×480, at 1280 and at 2000×900; the ones with the GitHub line also with the sidebar open on
 /// top of the chat at 720 (on the narrow window, that is what shows this line). One app per scene:
 /// the language and the size change in it.
 fn walk(part: usize) {
@@ -952,7 +955,12 @@ fn walk(part: usize) {
         let host = s.screen.live() && !matches!(s.chat.shell.host, HostHealth::NotYet);
         let mut rt = rt_sized(s, MIN_WINDOW, dark);
         for lang in [Lang::Pt, Lang::En] {
-            for (size, drawer) in [(MIN_WINDOW, false), (SIZE, false), (MIN_WINDOW, true)] {
+            for (size, drawer) in [
+                (MIN_WINDOW, false),
+                (SIZE, false),
+                (WIDE, false),
+                (MIN_WINDOW, true),
+            ] {
                 if drawer && !host {
                     continue;
                 }
@@ -1050,13 +1058,14 @@ const EXTRAS: &[Extra] = &[
         "largura-minima-item",
         "item-pagina",
         |s| chat_mut(s).shell.content_width = Some(crate::theme::size::CONTENT_MIN),
-        &["width-left", "item-bar"],
+        // Under the item as a page the field takes the page's edges: no handles.
+        &["item-bar", "composer"],
     ),
     (
         "largura-maxima-item",
         "item-pagina",
         |s| chat_mut(s).shell.content_width = Some(4000.0),
-        &["width-right", "item-bar"],
+        &["item-bar", "composer"],
     ),
     // `projeto/02`, «Nunca lidos».
     (
@@ -1280,7 +1289,12 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
         let mut rt = rt_sized(s, MIN_WINDOW, false);
         let host = keys.contains(&"host-more");
         for lang in [Lang::Pt, Lang::En] {
-            for (size, drawer) in [(MIN_WINDOW, false), (SIZE, false), (MIN_WINDOW, true)] {
+            for (size, drawer) in [
+                (MIN_WINDOW, false),
+                (SIZE, false),
+                (WIDE, false),
+                (MIN_WINDOW, true),
+            ] {
                 if drawer && !host {
                     continue;
                 }
@@ -2254,4 +2268,48 @@ fn the_move_link_and_the_pending_tag_fit_at_720_in_both_languages() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
     assert!(moves > 0, "a scene shows «Mover de projeto»");
     assert!(pendings > 0, "a scene shows «Aguardando resposta»");
+}
+
+/// Every 8 s «Desfazer» strip starts where the content above it starts: in the item panel and on
+/// the item page, its text at the item's text; after excluding a project (`view::project` tests),
+/// at the field's column.
+#[test]
+fn every_undo_strip_starts_where_the_content_above_it_starts() {
+    for (name, above) in [
+        ("item-concluida-agora", "item-text"),
+        ("item-excluida-agora", "item-text"),
+        ("item-pagina-editada-agora", "item-text"),
+    ] {
+        for size in [SIZE, MIN_WINDOW, (2000.0, 900.0)] {
+            let rt = scene(name, Lang::Pt, size, true);
+            let what = crate::testing::el(&rt, "item-strip-what").rect[0];
+            let text = crate::testing::el(&rt, above).rect[0];
+            assert!(
+                (what - text).abs() < 0.5,
+                "{name} {size:?}: strip at {what}, {above} at {text}"
+            );
+        }
+    }
+}
+
+/// On the item page the field below has the edges of the page's two columns (the text's column
+/// and the side one), at 1280 and in a very wide window.
+#[test]
+fn the_item_page_composer_has_the_edges_of_the_two_columns() {
+    for size in [SIZE, WIDE] {
+        let rt = scene("item-pagina-longa", Lang::Pt, size, true);
+        let main = crate::testing::el(&rt, "item-main").rect;
+        let side = crate::testing::el(&rt, "item-side").rect;
+        let field = crate::testing::el(&rt, "composer").rect;
+        // The text starts 32 into the main column; the side column's content ends 24 before
+        // its edge.
+        assert!(
+            (field[0] - (main[0] + 32.0)).abs() < 0.5,
+            "{size:?}: left {field:?} {main:?}"
+        );
+        assert!(
+            (field[0] + field[2] - (side[0] + side[2] - 24.0)).abs() < 0.5,
+            "{size:?}: right {field:?} {side:?}"
+        );
+    }
 }

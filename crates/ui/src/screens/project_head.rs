@@ -58,9 +58,11 @@ pub fn covers(p: &ProjectScreen) -> bool {
     p.head.menu || p.head.repo_menu.is_some() || p.head.deleting.is_some()
 }
 
-pub fn open_menu(s: &mut State) {
+/// Opens «⋯» with the focus on its first entry: with the ring when the keyboard opened it.
+pub fn open_menu(s: &mut State, tx: &mut Tx) {
     if let Some(p) = page(s) {
         p.head.menu = true;
+        tx.focus_when_shown("page-menu-rename", tx.focus_visible());
     }
 }
 
@@ -71,9 +73,11 @@ pub fn close_menus(s: &mut State) {
     }
 }
 
-pub fn open_repo_menu(s: &mut State, i: usize) {
+/// Opens repository `i`'s menu with the focus on «Abrir no GitHub», as `open_menu`.
+pub fn open_repo_menu(s: &mut State, tx: &mut Tx, i: usize) {
     if let Some(p) = page(s) {
         p.head.repo_menu = Some(i);
+        tx.focus_when_shown("repo-menu-open", tx.focus_visible());
     }
 }
 
@@ -95,7 +99,7 @@ pub fn start_rename(s: &mut State, tx: &mut Tx) {
             failed: false,
         });
     }
-    tx.focus_when_shown(RENAME_FIELD, true);
+    tx.focus_when_shown(RENAME_FIELD, tx.focus_visible());
 }
 
 /// Esc: the title comes back as it was, and the focus goes to «⋯».
@@ -103,7 +107,7 @@ pub fn cancel_rename(s: &mut State, tx: &mut Tx) {
     if let Screen::Project(p) = &mut s.screen
         && p.head.renaming.take().is_some()
     {
-        tx.focus_when_shown(ACTIONS, true);
+        tx.focus_when_shown(ACTIONS, tx.focus_visible());
     }
 }
 
@@ -136,7 +140,7 @@ pub fn save_rename(s: &mut State, tx: &mut Tx) {
     let name = r.field.text.trim().to_owned();
     if name == p.stored_name() {
         p.head.renaming = None;
-        tx.focus_when_shown(ACTIONS, true);
+        tx.focus_when_shown(ACTIONS, tx.focus_visible());
         return;
     }
     // Another project's name, ignoring case; this one's own in another case is a rename.
@@ -168,7 +172,7 @@ pub fn renamed(s: &mut State, tx: &mut Tx, project: ibid_core::ids::EntityId) {
         && let Some(r) = p.head.renaming.take()
     {
         p.name = r.field.text.trim().to_owned();
-        tx.focus_when_shown(ACTIONS, true);
+        tx.focus_when_shown(ACTIONS, tx.focus_visible());
         tx.announce(T(s.lang).renamed_to(&p.name), LiveRegion::Polite);
     }
 }
@@ -204,7 +208,7 @@ pub fn open_delete(s: &mut State, tx: &mut Tx) {
     if let Some(p) = page(s) {
         p.head.menu = false;
         p.head.deleting = Some(Deleting::default());
-        tx.focus_when_shown(DELETE_CANCEL, true);
+        tx.focus_when_shown(DELETE_CANCEL, tx.focus_visible());
     }
 }
 

@@ -102,7 +102,7 @@ pub(crate) fn view(s: &State, p: &ItemPanel, t: &Theme, tr: &T, narrow: bool) ->
     if let Some(page) = &p.page {
         panel = panel
             .child(body(s, p, page, t, tr, size::PANEL - 2.0 * space::S24))
-            .children(actions::strip(s, p, page, t, tr));
+            .children(actions::strip(s, p, page, t, tr, space::S24));
     } else {
         panel = panel.child(el().grow(1.0));
     }
@@ -152,7 +152,15 @@ pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T, width: f32) -> E
             } else {
                 body(s, p, pg, t, tr, width - 2.0 * space::S24)
             })
-            .children(actions::strip(s, p, pg, t, tr));
+            .children(actions::strip(
+                s,
+                p,
+                pg,
+                t,
+                tr,
+                // Where the text starts: the main column's 32 in two columns, else the body's 24.
+                if two { space::S32 } else { space::S24 },
+            ));
     }
     col()
         .key(KEY)
@@ -167,6 +175,19 @@ pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T, width: f32) -> E
         .items_center()
         .fill(t.surface)
         .child(column)
+}
+
+/// The field under the item as a page, for a content area `width` wide: its widest and its margin
+/// at the start, so its edges are those of the page's text (32 in) and of the side column (24 in),
+/// or of the single column's 24 below `TWO_COLUMNS`.
+pub(crate) fn composer_fit(width: f32) -> (f32, f32) {
+    let w = width.min(PAGE_MAX);
+    if width >= TWO_COLUMNS {
+        // Centered with an 8 start margin: 32 from the page's left edge, 24 from its right.
+        (w - space::S32 - space::S24, space::S32 - space::S24)
+    } else {
+        (w - 2.0 * space::S24, 0.0)
+    }
 }
 
 /// The widest the page gets: the reading column, its padding, the divider and the side column.

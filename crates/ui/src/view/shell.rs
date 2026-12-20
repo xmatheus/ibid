@@ -52,6 +52,11 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
     let item_page = crate::screens::item::as_page(s);
     let width = crate::screens::width::content(&chat.shell);
     let room = crate::screens::width::room(s, cx.window_width());
+    // Under the item as a page, the field takes the page's edges, not the reading column's.
+    let page_fit = item_page.then(|| {
+        let side = if strip { 0.0 } else { size::SIDEBAR };
+        super::item::composer_fit(cx.window_width() - side)
+    });
     let column = col()
         .grow(1.0)
         .h_full()
@@ -116,15 +121,21 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                     super::project::head::strip(s, t, tr)
                         .map(|l| col().w_full().max_w(width).child(l)),
                 )
-                .child(composer::view(
-                    chat,
-                    t,
-                    tr,
-                    cx,
-                    (&label, &placeholder, hints),
-                    super::model_menu::button(s, t, tr),
-                    crate::screens::item::editing(s),
-                ))
+                .child({
+                    let field = composer::view(
+                        chat,
+                        t,
+                        tr,
+                        cx,
+                        (&label, &placeholder, hints),
+                        super::model_menu::button(s, t, tr),
+                        crate::screens::item::editing(s),
+                    );
+                    match page_fit {
+                        Some((max, start)) => field.max_w(max).ml(start),
+                        None => field,
+                    }
+                })
         }))
         .children(super::width::handles(s, t, tr, room, narrow));
     let column = column.child(body);

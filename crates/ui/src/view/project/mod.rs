@@ -592,4 +592,39 @@ mod tests {
                 && rt.find("project-strip").is_none()
         });
     }
+
+    /// The head's menus and dialog take the focus with no ring after a click, and with the ring
+    /// after the keyboard (F2 too).
+    #[test]
+    fn the_head_shows_the_focus_ring_only_after_the_keyboard() {
+        let (notes, id) = by_hand();
+        let mut rt = at(&notes, id, crate::app::SIZE);
+        click(&mut rt, "page-actions");
+        rt.frame(0.016);
+        assert_eq!(focused(&rt).as_deref(), Some("page-menu-rename"));
+        assert!(
+            !rt.elements().iter().any(|e| e.focus_visible),
+            "no ring after a click"
+        );
+        click(&mut rt, "page-menu-delete");
+        rt.frame(0.016);
+        assert!(!rt.elements().iter().any(|e| e.focus_visible));
+        crate::testing::press(&mut rt, rune::Key::Escape, rune::Mods::default());
+        // The dialog gave the focus back to «⋯»: Tab away and back, as the keyboard does.
+        crate::testing::press(&mut rt, rune::Key::Tab, rune::Mods::default());
+        crate::testing::tab_to(&mut rt, crate::screens::project_head::ACTIONS);
+        crate::testing::press(&mut rt, rune::Key::Enter, rune::Mods::default());
+        rt.frame(0.016);
+        assert!(
+            el(&rt, "page-menu-rename").focus_visible,
+            "ring from the keyboard"
+        );
+        crate::testing::press(&mut rt, rune::Key::Escape, rune::Mods::default());
+        rt.frame(0.016);
+        let actions = el(&rt, crate::screens::project_head::ACTIONS);
+        assert!(
+            actions.focused && actions.focus_visible,
+            "back on «⋯» with the ring after the keyboard"
+        );
+    }
 }

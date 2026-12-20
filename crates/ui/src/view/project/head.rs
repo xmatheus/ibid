@@ -342,7 +342,7 @@ fn repos(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T, narrow: bool)
             format!("{}: {repo}", tr.repo_actions()),
             open,
         )
-        .on_press(move |s: &mut State| ph::open_repo_menu(s, i));
+        .on_press(move |s: &mut State, tx: &mut Tx| ph::open_repo_menu(s, tx, i));
         list = list.child(row().child(chip));
     }
     list
@@ -383,7 +383,6 @@ fn repo_menu(s: &State, repo: &RepoRef, anchor: &str, t: &Theme, tr: &T) -> El {
                 tr.issue_menu_open(),
                 Some(tr.ctrl_enter()),
             )
-            .autofocus()
             .on_press(move |s: &mut State| {
                 (s.open_url)(&open_url);
                 ph::close_menus(s);

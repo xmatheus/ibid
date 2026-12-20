@@ -268,7 +268,14 @@ pub(super) fn row_of(
 
 /// The 8 s strip at the foot of the panel or page: what just happened, «Desfazer» and that it goes
 /// away in 8 s; the same piece after completing, moving, editing and deleting the item shown.
-pub(super) fn strip(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
+pub(super) fn strip(
+    s: &State,
+    p: &ItemPanel,
+    page: &ItemPage,
+    t: &Theme,
+    tr: &T,
+    pad: f32,
+) -> Option<El> {
     let m = item::strip(s)?;
     let what = match m.what {
         Took::Completion => tr.completed_now().to_owned(),
@@ -293,8 +300,8 @@ pub(super) fn strip(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T
             .items_center()
             .gap(space::S8)
             .py(space::S8)
-            // Starts where the text above it starts: the page's main column is padded 32.
-            .px(if p.as_page { space::S32 } else { space::S24 })
+            // Starts where the text above it starts (`pad`).
+            .px(pad)
             .border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider)
             .fill(t.fill_1)
             .child(

@@ -338,16 +338,12 @@ fn every_page_of_the_column_follows_the_width() {
     assert_eq!(el(&rt, "page-col").rect[2], CONTENT + 80.0);
     assert_eq!(composer(&rt)[2], CONTENT + 80.0, "the field too");
     // The item as a page (Part 3 of the trash brief) takes the whole content area, in two
-    // columns, whatever the reading column's width; the field under it still follows the width.
-    let (mut rt, _) = scene("item-pagina", WIDE);
+    // columns, whatever the reading column's width; the field under it takes the page's edges
+    // (the text's start and the side column's end), and there is no reading column to size.
+    let (rt, _) = scene("item-pagina", WIDE);
     assert_eq!(el(&rt, "item-bar").rect[2], 1280.0 - SIDEBAR);
-    drag(&mut rt, RIGHT, 40.0);
-    assert_eq!(el(&rt, "item-bar").rect[2], 1280.0 - SIDEBAR);
-    assert_eq!(
-        composer(&rt)[2],
-        CONTENT + 80.0,
-        "the field follows the width"
-    );
+    assert_eq!(composer(&rt)[2], 1280.0 - SIDEBAR - 32.0 - 24.0);
+    assert!(rt.find(RIGHT).is_none() && rt.find(LEFT).is_none());
 }
 
 #[test]

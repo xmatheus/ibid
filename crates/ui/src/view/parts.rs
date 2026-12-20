@@ -111,7 +111,8 @@ pub(crate) fn editable_text(t: &Theme, key: &str, name: &str, words: El) -> El {
         .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
         .cursor(rune::Cursor::Text)
         .mx(-space::S8)
-        .px(space::S8 - size::STROKE)
+        // A border takes no room in the layout: 8 of padding puts the text back in its column.
+        .px(space::S8)
         .radius(radius::MD)
         .border(size::STROKE, t.surface)
         .hover_border(t.border_hover)
