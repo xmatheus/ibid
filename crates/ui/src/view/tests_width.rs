@@ -332,13 +332,18 @@ fn a_hidden_sidebar_with_the_item_panel_beside_counts_only_the_panel() {
 
 #[test]
 fn every_page_of_the_column_follows_the_width() {
-    for (name, column) in [("projeto", "page-col"), ("item-pagina", "item-bar")] {
-        let (mut rt, _) = scene(name, WIDE);
-        assert_eq!(el(&rt, column).rect[2], CONTENT, "{name}");
-        drag(&mut rt, RIGHT, 40.0);
-        assert_eq!(el(&rt, column).rect[2], CONTENT + 80.0, "{name}");
-        assert_eq!(composer(&rt)[2], CONTENT + 80.0, "{name}: the field too");
-    }
+    let (mut rt, _) = scene("projeto", WIDE);
+    assert_eq!(el(&rt, "page-col").rect[2], CONTENT);
+    drag(&mut rt, RIGHT, 40.0);
+    assert_eq!(el(&rt, "page-col").rect[2], CONTENT + 80.0);
+    assert_eq!(composer(&rt)[2], CONTENT + 80.0, "the field too");
+    // The item as a page (Part 3 of the trash brief) takes the whole content area, in two
+    // columns, whatever the reading column's width; the field under it still follows the width.
+    let (mut rt, _) = scene("item-pagina", WIDE);
+    assert_eq!(el(&rt, "item-bar").rect[2], 1280.0 - SIDEBAR);
+    drag(&mut rt, RIGHT, 40.0);
+    assert_eq!(el(&rt, "item-bar").rect[2], 1280.0 - SIDEBAR);
+    assert_eq!(composer(&rt)[2], CONTENT + 80.0, "the field follows the width");
 }
 
 #[test]
