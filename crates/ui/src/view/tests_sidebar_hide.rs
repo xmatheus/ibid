@@ -38,7 +38,10 @@ fn the_wide_sidebar_has_a_button_beside_the_mark_that_hides_it() {
     let hide = el(&rt, "sidebar-hide");
     assert_eq!(hide.role, "button");
     assert_eq!(hide.label.as_deref(), Some("Recolher a barra lateral"));
-    assert_eq!(hide.help.as_deref(), Some("Recolher a barra lateral"));
+    assert_eq!(
+        hide.help.as_deref(),
+        Some("Recolher a barra lateral · Ctrl B")
+    );
     let brand = el(&rt, "brand").rect;
     assert!(
         hide.rect[1] >= brand[1] && hide.rect[1] + hide.rect[3] <= brand[1] + brand[3],
@@ -72,7 +75,10 @@ fn hidden_the_strip_brings_the_sidebar_back_in_place() {
     let show = el(&rt, "sidebar-show");
     assert_eq!(show.role, "button");
     assert_eq!(show.label.as_deref(), Some("Mostrar a barra lateral"));
-    assert_eq!(show.help.as_deref(), Some("Mostrar a barra lateral"));
+    assert_eq!(
+        show.help.as_deref(),
+        Some("Mostrar a barra lateral · Ctrl B")
+    );
     assert_eq!(
         show.rect,
         el(&narrow, "drawer-open").rect,

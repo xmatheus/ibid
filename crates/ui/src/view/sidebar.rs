@@ -171,7 +171,8 @@ pub(crate) fn toggle(s: &mut State, tx: &mut Tx) {
 /// the sidebar of the wide window.
 fn hide_button(t: &Theme, key: &str, label: String, hidden: bool) -> El {
     icon_button(t, key, &icons::PANEL, &label)
-        .help(label)
+        // The tooltip also teaches the key; the screen reader's name stays the plain sentence.
+        .help(format!("{label} · Ctrl B"))
         .on_press(move |s: &mut State, tx: &mut Tx| {
             let ring = tx.focus_visible();
             set_hidden(s, tx, hidden, ring, true);

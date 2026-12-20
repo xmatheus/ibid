@@ -89,7 +89,9 @@ pub(crate) fn disclosure(t: &Theme, key: &str, label: String, open: bool, inside
         .items_center()
         .gap(space::S8)
         .px(space::S8)
-        .mx(-space::S8)
+        .py(space::S4)
+        // Bleeds only to the start: at the end the group's own controls come next.
+        .ml(-space::S8)
         .radius(radius::MD)
         .child(chevron)
         .children(inside)
