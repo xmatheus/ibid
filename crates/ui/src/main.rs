@@ -56,7 +56,7 @@ fn check_args(args: &[String]) -> Result<Mode, String> {
     }
 }
 
-/// `check_args`, refusing `--snap` when this build's Rune cannot take pictures (`snaps`).
+/// `check_args`, refusing `--snap` in a build without the `scenes` feature (`snaps`).
 fn snap_mode(args: &[String], snaps: bool) -> Result<Mode, String> {
     match check_args(args)? {
         Mode::Snap { .. } if !snaps => Err(args.join(" ")),
@@ -64,8 +64,8 @@ fn snap_mode(args: &[String], snaps: bool) -> Result<Mode, String> {
     }
 }
 
-/// Rune takes pictures in a debug build (`devtools`) or with `tooling`, which `scenes` turns on.
-const SNAPS: bool = cfg!(any(debug_assertions, feature = "scenes"));
+/// Pictures are a tool of the `scenes` build only: the shipped program takes no argument at all.
+const SNAPS: bool = cfg!(feature = "scenes");
 
 /// The arguments as text; the first one that is not UTF-8 is the error, as `check_args` says.
 fn utf8_args(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Vec<String>, String> {
@@ -151,6 +151,32 @@ mod tests {
         );
         assert!(super::snap_mode(&args("--snap a.png --scene padrao"), true).is_ok());
         assert_eq!(super::snap_mode(&[], false), Ok(Mode::Window));
+    }
+
+    /// The shipped program (built without `scenes`) takes no argument at all: the picture tools
+    /// exist only with the feature.
+    #[cfg(not(feature = "scenes"))]
+    #[test]
+    fn without_the_scenes_feature_any_argument_is_refused() {
+        assert_eq!(
+            super::snap_mode(&args("--snap a.png --scene padrao"), super::SNAPS),
+            Err("--snap a.png --scene padrao".to_owned())
+        );
+        assert_eq!(super::snap_mode(&[], super::SNAPS), Ok(Mode::Window));
+    }
+
+    #[cfg(feature = "scenes")]
+    #[test]
+    fn with_the_scenes_feature_the_documented_snap_is_accepted() {
+        assert!(
+            super::snap_mode(
+                &args(
+                    "--snap a.png --scene padrao --theme dark --scale 1 --size 720x480 --lang en"
+                ),
+                super::SNAPS
+            )
+            .is_ok()
+        );
     }
 
     #[test]

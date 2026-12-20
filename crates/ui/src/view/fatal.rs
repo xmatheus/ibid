@@ -45,6 +45,15 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         .flex_wrap()
         .gap(space::S8)
         .mt(space::S24);
+    // Another window has the notes: closing this one is the only thing to do.
+    if *e == OpenError::AlreadyOpen {
+        let close = Button::new("fatal-close", tr.close_window())
+            .kind(Kind::Primary)
+            .size(Size::Md)
+            .on_press(|_: &mut State, tx: &mut Tx| tx.request_quit())
+            .el(t);
+        return frame(body.child(actions.child(close)));
+    }
     // Without a data folder, retrying never works: the screen has no primary button.
     if *e != OpenError::NoDataDir {
         actions = actions.child(
@@ -84,6 +93,10 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
                 .mt(space::S8),
         );
     }
+    frame(body)
+}
+
+fn frame(body: El) -> El {
     col()
         .w_full()
         .h_full()
@@ -109,6 +122,7 @@ fn explain<'a>(e: &'a OpenError, tr: &T) -> (&'static str, Option<&'a str>) {
             (tr.fatal_not_a_database(), Some(detail.as_str()))
         }
         OpenError::Other { detail, .. } => (tr.fatal_other(), Some(detail.as_str())),
+        OpenError::AlreadyOpen => (tr.fatal_already_open(), None),
     };
     (sentence, detail.filter(|d| !d.is_empty()))
 }
@@ -117,6 +131,7 @@ fn path_of(s: &State, e: &OpenError) -> Option<PathBuf> {
     match e {
         OpenError::NotADatabase { path, .. } | OpenError::Other { path, .. } => Some(path.clone()),
         OpenError::NoDataDir | OpenError::Newer => s.db.clone(),
+        OpenError::AlreadyOpen => None,
     }
 }
 
@@ -215,6 +230,32 @@ mod tests {
             Some(t.border.hex())
         );
         assert!(rt.find("sidebar").is_none(), "full screen, no sidebar");
+    }
+
+    /// Another window holds the notes: one sentence and one action, «Fechar», which closes this
+    /// window. Nothing to retry, no folder, no error to copy.
+    #[test]
+    fn already_open_says_so_and_offers_only_to_close() {
+        let mut rt = rt(state(Screen::Fatal(OpenError::AlreadyOpen)));
+        assert_eq!(
+            text_of(&rt, "fatal-body"),
+            "O ibid já está aberto em outra janela. Feche esta e use a que já está aberta."
+        );
+        for k in ["fatal-retry", "fatal-folder", "fatal-copy", "fatal-path"] {
+            assert!(rt.find(k).is_none(), "{k}");
+        }
+        assert_eq!(text_of(&rt, "fatal-close"), "Fechar");
+        click(&mut rt, "fatal-close");
+        // The headless runtime holds the request; the window's host carries it out.
+        assert!(rt.core().has_quit_consent(), "«Fechar» asks to quit");
+        let mut s = state(Screen::Fatal(OpenError::AlreadyOpen));
+        s.lang = crate::i18n::Lang::En;
+        let rt = rt_in(s, true);
+        assert_eq!(
+            text_of(&rt, "fatal-body"),
+            "ibid is already open in another window. Close this one and use the one already open."
+        );
+        assert_eq!(text_of(&rt, "fatal-close"), "Close");
     }
 
     #[test]

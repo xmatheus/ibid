@@ -402,16 +402,16 @@ pub fn zero_items_after(code: &str) -> String {
 }
 
 // ---- GitHub (ibid only reads) ----
-pub const NO_GH: &str = "Não encontrei o programa gh. O ibid usa o gh para ler issues e PRs do GitHub; sem ele, o resto funciona normalmente.";
+pub const NO_GH: &str = "O programa gh não está instalado. O ibid usa o gh para ler issues e PRs do GitHub; sem ele, o resto funciona normalmente.";
 pub const NO_LOGIN: &str =
     "O gh está instalado, mas sem login. Rode `gh auth login` e tente de novo.";
 pub const GH_READY: &str = "O gh está instalado e com login.";
 pub const GH_UNCONFIRMED: &str = "O gh está instalado, mas não confirmou o login. Rode `gh auth status` para ver o motivo, ou `gh auth login` para entrar.";
 pub const GH_CANNOT_RUN: &str =
-    "Encontrei o gh, mas não consegui rodá-lo. Confira a instalação com `gh --version`.";
+    "O gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`.";
 pub fn gh_status_failed(e: &HostError) -> String {
     format!(
-        "O gh está instalado, mas não consegui falar com ele: {}",
+        "O gh está instalado, mas não respondeu: {}",
         host_problem(e)
     )
 }
@@ -431,13 +431,13 @@ pub fn bad_repo(given: &str) -> String {
 }
 pub const INBOX_NO_REPOS: &str = "«Notas sem projeto» não pode ter repositórios ligados. Escolha um projeto, ou crie um com `ibid project add`.";
 pub fn linked(repo: &RepoRef, project: &str) -> String {
-    format!("Liguei {repo} ao projeto «{project}».")
+    format!("{repo} ligado ao projeto «{project}».")
 }
 pub fn already_linked(repo: &RepoRef, project: &str) -> String {
     format!("{repo} já estava ligado ao projeto «{project}».")
 }
 pub fn unlinked(repo: &RepoRef, project: &str) -> String {
-    format!("Desliguei {repo} do projeto «{project}». As notas e os itens continuam onde estavam.")
+    format!("{repo} desligado do projeto «{project}». As notas e os itens continuam onde estavam.")
 }
 pub fn not_linked(repo: &RepoRef, project: &str) -> String {
     format!(
@@ -449,7 +449,7 @@ pub fn imported(project: &str, repo: &RepoRef) -> String {
 }
 pub fn import_taken(name: &str, repo: &RepoRef) -> String {
     format!(
-        "Já existe um projeto «{name}», então não criei outro. Para ligar {repo} a ele, rode `ibid github link {} {repo}`.",
+        "Já existe um projeto «{name}», então nenhum outro foi criado. Para ligar {repo} a ele, rode `ibid github link {} {repo}`.",
         quoted(name)
     )
 }
@@ -471,9 +471,11 @@ pub fn read_counts(repo: &RepoRef, issues: usize, prs: usize) -> String {
     let prs_said = how_many(prs, "PR", "PRs");
     match (issues, prs) {
         (0, 0) => format!("{repo} não tem issues nem PRs abertos."),
-        (0, _) => format!("Li {prs_said} de {repo} (nenhuma issue aberta)."),
-        (_, 0) => format!("Li {issues_said} de {repo} (nenhum PR aberto)."),
-        _ => format!("Li {issues_said} e {prs_said} de {repo}."),
+        (0, 1) => format!("{prs_said} lido de {repo} (nenhuma issue aberta)."),
+        (0, _) => format!("{prs_said} lidos de {repo} (nenhuma issue aberta)."),
+        (1, 0) => format!("{issues_said} lida de {repo} (nenhum PR aberto)."),
+        (_, 0) => format!("{issues_said} lidas de {repo} (nenhum PR aberto)."),
+        _ => format!("{issues_said} e {prs_said} lidos de {repo}."),
     }
 }
 pub fn closed_since(items: &[HostItem]) -> String {
@@ -499,7 +501,7 @@ fn host_problem(e: &HostError) -> String {
             "o gh demorou demais para responder. Tente de novo daqui a pouco.".into()
         }
         HostError::Offline => {
-            "não consegui falar com o GitHub. Confira a internet e tente de novo.".into()
+            "o GitHub não respondeu. Confira a internet e tente de novo.".into()
         }
         HostError::RateLimited => {
             "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde.".into()
@@ -507,7 +509,7 @@ fn host_problem(e: &HostError) -> String {
         HostError::Renamed { now } => format!("o GitHub respondeu com outro repositório ({now})."),
         // Only the window cuts a read short; the command line never cancels.
         HostError::Cancelled => "a leitura foi interrompida. Tente de novo.".into(),
-        HostError::BadResponse => "não entendi a resposta do gh. Tente de novo; se continuar, confira a versão com `gh --version`.".into(),
+        HostError::BadResponse => "a resposta do gh veio num formato inesperado. Tente de novo; se continuar, confira a versão com `gh --version`.".into(),
         HostError::Failed(t) if t.trim().is_empty() => {
             format!("o gh terminou com erro e não disse o motivo. {RETRY}")
         }
@@ -529,7 +531,7 @@ pub enum Asked<'a> {
 }
 pub fn read_failed(repo: &RepoRef, e: &HostError, asked: Asked) -> String {
     match (e, asked) {
-        (HostError::Unavailable, _) => format!("Não consegui ler {repo}. {NO_LOGIN}"),
+        (HostError::Unavailable, _) => format!("{repo} não foi lido. {NO_LOGIN}"),
         (HostError::NotFound, _) => {
             let next = match asked {
                 // Right after typing the name, the suspect is the name.
@@ -539,28 +541,28 @@ pub fn read_failed(repo: &RepoRef, e: &HostError, asked: Asked) -> String {
                     " Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo."
                 }
             };
-            format!("Não consegui ler {repo}: {}{next}", host_problem(e))
+            format!("{repo} não foi lido: {}{next}", host_problem(e))
         }
         (HostError::Renamed { now }, Asked::Import) => format!(
-            "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Importe pelo nome novo com `ibid github import {now}`."
+            "{repo} não foi lido: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Importe pelo nome novo com `ibid github import {now}`."
         ),
         (HostError::Renamed { now }, Asked::Link { project: p, .. } | Asked::Read(Some(p))) => {
             renamed(repo, now, &quoted(p))
         }
         (HostError::Renamed { now }, Asked::Read(None)) => renamed(repo, now, "<projeto>"),
-        _ => format!("Não consegui ler {repo}: {}", host_problem(e)),
+        _ => format!("{repo} não foi lido: {}", host_problem(e)),
     }
 }
 fn renamed(repo: &RepoRef, now: &str, p: &str) -> String {
     format!(
-        "Não consegui ler {repo}: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink {p} {repo}` e ligue o novo com `ibid github link {p} {now}`."
+        "{repo} não foi lido: o GitHub respondeu com outro repositório ({now}): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink {p} {repo}` e ligue o novo com `ibid github link {p} {now}`."
     )
 }
 pub fn repos_failed(e: &HostError) -> String {
     match e {
         HostError::Unavailable => NO_LOGIN.into(),
-        HostError::NotFound => "Não consegui listar os seus repositórios: o GitHub recusou o pedido. Rode `gh auth status` para conferir o acesso da sua conta.".into(),
-        e => format!("Não consegui listar os seus repositórios: {}", host_problem(e)),
+        HostError::NotFound => "Os seus repositórios não foram listados: o GitHub recusou o pedido. Rode `gh auth status` para conferir o acesso da sua conta.".into(),
+        e => format!("Os seus repositórios não foram listados: {}", host_problem(e)),
     }
 }
 pub const NO_REPOS: &str = "A sua conta não tem acesso a nenhum repositório.";
@@ -604,7 +606,7 @@ mod tests {
         let repo: RepoRef = "acme/site".parse().unwrap();
         assert_eq!(
             read_failed(&repo, &HostError::CannotRun, Asked::Read(None)),
-            "Não consegui ler acme/site: o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
+            "acme/site não foi lido: o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
         );
     }
 
@@ -669,7 +671,7 @@ mod tests {
         );
         assert_eq!(
             import_taken(p, &repo),
-            "Já existe um projeto «água viva», então não criei outro. Para ligar acme/site a ele, rode `ibid github link 'água viva' acme/site`."
+            "Já existe um projeto «água viva», então nenhum outro foi criado. Para ligar acme/site a ele, rode `ibid github link 'água viva' acme/site`."
         );
         assert_eq!(
             project_without_repos(p),
@@ -684,11 +686,77 @@ mod tests {
         };
         assert_eq!(
             read_failed(&repo, &renamed, Asked::Read(Some(p))),
-            "Não consegui ler acme/site: o GitHub respondeu com outro repositório (acme/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink 'água viva' acme/site` e ligue o novo com `ibid github link 'água viva' acme/site-novo`."
+            "acme/site não foi lido: o GitHub respondeu com outro repositório (acme/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink 'água viva' acme/site` e ligue o novo com `ibid github link 'água viva' acme/site-novo`."
         );
         assert!(
             read_failed(&repo, &renamed, Asked::Read(None))
                 .contains("`ibid github unlink <projeto> acme/site`")
+        );
+    }
+
+    /// The GitHub sentences say what happened in the third person: no «consegui», «encontrei»,
+    /// «criei», «liguei», «entendi», and none starts with «Li ».
+    #[test]
+    fn the_github_sentences_are_not_in_the_first_person() {
+        let repo: RepoRef = "acme/site".parse().unwrap();
+        let errors = [
+            HostError::Unavailable,
+            HostError::CannotRun,
+            HostError::NotFound,
+            HostError::Timeout,
+            HostError::Offline,
+            HostError::RateLimited,
+            HostError::Renamed {
+                now: "acme/site-novo".into(),
+            },
+            HostError::BadResponse,
+            HostError::Cancelled,
+            HostError::Failed(String::new()),
+            HostError::Failed("não é só isso".into()),
+        ];
+        let mut said = vec![
+            NO_GH.to_owned(),
+            GH_CANNOT_RUN.to_owned(),
+            linked(&repo, "água viva"),
+            unlinked(&repo, "água viva"),
+            import_taken("água viva", &repo),
+        ];
+        for (i, p) in [(0, 0), (0, 2), (4, 0), (4, 2), (1, 1)] {
+            said.push(read_counts(&repo, i, p));
+        }
+        for e in &errors {
+            said.push(gh_status_failed(e));
+            said.push(repos_failed(e));
+            for asked in [
+                Asked::Import,
+                Asked::Read(None),
+                Asked::Read(Some("água viva")),
+                Asked::Link {
+                    project: "água viva",
+                    typed: &repo,
+                },
+            ] {
+                said.push(read_failed(&repo, e, asked));
+            }
+        }
+        for s in &said {
+            let low = s.to_lowercase();
+            for stem in ["consegui", "encontrei", "criei", "liguei", "entendi"] {
+                assert!(!low.contains(stem), "«{stem}» in «{s}»");
+            }
+            assert!(!s.starts_with("Li "), "«{s}»");
+        }
+        assert_eq!(
+            read_counts(&repo, 4, 2),
+            "4 issues e 2 PRs lidos de acme/site."
+        );
+        assert_eq!(
+            read_counts(&repo, 0, 2),
+            "2 PRs lidos de acme/site (nenhuma issue aberta)."
+        );
+        assert_eq!(
+            unlinked(&repo, "água viva"),
+            "acme/site desligado do projeto «água viva». As notas e os itens continuam onde estavam."
         );
     }
 }

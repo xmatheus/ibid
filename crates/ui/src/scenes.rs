@@ -10,6 +10,9 @@ type Scene = (&'static str, fn(&mut State));
 pub(crate) const SCENES: &[Scene] = &[
     ("vazio", vazio),
     ("banco-nao-abre", banco_nao_abre),
+    ("ja-aberto", |s| {
+        s.screen = Screen::Fatal(OpenError::AlreadyOpen)
+    }),
     #[cfg(any(test, feature = "scenes"))]
     ("padrao", padrao),
     #[cfg(any(test, feature = "scenes"))]

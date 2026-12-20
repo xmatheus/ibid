@@ -51,6 +51,7 @@ mod tests {
             [
                 "vazio",
                 "banco-nao-abre",
+                "ja-aberto",
                 "padrao",
                 "estados",
                 "campo-lista",

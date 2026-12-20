@@ -126,6 +126,103 @@ fn board_03_the_database_that_does_not_open() {
     }
 }
 
+/// Another window holds the notes (`ibid.lock`): the error screen with one sentence and «Fechar».
+#[test]
+fn board_03_the_notes_already_open_in_another_window() {
+    for dark in [false, true] {
+        let rt = scene("ja-aberto", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["fatal-tag", "fatal-title", "fatal-body", "fatal-close"],
+            &[
+                "fatal-path",
+                "fatal-detail",
+                "fatal-retry",
+                "fatal-folder",
+                "fatal-copy",
+                "sidebar",
+                "composer",
+            ],
+        );
+    }
+}
+
+/// Scenes checked here only by the clipping walk (`walk`): states whose boards were compared when
+/// they were built, and that their screen's own tests (or the walk) pin. A new scene gets a board test here or joins
+/// this list with that reason.
+const WALK_ONLY: &[&str] = &[
+    "campo-lista",
+    "campo-issues",
+    "campo-criar",
+    "campo-marcacoes",
+    "organizando",
+    "campo-soltar",
+    "imagem-enviada",
+    "pergunta-texto",
+    "desfeita",
+    "nao-desfeita",
+    "apagar",
+    "descartada",
+    "github-lendo",
+    "github-lido",
+    "github-falhou",
+    "github-renomeado",
+    "sem-modelo",
+    "deslogado",
+    "sem-resposta",
+    "sem-programa",
+    "vencida",
+    "campo-github-fora",
+    "barra-aberta-renomeados",
+    "campo-renomeados",
+    "fechando",
+    "projeto-a-mao",
+    "projeto-estreita",
+    "projeto-estados",
+    "projeto-cancelando",
+    "modelo-menu",
+    "modelo-menu-organizando",
+    "modelo-sem-programa",
+    "rodape-sem-rede",
+    "rodape-gh-quebrado",
+    "desfeita-depois-de-mover",
+    "item-movida",
+    "item-copia-movida",
+    "item-movimento-desfeito",
+    "item-historico-ano-que-vem",
+];
+
+/// Every scene is asked for by a board test in this file (by its quoted name), or is named in
+/// `WALK_ONLY`; a name in `WALK_ONLY` that is no scene, or that a board test already asks for, is an
+/// error too.
+#[test]
+fn every_scene_has_a_board_test_or_is_in_extras() {
+    let source = include_str!("boards_test.rs");
+    let list_at = source.find("const WALK_ONLY").expect("the list");
+    let (tests, _) = source.split_at(list_at);
+    let rest = &source[list_at..];
+    let after = &rest[rest.find("];").expect("end of the list")..];
+    let asked = |n: &str| {
+        let q = format!("\"{n}\"");
+        tests.contains(&q) || after.contains(&q)
+    };
+    let mut bad = Vec::new();
+    for (name, _) in SCENES {
+        match (asked(name), WALK_ONLY.contains(name)) {
+            (false, false) => bad.push(format!("{name}: no board test and not in WALK_ONLY")),
+            (true, true) => bad.push(format!("{name}: has a board test, leave WALK_ONLY")),
+            _ => {}
+        }
+    }
+    for name in WALK_ONLY {
+        if !SCENES.iter().any(|(n, _)| n == name) {
+            bad.push(format!("{name}: in WALK_ONLY but no such scene"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 #[test]
 fn board_04_without_network() {
     for dark in [false, true] {

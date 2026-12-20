@@ -34,6 +34,9 @@ pub struct Deps {
     pub clock: SystemClock,
     /// The notes file: the settings show its size.
     pub path: PathBuf,
+    /// `<data dir>/ibid.lock`, locked for the life of the window; the OS releases it when the
+    /// process ends. The command line does not take it.
+    pub lock: std::fs::File,
 }
 
 /// Why the database did not open. The text for the person lives in `i18n`.
@@ -48,6 +51,8 @@ pub enum OpenError {
     NotADatabase { path: PathBuf, detail: String },
     /// Any other failure while opening, or the database folder could not be created.
     Other { path: PathBuf, detail: String },
+    /// Another window holds `ibid.lock` beside this database.
+    AlreadyOpen,
 }
 
 /// How an environment variable is read; tests pass one that does not touch the real environment.
@@ -87,10 +92,27 @@ pub fn open(path: &Path) -> Result<Deps, OpenError> {
             detail: other.to_string(),
         },
     })?;
+    let lock_path = path.with_file_name("ibid.lock");
+    let other = |e: std::io::Error| OpenError::Other {
+        path: lock_path.clone(),
+        detail: e.to_string(),
+    };
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .map_err(other)?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Err(OpenError::AlreadyOpen),
+        Err(std::fs::TryLockError::Error(e)) => return Err(other(e)),
+    }
     Ok(Deps {
         store: Arc::new(store),
         clock: SystemClock,
         path: path.into(),
+        lock,
     })
 }
 
@@ -425,5 +447,18 @@ mod tests {
             std::fs::read_to_string(&log).unwrap(),
             "api --paginate repos/cooperativa-sul/site-institucional-da-cooperativa-2027/issues?state=open&per_page=100\n"
         );
+    }
+
+    /// One window per notes file: a second `open` of the same database finds the lock taken; once
+    /// the first is dropped (the window closed), it opens.
+    #[test]
+    fn a_second_window_on_the_same_notes_is_already_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("ibid de migração.db");
+        let first = open(&db).unwrap();
+        assert!(dir.path().join("ibid.lock").exists());
+        assert_eq!(open(&db).err(), Some(OpenError::AlreadyOpen));
+        drop(first);
+        assert!(open(&db).is_ok());
     }
 }

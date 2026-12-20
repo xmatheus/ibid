@@ -183,7 +183,7 @@ enum ConfigKey {
         #[arg(value_name = "PROVEDOR")]
         value: String,
     },
-    /// Escolhe o modelo do provedor (sonnet, haiku ou opus)
+    /// Escolhe o modelo do provedor (haiku, sonnet ou opus)
     Model {
         /// Nome do modelo
         #[arg(value_name = "MODELO")]

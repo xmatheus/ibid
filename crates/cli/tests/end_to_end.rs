@@ -1489,7 +1489,7 @@ impl Env {
     }
 }
 
-const NO_GH: &str = "Não encontrei o programa gh. O ibid usa o gh para ler issues e PRs do GitHub; sem ele, o resto funciona normalmente.";
+const NO_GH: &str = "O programa gh não está instalado. O ibid usa o gh para ler issues e PRs do GitHub; sem ele, o resto funciona normalmente.";
 const NO_LOGIN: &str = "O gh está instalado, mas sem login. Rode `gh auth login` e tente de novo.";
 
 #[test]
@@ -1525,7 +1525,7 @@ fn without_gh_everything_else_works() {
     let link = e.no_gh(&["github", "link", "notas", "acme/site"]);
     assert_eq!(link.code, 1);
     assert!(
-        link.stdout.contains("Liguei acme/site ao projeto «notas»."),
+        link.stdout.contains("acme/site ligado ao projeto «notas»."),
         "{}",
         link.stdout
     );
@@ -1547,7 +1547,7 @@ fn gh_without_login_says_how_to_log_in() {
     assert!(status.stdout.contains("gh auth login"), "{}", status.stdout);
     let link = e.gh(&gh, &["github", "link", "notas", "acme/site"]);
     assert_eq!(link.code, 1);
-    assert!(link.stdout.contains("Liguei acme/site"), "{}", link.stdout);
+    assert!(link.stdout.contains("acme/site ligado"), "{}", link.stdout);
     assert!(link.stderr.contains(NO_LOGIN), "{}", link.stderr);
 }
 
@@ -1565,7 +1565,7 @@ fn import_creates_links_and_reads() {
         o.stdout
     );
     assert!(
-        o.stdout.contains("Li 1 issue e 1 PR de acme/site."),
+        o.stdout.contains("1 issue e 1 PR lidos de acme/site."),
         "{}",
         o.stdout
     );
@@ -1653,7 +1653,7 @@ fn closing_an_issue_marks_the_item() {
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(
         o.stdout
-            .contains("Li 1 PR de acme/site (nenhuma issue aberta)."),
+            .contains("1 PR lido de acme/site (nenhuma issue aberta)."),
         "{}",
         o.stdout
     );
@@ -1685,7 +1685,7 @@ fn read_reports_a_repo_it_could_not_read_and_keeps_going() {
     // Right after linking, the typed name is the suspect, not a rename.
     assert!(
         link.stderr.contains(
-            "Não consegui ler acme/api-de-notas: o repositório não existe ou a sua conta não tem acesso. Confira o nome."
+            "acme/api-de-notas não foi lido: o repositório não existe ou a sua conta não tem acesso. Confira o nome."
         ),
         "{}",
         link.stderr
@@ -1704,13 +1704,13 @@ fn read_reports_a_repo_it_could_not_read_and_keeps_going() {
     let o = e.gh(&gh, &["github", "read"]);
     assert_eq!(o.code, 1);
     assert!(
-        o.stdout.contains("Li 1 issue e 1 PR de acme/site."),
+        o.stdout.contains("1 issue e 1 PR lidos de acme/site."),
         "{}",
         o.stdout
     );
     assert!(
         o.stderr.contains(
-            "Não consegui ler acme/api-de-notas: o repositório não existe ou a sua conta não tem acesso."
+            "acme/api-de-notas não foi lido: o repositório não existe ou a sua conta não tem acesso."
         ),
         "{}",
         o.stderr
@@ -1743,7 +1743,7 @@ fn unlink_keeps_notes_and_items() {
     let o = e.gh(&gh, &["github", "unlink", "site", "acme/site"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(
-        o.stdout.contains("Desliguei acme/site do projeto «site»."),
+        o.stdout.contains("acme/site desligado do projeto «site»."),
         "{}",
         o.stdout
     );
@@ -1814,7 +1814,7 @@ fn import_of_a_missing_repo_creates_nothing() {
     assert_eq!(o.stdout, "");
     assert_eq!(
         o.stderr.trim(),
-        "Não consegui ler acme/sitee: o repositório não existe ou a sua conta não tem acesso. Confira o nome."
+        "acme/sitee não foi lido: o repositório não existe ou a sua conta não tem acesso. Confira o nome."
     );
     let status = e.gh(&gh, &["github"]).stdout;
     assert!(status.contains("Nenhum repositório ligado"), "{status}");
@@ -1837,7 +1837,7 @@ fn link_says_check_the_name_only_for_the_repo_just_typed() {
     assert_eq!(o.code, 1);
     assert_eq!(
         o.stderr.trim(),
-        "Não consegui ler acme/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo."
+        "acme/site não foi lido: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de nome no GitHub, desligue o nome antigo e ligue o novo."
     );
 }
 
@@ -1859,7 +1859,7 @@ fn read_failures_say_what_to_do() {
     let cases = [
         (
             "error connecting to api.github.com",
-            "não consegui falar com o GitHub. Confira a internet e tente de novo.",
+            "o GitHub não respondeu. Confira a internet e tente de novo.",
         ),
         (
             "something odd happened",
@@ -1874,16 +1874,13 @@ fn read_failures_say_what_to_do() {
         gh.fail(OPEN_SITE, stderr);
         let o = e.gh(&gh, &["github", "read", "site"]);
         assert_eq!(o.code, 1);
-        assert_eq!(
-            o.stderr.trim(),
-            format!("Não consegui ler acme/site: {said}")
-        );
+        assert_eq!(o.stderr.trim(), format!("acme/site não foi lido: {said}"));
     }
     gh.answer(OPEN_SITE, "<html>Unicorn!</html>");
     let o = e.gh(&gh, &["github", "read", "site"]);
     assert_eq!(
         o.stderr.trim(),
-        "Não consegui ler acme/site: não entendi a resposta do gh. Tente de novo; se continuar, confira a versão com `gh --version`."
+        "acme/site não foi lido: a resposta do gh veio num formato inesperado. Tente de novo; se continuar, confira a versão com `gh --version`."
     );
     let moved = item_json(12, "Migração do banco", "open", false)
         .replace("/repos/acme/site", "/repos/Acme/Site-Novo");
@@ -1891,7 +1888,7 @@ fn read_failures_say_what_to_do() {
     let o = e.gh(&gh, &["github", "read", "site"]);
     assert_eq!(
         o.stderr.trim(),
-        "Não consegui ler acme/site: o GitHub respondeu com outro repositório (acme/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink site acme/site` e ligue o novo com `ibid github link site acme/site-novo`."
+        "acme/site não foi lido: o GitHub respondeu com outro repositório (acme/site-novo): ele deve ter mudado de nome. Desligue o nome antigo com `ibid github unlink site acme/site` e ligue o novo com `ibid github link site acme/site-novo`."
     );
     let o = e.gh(&gh, &["github", "read"]);
     assert!(
@@ -1922,7 +1919,7 @@ fn repos_reads_every_page_and_a_refusal_says_to_check_access() {
     assert_eq!(o.code, 1);
     assert_eq!(
         o.stderr.trim(),
-        "Não consegui listar os seus repositórios: o GitHub recusou o pedido. Rode `gh auth status` para conferir o acesso da sua conta."
+        "Os seus repositórios não foram listados: o GitHub recusou o pedido. Rode `gh auth status` para conferir o acesso da sua conta."
     );
 }
 
@@ -1936,7 +1933,7 @@ fn a_gh_that_cannot_run_is_reported() {
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(
         o.stdout.contains(
-            "Encontrei o gh, mas não consegui rodá-lo. Confira a instalação com `gh --version`."
+            "O gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
         ),
         "{}",
         o.stdout
