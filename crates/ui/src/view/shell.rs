@@ -107,6 +107,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                     cx,
                     (&label, &placeholder, hints),
                     super::model_menu::button(s, t, tr),
+                    crate::screens::item::editing(s),
                 ))
         }));
     // Files dropped anywhere in the window go to the field (in settings, there is no field).

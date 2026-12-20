@@ -1219,7 +1219,7 @@ fn an_item_replaced_meanwhile_keeps_the_text_and_cannot_be_saved() {
     assert!(field_text(&rt).ends_with(" já"));
     assert_eq!(
         text_of(&rt, "item-edit-status"),
-        "Este item já foi substituído. O texto que você escreveu continua aqui."
+        "Este item não está mais valendo. O texto que você escreveu continua aqui."
     );
     assert!(save_disabled(&rt));
     // A read that arrives while the field is open and finds it replaced says the same.
@@ -1235,12 +1235,13 @@ fn an_item_replaced_meanwhile_keeps_the_text_and_cannot_be_saved() {
 }
 
 #[test]
-fn a_saved_reply_for_a_panel_that_moved_on_is_dropped() {
+fn a_saved_reply_for_a_panel_that_moved_on_stays_there_and_still_says_it_was_saved() {
     let (mut rt, inbox) = scene("item", SIZE);
     let was = panel_id(&rt).unwrap();
     let seq = sent_edit(&mut rt, &inbox, " já");
     let other = ClaimId::new(chrono::Utc::now());
     rt.update(move |s, _| crate::screens::item::follow(s, other, None));
+    rt.take_announcements();
     tell(
         &mut rt,
         Event::Edited {
@@ -1249,6 +1250,117 @@ fn a_saved_reply_for_a_panel_that_moved_on_is_dropped() {
             now: ClaimId::new(chrono::Utc::now()),
         },
     );
-    assert_eq!(panel_id(&rt), Some(other));
-    assert!(rt.state.moved.is_none());
+    assert_eq!(
+        panel_id(&rt),
+        Some(other),
+        "the panel stays where the person went"
+    );
+    assert!(
+        rt.take_announcements()
+            .iter()
+            .any(|(a, _)| a == "Item editado")
+    );
+}
+
+#[test]
+fn esc_while_the_save_is_on_its_way_does_nothing() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    sent_edit(&mut rt, &inbox, " já");
+    press(&mut rt, Key::Escape, Mods::default());
+    let p = rt.state.panel.as_ref().expect("the panel stays");
+    assert!(
+        p.editing.as_ref().is_some_and(|e| e.asked.is_some()),
+        "the field stays, waiting for the reply"
+    );
+}
+
+#[test]
+fn a_saved_reply_is_followed_while_the_panel_shows_that_item_even_without_the_field() {
+    let (mut rt, inbox) = scene("item", SIZE);
+    let was = panel_id(&rt).unwrap();
+    let seq = sent_edit(&mut rt, &inbox, " já");
+    rt.update(|s, _| s.panel.as_mut().unwrap().editing = None);
+    rt.take_announcements();
+    let now = ClaimId::new(chrono::Utc::now());
+    tell(&mut rt, Event::Edited { seq, was, now });
+    assert_eq!(panel_id(&rt), Some(now), "the panel follows the new item");
+    assert!(rt.state.moved.is_some(), "the 8 s undo starts");
+    assert!(
+        rt.take_announcements()
+            .iter()
+            .any(|(a, _)| a == "Item editado")
+    );
+}
+
+#[test]
+fn save_keeps_its_width_in_every_state() {
+    use ibid_core::usecases::EditError;
+    for lang in [crate::i18n::Lang::Pt, crate::i18n::Lang::En] {
+        let (mut rt, inbox) = scene("item", SIZE);
+        rt.update(move |s, _| s.lang = lang);
+        click(&mut rt, "item-act-edit");
+        let w = |rt: &Runtime<State>| el(rt, "item-edit-save").rect[2];
+        let unchanged = w(&rt);
+        crate::testing::typ(&mut rt, " já");
+        let ready = w(&rt);
+        inbox.try_iter().count();
+        click(&mut rt, "item-edit-save");
+        let saving = w(&rt);
+        let seq = inbox
+            .try_iter()
+            .find(|(_, j)| matches!(j, Job::Edit { .. }))
+            .map(|(s, _)| s)
+            .expect("the save");
+        tell(
+            &mut rt,
+            Event::Failed(
+                Some(seq),
+                crate::worker::JobError::Edit(EditError::Store(
+                    ibid_core::ports::StoreError::Backend("disco cheio".into()),
+                )),
+            ),
+        );
+        let failed = w(&rt);
+        // «Tentar de novo» bordered, with nothing to save: the widest label with the widest key.
+        rt.update(|s, _| {
+            if let Some(e) = s.panel.as_mut().and_then(|p| p.editing.as_mut()) {
+                e.field = rune::TextEdit::new(String::new());
+            }
+        });
+        rt.frame(0.016);
+        let emptied = w(&rt);
+        assert_eq!(
+            [unchanged, ready, saving, emptied],
+            [failed; 4],
+            "{lang:?}: unchanged, ready, saving, failed and failed with nothing to save"
+        );
+    }
+}
+
+#[test]
+fn while_the_edit_is_open_send_is_not_a_primary() {
+    let (mut rt, _inbox) = scene("item", SIZE);
+    rt.update(|s, _| {
+        s.chat.composer.field = rune::TextEdit::new("uma nota já escrita".to_owned());
+    });
+    rt.frame(0.016);
+    let primary = crate::theme::theme(false).primary;
+    assert_eq!(
+        el(&rt, "send").fill,
+        primary,
+        "before: Enviar is the primary"
+    );
+    click(&mut rt, "item-act-edit");
+    crate::testing::typ(&mut rt, " já");
+    // The fills move to their colours over a few frames.
+    settle(&mut rt, "as cores assentaram", |rt| {
+        el(rt, "item-edit-save").fill == primary
+    });
+    let primaries: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.role == "button" && e.fill == primary)
+        .filter_map(|e| e.key)
+        .collect();
+    assert_eq!(primaries, ["item-edit-save"], "one primary on screen");
 }

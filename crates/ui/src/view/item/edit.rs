@@ -8,7 +8,7 @@ use super::LEAD;
 use crate::i18n::T;
 use crate::screens::item::{self, EDIT_FIELD, Editing, ItemPanel};
 use crate::state::State;
-use crate::theme::{Theme, space, type_};
+use crate::theme::{Theme, size, space, type_};
 use crate::view::parts::{Button, FieldLook, Kind, error_row, field_box};
 
 /// Lines the field grows to before it scrolls.
@@ -40,7 +40,7 @@ pub(super) fn view(p: &ItemPanel, e: &Editing, t: &Theme, tr: &T) -> El {
     .h_fit();
     let status = if e.replaced {
         Some(
-            text(tr.replaced_while_editing())
+            text(tr.no_longer_holds_while_editing())
                 .key("item-edit-status")
                 .font(type_::SMALL)
                 .color(t.danger_text)
@@ -77,6 +77,8 @@ pub(super) fn view(p: &ItemPanel, e: &Editing, t: &Theme, tr: &T) -> El {
         Kind::Bordered
     })
     .cap(tr.ctrl_enter())
+    // «Tentar de novo» with its key is the widest label: the button keeps this width in every state.
+    .min_w(size::EDIT_SAVE)
     .loading(saving)
     .disabled(!ready && !saving)
     .on_press(item::save_edit)

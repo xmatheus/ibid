@@ -187,6 +187,8 @@ pub(crate) fn view(
     cx: &mut Cx<State>,
     (label, placeholder, hints): (&str, &str, Option<El>),
     model: Option<El>,
+    // Another primary is on screen (the item's «Guardar»): «Enviar» steps back to bordered.
+    quiet: bool,
 ) -> El {
     let style = chip(t);
     let field = text_input(&chat.composer.field, type_::BODY)
@@ -246,7 +248,7 @@ pub(crate) fn view(
         .child(el().grow(1.0))
         // The model menu (board 09): right before «Enviar».
         .children(model)
-        .child(send(t, tr, ready));
+        .child(send(t, tr, ready, quiet));
     if chat.composer.dropping {
         bar = bar.opacity(0.4);
     }
@@ -338,10 +340,11 @@ pub(crate) fn error(t: &Theme, tr: &T, e: &SendError) -> El {
     .clip_x()
 }
 
-/// `.btn.primary` with the ↵: the screen's only primary button; disabled with the field empty.
-fn send(t: &Theme, tr: &T, ready: bool) -> El {
+/// `.btn.primary` with the ↵: the screen's only primary button (bordered while `quiet`); disabled
+/// with the field empty.
+fn send(t: &Theme, tr: &T, ready: bool, quiet: bool) -> El {
     Button::new("send", tr.send())
-        .kind(Kind::Primary)
+        .kind(if quiet { Kind::Bordered } else { Kind::Primary })
         .size(Size::Md)
         .cap(tr.enter())
         .disabled(!ready)

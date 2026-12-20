@@ -49,7 +49,7 @@ strings! {
     undo_edit: "Desfazer a edição", "Undo the edit";
     edit_not_saved: "Não guardado", "Not saved";
     text_still_here: "O texto continua aqui.", "The text is still here.";
-    replaced_while_editing: "Este item já foi substituído. O texto que você escreveu continua aqui.", "This item was already replaced. The text you wrote is still here.";
+    no_longer_holds_while_editing: "Este item não está mais valendo. O texto que você escreveu continua aqui.", "This item no longer holds. The text you wrote is still here.";
 }
 
 use super::gender as g;

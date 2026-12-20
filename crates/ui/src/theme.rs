@@ -212,6 +212,8 @@ pub mod size {
     /// The bar under the guidance field: room for the two-line «Não guardado» row.
     pub const GUIDANCE_BAR: f32 = 48.0;
     pub const GUIDANCE_SAVE: f32 = 160.0;
+    /// «Guardar» of the item's edit, in every state and both languages.
+    pub const EDIT_SAVE: f32 = 160.0;
     pub const NP_LINK_DIALOG: f32 = 580.0;
     /// `.seg { height: 40px }`: the control for the two ways of «Novo projeto».
     pub const SEG: f32 = 40.0;

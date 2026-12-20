@@ -70,7 +70,7 @@ pub struct Editing {
     pub asked: Option<Seq>,
     /// The save failed; the typed text stays.
     pub failed: bool,
-    /// The item stopped being in effect while the field was open (another note replaced it).
+    /// The item stopped being in effect while the field was open (replaced, completed or undone).
     pub replaced: bool,
 }
 
@@ -406,24 +406,21 @@ pub fn save_edit(s: &mut State) {
 }
 
 /// «Cancelar» (or `Esc`): the field closes without saving and the focus goes back to «Editar».
+/// While the save is on its way, nothing (like the disabled «Cancelar»): the reply decides.
 pub fn cancel_edit(s: &mut State, tx: &mut Tx) {
     if let Some(p) = &mut s.panel
+        && p.editing.as_ref().is_some_and(|e| e.asked.is_none())
         && p.editing.take().is_some()
     {
         tx.focus_when_shown(action_key(ItemAction::Edit), true);
     }
 }
 
-/// The new text was saved: the panel follows the new item, the 8 s «Desfazer a edição» starts and
-/// the screen reader hears it. A reply for a field the panel no longer has is dropped.
-pub fn edited(s: &mut State, tx: &mut Tx, seq: Seq, was: ClaimId, now: ClaimId) {
-    let ours = s
-        .panel
-        .as_ref()
-        .is_some_and(|p| p.id == was && p.editing.as_ref().is_some_and(|e| e.asked == Some(seq)));
-    if !ours {
-        return;
-    }
+/// The new text was saved: the 8 s «Desfazer a edição» starts and the screen reader hears it; a
+/// panel still showing the item follows the new one. Every reply is a save the person made, so it
+/// is never silent, even when the panel moved on.
+pub fn edited(s: &mut State, tx: &mut Tx, _seq: Seq, was: ClaimId, now: ClaimId) {
+    let shown = s.panel.as_ref().is_some_and(|p| p.id == was);
     s.moved = Some(Moved {
         was,
         now,
@@ -432,8 +429,10 @@ pub fn edited(s: &mut State, tx: &mut Tx, seq: Seq, was: ClaimId, now: ClaimId) 
     });
     s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
     tx.announce(T(s.lang).item_edited(), LiveRegion::Polite);
-    follow(s, now, None);
-    tx.focus_when_shown(action_key(ItemAction::Edit), true);
+    if shown {
+        follow(s, now, None);
+        tx.focus_when_shown(action_key(ItemAction::Edit), true);
+    }
 }
 
 /// The save request `seq` failed; says whether it was the panel's. The text stays in the field:
@@ -449,7 +448,7 @@ fn edit_failed(s: &mut State, tx: &mut Tx, seq: Seq, e: &JobError) -> bool {
     ed.asked = None;
     let said = if matches!(e, JobError::Edit(EditError::NotCurrent)) {
         ed.replaced = true;
-        tr.replaced_while_editing().to_owned()
+        tr.no_longer_holds_while_editing().to_owned()
     } else {
         ed.failed = true;
         format!("{} {}", tr.edit_not_saved(), tr.text_still_here())
