@@ -15,8 +15,8 @@ strings! {
         "The program that organizes the notes. It receives each note with its tools turned off and only returns text.";
     not_installed: "não instalado", "not installed";
     not_used:
-        "o ibid não usa: as ferramentas dele não podem ser desligadas",
-        "ibid does not use it: its tools cannot be turned off";
+        "ainda sem suporte no ibid",
+        "not supported by ibid yet";
     looking_programs: "Procurando os programas instalados", "Looking for the installed programs";
     current: "atual", "current";
     model_applies:

@@ -7,7 +7,7 @@ const GUIDE = `Você estrutura notas pessoais. Leia a mensagem do usuário e dev
 3. Se o item novo cobre menos projetos que o antigo que ele substituiria, pergunte.
 4. Pergunte apenas quando errar custaria uma decisão válida escondida; caso contrário, \`question\` é null.`;
 const ADDED = `\n"site" sem projeto marcado quer dizer site-institucional-da-cooperativa-2027.`;
-const NOUSE = 'o ibid não usa: as ferramentas dele não podem ser desligadas';
+const NOUSE = 'ainda sem suporte no ibid';
 const SECS = [['Modelo', 'cpu'], ['Orientações', 'lines'], ['GitHub', 'book'], ['Dados', 'database']];
 const ATTN = '<i data-ic="warn" class="attn" aria-label="1 repositório não respondeu"></i>';
 // section list: sel = the chosen one; focus = has keyboard focus; attn = section with the warning on the right
@@ -23,7 +23,7 @@ const prog = (name, meta, { on, off, sub } = {}) =>
 const PROGRAMS = prog('Claude Code', 'instalado · 2.1.4', { on: 1 }) + prog('OpenCode', 'instalado', { off: 1, sub: NOUSE }) + prog('Cursor', 'não instalado', { off: 1, sub: NOUSE });
 const SEG = (focus) => `<div class="seg"><span class="opt">Haiku</span><span class="opt is-selected${focus ? ' is-focus' : ''}">Sonnet</span><span class="opt">Opus</span></div>`;
 const MODEL_FIELD = (focus) => `<div class="ffield"><span class="flabel">Modelo do Claude Code</span>${SEG(focus)}<p class="help">Vale a partir da próxima nota; também muda no campo de escrever.</p></div>`;
-const PROG_HEAD = (look = true) => `<div class="group-head">Programa<span class="end">${look ? '<span class="link neutral">Procurar de novo</span>' : ''}</span></div>`;
+const PROG_HEAD = (look = true) => `<div class="group-head">Programa<span class="end">${look ? '<span class="btn-ic" title="Procurar de novo"><i data-ic="refresh"></i></span>' : ''}</span></div>`;
 const MODEL_LEAD = '<p class="lead">O programa que organiza as notas. Ele recebe cada nota com as ferramentas desligadas e só devolve texto.</p>';
 const MODELO = `${MODEL_LEAD}<div class="group">${PROG_HEAD()}${PROGRAMS}</div>${MODEL_FIELD()}`;
 const GUIDE_LEAD = '<p class="lead">Um texto seu que vai junto com cada nota, para guiar como o ibid organiza. Vale para todos os projetos.</p>';

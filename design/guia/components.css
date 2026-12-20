@@ -381,6 +381,10 @@
 .settings { max-width: var(--width-content); margin: 0 auto; padding: var(--space-5) 0 }
 .settings > h1 { font-size: var(--text-title); line-height: var(--leading-title); font-weight: var(--weight-strong); margin: 0 0 var(--space-3) }
 .settings section { padding: var(--space-4) 0; border-top: var(--stroke) solid var(--color-divider) }
+/* icon-only button: 28 × 28, the name in the tooltip and for the screen reader */
+.btn-ic { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-md); color: var(--color-text-muted); cursor: pointer }
+.btn-ic:hover { background: var(--color-tint-hover) }
+.settings .group-head { align-items: center; padding-bottom: var(--space-2); margin-bottom: var(--space-2) }
 .settings h2 { font-size: var(--text-body); line-height: var(--leading-body); font-weight: var(--weight-strong); margin: 0 }
 .settings .lead { margin: var(--space-1) 0 var(--space-3); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted); max-width: 64ch }
 .settings .line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: var(--control-height); font-size: var(--text-small) }

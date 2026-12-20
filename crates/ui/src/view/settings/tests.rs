@@ -114,7 +114,7 @@ fn an_unusable_program_cannot_be_selected_and_says_why() {
     assert!(opencode.disabled && !opencode.focusable);
     assert_eq!(
         text_of(&rt, "program-opencode-why"),
-        "o ibid não usa: as ferramentas dele não podem ser desligadas"
+        "ainda sem suporte no ibid"
     );
     click(&mut rt, "program-opencode");
     assert!(

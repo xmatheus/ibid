@@ -78,6 +78,13 @@ icon16!(
     "ibid-chevron-down",
     r#"<path d="m4.5 6.5 3.5 3.5 3.5-3.5""#
 );
+// «Procurar de novo»: an open circle ending in an arrow head.
+icon16!(
+    REFRESH,
+    "ibid-refresh",
+    r#"<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9""#,
+    r#"<path d="M13.5 2.5v3h-3""#
+);
 icon16!(
     ARROW_DOWN,
     "ibid-arrow-down",

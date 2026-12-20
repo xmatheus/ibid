@@ -302,8 +302,8 @@ fn group_head(t: &Theme, key: &str, title: &str, end: Vec<El>) -> El {
         .min_h(size::CONTROL_SM)
         .items_center()
         .gap(space::S8)
-        .pb(space::S4)
-        .mb(space::S4)
+        .pb(space::S8)
+        .mb(space::S8)
         .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider)
         .child(
             text(title.to_owned())
