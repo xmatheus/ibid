@@ -445,8 +445,15 @@ fn a_failed_repository_row_carries_the_whole_sentence() {
     assert!(why.starts_with("Não foi possível ler "), "{why}");
     assert!(why.ends_with('.'), "{why}");
     assert!(rt.find("repo-0-why").is_none(), "only failed rows have it");
-    let (name, meta, why) = (el(&rt, "repo-3-name"), el(&rt, "repo-3-meta"), el(&rt, "repo-3-why"));
-    assert!(why.rect[1] >= meta.rect[1] + meta.rect[3] - 0.5, "under the meta line");
+    let (name, meta, why) = (
+        el(&rt, "repo-3-name"),
+        el(&rt, "repo-3-meta"),
+        el(&rt, "repo-3-why"),
+    );
+    assert!(
+        why.rect[1] >= meta.rect[1] + meta.rect[3] - 0.5,
+        "under the meta line"
+    );
     assert_eq!(why.rect[0], name.rect[0], "aligned with the name");
 }
 

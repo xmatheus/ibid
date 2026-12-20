@@ -251,7 +251,10 @@ fn closing_during_a_call_leaves_the_note_waiting_and_no_process() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(!alive(&child), "the model {child} was left behind");
-    assert!(!alive(&grandchild), "the grandchild {grandchild} was left behind");
+    assert!(
+        !alive(&grandchild),
+        "the grandchild {grandchild} was left behind"
+    );
     assert_eq!(
         block_on(store.message_state(a)).unwrap(),
         MessageState::Waiting,

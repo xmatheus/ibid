@@ -1706,9 +1706,17 @@ fn the_new_project_dialog_never_changes_size_between_states() {
             .filter(|(n, _)| n.starts_with("novo-projeto") || n.starts_with("ligar"))
         {
             let rt = scene(name, Lang::Pt, size, false);
-            let at = |k: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(k));
-            let d = at("np-dialog").unwrap_or_else(|| panic!("{name}: no dialog")).rect;
-            let foot = at("np-foot").unwrap_or_else(|| panic!("{name}: no foot")).rect[1];
+            let at = |k: &str| {
+                rt.elements()
+                    .into_iter()
+                    .find(|e| e.key.as_deref() == Some(k))
+            };
+            let d = at("np-dialog")
+                .unwrap_or_else(|| panic!("{name}: no dialog"))
+                .rect;
+            let foot = at("np-foot")
+                .unwrap_or_else(|| panic!("{name}: no foot"))
+                .rect[1];
             let tabs = at("np-ways").map_or(f32::NAN, |e| e.rect[1]);
             seen.push((name, d, foot, tabs));
         }
@@ -1737,7 +1745,11 @@ fn every_control_of_the_default_chat_has_its_own_accessible_name() {
     for lang in [Lang::Pt, Lang::En] {
         let rt = scene("padrao", lang, SIZE, false);
         let mut seen: Vec<(String, String)> = Vec::new();
-        for e in rt.elements().into_iter().filter(|e| matches!(&*e.role, "button" | "link")) {
+        for e in rt
+            .elements()
+            .into_iter()
+            .filter(|e| matches!(e.role, "button" | "link"))
+        {
             let key = e.key.clone().unwrap_or_default();
             let name = e.accessible_name.clone().unwrap_or_default();
             assert!(!name.trim().is_empty(), "{lang:?}: «{key}» has no name");

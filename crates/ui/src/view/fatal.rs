@@ -19,9 +19,10 @@ pub fn view(s: &State, e: &OpenError, t: &Theme, tr: &T) -> El {
         .max_w(size::EMPTY)
         .py(space::S32)
         // Another window holds the notes: nothing failed, so no «Erro» tag.
-        .children((!already_open).then(|| {
-            tag(t, Tag::Danger, "fatal-tag", tr.error_tag().into()).self_start()
-        }))
+        .children(
+            (!already_open)
+                .then(|| tag(t, Tag::Danger, "fatal-tag", tr.error_tag().into()).self_start()),
+        )
         .child(
             text(title(e, tr))
                 .key("fatal-title")
@@ -162,16 +163,11 @@ fn shown(path: &Path, s: &State) -> String {
 fn report(s: &State, e: &OpenError, tr: &T) -> String {
     let (sentence, detail) = explain(e, tr);
     let path = path_of(s, e).map(|p| p.display().to_string());
-    [
-        Some(title(e, tr)),
-        Some(sentence),
-        path.as_deref(),
-        detail,
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join("\n")
+    [Some(title(e, tr)), Some(sentence), path.as_deref(), detail]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Opens the same file again (or looks for the path again, if even that was not known).
@@ -250,8 +246,14 @@ mod tests {
     fn already_open_says_so_and_offers_only_to_close() {
         let mut rt = rt(state(Screen::Fatal(OpenError::AlreadyOpen)));
         // Its own true title, not «Não foi possível abrir o banco de notas», and no «Erro» tag.
-        assert_eq!(text_of(&rt, "fatal-title"), "O ibid já está aberto em outra janela");
-        assert!(rt.find("fatal-tag").is_none(), "nothing failed: no error tag");
+        assert_eq!(
+            text_of(&rt, "fatal-title"),
+            "O ibid já está aberto em outra janela"
+        );
+        assert!(
+            rt.find("fatal-tag").is_none(),
+            "nothing failed: no error tag"
+        );
         assert_eq!(
             text_of(&rt, "fatal-body"),
             "Feche esta janela e use a que já está aberta."
@@ -266,7 +268,10 @@ mod tests {
         let mut s = state(Screen::Fatal(OpenError::AlreadyOpen));
         s.lang = crate::i18n::Lang::En;
         let rt = rt_in(s, true);
-        assert_eq!(text_of(&rt, "fatal-title"), "ibid is already open in another window");
+        assert_eq!(
+            text_of(&rt, "fatal-title"),
+            "ibid is already open in another window"
+        );
         assert_eq!(
             text_of(&rt, "fatal-body"),
             "Close this window and use the one already open."

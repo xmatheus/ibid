@@ -395,10 +395,7 @@ mod tests {
             "Concluída pela nota «o login voltou»"
         );
         assert_eq!(pt.step_moved("api", "notas"), "Saiu de api; fica em notas");
-        assert_eq!(
-            pt.step_asked("muda onde?"),
-            "Pergunta feita: «muda onde?»"
-        );
+        assert_eq!(pt.step_asked("muda onde?"), "Pergunta feita: «muda onde?»");
     }
 
     /// No recorded day: the word alone, never today's date; a moved original says «Movida».

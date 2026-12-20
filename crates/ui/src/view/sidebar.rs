@@ -517,8 +517,16 @@ mod tests {
                 bottoms.push((size, r[1] + r[3]));
             }
             let first = bottoms.iter().find(|(s, _)| *s == size).unwrap().1;
-            assert!(bottoms.iter().filter(|(s, _)| *s == size).all(|(_, b)| *b == first));
-            assert!(first > size.1 - 24.0, "{size:?}: pinned to the bottom ({first})");
+            assert!(
+                bottoms
+                    .iter()
+                    .filter(|(s, _)| *s == size)
+                    .all(|(_, b)| *b == first)
+            );
+            assert!(
+                first > size.1 - 24.0,
+                "{size:?}: pinned to the bottom ({first})"
+            );
         }
     }
 

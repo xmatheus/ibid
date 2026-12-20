@@ -364,19 +364,22 @@ fn claim(
                 true,
             ));
         }
-        diff = diff.child(opens(
-            t,
-            diff_row(
+        diff = diff.child(
+            opens(
+                t,
+                diff_row(
+                    part("add"),
+                    tr.added_sign(),
+                    &line.claim.text,
+                    t.added_bg,
+                    t.added_text,
+                    false,
+                ),
+                line.claim.id,
                 part("add"),
-                tr.added_sign(),
-                &line.claim.text,
-                t.added_bg,
-                t.added_text,
-                false,
-            ),
-            line.claim.id,
-            part("add"),
-        ).label(tr.with_item(tr.open_item(), &line.claim.text)));
+            )
+            .label(tr.with_item(tr.open_item(), &line.claim.text)),
+        );
         item.child(diff)
     };
     item.children(error)

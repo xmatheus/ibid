@@ -771,7 +771,10 @@ fn the_narrow_header_names_what_the_link_links() {
 #[test]
 fn a_wrapped_header_line_has_even_gaps() {
     let (rt, _) = scene("projeto-issues", SIZE);
-    let (first, second) = (el(&rt, "page-repo-0").rect[1], el(&rt, "page-repo-1").rect[1]);
+    let (first, second) = (
+        el(&rt, "page-repo-0").rect[1],
+        el(&rt, "page-repo-1").rect[1],
+    );
     let standing = el(&rt, "page-standing").rect[1];
     assert!(second > first + 0.5, "the two repositories wrap here");
     assert_eq!(second - first, standing - second, "even line pitch");

@@ -676,7 +676,10 @@ mod tests {
                 );
                 let all = text_of(&rt, "popup-host-note");
                 assert!(all.contains("site-institucional-um"), "{at}: {all}");
-                assert!(all.contains("No projeto «notas»"), "{at}: names the project: {all}");
+                assert!(
+                    all.contains("No projeto «notas»"),
+                    "{at}: names the project: {all}"
+                );
                 assert_eq!(
                     all.contains("Mais"),
                     n > 1,

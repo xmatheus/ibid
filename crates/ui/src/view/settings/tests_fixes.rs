@@ -241,7 +241,10 @@ fn the_toggle_follows_the_providers_order_with_the_full_name_as_help() {
 fn no_program_says_the_notes_wait_once() {
     let (rt, _) = scene("ajustes-nenhum-programa");
     assert!(rt.find("programs-none-tag").is_some());
-    assert!(rt.find("model-health-text").is_none(), "the same sentence twice");
+    assert!(
+        rt.find("model-health-text").is_none(),
+        "the same sentence twice"
+    );
 }
 
 /// Finding 13: The pieces the first tests left loose.

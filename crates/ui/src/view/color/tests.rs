@@ -307,7 +307,10 @@ fn a_refused_colour_is_drawn_on_the_settings_screen_until_the_next_one_is_saved(
         crate::events::apply(s, tx, Event::Done(88));
     });
     rt.frame(0.016);
-    assert!(rt.find("send-error-tag").is_none(), "saved: the sentence leaves");
+    assert!(
+        rt.find("send-error-tag").is_none(),
+        "saved: the sentence leaves"
+    );
 }
 
 #[test]

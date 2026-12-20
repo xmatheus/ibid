@@ -484,7 +484,10 @@ mod tests {
             (both(&|t| t.read_now().into()), ("Ler agora", "Read now")),
             (
                 both(&|t| t.not_read_yet().into()),
-                ("issues e PRs ainda não lidos", "issues and PRs not read yet"),
+                (
+                    "issues e PRs ainda não lidos",
+                    "issues and PRs not read yet",
+                ),
             ),
             (
                 both(&|t| t.not_read_yet_of("cooperativa-sul/site")),
