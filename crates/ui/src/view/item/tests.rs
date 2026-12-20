@@ -120,7 +120,7 @@ fn board_item_01_on_the_project_page() {
         text_of(&rt, "item-text"),
         "Remover o Google Analytics de todas as páginas"
     );
-    assert_eq!(text_of(&rt, "item-notice-tag"), "Possivelmente vencido");
+    assert_eq!(text_of(&rt, "item-notice-tag"), "Pode estar desatualizado");
     assert_eq!(text_of(&rt, "item-fact-projects-label"), "Projeto");
     assert_eq!(text_of(&rt, "item-fact-people"), "Rafael");
     assert_eq!(text_of(&rt, "item-origin-see"), "Ver no chat");

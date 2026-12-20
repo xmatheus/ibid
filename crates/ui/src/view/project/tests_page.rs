@@ -108,7 +108,7 @@ fn board_projeto_01_the_top() {
     let stale = find_key(&rt, |k| k.ends_with("-stale") && !k.ends_with("-sub-stale"));
     assert_eq!(stale.len(), 1);
     let said = text_of(&rt, stale[0].key.as_deref().unwrap());
-    assert!(said.ends_with(": possivelmente vencido"), "{said}");
+    assert!(said.ends_with(": pode estar desatualizado"), "{said}");
 }
 
 #[test]

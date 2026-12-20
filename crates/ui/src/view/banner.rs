@@ -578,7 +578,7 @@ mod tests {
             let k = key("stale-0", id);
             assert_eq!(
                 text_of(&rt, &k),
-                "Issue 14 foi fechada: 2 notas possivelmente vencidas"
+                "Issue 14 foi fechada: 2 notas podem estar desatualizadas"
             );
             assert_eq!(el(&rt, &k).fill.hex(), warn);
         }
@@ -594,13 +594,13 @@ mod tests {
         assert_eq!(
             text_of(&rt, &key("stale-0", a)),
             format!(
-                "Issue {}#14 foi fechada: 2 notas possivelmente vencidas",
+                "Issue {}#14 foi fechada: 2 notas podem estar desatualizadas",
                 crate::sample::REPO
             )
         );
         assert_eq!(
             text_of(&rt, &key("stale-1", b)),
-            "Issue cooperativa-sul/api-de-notas#14 foi fechada: 1 nota possivelmente vencida"
+            "Issue cooperativa-sul/api-de-notas#14 foi fechada: 1 nota pode estar desatualizada"
         );
     }
 

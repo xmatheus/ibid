@@ -578,7 +578,7 @@ mod tests {
         assert_eq!(
             tags,
             [
-                "possivelmente vencido",
+                "pode estar desatualizado",
                 "Pendente",
                 "Excluída",
                 "Substituída"

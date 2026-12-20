@@ -954,13 +954,13 @@ impl T {
         }
     }
 
-    /// "Issue 14 foi fechada: 2 notas possivelmente vencidas". `with_repo`: another repository has
+    /// "Issue 14 foi fechada: 2 notas podem estar desatualizadas". `with_repo`: another repository has
     /// the same number, and the label says which ("Issue cooperativa-sul/api#14 foi fechada").
     pub fn stale_tag(&self, item: &HostItem, notes: usize, with_repo: bool) -> String {
         let what = self.closed_what(item, with_repo);
         let count = match (self.0, notes) {
-            (Lang::Pt, 1) => "1 nota possivelmente vencida".to_owned(),
-            (Lang::Pt, _) => format!("{notes} notas possivelmente vencidas"),
+            (Lang::Pt, 1) => "1 nota pode estar desatualizada".to_owned(),
+            (Lang::Pt, _) => format!("{notes} notas podem estar desatualizadas"),
             (Lang::En, 1) => "1 note possibly outdated".to_owned(),
             (Lang::En, _) => format!("{notes} notes possibly outdated"),
         };
@@ -972,7 +972,7 @@ impl T {
     pub fn stale_item(&self, item: &HostItem, with_repo: bool) -> String {
         let what = self.closed_what(item, with_repo);
         match self.0 {
-            Lang::Pt => format!("{what}: possivelmente vencido"),
+            Lang::Pt => format!("{what}: pode estar desatualizado"),
             Lang::En => format!("{what}: possibly outdated"),
         }
     }
@@ -1323,7 +1323,6 @@ mod tests {
     ];
 
     const FORBIDDEN: &[&str] = &[
-        "atualiz",
         "sincroniz",
         "importar",
         "afirmaç",
@@ -1335,7 +1334,35 @@ mod tests {
     const FORBIDDEN_VISIBLE: &[&str] = &["import", "sincroniz"];
 
     /// The same in English: GitHub is only read, nothing suggests the ibid writes there.
-    const FORBIDDEN_EN: &[&str] = &["sync", "refresh", "updat", "upload", "push", "import"];
+    const FORBIDDEN_EN: &[&str] = &["sync", "upload", "push", "import"];
+
+    /// Stems of a refresh, per language. Free for a list shown in ibid («Atualizar», «atualizado há 2 min») and
+    /// for «desatualizado»; forbidden with GitHub's things as their object (`suggests_writing`).
+    const REFRESH_PT: &[&str] = &["atualiz"];
+    const REFRESH_EN: &[&str] = &["refresh", "updat"];
+
+    /// What the refresh must not take as its object: the issues, PRs and repositories, or GitHub.
+    const GITHUB_THINGS: &[&str] = &[
+        "issue",
+        "issues",
+        "pr",
+        "prs",
+        "repositório",
+        "repositórios",
+        "repository",
+        "repositories",
+        "github",
+    ];
+
+    /// A text that says «atualizar issues/PRs/repositório» or "refresh the repository": it suggests
+    /// the ibid writes to GitHub.
+    fn suggests_writing(text: &str, stems: &[&str]) -> bool {
+        let lower = text.to_lowercase().replace("desatualizad", "");
+        stems.iter().any(|stem| lower.contains(stem))
+            && lower
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| GITHUB_THINGS.contains(&word))
+    }
 
     /// British spellings and the wrong word for a program's reply: English is American, and a
     /// program gives a "response" (an "answer" is only the person's reply).
@@ -2134,10 +2161,12 @@ mod tests {
             for word in FORBIDDEN.iter().chain(FORBIDDEN_VISIBLE) {
                 assert!(!lower.contains(word), "{name}: «{pt}» uses «{word}»");
             }
+            assert!(!suggests_writing(&pt, REFRESH_PT), "{name}: «{pt}» suggests writing");
             let lower = en.to_lowercase();
             for word in FORBIDDEN_EN.iter().chain(BRITISH_EN) {
                 assert!(!lower.contains(word), "{name}: «{en}» uses «{word}»");
             }
+            assert!(!suggests_writing(&en, REFRESH_EN), "{name}: «{en}» suggests writing");
             // One quote style: «…» in Portuguese, “…” in English (`#"…"` is the hash syntax).
             for text in [&pt, &en] {
                 let mut parts = text.split("#\"");
@@ -2212,10 +2241,43 @@ mod tests {
                     for word in FORBIDDEN {
                         assert!(!text.contains(word), "{} uses «{word}»", path.display());
                     }
+                    for line in text.lines() {
+                        assert!(
+                            !suggests_writing(line, REFRESH_PT),
+                            "{} suggests writing: «{line}»",
+                            path.display()
+                        );
+                    }
                 }
             }
         }
         assert!(seen > 3, "read the files of src: {seen}");
+    }
+
+    #[test]
+    fn a_refresh_is_free_for_a_list_but_not_for_githubs_things() {
+        for ok in [
+            "Atualizar",
+            "atualizado há 12 min",
+            "Atualizando…",
+            "Atualizar: precisa de login no gh",
+            "Issue 14 foi fechada: 2 notas podem estar desatualizadas",
+            "Refresh",
+            "updated 12 min ago",
+            "Refreshing…",
+        ] {
+            let stems = [REFRESH_PT, REFRESH_EN].concat();
+            assert!(!suggests_writing(ok, &stems), "{ok}");
+        }
+        for bad in [
+            "Atualizar issues e PRs",
+            "atualizando o repositório",
+            "Refresh the repository",
+            "Updating GitHub issues",
+        ] {
+            let stems = [REFRESH_PT, REFRESH_EN].concat();
+            assert!(suggests_writing(bad, &stems), "{bad}");
+        }
     }
 
     #[test]
@@ -2317,7 +2379,8 @@ mod tests {
                 tr.stale_tag(&item, 2, false),
             ]);
             for text in &all {
-                let low = text.to_lowercase();
+                // «desatualizadas» says the note may be out of date; it is no refresh.
+                let low = text.to_lowercase().replace("desatualizad", "");
                 assert!(!words.iter().any(|w| low.contains(w)), "{text}");
                 assert!(!text.contains('!'), "{text}");
             }
@@ -2419,11 +2482,11 @@ mod tests {
         );
         assert_eq!(
             tr.stale_tag(&item, 2, false),
-            "Issue 14 foi fechada: 2 notas possivelmente vencidas"
+            "Issue 14 foi fechada: 2 notas podem estar desatualizadas"
         );
         assert_eq!(
             tr.stale_tag(&item, 1, false),
-            "Issue 14 foi fechada: 1 nota possivelmente vencida"
+            "Issue 14 foi fechada: 1 nota pode estar desatualizada"
         );
     }
 }

@@ -18,7 +18,7 @@ strings! {
     where_from: "De onde veio", "Where it came from";
     history: "Histórico", "History";
     see_in_chat: "Ver no chat", "See in chat";
-    maybe_outdated: "Possivelmente vencido", "Possibly outdated";
+    maybe_outdated: "Pode estar desatualizado", "Possibly outdated";
     completed_by_the_note: "Concluída pela nota", "Completed by the note";
     completed_by_you_full: "Concluída por você.", "Completed by you.";
     you_undid: "Você excluiu este item. A nota continua no chat.", "You deleted this item. The note is still in the chat.";

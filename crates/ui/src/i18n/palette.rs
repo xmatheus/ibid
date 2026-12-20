@@ -15,7 +15,7 @@ strings! {
     meta_person: "pessoa", "person";
     tag_completed: "Concluída", "Completed";
     tag_pending: "Pendente", "Pending";
-    tag_stale: "possivelmente vencido", "possibly outdated";
+    tag_stale: "pode estar desatualizado", "possibly outdated";
     hint_choose: "escolher", "choose";
     hint_next_group: "próximo grupo", "next group";
     hint_closes: "fecha", "closes";

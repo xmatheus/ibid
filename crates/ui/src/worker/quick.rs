@@ -405,7 +405,7 @@ impl<D: Backend> Quick<'_, D> {
         Ok(())
     }
 
-    /// Undo, redo and delete change what counts: the "possivelmente vencido" notice is redone.
+    /// Undo, redo and delete change what counts: the "pode estar desatualizado" notice is redone.
     fn stale_again(&self) -> Result<(), JobError> {
         let all = block_on(stale_notes(self.deps.store())).map_err(JobError::Store)?;
         (self.report)(Event::Stale(all));
