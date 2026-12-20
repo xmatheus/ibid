@@ -578,7 +578,7 @@ mod tests {
         use ibid_core::state::Standing;
         let (n, old, new) = crate::sample::replaced(false);
         let card = |m| {
-            pollster::block_on(ibid_core::usecases::card_of(&*n.store(), m))
+            pollster::block_on(ibid_core::usecases::card_of(n.store(), m))
                 .unwrap()
                 .unwrap()
         };
