@@ -1,5 +1,6 @@
-//! The sidebar the person hides in the wide window: the window takes the narrow layout, the strip's
-//! button brings the sidebar back in place, `Ctrl B` does both, and the choice survives a restart.
+//! The sidebar the person hides in the wide window: the strip's button brings it back in place, the
+//! content keeps its wide layout, `Ctrl B` does both without taking the focus from what is being
+//! typed, and the choice survives a restart.
 
 use std::sync::Arc;
 
@@ -9,6 +10,7 @@ use ibid_core::usecases::sidebar_hidden;
 use pollster::block_on;
 use rune::{Key, Mods};
 
+use crate::i18n::Lang;
 use crate::sample::board_01;
 use crate::state::{Chat, State};
 use crate::testing::{CTRL, TestBackend, chat_of, chat_state, click, el, press, rt_sized, settle};
@@ -56,7 +58,7 @@ fn the_wide_sidebar_has_a_button_beside_the_mark_that_hides_it() {
 }
 
 #[test]
-fn hidden_the_wide_window_takes_the_narrow_layout_and_the_strip_brings_the_sidebar_back() {
+fn hidden_the_strip_brings_the_sidebar_back_in_place() {
     let mut rt = at(board_01().chat(), (1280.0, 800.0));
     let narrow = at(board_01().chat(), (959.0, 800.0));
     click(&mut rt, "sidebar-hide");
@@ -97,14 +99,8 @@ fn ctrl_b_hides_and_shows_the_wide_sidebar_and_opens_the_narrow_one() {
     let mut rt = at(board_01().chat(), (1280.0, 800.0));
     ctrl_b(&mut rt);
     assert!(rt.find("sidebar").is_none());
-    assert_eq!(focused(&rt).as_deref(), Some("sidebar-show"));
-    assert!(
-        el(&rt, "sidebar-show").focus_visible,
-        "by keyboard, the ring"
-    );
     ctrl_b(&mut rt);
     assert_eq!(el(&rt, "sidebar").rect[2], 240.0);
-    assert_eq!(focused(&rt).as_deref(), Some("sidebar-hide"));
 
     // Below 960 there is nothing to hide: Ctrl B opens and closes the sidebar on top.
     let mut narrow = at(board_01().chat(), (720.0, 480.0));
@@ -181,4 +177,106 @@ fn the_hidden_sidebar_is_remembered_across_a_restart() {
     let rt = start(&store);
     assert!(rt.find("sidebar").is_none(), "still hidden after a restart");
     assert!(rt.find("sidebar-show").is_some());
+}
+
+/// A 1280 window with the sidebar hidden is still a wide window: only the 240 column goes.
+#[test]
+fn hidden_in_a_wide_window_the_content_keeps_its_wide_layout() {
+    let wide = crate::boards_test::scene("item", Lang::Pt, (1280.0, 800.0), false);
+    assert!(
+        wide.find("page-repo-0").is_some(),
+        "the sample shows its repository"
+    );
+    let beside = el(&wide, "item-panel").rect;
+    let mut rt = crate::boards_test::scene("item", Lang::Pt, (1280.0, 800.0), false);
+    click(&mut rt, "sidebar-hide");
+    assert!(rt.find("sidebar").is_none());
+    assert!(rt.find("sidebar-show").is_some(), "the strip's button");
+    assert!(
+        rt.find("page-repo-0").is_some(),
+        "the head keeps the repository names"
+    );
+    assert!(rt.find("page-created").is_some());
+    let panel = el(&rt, "item-panel");
+    assert_eq!(panel.role, "complementary", "beside the page, not on top");
+    assert_eq!(panel.rect[2], beside[2], "the same 384 column");
+    assert_eq!(panel.rect[0] + panel.rect[2], 1280.0, "at the right edge");
+    assert!(rt.find("item-scrim").is_none(), "no overlay");
+    let page = el(&rt, "page-col").rect;
+    assert!(
+        page[0] + page[2] <= panel.rect[0] + 0.5,
+        "the page ends where the panel starts"
+    );
+
+    // Below 960 nothing changes: the panel is on top.
+    let narrow = crate::boards_test::scene("item", Lang::Pt, (900.0, 800.0), false);
+    assert_eq!(el(&narrow, "item-panel").role, "dialog");
+}
+
+/// The caret stays where the person is typing: `Ctrl B` toggles the sidebar and nothing else.
+#[test]
+fn ctrl_b_leaves_the_focus_in_the_field_being_typed_in() {
+    let mut rt = at(board_01().chat(), (1280.0, 800.0));
+    assert_eq!(focused(&rt).as_deref(), Some("field"));
+    ctrl_b(&mut rt);
+    assert!(rt.find("sidebar").is_none(), "hidden");
+    assert_eq!(focused(&rt).as_deref(), Some("field"), "the caret stays");
+    ctrl_b(&mut rt);
+    assert_eq!(el(&rt, "sidebar").rect[2], 240.0, "shown");
+    assert_eq!(focused(&rt).as_deref(), Some("field"), "the caret stays");
+}
+
+/// From inside the sidebar, hiding it takes the focus to the strip's button; from that button,
+/// showing it brings the focus back to the button that hides.
+#[test]
+fn ctrl_b_moves_the_focus_only_when_it_was_in_the_sidebar_that_goes() {
+    let mut rt = at(board_01().chat(), (1280.0, 800.0));
+    rt.update(|_, tx| tx.focus("nav-chat", true));
+    rt.frame(0.016);
+    assert_eq!(focused(&rt).as_deref(), Some("nav-chat"));
+    ctrl_b(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("sidebar-show"));
+    assert!(
+        el(&rt, "sidebar-show").focus_visible,
+        "by keyboard, the ring"
+    );
+    ctrl_b(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some("sidebar-hide"));
+}
+
+/// Until the window has been laid out once, nobody knows which way `Ctrl B` goes.
+#[test]
+fn ctrl_b_does_nothing_before_the_first_layout_is_known() {
+    let mut rt = at(board_01().chat(), (1280.0, 800.0));
+    rt.update(|s, _| s.chat.shell.wide = None);
+    ctrl_b(&mut rt);
+    assert!(!chat_of(&rt).shell.drawer, "no drawer");
+    assert!(!chat_of(&rt).shell.sidebar_hidden, "no hiding");
+    rt.update(|s, _| s.chat.shell.wide = Some(true));
+    ctrl_b(&mut rt);
+    assert!(chat_of(&rt).shell.sidebar_hidden, "known: it hides");
+}
+
+/// A choice made before the stored layout is read is the one that stays, and the next read, asked
+/// after it, shows the same.
+#[test]
+fn a_toggle_before_the_first_read_is_not_undone_by_it() {
+    let notes = board_01();
+    let store: Arc<MemStore> = notes.shared();
+    let at = notes.clock().now().to_rfc3339();
+    let backend = TestBackend::new(store.clone(), FixedClock::at(&at), None);
+    let mut rt = crate::testing::worker_rt(Chat::default(), backend);
+    click(&mut rt, "sidebar-hide");
+    assert!(chat_of(&rt).shell.sidebar_hidden);
+    // The read asked at start finishes now, with what the database had before the choice.
+    let mut fresh = board_01().chat();
+    fresh.shell.sidebar_hidden = false;
+    rt.update(move |s, tx| {
+        crate::events::apply(s, tx, crate::worker::Event::Loaded(Box::new(fresh)))
+    });
+    rt.frame(0.016);
+    assert!(
+        chat_of(&rt).shell.sidebar_hidden,
+        "the person's choice stays"
+    );
 }

@@ -272,8 +272,9 @@ pub fn set_collapsed(s: &mut State, g: PageGroup, closed: bool) {
     };
     if (changed || remembered)
         && let Some(w) = &s.worker
+        && let Ok(seq) = w.send(Job::SaveCollapsed(g, closed))
     {
-        let _ = w.send(Job::SaveCollapsed(g, closed));
+        s.chat.shell.layout_asked = Some(seq);
     }
 }
 

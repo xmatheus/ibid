@@ -61,6 +61,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // bar is only drawn here; on leaving (closing or widening) its `on_unmount` zeroes
     // `chat.drawer`, which is what `undo_key_acts` reads: both say the same thing.
     let narrow = s.narrow(cx.window_width());
+    let sidebar_out = s.sidebar_out(cx.window_width());
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
         Screen::Chat => {
@@ -81,7 +82,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(t.surface)
         // What `Ctrl B` does depends on the width (`sidebar::toggle`).
-        .on_layout(|s: &mut State, r: [f32; 4]| s.chat.shell.wide = r[2] >= size::NARROW)
+        .on_layout(|s: &mut State, r: [f32; 4]| s.chat.shell.wide = Some(r[2] >= size::NARROW))
         .child(screen);
     if s.screen.live() {
         let chat = &s.chat;
@@ -95,7 +96,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             root = root.child(model_menu::menu(s, from, &t, &tr));
         }
         // From a sidebar row: only while the sidebar is in view.
-        let row_hidden = narrow && !chat.shell.drawer;
+        let row_hidden = sidebar_out && !chat.shell.drawer;
         if let Some(p) = s
             .colors
             .open

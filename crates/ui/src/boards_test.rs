@@ -669,6 +669,20 @@ fn the_content_column_dragged_wider_with_both_edges_showing() {
 }
 
 #[test]
+fn board_12_the_hidden_sidebar_keeps_the_item_panel_beside_the_page() {
+    for dark in [false, true] {
+        let rt = scene("barra-recolhida-item", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["topbar", "sidebar-show", "page-repo-0", "item-panel"],
+            &["brand", "nav-chat", "drawer-open", "item-scrim"],
+        );
+        assert_eq!(el(&rt, "item-panel").role, "complementary");
+    }
+}
+
+#[test]
 fn busca_01_the_search_over_the_project_page() {
     let common = [
         "palette-scrim",

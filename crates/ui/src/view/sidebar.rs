@@ -111,39 +111,59 @@ pub(crate) fn panel_button(t: &Theme, key: &str, label: &'static str, open: bool
 fn set_drawer(s: &mut State, open: bool) {
     if s.screen.live() {
         s.chat.shell.drawer = open;
+        if !open {
+            s.chat.shell.in_sidebar = false;
+        }
     }
 }
 
-/// Hides the sidebar of the wide window (the narrow layout takes its place) or shows it again,
-/// and remembers the choice. The focus goes to the button that undoes it, with the ring when
-/// `ring` (the keyboard drove).
-pub(crate) fn set_hidden(s: &mut State, tx: &mut Tx, hidden: bool, ring: bool) {
+/// Hides the sidebar of the wide window (the strip takes its place) or shows it again, and
+/// remembers the choice. `to_button`: the focus goes to the button that undoes it, with the ring
+/// when `ring` (the keyboard drove); otherwise it stays where it is.
+pub(crate) fn set_hidden(s: &mut State, tx: &mut Tx, hidden: bool, ring: bool, to_button: bool) {
     if !s.screen.live() || s.chat.shell.sidebar_hidden == hidden {
         return;
     }
     s.chat.shell.sidebar_hidden = hidden;
     s.chat.shell.drawer = false;
-    if let Some(w) = &s.worker {
-        let _ = w.send(crate::worker::Job::SaveSidebarHidden(hidden));
+    s.chat.shell.in_sidebar = false;
+    if let Some(w) = &s.worker
+        && let Ok(seq) = w.send(crate::worker::Job::SaveSidebarHidden(hidden))
+    {
+        s.chat.shell.layout_asked = Some(seq);
     }
-    tx.focus_when_shown(
-        if hidden {
-            "sidebar-show"
-        } else {
-            "sidebar-hide"
-        },
-        ring,
-    );
+    if to_button {
+        tx.focus_when_shown(
+            if hidden {
+                "sidebar-show"
+            } else {
+                "sidebar-hide"
+            },
+            ring,
+        );
+    }
 }
 
-/// `Ctrl B`: in the wide window, hides or shows the sidebar; below 960, opens or closes it on top.
+/// `Ctrl B`: in the wide window, hides or shows the sidebar; below 960, opens or closes it on top;
+/// before the first layout is known, nothing. The focus moves only when it was in the sidebar that
+/// goes (to the strip's button) or on the strip's button that brings it back: what the person is
+/// typing in keeps the caret.
 pub(crate) fn toggle(s: &mut State, tx: &mut Tx) {
-    if s.chat.shell.wide {
-        let hidden = !s.chat.shell.sidebar_hidden;
-        set_hidden(s, tx, hidden, true);
-    } else {
-        let open = !s.chat.shell.drawer;
-        set_drawer(s, open);
+    match s.chat.shell.wide {
+        None => {}
+        Some(true) => {
+            let hidden = !s.chat.shell.sidebar_hidden;
+            let from_here = if hidden {
+                s.chat.shell.in_sidebar
+            } else {
+                tx.focused() == Some("sidebar-show")
+            };
+            set_hidden(s, tx, hidden, true, from_here);
+        }
+        Some(false) => {
+            let open = !s.chat.shell.drawer;
+            set_drawer(s, open);
+        }
     }
 }
 
@@ -154,7 +174,7 @@ fn hide_button(t: &Theme, key: &str, label: String, hidden: bool) -> El {
         .help(label)
         .on_press(move |s: &mut State, tx: &mut Tx| {
             let ring = tx.focus_visible();
-            set_hidden(s, tx, hidden, ring);
+            set_hidden(s, tx, hidden, ring, true);
         })
 }
 
@@ -317,6 +337,9 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
     );
     let side = col()
         .key("sidebar")
+        .on_focus_within_change(|s: &mut State, inside: bool, _: &mut Tx| {
+            s.chat.shell.in_sidebar = inside;
+        })
         .w(size::SIDEBAR)
         .h_full()
         .fill(t.fill_1)

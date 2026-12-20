@@ -269,6 +269,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("barra-recolhida", barra_recolhida),
     #[cfg(any(test, feature = "scenes"))]
+    ("barra-recolhida-item", barra_recolhida_item),
+    #[cfg(any(test, feature = "scenes"))]
     ("projeto-grupo-fechado", projeto_grupo_fechado),
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes-procurando-de-novo", ajustes_procurando_de_novo),
@@ -475,6 +477,13 @@ fn fechando(s: &mut State) {
 /// button brings it back.
 fn barra_recolhida(s: &mut State) {
     padrao(s);
+    s.chat.shell.sidebar_hidden = true;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board 12, second screen: the same, on a project page with the item panel beside the page.
+fn barra_recolhida_item(s: &mut State) {
+    item::item(s);
     s.chat.shell.sidebar_hidden = true;
 }
 

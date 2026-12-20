@@ -63,6 +63,22 @@ pub fn load_chat<S: Store + Repos>(
     })
 }
 
+/// The layout the person chose (the sidebar, the closed groups, where an item opens), into `shell`,
+/// before the first frame. A choice that cannot be read stays the default: shown, open, beside.
+pub fn layout<S: Store>(shell: &mut Shell, store: &S) {
+    block_on(async {
+        shell.sidebar_hidden = sidebar_hidden(store).await.unwrap_or_default();
+        shell.collapsed = collapsed_groups(store)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        shell.item_opening = ibid_core::usecases::item_opening(store)
+            .await
+            .unwrap_or_default();
+    });
+}
+
 /// The `limit` messages before `before`, from oldest to newest.
 pub fn load_older<S: Store>(
     store: &S,

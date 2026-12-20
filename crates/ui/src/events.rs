@@ -391,9 +391,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
     match ev {
         Event::Loaded(fresh) => {
             let fresh = *fresh;
-            // The layout the person chose comes from the database once, at start: a later
-            // reload never undoes a change made since.
-            if !c.shell.loaded {
+            // The layout is already in place from the start (`load::layout`): a read asked before
+            // the person's last change does not bring the old choice back.
+            if c.shell
+                .layout_asked
+                .is_none_or(|chosen| c.shell.reloading.is_some_and(|read| read > chosen))
+            {
                 c.shell.collapsed = fresh.shell.collapsed;
                 c.shell.sidebar_hidden = fresh.shell.sidebar_hidden;
             }

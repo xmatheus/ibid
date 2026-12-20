@@ -16,8 +16,10 @@ const NAME_IN_HINT: usize = 40;
 pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) -> El {
     let chat = &s.chat;
     let narrow = s.narrow(cx.window_width());
-    // Narrow because the person hid the sidebar: the strip's button brings it back in place.
-    let by_choice = narrow && cx.window_width() >= size::NARROW;
+    // The strip stands in for the sidebar's column: below 960, or with the sidebar the person hid
+    // (then its button brings the column back in place and the content stays wide).
+    let strip = s.sidebar_out(cx.window_width());
+    let by_choice = strip && !narrow;
     // On a project page, the note goes tagged with it, and the field says so.
     // The screen reader hears the whole name; the hint cuts a long name to fit on one line.
     let (label, placeholder) = match &s.screen {
@@ -54,7 +56,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .grow(1.0)
         .h_full()
         .min_w(0.0)
-        .children(narrow.then(|| sidebar::topbar(t, tr, chat, by_choice)))
+        .children(strip.then(|| sidebar::topbar(t, tr, chat, by_choice)))
         // In settings, or with the first-run card in the chat, the setup strip
         // would repeat what is already on screen; over Modelo, which says it all with its own
         // «Tentar agora», no strip at all.
@@ -130,7 +132,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
             .on_drop_hover(crate::attach::hover);
     }
     frame
-        .children((!narrow).then(|| sidebar::view(t, tr, s, false, cx.window_size().1)))
+        .children((!strip).then(|| sidebar::view(t, tr, s, false, cx.window_size().1)))
         .child(column)
         // `.split`: the item panel, in the wide window, in a 384 column on the right.
         .children(

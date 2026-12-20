@@ -115,12 +115,19 @@ pub struct Shell {
     /// An edge of the content column is being dragged: the width it had when the drag began, to go
     /// back to if the drag is cancelled. Both lines show meanwhile.
     pub width_drag: Option<Option<f32>>,
-    /// The person hid the sidebar: the wide window takes the narrow layout (`State::narrow`).
-    /// Read from the database at start, saved on each change.
+    /// The person hid the sidebar: in the wide window its column goes and the strip's button
+    /// brings it back (`State::sidebar_out`). Read from the database when the window opens, saved on
+    /// each change.
     pub sidebar_hidden: bool,
+    /// The request that saved the last layout choice (the sidebar or a closed group): a read asked
+    /// before it does not bring the old choice back.
+    pub layout_asked: Option<crate::worker::Seq>,
+    /// The focus is inside the sidebar (the column or the drawer): `Ctrl B` takes it to the strip's
+    /// button only then.
+    pub in_sidebar: bool,
     /// The window is 960 or wider, as last laid out: `Ctrl B` hides the sidebar there and opens it
-    /// on top below.
-    pub wide: bool,
+    /// on top below. `None` until the first layout pass: `Ctrl B` does nothing before it.
+    pub wide: Option<bool>,
     /// The groups of the project page the person closed, the same on every project. Read from the
     /// database at start, saved on each change.
     pub collapsed: HashSet<ibid_core::project_page::PageGroup>,
@@ -313,7 +320,9 @@ impl Default for Shell {
             content_width: None,
             content_width_asked: None,
             width_drag: None,
-            wide: true,
+            layout_asked: None,
+            in_sidebar: false,
+            wide: None,
             collapsed: HashSet::new(),
             health: ProviderHealth::Ready,
             host: HostHealth::NotYet,
@@ -428,10 +437,15 @@ pub struct State {
 }
 
 impl State {
-    /// The narrow layout (top strip, sidebar on top): below 960, or with the sidebar the person
-    /// hid.
+    /// The narrow layout (item panel on top, short page head): below 960.
     pub fn narrow(&self, width: f32) -> bool {
-        width < crate::theme::size::NARROW || self.chat.shell.sidebar_hidden
+        width < crate::theme::size::NARROW
+    }
+
+    /// The sidebar's column is not in view and the top strip takes its place: the narrow window, or
+    /// the wide one with the sidebar the person hid. The content keeps its own layout (`narrow`).
+    pub fn sidebar_out(&self, width: f32) -> bool {
+        self.narrow(width) || self.chat.shell.sidebar_hidden
     }
 }
 
@@ -521,7 +535,9 @@ fn xdg_open(arg: &std::ffi::OsStr) -> bool {
 
 /// Opens the database `s.db` (or the one `db_path` points to, storing it in `s.db`) and shows the
 /// chat or the error. With the window, starts the worker and asks it for the chat; without its
-/// threads, the error screen. The only database read on the window thread: opening the file.
+/// threads, the error screen. The only database reads on the window thread: opening the file and
+/// the three stored layout choices (`load::layout`), so the first frame already draws the layout the
+/// person left.
 pub fn open_chat(s: &mut State) {
     let path = match &s.db {
         Some(p) => Ok(p.clone()),
@@ -536,6 +552,7 @@ pub fn open_chat(s: &mut State) {
         Ok(deps) => {
             s.screen = Screen::Chat;
             s.chat = Chat::default();
+            crate::load::layout(&mut s.chat.shell, &*deps.store);
             if let Some(h) = &s.handle {
                 match Worker::spawn(
                     AppBackend::new(deps, &*s.env),
@@ -609,5 +626,45 @@ mod tests {
         assert!(matches!(&s.screen, Screen::Chat));
         assert_eq!(s.db.as_deref(), Some(db.as_path()));
         assert!(db.exists(), "the database was opened and created");
+    }
+
+    /// The layout the person chose is in the state when the window draws its first frame, not
+    /// after the first read: no frame shows the sidebar that is about to go.
+    #[test]
+    fn a_normal_start_has_the_stored_layout_before_the_first_read() {
+        use ibid_core::project_page::PageGroup;
+        use ibid_core::testing::FixedClock;
+        use ibid_core::usecases::{
+            ItemOpening, save_collapsed, save_item_opening, save_sidebar_hidden,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("notas de migração.db");
+        {
+            let store = ibid_store_sqlite::SqliteStore::open(&db).unwrap();
+            let clock = FixedClock::at("2026-12-20T10:00:00Z");
+            pollster::block_on(async {
+                save_sidebar_hidden(&store, &clock, true).await.unwrap();
+                save_collapsed(&store, &clock, PageGroup::Host, true)
+                    .await
+                    .unwrap();
+                save_item_opening(&store, &clock, ItemOpening::Page)
+                    .await
+                    .unwrap();
+            });
+        }
+        let d = db.clone();
+        let s = start(
+            false,
+            Box::new(move |k| (k == "IBID_DB").then(|| d.clone().into())),
+            || None,
+            |_| true,
+            |_| true,
+            None,
+        );
+        let shell = &s.chat.shell;
+        assert!(!shell.loaded, "no read has arrived");
+        assert!(shell.sidebar_hidden, "the sidebar starts hidden");
+        assert!(shell.collapsed.contains(&PageGroup::Host));
+        assert_eq!(shell.item_opening, ItemOpening::Page);
     }
 }
