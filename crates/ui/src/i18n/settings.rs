@@ -35,11 +35,11 @@ strings! {
         "Vale a partir da próxima nota; também muda no campo de escrever.",
         "Applies from the next note on; also changes in the writing field.";
     none_installed: "Nenhum instalado", "None installed";
-    logged_out_tag: "Deslogado", "Logged out";
+    logged_out_tag: "Sem login", "Logged out";
     none_installed_body:
         "As notas são salvas, mas só são organizadas depois que o Claude Code for instalado.",
         "Notes are saved, not organized, until Claude Code is installed.";
-    look_again: "Procurar de novo", "Look again";
+    look_again: "Verificar de novo", "Check again";
     reading_saved: "Carregando…", "Loading…";
     login_steps:
         "O ibid não faz o login por você. Num terminal, rode `claude` e, dentro dele, `/login`.",
@@ -64,14 +64,14 @@ strings! {
     github_intro:
         "O ibid só lê issues e PRs dos repositórios vinculados aos seus projetos. Nada é escrito, comentado ou fechado no GitHub.",
         "ibid only reads issues and PRs of the repositories linked to your projects. Nothing is written, commented on or closed on GitHub.";
-    no_gh_tag: "Sem gh", "No gh";
+    no_gh_tag: "gh não instalado", "gh not installed";
     no_gh_settings:
         "O programa `gh` não está instalado. Projetos criados à mão funcionam sem ele. Para instalar: cli.github.com",
         "The `gh` program is not installed. Projects created by hand work without it. To install: cli.github.com";
-    no_account_tag: "Sem conta", "No account";
+    no_account_tag: "gh sem login", "gh not logged in";
     no_account_settings:
-        "O `gh` está instalado, mas sem conta. Rode `gh auth login` num terminal.",
-        "`gh` is installed, but has no account. Run `gh auth login` in a terminal.";
+        "O `gh` está instalado, mas sem login. Rode `gh auth login` num terminal.",
+        "`gh` is installed, but not logged in. Run `gh auth login` in a terminal.";
     read_through: "Lido pelo", "Read through";
     repositories: "Repositórios", "Repositories";
     read_now: "Ler agora", "Read now";
@@ -97,8 +97,8 @@ strings! {
         "O Claude Code não está instalado. As notas são salvas, mas só são organizadas depois que ele for instalado.",
         "Claude Code is not installed. Notes are saved, not organized, until it is installed.";
     no_network_never: "Sem rede · issues e PRs ainda não lidos", "No network · issues and PRs not read yet";
-    host_no_gh_link: "Issues e PRs: sem gh", "Issues and PRs: no gh";
-    host_no_account_link: "Issues e PRs: sem conta no gh", "Issues and PRs: no gh account";
+    host_no_gh_link: "gh não instalado", "gh not installed";
+    host_no_account_link: "gh sem login", "gh not logged in";
     copy: "Copiar", "Copy";
     copied: "Copiado", "Copied";
     not_copied: "Não copiado", "Not copied";

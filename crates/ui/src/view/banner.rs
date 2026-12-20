@@ -100,7 +100,7 @@ pub(crate) fn view(
 }
 
 /// Who gets focus in settings, by the organizer's state: in Claude Code's login, the
-/// first command to copy; otherwise, the program that can be chosen (or «Procurar de novo»).
+/// first command to copy; otherwise, the program that can be chosen (or «Verificar de novo»).
 /// `None`: the search has not finished yet, and focus goes when it arrives.
 fn settings_focus(s: &mut State) -> Option<String> {
     use crate::health::ProviderHealth;
@@ -300,7 +300,7 @@ mod tests {
         let rt = chat_rt(logged_out());
         assert_eq!(
             text_of(&rt, "banner-text"),
-            "O Claude Code está deslogado. As notas são salvas, mas não organizadas."
+            "O Claude Code está sem login. As notas são salvas, mas não organizadas."
         );
         assert_eq!(text_of(&rt, "banner-settings"), "Abrir configurações");
         no_command_in(&rt);
@@ -319,7 +319,7 @@ mod tests {
         }));
         assert_eq!(
             text_of(&rt, "banner-text"),
-            "O Claude Code não foi encontrado neste computador. As notas são salvas, mas não organizadas."
+            "O Claude Code não está instalado neste computador. As notas são salvas, mas não organizadas."
         );
         assert!(
             rt.find("banner-retry").is_none(),
@@ -330,7 +330,7 @@ mod tests {
         let rt = chat_rt(with(ProviderHealth::Missing {
             provider: "opencode".into(),
         }));
-        assert!(text_of(&rt, "banner-text").starts_with("O OpenCode não foi encontrado"));
+        assert!(text_of(&rt, "banner-text").starts_with("O OpenCode não está instalado"));
         let rt = open_settings_by_keyboard(with(ProviderHealth::Missing {
             provider: "claude".into(),
         }));
@@ -848,7 +848,7 @@ mod tests {
         let rt = popup_on("rever o #", HostHealth::NoGh);
         assert_eq!(
             text_of(&rt, "popup-host-note"),
-            "Sem issues e PRs: o gh não foi encontrado."
+            "Sem issues e PRs: o gh não está instalado."
         );
         let rt = popup_on("rever o #", HostHealth::NoRepos);
         assert_eq!(

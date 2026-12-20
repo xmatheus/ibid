@@ -131,7 +131,7 @@ pub struct AppBackend {
     answered: Mutex<Vec<(Detected, Instant)>>,
 }
 
-/// How long an answer to `--version` is shared between the automatic searches; «Procurar de novo»
+/// How long an answer to `--version` is shared between the automatic searches; «Verificar de novo»
 /// drops the shared answers (`forget_versions`) and runs each program again.
 const SHARED_FOR: Duration = Duration::from_secs(60);
 
@@ -543,7 +543,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "claude --version\n");
     }
 
-    /// «Procurar de novo» really runs `--version` again inside the 60 s the answers are shared; the
+    /// «Verificar de novo» really runs `--version` again inside the 60 s the answers are shared; the
     /// automatic searches keep sharing them.
     #[test]
     fn looking_again_runs_the_programs_again_and_the_automatic_search_does_not() {

@@ -1019,7 +1019,7 @@ impl T {
     pub fn retried(&self, t: NaiveTime, h: &ProviderHealth) -> String {
         let t = self.time(t);
         let still = match (self.0, h) {
-            (Lang::Pt, ProviderHealth::LoggedOut { .. }) => "continua deslogado",
+            (Lang::Pt, ProviderHealth::LoggedOut { .. }) => "continua sem login",
             (Lang::Pt, ProviderHealth::Offline { .. }) => "continua sem rede",
             (Lang::Pt, _) => "continua sem resposta",
             (Lang::En, ProviderHealth::LoggedOut { .. }) => "still logged out",
@@ -1037,10 +1037,10 @@ impl T {
         let p = provider_name(provider);
         match self.0 {
             Lang::Pt => format!(
-                "O {p} não foi encontrado neste computador. As notas são salvas, mas não organizadas."
+                "O {p} não está instalado neste computador. As notas são salvas, mas não organizadas."
             ),
             Lang::En => {
-                format!("{p} was not found on this computer. The notes are saved, not organized.")
+                format!("{p} is not installed on this computer. The notes are saved, not organized.")
             }
         }
     }
@@ -1062,10 +1062,10 @@ impl T {
     pub fn banner_logged_out(&self, provider: Option<&str>) -> String {
         match (self.0, provider.map(provider_name)) {
             (Lang::Pt, Some(p)) => {
-                format!("O {p} está deslogado. As notas são salvas, mas não organizadas.")
+                format!("O {p} está sem login. As notas são salvas, mas não organizadas.")
             }
             (Lang::Pt, None) => {
-                "O programa do modelo está deslogado. As notas são salvas, mas não organizadas."
+                "O programa do modelo está sem login. As notas são salvas, mas não organizadas."
                     .into()
             }
             (Lang::En, Some(p)) => {
@@ -1260,7 +1260,7 @@ strings! {
     host_not_read: "Issues e PRs não lidos", "Issues and PRs not read";
     host_details: "Por que issues e PRs não foram lidos", "Why issues and PRs were not read";
     host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error interrupted the read. Try again.";
-    no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
+    no_gh_items: "Sem issues e PRs: o gh não está instalado.", "No issues or PRs: gh is not installed.";
     see_settings_github: "Veja em Configurações › GitHub.", "See Settings › GitHub.";
     no_repos_items: "Sem issues e PRs: nenhum repositório vinculado a um projeto.", "No issues or PRs: no repository is linked to a project.";
     banner_not_configured: "Nenhum modelo configurado. As notas são salvas, mas não organizadas.", "No model is set up. The notes are saved, not organized.";
@@ -2233,7 +2233,7 @@ mod tests {
         );
         assert_eq!(
             en.banner_missing("claude"),
-            "Claude Code was not found on this computer. The notes are saved, not organized."
+            "Claude Code is not installed on this computer. The notes are saved, not organized."
         );
         assert_eq!(en.no_answer_since(at), "no response since 14:35");
         for (h, p, e) in [
@@ -2244,7 +2244,7 @@ mod tests {
             ),
             (
                 ProviderHealth::LoggedOut { since },
-                "Tentado às 14h35: continua deslogado.",
+                "Tentado às 14h35: continua sem login.",
                 "Tried at 14:35: still logged out.",
             ),
             (

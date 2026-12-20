@@ -442,13 +442,13 @@ fn github_section_states() {
     assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::ReadHost));
     // Without gh.
     let (mut rt, inbox) = scene("ajustes-sem-gh");
-    assert_eq!(text_of(&rt, "github-state-tag"), "Sem gh");
+    assert_eq!(text_of(&rt, "github-state-tag"), "gh não instalado");
     assert!(text_of(&rt, "github-state-text").starts_with("O programa gh não está instalado."));
     click(&mut rt, "github-look-again");
     assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::ReadHost));
     // Without an account: the login command in a block to copy.
     let (rt, _) = scene("ajustes-sem-conta");
-    assert_eq!(text_of(&rt, "github-state-tag"), "Sem conta");
+    assert_eq!(text_of(&rt, "github-state-tag"), "gh sem login");
     assert_eq!(text_of(&rt, "gh-login-text"), "gh auth login");
     // No repository linked.
     let (mut rt, _) = scene("ajustes-github");
@@ -931,7 +931,7 @@ fn a_refused_copy_says_not_copied() {
     assert_eq!(text_of(&rt, "gh-login-copy"), "Copiar");
 }
 
-/// «Procurar de novo» on the card: one search at a time, with the ring while it searches.
+/// «Verificar de novo» on the card: one search at a time, with the ring while it searches.
 #[test]
 fn look_again_on_the_first_run_card_asks_once_and_shows_the_ring() {
     let (mut rt, inbox) = scene("primeira-abertura-nenhum");
@@ -951,7 +951,7 @@ fn look_again_on_the_first_run_card_asks_once_and_shows_the_ring() {
 }
 
 /// A search that decides nothing (the database did not answer, or a program was already saved) also
-/// turns the ring off, and «Procurar de novo» asks again.
+/// turns the ring off, and «Verificar de novo» asks again.
 #[test]
 fn look_again_that_decides_nothing_stops_the_ring() {
     let (mut rt, inbox) = scene("primeira-abertura-nenhum");

@@ -1191,7 +1191,7 @@ fn largura_arrastando(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// Board `ajustes/02`: «Procurar de novo» just pressed, its own icon turning.
+/// Board `ajustes/02`: «Verificar de novo» just pressed, its own icon turning.
 fn ajustes_procurando_de_novo(s: &mut State) {
     ajustes_modelo(s);
     s.settings.looking = true;

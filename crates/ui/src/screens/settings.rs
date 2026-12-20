@@ -97,9 +97,9 @@ pub struct Settings {
     pub looking: bool,
     /// The request of that lookup: its failure ends it.
     pub looking_for: Option<Seq>,
-    /// «Procurar de novo» was pressed while a search ran: one fresh search follows it.
+    /// «Verificar de novo» was pressed while a search ran: one fresh search follows it.
     pub look_again_queued: bool,
-    /// Until when (frame clock) «Procurar de novo» turns after a press, however fast the answer:
+    /// Until when (frame clock) «Verificar de novo» turns after a press, however fast the answer:
     /// a press always shows that it searched (`turning`, `events::poll`).
     pub turning_until: Option<f64>,
     pub guidance: Guidance,
@@ -107,7 +107,7 @@ pub struct Settings {
     pub model_menu: Option<MenuFrom>,
     /// The first opening of this session.
     pub first_run: Option<FirstRun>,
-    /// «Procurar de novo» of the first-opening card, still without an answer.
+    /// «Verificar de novo» of the first-opening card, still without an answer.
     pub first_run_looking: bool,
     /// The last `Job::Settings` requested: the answer to an older one does not count.
     pub asked: Option<Seq>,
@@ -163,7 +163,7 @@ pub fn refresh(s: &mut State) {
     }
 }
 
-/// How long «Procurar de novo» turns at least, in seconds.
+/// How long «Verificar de novo» turns at least, in seconds.
 pub const TURN_AT_LEAST: f64 = 0.6;
 
 /// Looks up the installed programs (on opening the settings), reusing a recent answer.
@@ -171,7 +171,7 @@ pub fn detect(s: &mut State) {
     ask_programs(s, Job::Detect);
 }
 
-/// «Procurar de novo»: runs each program again, and the button turns for at least
+/// «Verificar de novo»: runs each program again, and the button turns for at least
 /// `TURN_AT_LEAST`.
 pub fn look_again(s: &mut State) {
     if s.settings.looking {
@@ -203,7 +203,7 @@ fn ask_programs(s: &mut State, job: Job) {
     }
 }
 
-/// «Procurar de novo» turns: a lookup in progress, or the least time after a press.
+/// «Verificar de novo» turns: a lookup in progress, or the least time after a press.
 pub fn turning(s: &Settings) -> bool {
     s.looking || s.turning_until.is_some()
 }
@@ -517,7 +517,7 @@ pub fn first_run(s: &mut State, decided: FirstRun) {
     s.settings.first_run_looking = false;
 }
 
-/// «Procurar de novo» on the first-opening card: one lookup at a time.
+/// «Verificar de novo» on the first-opening card: one lookup at a time.
 pub fn first_run_again(s: &mut State) {
     if s.settings.first_run_looking {
         return;

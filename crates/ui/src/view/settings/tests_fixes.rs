@@ -1,4 +1,4 @@
-//! Settings, review round 1: the focus of «Procurar de novo», true warnings, the no-account list,
+//! Settings, review round 1: the focus of «Verificar de novo», true warnings, the no-account list,
 //! no login strip over Modelo, stale failures, keys per section and the pieces the first tests did
 //! not pin down.
 
@@ -56,7 +56,7 @@ fn settle(rt: &mut Runtime<State>) {
     }
 }
 
-/// Finding 1: Searching again keeps the keyboard on «Procurar de novo», and it stays there when the
+/// Finding 1: Searching again keeps the keyboard on «Verificar de novo», and it stays there when the
 /// programs arrive.
 #[test]
 fn look_again_keeps_the_focus_while_searching_and_after() {
@@ -90,7 +90,7 @@ fn look_again_keeps_the_focus_while_searching_and_after() {
     assert!(rt.find("look-again-ring").is_none());
 }
 
-/// The owner pressed «Procurar de novo» and saw nothing turn: the answer came in the same frame.
+/// The owner pressed «Verificar de novo» and saw nothing turn: the answer came in the same frame.
 /// The button's own icon turns for at least 600 ms, in the same 28 box, with its name and focus.
 #[test]
 fn look_again_turns_its_own_icon_for_600_ms_even_with_an_instant_answer() {
@@ -311,7 +311,7 @@ fn modelo_warns_when_no_program_can_be_used() {
     let (rt, _) = scene("ajustes-deslogado");
     assert_eq!(
         el(&rt, "settings-sec-model-attn").label.as_deref(),
-        Some("Deslogado")
+        Some("Sem login")
     );
 }
 

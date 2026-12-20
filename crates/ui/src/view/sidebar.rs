@@ -1127,12 +1127,12 @@ mod tests {
         let cases = [
             (
                 HostHealth::NoGh,
-                "Issues e PRs: sem gh",
+                "gh não instalado",
                 "github-look-again",
             ),
             (
                 crate::sample::failed_read(HostError::Unavailable, None),
-                "Issues e PRs: sem conta no gh",
+                "gh sem login",
                 "gh-login-copy",
             ),
         ];

@@ -20,7 +20,7 @@ pub(crate) fn no_account(h: &HostHealth) -> bool {
         if !failed.is_empty() && failed.iter().all(|(_, e)| *e == HostError::Unavailable))
 }
 
-/// «Procurar de novo» and «Ler agora»: one read of GitHub, if none is in progress.
+/// «Verificar de novo» and «Ler agora»: one read of GitHub, if none is in progress.
 fn read(s: &mut State) {
     if let (true, Some(w)) = (s.screen.live(), &s.worker) {
         crate::events::read_host(&mut s.chat, w);
@@ -31,7 +31,7 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
     let shell = &s.chat.shell;
     let sec = section(t, "settings-github", tr.github_intro());
     let reading = shell.host_asked || shell.host == HostHealth::Reading;
-    // `.saved`: the tag, the sentence and, at the end, «Procurar de novo».
+    // `.saved`: the tag, the sentence and, at the end, «Verificar de novo».
     let problem = |kind: Tag, label: &str, sentence: &str| {
         row()
             .key("github-state")

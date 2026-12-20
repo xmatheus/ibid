@@ -10,7 +10,7 @@ use crate::screens::settings::first_run_again;
 use crate::state::{FirstRun, State};
 use crate::theme::{Theme, radius, size, space, type_};
 
-/// `looking`: «Procurar de novo» was requested and there is no answer yet.
+/// `looking`: «Verificar de novo» was requested and there is no answer yet.
 pub(crate) fn card(decided: &FirstRun, looking: bool, t: &Theme, tr: &T) -> El {
     let (kind, sentence) = match decided {
         FirstRun::Chosen { provider, model } => (Tag::Neutral, tr.first_chosen(provider, model)),

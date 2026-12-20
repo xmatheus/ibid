@@ -155,7 +155,7 @@ fn before_the_store_answers_the_guidance_is_loading_not_an_empty_field() {
     ] {
         assert!(rt.find(k).is_none(), "«{k}» before the text arrives");
     }
-    // Neither an empty model toggle, nor «Procurar de novo» while searching.
+    // Neither an empty model toggle, nor «Verificar de novo» while searching.
     on(&mut rt, Section::Model);
     assert!(rt.find("settings-model-seg").is_none());
     assert!(rt.find("look-again").is_none());
@@ -184,7 +184,7 @@ fn while_looking_the_saved_program_and_model_show_as_saved() {
     assert_eq!(rt.state.settings.guidance.field.text, GUIDANCE);
     assert!(rt.find("guidance-status").is_none(), "nothing to say");
     assert!(rt.find("guidance-save").is_some());
-    // Programs found: the list, the toggle and «Procurar de novo».
+    // Programs found: the list, the toggle and «Verificar de novo».
     on(&mut rt, Section::Model);
     tell(
         &mut rt,

@@ -255,7 +255,7 @@ fn the_first_run_with_claude_code_installed_chooses_it_with_sonnet() {
 }
 
 /// The search broke on its thread: the window still hears that nothing was decided, so
-/// «Procurar de novo» does not spin forever.
+/// «Verificar de novo» does not spin forever.
 #[test]
 fn a_broken_first_run_search_still_says_nothing_was_decided() {
     let r = rig_with(store(), |b| b.detect_panics = true);
@@ -279,7 +279,7 @@ fn the_first_run_with_a_program_already_saved_does_nothing() {
     block_on(settings::save_provider(&*store, &clock, "claude")).unwrap();
     let r = first_run(programs(false), store.clone());
     r.worker.send(Job::FirstRun).unwrap();
-    // Nothing decided, and the window knows: «Procurar de novo» stops searching.
+    // Nothing decided, and the window knows: «Verificar de novo» stops searching.
     assert!(matches!(r.next(), Event::FirstRunSkipped));
     r.quiet(300);
     assert_eq!(block_on(settings::model(&*store)).unwrap(), None);
@@ -355,7 +355,7 @@ fn the_first_run_choice_organizes_the_waiting_note() {
     r.finished();
 }
 
-/// «Procurar de novo» whose search breaks on its thread: the window hears it failed, and the
+/// «Verificar de novo» whose search breaks on its thread: the window hears it failed, and the
 /// settings stop saying they are searching.
 #[test]
 fn a_broken_program_search_stops_searching_and_says_it_failed() {

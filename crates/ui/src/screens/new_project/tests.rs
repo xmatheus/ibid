@@ -598,10 +598,10 @@ fn the_list_without_gh_says_how_to_get_it_and_looks_again() {
     tell(&mut rt, Event::Repos(seq, Err(ReposError::NoGh)));
     assert_eq!(
         text_of(&rt, "np-state-text"),
-        "O programa gh não está instalado. O ibid lê o GitHub por ele. Instale o gh (cli.github.com), rode gh auth login num terminal e procure de novo."
+        "O programa gh não está instalado. O ibid lê o GitHub por ele. Instale o gh (cli.github.com), rode gh auth login num terminal e clique em Verificar de novo."
     );
     assert_eq!(text_of(&rt, "np-login-text"), "gh auth login");
-    assert_eq!(text_of(&rt, "np-again"), "Procurar o gh de novo");
+    assert_eq!(text_of(&rt, "np-again"), "Verificar de novo");
     click(&mut rt, "np-again");
     assert!(matches!(asked(&inbox)[..], [(_, Job::Repos(None))]));
 }
@@ -618,10 +618,10 @@ fn the_list_without_an_account_says_how_to_log_in_and_looks_again() {
     );
     assert_eq!(
         text_of(&rt, "np-state-text"),
-        "O gh está sem conta. Rode gh auth login num terminal e procure de novo. Projetos criados à mão continuam funcionando."
+        "O gh está sem login. Rode gh auth login num terminal e clique em Verificar de novo. Projetos criados à mão continuam funcionando."
     );
     assert_eq!(text_of(&rt, "np-login-text"), "gh auth login");
-    assert_eq!(text_of(&rt, "np-again"), "Procurar de novo");
+    assert_eq!(text_of(&rt, "np-again"), "Verificar de novo");
     click(&mut rt, "np-again");
     assert!(matches!(asked(&inbox)[..], [(_, Job::Repos(None))]));
 }

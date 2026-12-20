@@ -23,12 +23,11 @@ strings! {
     already_linked: "já vinculado", "already linked";
     reading_repos: "Lendo seus repositórios no GitHub", "Reading your repositories on GitHub";
     no_gh_dialog:
-        "O programa `gh` não está instalado. O ibid lê o GitHub por ele. Instale o `gh` (cli.github.com), rode `gh auth login` num terminal e procure de novo.",
-        "The `gh` program is not installed. ibid reads GitHub through it. Install `gh` (cli.github.com), run `gh auth login` in a terminal and look again.";
-    look_gh_again: "Procurar o gh de novo", "Look for gh again";
+        "O programa `gh` não está instalado. O ibid lê o GitHub por ele. Instale o `gh` (cli.github.com), rode `gh auth login` num terminal e clique em Verificar de novo.",
+        "The `gh` program is not installed. ibid reads GitHub through it. Install `gh` (cli.github.com), run `gh auth login` in a terminal and choose Check again.";
     gh_no_account:
-        "O `gh` está sem conta. Rode `gh auth login` num terminal e procure de novo. Projetos criados à mão continuam funcionando.",
-        "`gh` has no account. Run `gh auth login` in a terminal and look again. Projects created by hand keep working.";
+        "O `gh` está sem login. Rode `gh auth login` num terminal e clique em Verificar de novo. Projetos criados à mão continuam funcionando.",
+        "`gh` is not logged in. Run `gh auth login` in a terminal and choose Check again. Projects created by hand keep working.";
     not_created: "Não criado", "Not created";
     not_linked: "Não vinculado", "Not linked";
     list_not_read: "Não lido", "Not read";

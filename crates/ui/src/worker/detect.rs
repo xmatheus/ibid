@@ -40,7 +40,7 @@ pub(super) fn first_run<D: Backend>(
     wake: Sender<Poke>,
 ) {
     /// Says «nothing decided» unless disarmed: a search that panics or cannot start still stops
-    /// the window's «Procurar de novo» spinner.
+    /// the window's «Verificar de novo» spinner.
     struct Skipped(Option<Report>);
     impl Drop for Skipped {
         fn drop(&mut self) {
@@ -54,7 +54,7 @@ pub(super) fn first_run<D: Backend>(
         let mut skipped = Skipped(Some(report.clone()));
         let (store, clock) = (deps.store(), deps.clock());
         // Without an answer from the database, nothing is decided: the next start tries again. The
-        // window knows, and «Procurar de novo» stops searching.
+        // window knows, and «Verificar de novo» stops searching.
         if !matches!(block_on(provider(store)), Ok(None)) {
             return;
         }

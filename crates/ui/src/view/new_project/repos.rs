@@ -379,7 +379,7 @@ fn not_listed(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         Some(Repos::NoGh) => state(t)
             .child(state_text(t, tr.no_gh_dialog()))
             .child(login())
-            .child(again(tr.look_gh_again())),
+            .child(again(tr.look_again())),
         Some(Repos::NoAccount) => state(t)
             .child(state_text(t, tr.gh_no_account()))
             .child(login())

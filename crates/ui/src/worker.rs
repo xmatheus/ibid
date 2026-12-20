@@ -93,7 +93,7 @@ pub enum Job {
     /// Looks for the installed model programs (`Event::Installed`), in a separate task: a slow
     /// `--version` does not delay saving a note.
     Detect,
-    /// «Procurar de novo»: as `Detect`, but each program runs `--version` again, without the
+    /// «Verificar de novo»: as `Detect`, but each program runs `--version` again, without the
     /// answers shared from a recent search.
     DetectAgain,
     /// Saves the model program; the structuring thread swaps before the next note.

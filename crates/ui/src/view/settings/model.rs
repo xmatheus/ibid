@@ -76,7 +76,7 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
                 );
         }
         (Some(list), false) => {
-            // «Procurar de novo» at the end of the head; while searching, its own icon turns, in
+            // «Verificar de novo» at the end of the head; while searching, its own icon turns, in
             // the same box. Stays focusable while searching: a second press is ignored.
             // Owner's call: the icon alone; the name is in the label and in the tooltip.
             let turning = crate::screens::settings::turning(set);

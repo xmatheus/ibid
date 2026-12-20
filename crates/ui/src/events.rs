@@ -802,7 +802,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // «Copiado» goes back to «Copiar» after two seconds.
     let (back, mut next) = crate::clip::tick(copied, t);
     changed |= back;
-    // «Procurar de novo» stops turning once its least time is over.
+    // «Verificar de novo» stops turning once its least time is over.
     let (stopped, turn_left) = crate::screens::settings::tick(settings, t);
     changed |= stopped;
     if let Some(left) = turn_left {
