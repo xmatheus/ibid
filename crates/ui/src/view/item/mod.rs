@@ -137,8 +137,11 @@ pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T, width: f32) -> E
     let kind = p.page.as_ref().map(|pg| pg.line.claim.kind);
     let label = tr.panel_label(kind.map_or("", |k| kind_name(tr.0, k)));
     let two = width >= TWO_COLUMNS;
+    // In a very wide window the two columns stay together in the middle, not at the two edges.
+    let width = width.min(PAGE_MAX);
     let mut column = col()
         .w_full()
+        .max_w(PAGE_MAX)
         .h_full()
         .min_h(0.0)
         .child(bar(s, p, t, tr, true, !two));
@@ -161,9 +164,13 @@ pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T, width: f32) -> E
         .grow(1.0)
         .min_h(0.0)
         .w_full()
+        .items_center()
         .fill(t.surface)
         .child(column)
 }
+
+/// The widest the page gets: the reading column, its padding, the divider and the side column.
+const PAGE_MAX: f32 = READING + 2.0 * space::S32 + size::STROKE + SIDE;
 
 /// The content area from which the item as a page has two columns.
 pub(crate) const TWO_COLUMNS: f32 = 880.0;

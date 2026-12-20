@@ -303,3 +303,27 @@ fn a_chat_read_asked_before_the_choice_does_not_undo_it() {
     stale(&mut rt, ItemOpening::Beside);
     assert_eq!(rt.state.chat.shell.item_opening, ItemOpening::Beside);
 }
+
+#[test]
+fn in_a_very_wide_window_the_two_columns_stay_together_in_the_middle() {
+    let (rt, _inbox) = scene("item-pagina", (2000.0, 900.0));
+    let (main, side, bar) = (
+        el(&rt, "item-main").rect,
+        el(&rt, "item-side").rect,
+        el(&rt, "item-bar").rect,
+    );
+    assert!(
+        (side[0] - (main[0] + main[2])).abs() < 2.0,
+        "the side column starts where the main one ends: {main:?} {side:?}"
+    );
+    let area = el(&rt, KEY).rect;
+    let (left, right) = (main[0] - area[0], area[0] + area[2] - (side[0] + side[2]));
+    assert!(
+        (left - right).abs() < 2.0 && left > 100.0,
+        "the pair is centred in the content area: {left} {right}"
+    );
+    assert!(
+        (bar[0] - main[0]).abs() < 1.0 && (bar[2] - (main[2] + side[2])).abs() < 2.0,
+        "the bar spans the pair, not the window: {bar:?}"
+    );
+}
