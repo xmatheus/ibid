@@ -85,6 +85,11 @@ fn main() {
             std::process::exit(2);
         }
     };
+    // The window carries the icon itself (Wayland `xdg-toplevel-icon-v1`, X11 `_NET_WM_ICON`);
+    // a compositor without that protocol needs a desktop entry, which ibid does not install.
+    if let Err(e) = rune::set_app_icon(include_bytes!("../assets/app-icon.png").as_slice()) {
+        eprintln!("ibid: {e}");
+    }
     app(move |handle| {
         let tooling = mode != Mode::Window;
         // With a tool (`--snap`), nothing opens the browser.
