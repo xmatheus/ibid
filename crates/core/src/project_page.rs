@@ -11,7 +11,6 @@ use crate::state::Standing;
 use chrono::{DateTime, Utc};
 use std::cmp::Reverse;
 
-/// How many rows a section shows before «Mostrar mais», and how many each click adds.
 /// A group of the project page the person can close: one per kind of item, and the issues and PRs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PageGroup {
@@ -30,6 +29,7 @@ impl PageGroup {
     ];
 }
 
+/// How many rows a section shows before «Mostrar mais», and how many each click adds.
 pub const SECTION_FIRST: usize = 4;
 pub const SECTION_STEP: usize = 50;
 

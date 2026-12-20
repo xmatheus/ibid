@@ -48,8 +48,10 @@ pub async fn save_item_opening<S: Store, C: Clock>(
         .await
 }
 
+/// The setting that says the person hid the sidebar of the wide window.
 const SIDEBAR_HIDDEN: &str = "sidebar_hidden";
-/// "1" closed, "0" open; never stored = open.
+
+/// The setting that says whether the page group `g` is closed.
 fn group_key(g: PageGroup) -> &'static str {
     match g {
         PageGroup::Kind(ClaimKind::Decision) => "collapsed:decision",
@@ -61,6 +63,7 @@ fn group_key(g: PageGroup) -> &'static str {
     }
 }
 
+/// A yes/no as stored: "1" or "0"; one never stored reads as no (open, shown).
 fn flag(on: bool) -> &'static str {
     if on { "1" } else { "0" }
 }
