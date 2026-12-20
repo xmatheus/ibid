@@ -7,11 +7,19 @@ may change behaviour.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Added
 
 - A scroll bar on the chat that stands for the whole history: month marks when the pointer
   is over it, and dragging shows the day and its number of notes before jumping there.
 - A thin scroll bar on the project page, «Deleted», Settings and the search list.
+
+### Fixed
+
+- Opening a project with thousands of items froze the window. The page now shows at once
+  with loading rows, reads only the rows it shows, and lists issues and PRs a page at a time.
+- The sidebar no longer recounts every project after each organized note.
 
 ## [0.1.0] - 2026-12-20
 
@@ -40,5 +48,6 @@ The first release.
 - Light and dark themes; Portuguese and English.
 - `ibid`, the command-line program, over the same notes file.
 
-[Unreleased]: https://github.com/xmatheus/ibid/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/xmatheus/ibid/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/xmatheus/ibid/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/xmatheus/ibid/releases/tag/v0.1.0
