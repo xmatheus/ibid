@@ -163,22 +163,93 @@ pub fn item_ref_of(e: &Entity) -> Option<ItemRef> {
     }
 }
 
-pub const HOST_ITEM_CAP: usize = 40;
+/// How many open items the prompt lists besides the mentioned ones.
+pub const HOST_ITEM_CAP: usize = 12;
 
-/// Up to `cap` items for the prompt: first those mentioned in the text (`mentioned`), then the open
-/// ones, from the last updated to the first; no repeats.
-pub fn pick_host_items(cached: Vec<HostItem>, mentioned: &[ItemRef], cap: usize) -> Vec<HostItem> {
-    let (mut first, mut rest): (Vec<HostItem>, Vec<HostItem>) =
-        cached.into_iter().partition(|i| mentioned.contains(&i.at));
-    first.sort_by_key(|i| mentioned.iter().position(|m| *m == i.at));
-    rest.retain(|i| i.state == HostState::Open);
-    rest.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
+/// Words that say nothing about an item, folded (lowercase, no accents); only ≥3 letters matter.
+const STOPWORDS: &[&str] = &[
+    "que", "nao", "com", "para", "por", "uma", "uns", "umas", "das", "dos", "nas", "nos", "mas",
+    "como", "mais", "menos", "sem", "sobre", "isso", "isto", "esse", "essa", "este", "esta",
+    "aquele", "aquela", "pelo", "pela", "pelos", "pelas", "ate", "entre", "ainda", "depois",
+    "antes", "tambem", "muito", "foi", "ser", "tem", "sao", "ele", "ela", "eles", "elas", "seu",
+    "sua", "meu", "minha", "aqui", "the", "and", "for", "with", "from", "this", "that", "not",
+    "are", "was", "into", "when", "but", "you", "all", "any", "can", "has", "have",
+];
+
+/// The words of a text that can match: runs of letters, lowercase, accents folded, ≥3 letters,
+/// minus the stopwords.
+fn words(text: &str) -> std::collections::HashSet<String> {
+    let folded: String = text
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect();
+    folded
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| w.chars().count() >= 3 && !STOPWORDS.contains(w))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The items for the prompt: first those mentioned in the text (`mentioned`, in their order, any
+/// state), then up to `cap` open ones whose title shares words with `note_text`, each shared word
+/// weighing more the fewer cached titles have it; ties go to the most recently updated. An item
+/// that shares no word does not enter. No repeats.
+pub fn pick_host_items(
+    cached: Vec<HostItem>,
+    mentioned: &[ItemRef],
+    note_text: &str,
+    cap: usize,
+) -> Vec<HostItem> {
     let mut seen = std::collections::HashSet::new();
+    let cached: Vec<HostItem> = cached
+        .into_iter()
+        .filter(|i| seen.insert(i.at.clone()))
+        .collect();
+    let titles: Vec<_> = cached.iter().map(|i| words(&i.title)).collect();
+    let mut df: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for w in titles.iter().flatten() {
+        *df.entry(w.as_str()).or_default() += 1;
+    }
+    let n = cached.len() as f64;
+    let note = words(note_text);
+    let (mut first, mut ranked) = (Vec::new(), Vec::new());
+    for (item, title) in cached.into_iter().zip(&titles) {
+        if let Some(at) = mentioned.iter().position(|m| *m == item.at) {
+            first.push((at, item));
+            continue;
+        }
+        if item.state != HostState::Open {
+            continue;
+        }
+        // Smoothed idf: always > 0, larger for rarer words.
+        let score: f64 = title
+            .intersection(&note)
+            .map(|w| ((1.0 + n) / (1.0 + df[w.as_str()] as f64)).ln() + 1.0)
+            .sum();
+        if score > 0.0 {
+            ranked.push((score, item));
+        }
+    }
+    first.sort_by_key(|(at, _)| *at);
+    ranked.sort_by(|(a, x), (b, y)| {
+        b.total_cmp(a)
+            .then(y.updated_at.cmp(&x.updated_at))
+            .then(y.at.number.cmp(&x.at.number))
+    });
     first
         .into_iter()
-        .chain(rest)
-        .filter(|i| seen.insert(i.at.clone()))
-        .take(cap)
+        .map(|(_, i)| i)
+        .chain(ranked.into_iter().take(cap).map(|(_, i)| i))
         .collect()
 }
 
@@ -295,11 +366,11 @@ mod tests {
         ));
     }
 
-    fn cached(at: &str, state: HostState, updated: &str) -> HostItem {
+    fn cached(at: &str, state: HostState, updated: &str, title: &str) -> HostItem {
         HostItem {
             at: at.parse().unwrap(),
             kind: HostItemKind::Issue,
-            title: "Migração do banco não é só cópia".into(),
+            title: title.into(),
             state,
             url: String::new(),
             updated_at: t(updated),
@@ -311,74 +382,125 @@ mod tests {
         items.iter().map(|i| i.at.to_string()).collect()
     }
 
+    fn mention(s: &[&str]) -> Vec<ItemRef> {
+        s.iter().map(|m| m.parse().unwrap()).collect()
+    }
+
+    const DAY1: &str = "2026-12-01T10:00:00Z";
+    const DAY2: &str = "2026-12-02T10:00:00Z";
+    const DAY3: &str = "2026-12-03T10:00:00Z";
+
     #[test]
-    fn mentioned_items_come_first_then_open_by_update() {
+    fn mentioned_items_come_first_in_any_state_then_matching_open_ones() {
         let items = vec![
-            cached("acme/site#1", HostState::Open, "2026-12-10T10:00:00Z"),
-            cached(
-                "acme/api-de-notas#2",
-                HostState::Open,
-                "2026-12-15T10:00:00Z",
-            ),
-            cached("acme/site#3", HostState::Open, "2026-12-12T10:00:00Z"),
-            cached("acme/site#4", HostState::Open, "2026-12-01T10:00:00Z"),
+            cached("acme/site#1", HostState::Open, DAY1, "Migração do banco"),
+            cached("acme/site#2", HostState::Merged, DAY2, "Tela de login"),
+            cached("acme/site#3", HostState::Open, DAY3, "Relatório mensal"),
+            cached("acme/site#4", HostState::Closed, DAY3, "Migração do banco"),
         ];
-        let mentioned: Vec<ItemRef> = vec!["acme/site#4".parse().unwrap()];
-        let got = pick_host_items(items, &mentioned, HOST_ITEM_CAP);
+        let got = pick_host_items(
+            items,
+            &mention(&["acme/site#2", "acme/site#99"]),
+            "a migração do banco não é só cópia",
+            HOST_ITEM_CAP,
+        );
+        // #4 matches but is closed and not mentioned; #3 shares no word.
+        assert_eq!(refs(&got), ["acme/site#2", "acme/site#1"]);
+    }
+
+    #[test]
+    fn without_a_shared_word_only_the_mentioned_ones_enter() {
+        let items = vec![
+            cached("acme/site#1", HostState::Open, DAY1, "Migração do banco"),
+            cached("acme/site#2", HostState::Open, DAY2, "Tela de login"),
+        ];
+        assert!(pick_host_items(items.clone(), &[], "comprar pão", HOST_ITEM_CAP).is_empty());
         assert_eq!(
-            refs(&got),
-            [
-                "acme/site#4",
-                "acme/api-de-notas#2",
-                "acme/site#3",
-                "acme/site#1"
-            ]
+            refs(&pick_host_items(
+                items,
+                &mention(&["acme/site#2"]),
+                "comprar pão",
+                HOST_ITEM_CAP
+            )),
+            ["acme/site#2"]
         );
     }
 
     #[test]
-    fn cap_drops_the_least_recently_updated() {
-        let items: Vec<HostItem> = (1..=45)
+    fn words_match_without_case_or_accents() {
+        for (note, title) in [
+            ("a migração", "MIGRACAO do servidor"),
+            ("revisar a ação", "Acao de exportar"),
+            ("água viva", "Ícone da agua some"),
+            ("Exportação", "exportacao lenta"),
+        ] {
+            let items = vec![cached("acme/site#1", HostState::Open, DAY1, title)];
+            assert_eq!(
+                refs(&pick_host_items(items, &[], note, HOST_ITEM_CAP)),
+                ["acme/site#1"],
+                "{note:?} should match {title:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn short_words_and_stopwords_do_not_match() {
+        let items = vec![cached(
+            "acme/site#1",
+            HostState::Open,
+            DAY1,
+            "Não é só para nós, com ele e the app",
+        )];
+        let got = pick_host_items(items, &[], "não é só para nós com a the e o", HOST_ITEM_CAP);
+        assert!(got.is_empty(), "{:?}", refs(&got));
+    }
+
+    #[test]
+    fn a_rare_shared_word_weighs_more_than_a_common_one() {
+        let items = vec![
+            cached("acme/site#1", HostState::Open, DAY3, "Banco lento no login"),
+            cached("acme/site#2", HostState::Open, DAY1, "Banco lento na exportação"),
+            cached("acme/site#3", HostState::Open, DAY2, "Banco lento na busca"),
+        ];
+        let got = pick_host_items(items, &[], "a exportação do banco", HOST_ITEM_CAP);
+        // #2 shares the rare word; the others share only «banco», newest first.
+        assert_eq!(refs(&got), ["acme/site#2", "acme/site#1", "acme/site#3"]);
+    }
+
+    #[test]
+    fn the_cap_keeps_the_best_and_ties_go_to_the_most_recently_updated() {
+        let items: Vec<HostItem> = (1..=20)
             .map(|n| {
-                let day = format!("2026-12-{:02}T10:00:00Z", (n % 28) + 1);
-                let mut i = cached(&format!("acme/site#{n}"), HostState::Open, &day);
-                i.updated_at += chrono::Duration::seconds(n as i64);
+                let mut i = cached(
+                    &format!("acme/site#{n}"),
+                    HostState::Open,
+                    DAY1,
+                    "Migração do banco",
+                );
+                i.updated_at += chrono::Duration::minutes(n);
                 i
             })
             .collect();
-        let mut expected = items.clone();
-        expected.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
-        expected.truncate(HOST_ITEM_CAP);
-        let got = pick_host_items(items, &[], HOST_ITEM_CAP);
-        assert_eq!(got.len(), HOST_ITEM_CAP);
-        assert_eq!(refs(&got), refs(&expected));
-        // The mentioned one gets in even though it is the oldest; the cap still holds.
-        let oldest = expected.last().unwrap().at.clone();
-        let got = pick_host_items(expected.clone(), std::slice::from_ref(&oldest), 3);
-        assert_eq!(refs(&got)[0], oldest.to_string());
-        assert_eq!(got.len(), 3);
+        let got = pick_host_items(items, &mention(&["acme/site#1"]), "migração", HOST_ITEM_CAP);
+        let expected: Vec<String> = std::iter::once(1)
+            .chain((9..=20).rev())
+            .map(|n| format!("acme/site#{n}"))
+            .collect();
+        assert_eq!(refs(&got), expected);
     }
 
     #[test]
-    fn closed_items_enter_only_when_mentioned() {
-        let items = vec![
-            cached("acme/site#1", HostState::Closed, "2026-12-15T10:00:00Z"),
-            cached("acme/site#2", HostState::Merged, "2026-12-14T10:00:00Z"),
-            cached("acme/site#3", HostState::Open, "2026-12-01T10:00:00Z"),
-        ];
-        assert_eq!(
-            refs(&pick_host_items(items.clone(), &[], HOST_ITEM_CAP)),
-            ["acme/site#3"]
-        );
-        let mentioned: Vec<ItemRef> = vec![
-            "acme/site#2".parse().unwrap(),
-            "acme/site#3".parse().unwrap(),
-            "acme/site#99".parse().unwrap(),
-        ];
-        assert_eq!(
-            refs(&pick_host_items(items, &mentioned, HOST_ITEM_CAP)),
-            ["acme/site#2", "acme/site#3"]
-        );
+    fn five_hundred_cached_items_are_picked_quickly() {
+        let items: Vec<HostItem> = (1..=500)
+            .map(|n| {
+                let title = format!("Migração número {n} do banco de dados da cooperativa {n}");
+                cached(&format!("acme/site#{n}"), HostState::Open, DAY1, &title)
+            })
+            .collect();
+        let start = std::time::Instant::now();
+        let got = pick_host_items(items, &[], "migração do banco da cooperativa", 12);
+        assert_eq!(got.len(), 12);
+        assert!(start.elapsed() < std::time::Duration::from_millis(200));
     }
 
     #[test]

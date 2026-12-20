@@ -80,7 +80,7 @@ pub async fn structure_message<S: Store + Repos, M: Structurer, C: Clock>(
         }
     }
     let mentioned = mentioned_items(store, &message.text, &tagged).await?;
-    let host_items = listed_host_items(store, &tagged, &mentioned).await?;
+    let host_items = listed_host_items(store, &tagged, &mentioned, &message.text).await?;
     // The cited issue or PR enters as a tag: items that cite it become candidates.
     for at in &mentioned {
         for kind in [EntityKind::Issue, EntityKind::PullRequest] {
@@ -471,6 +471,7 @@ async fn listed_host_items<S: Store + Repos>(
     store: &S,
     tagged: &[Entity],
     mentioned: &[ItemRef],
+    text: &str,
 ) -> Result<Vec<HostItem>, StoreError> {
     let mut repos = Vec::new();
     for p in tagged.iter().filter(|e| e.kind == EntityKind::Project) {
@@ -493,7 +494,7 @@ async fn listed_host_items<S: Store + Repos>(
     for at in mentioned.iter().filter(|at| !repos.contains(&at.repo)) {
         cached.extend(store.host_item(at).await?);
     }
-    Ok(pick_host_items(cached, mentioned, HOST_ITEM_CAP))
+    Ok(pick_host_items(cached, mentioned, text, HOST_ITEM_CAP))
 }
 
 /// `#project` and `@person` tags, as `tag_spans` finds them, with the name without the sign and

@@ -1,7 +1,7 @@
 //! Notes that cite issues and PRs from the linked repositories.
 
 use super::*;
-use crate::host::{HostItemKind, HostState};
+use crate::host::{HOST_ITEM_CAP, HostItemKind, HostState};
 use crate::usecases::structure::{ItemTag, item_tags};
 
 fn repo(s: &str) -> RepoRef {
@@ -487,4 +487,63 @@ fn stale_notes_come_from_the_cache_and_follow_reopen_undo_and_purge() {
     );
     block_on(store.put_host_items(&[open])).unwrap();
     assert_eq!(block_on(stale_notes(&store)), Ok(vec![]), "reaberta: sai");
+}
+
+/// 300 open items with varied titles; a few share words with the note.
+fn three_hundred_items() -> Vec<HostItem> {
+    const TITLES: [&str; 12] = [
+        "Migração do banco de dados para Postgres",
+        "Ação de exportação falha com acentos",
+        "Tela de login não abre no Safari",
+        "Atualizar dependências do servidor",
+        "Relatório mensal sai em branco",
+        "Cópia de segurança noturna demora demais",
+        "Ícone da água viva some no tema escuro",
+        "Erro 500 ao salvar formulário de contato",
+        "Revisar textos da página inicial",
+        "Paginação da busca pula resultados",
+        "Notificações por e-mail chegam duplicadas",
+        "Documentar a configuração do ambiente local",
+    ];
+    (1..=300u64)
+        .map(|n| {
+            let mut i = cached(
+                &format!("acme/site#{n}"),
+                HostItemKind::Issue,
+                HostState::Open,
+            );
+            i.title = format!("{} ({n})", TITLES[n as usize % TITLES.len()]);
+            i.updated_at += chrono::Duration::minutes(n as i64);
+            i
+        })
+        .collect()
+}
+
+#[test]
+fn prompt_size_with_three_hundred_cached_items() {
+    let (store, clock) = setup();
+    let notas = project(&store, "notas");
+    link(&store, &clock, notas, "acme/site");
+    block_on(store.put_host_items(&three_hundred_items())).unwrap();
+    let model = replying(&[Ok(&one_claim("task", "Migrar o banco", Some("notas")))]);
+    send(
+        &store,
+        &clock,
+        "#notas a migração do banco não é só cópia; revisar a ação de exportação",
+    );
+    block_on(structure_next(&store, &model, &clock)).unwrap();
+    let prompt = &model.calls()[0];
+    let listed: Vec<&str> = prompt
+        .lines()
+        .filter(|l| l.starts_with("acme/site#"))
+        .collect();
+    // Measured for the report: 5909 bytes and 40 lines before the pick by text match.
+    eprintln!("prompt bytes: {}, issue lines: {}", prompt.len(), listed.len());
+    assert_eq!(listed.len(), HOST_ITEM_CAP);
+    assert!(
+        listed
+            .iter()
+            .all(|l| l.contains("Migração do banco") || l.contains("exportação")),
+        "{listed:#?}"
+    );
 }
