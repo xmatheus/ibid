@@ -97,6 +97,8 @@ pub enum Job {
     SaveModel(String),
     /// Saves the guidance; `None` goes back to ibid's own.
     SaveGuidance(Option<String>),
+    /// Saves where an item opens (beside or as a page).
+    SaveItemOpening(ibid_core::usecases::ItemOpening),
     /// «Cancelar»: cuts the model call if this is the note being structured. Done by the handle
     /// itself (`Worker::send`), without waiting in the queue.
     Cancel(MessageId),
@@ -199,6 +201,7 @@ impl Job {
                 | Job::SaveProvider(_)
                 | Job::SaveModel(_)
                 | Job::SaveGuidance(_)
+                | Job::SaveItemOpening(_)
         )
     }
 }
@@ -209,6 +212,7 @@ pub enum Setting {
     Provider,
     Model,
     Guidance,
+    ItemOpening,
 }
 
 /// The number the window receives when asking for a job; the answers say which request they answer.

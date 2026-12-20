@@ -40,6 +40,9 @@ strings! {
     item_changed_panel: "O item mudou; o painel mostra como ele está agora.", "The item changed; the panel shows it as it is now.";
     hint_panel_follows: "o painel acompanha", "the panel follows";
     open_that_item: "Abrir esse item", "Open that item";
+    open_as_page: "Abrir em página", "Open as a page";
+    show_beside: "Mostrar ao lado", "Show beside";
+    back: "Voltar", "Back";
     edit_item: "Editar", "Edit";
     edit_label: "Texto do item", "Item text";
     item_edited: "Item editado", "Item edited";

@@ -10,6 +10,14 @@ strings! {
     section_guidance: "Orientações", "Guidance";
     section_github: "GitHub", "GitHub";
     section_data: "Dados", "Data";
+    section_appearance: "Aparência", "Appearance";
+    appearance_intro: "Como a janela mostra o que você abre.", "How the window shows what you open.";
+    item_opening_label: "Abrir um item", "Open an item";
+    opening_beside: "Ao lado", "Beside";
+    opening_page: "Em página", "As a page";
+    item_opening_applies: "Vale para o próximo item que você abrir.", "Applies to the next item you open.";
+    items_open_beside: "Os itens abrem ao lado", "Items open beside";
+    items_open_as_page: "Os itens abrem em página", "Items open as a page";
     model_intro:
         "O programa que organiza as notas. Ele recebe cada nota com as ferramentas desligadas e só devolve texto.",
         "The program that organizes the notes. It receives each note with its tools turned off and only returns text.";

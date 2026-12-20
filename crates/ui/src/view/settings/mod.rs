@@ -2,6 +2,7 @@
 //! (192) beside a body (560) that shows only the chosen one; below 960 the list becomes a row of
 //! tabs on top (`narrow`, one function so the narrow variant can be swapped on its own).
 
+mod appearance;
 mod data;
 pub(crate) mod github;
 mod guidance;
@@ -98,6 +99,7 @@ fn name(tr: &T, sec: Section) -> &'static str {
         Section::Model => tr.section_model(),
         Section::Guidance => tr.section_guidance(),
         Section::GitHub => tr.section_github(),
+        Section::Appearance => tr.section_appearance(),
         Section::Data => tr.section_data(),
     }
 }
@@ -107,6 +109,7 @@ fn glyph(sec: Section) -> &'static rune::Icon {
         Section::Model => &icons::CPU,
         Section::Guidance => &icons::LINES,
         Section::GitHub => &icons::BOOK,
+        Section::Appearance => &icons::PANEL,
         Section::Data => &icons::DATABASE,
     }
 }
@@ -132,7 +135,7 @@ fn attention(s: &State, sec: Section, tr: &T) -> Option<String> {
             let list = s.settings.installed.as_ref()?;
             (!list.iter().any(|i| i.found && i.usable)).then(|| tr.none_installed().into())
         }
-        Section::Data => None,
+        Section::Appearance | Section::Data => None,
     }
 }
 
@@ -169,7 +172,11 @@ fn sections(s: &State, t: &Theme, tr: &T, tabs: bool) -> El {
             .focusable(true)
             .gap(space::S8)
             .items_center()
-            .child(icon(glyph(sec), size::ICON).color(t.text_muted))
+            // Five tabs share 720: in a tab, the warning takes the section icon's place.
+            .children(
+                (!(tabs && attn.is_some()))
+                    .then(|| icon(glyph(sec), size::ICON).color(t.text_muted)),
+            )
             .child(
                 text(label)
                     .font(type_::SMALL)
@@ -278,6 +285,7 @@ fn body(s: &State, p: &SettingsScreen, t: &Theme, tr: &T, narrow: bool) -> El {
         Section::Model => model::view(s, p.failed, t, tr),
         Section::Guidance => guidance::view(s, p.failed, t, tr, narrow),
         Section::GitHub => github::view(s, t, tr),
+        Section::Appearance => appearance::view(s, t, tr),
         Section::Data => data::view(s, t, tr),
     })
 }

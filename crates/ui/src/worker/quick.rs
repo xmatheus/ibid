@@ -242,6 +242,12 @@ impl<D: Backend> Quick<'_, D> {
                 self.model_changed();
                 Ok(())
             }
+            Job::SaveItemOpening(how) => {
+                block_on(ibid_core::usecases::save_item_opening(store, clock, how))
+                    .map_err(|_| JobError::Setting(Setting::ItemOpening))?;
+                report(Event::Saved(seq, Setting::ItemOpening));
+                Ok(())
+            }
             Job::SaveGuidance(text) => {
                 // The organizer reads the guidelines on every note: nothing to announce.
                 let saved = match text {

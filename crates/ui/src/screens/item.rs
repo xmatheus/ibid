@@ -18,6 +18,10 @@ use crate::worker::{Job, JobError, Seq};
 /// The key of the panel: it gets the focus on opening.
 pub const KEY: &str = "item-panel";
 
+/// «Abrir em página» in the panel's bar, and «Mostrar ao lado» in the page's.
+pub const EXPAND: &str = "item-expand";
+pub const COLLAPSE: &str = "item-collapse";
+
 /// The key of the field that rewrites the item's text.
 pub const EDIT_FIELD: &str = "item-edit-field";
 
@@ -54,6 +58,9 @@ pub struct ItemPanel {
     pub after: Option<String>,
     /// «Editar» is open: the item's text is a field.
     pub editing: Option<Editing>,
+    /// Shown as a page in the content area, in place of the screen it opened from (which stays
+    /// as it was underneath: `Esc` and «Voltar» go back to it).
+    pub as_page: bool,
 }
 
 /// The text being rewritten in the panel.
@@ -90,9 +97,34 @@ pub fn open(s: &mut State, tx: &mut Tx, id: ClaimId, back_to: &str) {
         back_to,
         after: None,
         editing: None,
+        as_page: s.chat.shell.item_opening == ibid_core::usecases::ItemOpening::Page,
     });
     ask(s);
     tx.focus_when_shown(KEY, false);
+}
+
+/// «Abrir em página» in the side panel: this item as a page, once (the setting stays); the focus
+/// goes to «Mostrar ao lado», in the same place of the bar.
+pub fn expand(s: &mut State, tx: &mut Tx) {
+    if let Some(p) = s.panel.as_mut().filter(|p| !p.as_page) {
+        p.as_page = true;
+        s.picker = None;
+        tx.focus_when_shown(COLLAPSE, true);
+    }
+}
+
+/// «Mostrar ao lado» on the page: the screen it came from comes back, with the item beside it.
+pub fn collapse(s: &mut State, tx: &mut Tx) {
+    if let Some(p) = s.panel.as_mut().filter(|p| p.as_page) {
+        p.as_page = false;
+        s.picker = None;
+        tx.focus_when_shown(EXPAND, true);
+    }
+}
+
+/// The item is shown as a page.
+pub fn as_page(s: &State) -> bool {
+    s.panel.as_ref().is_some_and(|p| p.as_page)
 }
 
 /// Swaps the open panel's item (the arrows on the page, a link in the panel), keeping the focus.
@@ -517,7 +549,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         act(s, tx, ItemAction::Reopen);
         return true;
     }
-    if s.panel.is_none() || !ev.mods.is_empty() || tx.text_focused() {
+    // As a page, the list it came from is not in view: the arrows do not walk it.
+    if s.panel.is_none() || as_page(s) || !ev.mods.is_empty() || tx.text_focused() {
         return false;
     }
     if !matches!(ev.key, Key::Up | Key::Down) {

@@ -34,6 +34,7 @@ fn painel(s: &mut State, notes: &Notes, id: ClaimId, back_to: String) {
         back_to,
         after: None,
         editing: None,
+        as_page: false,
     });
 }
 
@@ -71,6 +72,15 @@ fn no_site(s: &mut State, text: &str, notes: impl FnOnce(&Notes)) -> (Notes, Cla
 /// Board `item/01`, first screen: the possibly overdue task open beside the list.
 pub(super) fn item(s: &mut State) {
     no_site(s, ANALYTICS, |_| {});
+}
+
+/// Board `item/04`: the same item as a page (Ajustes › Aparência › «Em página»).
+pub(super) fn item_pagina(s: &mut State) {
+    item(s);
+    s.chat.shell.item_opening = ibid_core::usecases::ItemOpening::Page;
+    if let Some(p) = s.panel.as_mut() {
+        p.as_page = true;
+    }
 }
 
 /// Board `item/01`, third screen: the panel opened by the text of the card line, in the chat.

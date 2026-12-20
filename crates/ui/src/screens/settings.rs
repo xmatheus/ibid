@@ -57,14 +57,16 @@ pub enum Section {
     Model,
     Guidance,
     GitHub,
+    Appearance,
     Data,
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [
+    pub const ALL: [Section; 5] = [
         Section::Model,
         Section::Guidance,
         Section::GitHub,
+        Section::Appearance,
         Section::Data,
     ];
 
@@ -74,6 +76,7 @@ impl Section {
             Section::Model => "settings-sec-model",
             Section::Guidance => "settings-sec-guidance",
             Section::GitHub => "settings-sec-github",
+            Section::Appearance => "settings-sec-appearance",
             Section::Data => "settings-sec-data",
         }
     }
@@ -116,6 +119,8 @@ pub struct Settings {
     pub focus_program: bool,
     /// The section in view.
     pub section: Section,
+    /// Where items opened before the choice still being saved: what comes back if it fails.
+    pub opening_before: Option<ibid_core::usecases::ItemOpening>,
 }
 
 /// The stored guidelines text (or ibid's own).
@@ -283,6 +288,32 @@ pub fn choose_model(s: &mut State, model: &str) {
     save(s, Job::SaveModel(model.to_owned()), Setting::Model);
 }
 
+/// Chooses where an item opens: it applies at once (the next item opened follows it) and is
+/// stored; if the database does not store it, it goes back to what it was.
+pub fn choose_item_opening(
+    s: &mut State,
+    tx: &mut rune::Tx,
+    how: ibid_core::usecases::ItemOpening,
+) {
+    use ibid_core::usecases::ItemOpening;
+    let now = s.chat.shell.item_opening;
+    if now == how {
+        return;
+    }
+    s.settings.opening_before.get_or_insert(now);
+    s.chat.shell.item_opening = how;
+    s.settings.failed.take_if(|f| *f == Setting::ItemOpening);
+    let tr = crate::i18n::T(s.lang);
+    tx.announce(
+        match how {
+            ItemOpening::Beside => tr.items_open_beside(),
+            ItemOpening::Page => tr.items_open_as_page(),
+        },
+        rune::LiveRegion::Polite,
+    );
+    save(s, Job::SaveItemOpening(how), Setting::ItemOpening);
+}
+
 /// Opens the model menu from `from`, or closes it if it was already open from there.
 pub fn toggle_menu(s: &mut State, from: MenuFrom) {
     let m = &mut s.settings.model_menu;
@@ -352,6 +383,15 @@ pub fn saved(s: &mut State, seq: Seq, what: Setting) {
     if what == Setting::Guidance {
         guidance_saved(s, seq);
     }
+    if what == Setting::ItemOpening
+        && !s
+            .settings
+            .saving
+            .values()
+            .any(|w| *w == Setting::ItemOpening)
+    {
+        s.settings.opening_before = None;
+    }
     if s.settings.saving.is_empty() {
         refresh(s);
     }
@@ -391,6 +431,12 @@ pub fn failed(s: &mut State, seq: Seq) -> bool {
             if matches!(&g.status, GuidanceStatus::Saving(q, _) if *q == seq) {
                 g.status = GuidanceStatus::NotSaved;
             }
+        }
+        Setting::ItemOpening => {
+            if let Some(before) = s.settings.opening_before.take() {
+                s.chat.shell.item_opening = before;
+            }
+            s.settings.failed = Some(what);
         }
         Setting::Provider | Setting::Model => {
             // Without the program, its model goes too.

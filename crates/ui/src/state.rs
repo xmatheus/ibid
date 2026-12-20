@@ -97,6 +97,8 @@ pub struct Shell {
     pub tz: FixedOffset,
     /// The program that structures notes (`claude`…), when known: names the missing answer.
     pub provider: Option<String>,
+    /// Where an item opens (Ajustes › Aparência), read at start; applied at once when chosen.
+    pub item_opening: ibid_core::usecases::ItemOpening,
     /// No program that structures notes: the notes stay saved, "Na fila".
     pub queued: bool,
     /// On the narrow window, the sidebar open on top of the chat.
@@ -282,6 +284,7 @@ impl Default for Shell {
             clock: 0.0,
             tz: FixedOffset::east_opt(0).expect("UTC"),
             provider: None,
+            item_opening: Default::default(),
             queued: false,
             drawer: false,
             health: ProviderHealth::Ready,

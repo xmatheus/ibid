@@ -104,6 +104,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes-dados", ajustes_dados),
     #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-aparencia", ajustes_aparencia),
+    #[cfg(any(test, feature = "scenes"))]
     ("ajustes-carregando", ajustes_carregando),
     #[cfg(any(test, feature = "scenes"))]
     ("ajustes-procurando", ajustes_procurando),
@@ -235,6 +237,9 @@ pub(crate) const SCENES: &[Scene] = &[
     ("item-editando", item::item_editando),
     #[cfg(any(test, feature = "scenes"))]
     ("item-editada-agora", item::item_editada_agora),
+    // Ajustes › Aparência › «Em página»: the item in the content area, in place of the project page.
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-pagina", item::item_pagina),
     // The history seen in the following year: the date of each step carries the year.
     #[cfg(any(test, feature = "scenes"))]
     (
@@ -958,6 +963,12 @@ fn ajustes_modelo(s: &mut State) {
 /// Board `ajustes/01` › GitHub: one repository did not respond.
 fn ajustes_github(s: &mut State) {
     ajustes(s, crate::screens::settings::Section::GitHub);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/05` › Aparência: where an item opens, «Ao lado» chosen.
+fn ajustes_aparencia(s: &mut State) {
+    ajustes(s, crate::screens::settings::Section::Appearance);
 }
 
 #[cfg(any(test, feature = "scenes"))]

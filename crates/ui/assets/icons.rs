@@ -68,6 +68,18 @@ icon16!(
     r#"<rect x="2" y="3" width="12" height="10" rx="1.5""#,
     r#"<path d="M6 3v10""#
 );
+// «Abrir em página»: two diagonal arrows pointing out.
+icon16!(
+    EXPAND,
+    "ibid-expand",
+    r#"<path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9""#
+);
+// «Mostrar ao lado»: the same two arrows pointing in.
+icon16!(
+    COLLAPSE,
+    "ibid-collapse",
+    r#"<path d="M13.5 2.5 9 7M9 3.5V7h3.5M2.5 13.5 7 9M7 12.5V9H3.5""#
+);
 icon16!(
     CLOSE,
     "ibid-close",

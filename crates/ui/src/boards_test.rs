@@ -396,6 +396,16 @@ fn ajustes_01_the_sections_on_the_side() {
             "ajustes-dados",
             &["data-file-path", "data-size-value", "data-folder"],
         ),
+        (
+            "ajustes-aparencia",
+            &[
+                "settings-opening-label",
+                "settings-opening-seg",
+                "opening-seg-beside",
+                "opening-seg-page",
+                "settings-opening-applies",
+            ],
+        ),
         ("ajustes-nenhum-programa", &["programs-none-tag"]),
         (
             "ajustes-deslogado",
@@ -632,7 +642,10 @@ fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
 fn cut(rt: &Runtime<State>, size: (f32, f32)) -> Vec<String> {
     let all = rt.elements();
     let mut bad = Vec::new();
-    for e in all.iter().filter(|e| e.text.is_some() && !e.exiting) {
+    for e in all
+        .iter()
+        .filter(|e| e.text.is_some() && !e.exiting && !in_hidden(&all, e))
+    {
         let shown = format!(
             "{} «{}»",
             e.key.as_deref().unwrap_or("?"),
@@ -671,6 +684,19 @@ fn cut(rt: &Runtime<State>, size: (f32, f32)) -> Vec<String> {
         }
     }
     bad
+}
+
+/// Inside a subtree kept mounted with `.hidden(true)` (the page an item as a page covers): Rune
+/// lays it out at 0×0 with no flex info.
+fn in_hidden(all: &[rune::ElementInfo], e: &rune::ElementInfo) -> bool {
+    let mut at = Some(e);
+    while let Some(n) = at {
+        if n.layout.is_none() && n.rect[2] == 0.0 && n.rect[3] == 0.0 && n.text.is_none() {
+            return true;
+        }
+        at = n.parent.map(|p| &all[p]);
+    }
+    false
 }
 
 /// A quarter of the scenes (`part` from 0 to 3, so they run in parallel), each one in both
@@ -1630,6 +1656,29 @@ fn item_01_the_item_panel() {
             .concat(),
             &["item-foot", "item-text"],
         );
+        // As a page (Ajustes › Aparência › «Em página»), at both sizes: «Voltar» and «Mostrar ao
+        // lado» in the bar, the composer below, no close button and no scrim.
+        for size in [SIZE, MIN_WINDOW] {
+            let rt = scene("item-pagina", Lang::Pt, size, dark);
+            board(
+                &rt,
+                size,
+                &[
+                    "item-panel",
+                    "item-bar",
+                    "item-back",
+                    "item-kind",
+                    "item-collapse",
+                    "item-text",
+                    "item-foot",
+                    "field",
+                ],
+                &["item-close", "item-expand", "item-scrim"],
+            );
+        }
+        // Beside, the panel offers the page.
+        let rt = scene("item", Lang::Pt, SIZE, dark);
+        board(&rt, SIZE, &["item-expand"], &["item-back", "item-collapse"]);
     }
 }
 

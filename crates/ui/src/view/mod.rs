@@ -91,7 +91,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         {
             root = root.children(color::popover(s, p, &t, &tr));
         }
-        if let (Some(p), true) = (&s.panel, narrow) {
+        if let Some(p) = s.panel.as_ref().filter(|p| narrow && !p.as_page) {
             root = root.child(item::view(s, p, &t, &tr, true));
         }
         if let Some(p) = &s.palette {

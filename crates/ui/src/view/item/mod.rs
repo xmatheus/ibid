@@ -7,6 +7,8 @@ mod actions;
 mod edit;
 mod history;
 #[cfg(test)]
+mod page_tests;
+#[cfg(test)]
 mod tests;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
@@ -99,7 +101,7 @@ pub(crate) fn view(s: &State, p: &ItemPanel, t: &Theme, tr: &T, narrow: bool) ->
         .h_full()
         .min_h(0.0)
         .fill(t.surface)
-        .child(bar(s, p, t, tr));
+        .child(bar(s, p, t, tr, false));
     if let Some(page) = &p.page {
         panel = panel
             .child(body(s, p, page, t, tr))
@@ -131,16 +133,57 @@ pub(crate) fn view(s: &State, p: &ItemPanel, t: &Theme, tr: &T, narrow: bool) ->
         .child(panel)
 }
 
-/// `.panel .bar`: the kind, the state, the `Esc` key and «Fechar o painel».
-fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
+/// The item as a page (Ajustes › Aparência › «Em página», or «Abrir em página»): the same bar, body
+/// and foot in the content column, in place of the screen it opened from.
+pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
+    let kind = p.page.as_ref().map(|pg| pg.line.claim.kind);
+    let label = tr.panel_label(kind.map_or("", |k| kind_name(tr.0, k)));
+    let mut column = col()
+        .w_full()
+        .max_w(size::CONTENT)
+        .h_full()
+        .min_h(0.0)
+        .child(bar(s, p, t, tr, true));
+    if let Some(pg) = &p.page {
+        column = column
+            .child(body(s, p, pg, t, tr))
+            .children(actions::foot(s, p, pg, t, tr));
+    }
+    col()
+        .key(KEY)
+        .role("region")
+        .label(label)
+        .focusable(true)
+        .tab_index(-1)
+        .no_focus_ring()
+        .grow(1.0)
+        .min_h(0.0)
+        .w_full()
+        .items_center()
+        .fill(t.surface)
+        .child(column)
+}
+
+/// `.panel .bar`: the kind, the state, «Abrir em página», the `Esc` key and «Fechar o painel»; as
+/// a page, «Voltar» (`Esc`) first and «Mostrar ao lado» at the end.
+fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T, as_page: bool) -> El {
     let mut bar = row()
         .key("item-bar")
         .h(space::S48)
-        .pl(space::S24)
+        .pl(if as_page { space::S16 } else { space::S24 })
         .pr(space::S8)
         .items_center()
         .gap(space::S8)
         .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider);
+    if as_page {
+        bar = bar
+            .child(
+                link(t, "item-back", tr.back().into(), false)
+                    .on_press(|s: &mut State, tx: &mut Tx| item::close(s, tx)),
+            )
+            .child(kbd(t, tr.esc()))
+            .child(el().w(space::S8));
+    }
     if let Some(page) = &p.page {
         let kind = page.line.claim.kind;
         bar = bar
@@ -152,7 +195,21 @@ fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
             )
             .child(state(s, page, t, tr));
     }
-    bar.child(el().grow(1.0)).child(kbd(t, tr.esc())).child(
+    let bar = bar.child(el().grow(1.0));
+    if as_page {
+        return bar.child(
+            icon_button(t, item::COLLAPSE, &icons::COLLAPSE, tr.show_beside())
+                .help(tr.show_beside())
+                .on_press(|s: &mut State, tx: &mut Tx| item::collapse(s, tx)),
+        );
+    }
+    bar.child(
+        icon_button(t, item::EXPAND, &icons::EXPAND, tr.open_as_page())
+            .help(tr.open_as_page())
+            .on_press(|s: &mut State, tx: &mut Tx| item::expand(s, tx)),
+    )
+    .child(kbd(t, tr.esc()))
+    .child(
         icon_button(t, "item-close", &icons::CLOSE, tr.close_panel())
             .on_press(|s: &mut State, tx: &mut Tx| item::close(s, tx)),
     )

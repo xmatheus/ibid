@@ -45,6 +45,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         _ => (None, None),
     };
     let settings = matches!(s.screen, Screen::Settings(_));
+    let item_page = crate::screens::item::as_page(s);
     let column = col()
         .grow(1.0)
         .h_full()
@@ -67,7 +68,15 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                 })
                 .flatten(),
         )
-        .child(main)
+        // The item as a page takes the content's place; the screen it came from stays mounted
+        // but hidden, so it comes back as it was (scroll, rows read).
+        .children(
+            s.panel
+                .as_ref()
+                .filter(|p| p.as_page)
+                .map(|p| super::item::page(s, p, t, tr)),
+        )
+        .child(main.hidden(item_page))
         // Settings have no field to carry a refusal (a project colour chosen from the sidebar):
         // the same failure piece, at the foot of the page.
         .children(
@@ -114,7 +123,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .children(
             s.panel
                 .as_ref()
-                .filter(|_| !narrow)
+                .filter(|p| !narrow && !p.as_page)
                 .map(|p| super::item::view(s, p, t, tr, false)),
         )
 }

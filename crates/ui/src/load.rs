@@ -32,10 +32,12 @@ pub fn load_chat<S: Store + Repos>(
         };
         let (inbox_open, projects) = sidebar(store).await?;
         let stale = stale_notes(store).await?;
+        let item_opening = ibid_core::usecases::item_opening(store).await?;
         let now = clock.now();
         Ok(Chat {
             shell: Shell {
                 stale,
+                item_opening,
                 inbox_open,
                 projects,
                 now,

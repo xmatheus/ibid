@@ -394,6 +394,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             c.shell.now = fresh.shell.now;
             c.shell.wall = c.shell.wall.max(fresh.shell.now);
             c.shell.tz = fresh.shell.tz;
+            c.shell.item_opening = fresh.shell.item_opening;
             c.composer.source = fresh.composer.source;
             c.shell.stale = fresh.shell.stale;
             c.shell.loaded = true;
