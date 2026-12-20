@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use ibid_core::card::Card;
+use ibid_core::history;
 use ibid_core::ids::{DeviceId, MessageId};
 use ibid_core::mentions::Offer;
 use ibid_core::model::{MessageState, StructureFailure};
@@ -144,7 +145,8 @@ pub(super) fn next(events: &Receiver<Event>) -> Event {
                 | Event::Done(_)
                 | Event::Provider(_)
                 | Event::Host(_)
-                | Event::Stale(_),
+                | Event::Stale(_)
+                | Event::Days(_),
             ) => {}
             Ok(ev) => return ev,
             Err(_) => panic!("no event within 5 s"),
@@ -164,7 +166,8 @@ pub(super) fn quiet(events: &Receiver<Event>, ms: u64) {
                 | Event::Done(_)
                 | Event::Provider(_)
                 | Event::Host(_)
-                | Event::Stale(_),
+                | Event::Stale(_)
+                | Event::Days(_),
             ) => {}
             Ok(ev) => panic!("evento inesperado: {}", name(&ev)),
             Err(_) => return,
@@ -186,6 +189,9 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Changed(_) => "Changed",
         Event::Removed(_) => "Removed",
         Event::Older(_) => "Older",
+        Event::Newer(_) => "Newer",
+        Event::Jumped(_) => "Jumped",
+        Event::Days(_) => "Days",
         Event::Sidebar(..) => "Sidebar",
         Event::Source(_) => "Source",
         Event::Created(_) => "Created",
@@ -834,6 +840,56 @@ fn load_older_brings_the_previous_page() {
         }
         ev => panic!("expected Older, got {}", name(&ev)),
     }
+}
+
+/// The scroll bar's reads: the page after a note, the page from an instant and, after a note,
+/// the count of notes per day.
+#[test]
+fn load_newer_jump_and_a_new_note_report_what_the_scroll_bar_needs() {
+    let store = store();
+    let clock = FixedClock::at(AT);
+    let ids: Vec<_> = (0..60)
+        .map(|i| {
+            clock.advance(1);
+            block_on(capture(&*store, &clock, &format!("nota {i}: ação"), vec![])).unwrap()
+        })
+        .collect();
+    for id in &ids {
+        block_on(store.set_message_state(*id, MessageState::Structured, clock.now())).unwrap();
+    }
+    let at = block_on(store.message(ids[5])).unwrap().sent_at;
+    let r = rig_on(store);
+    r.worker.send(Job::LoadNewer(ids[49])).unwrap();
+    match r.next() {
+        Event::Newer(cards) => {
+            let got: Vec<_> = cards.iter().map(|c| c.message.id).collect();
+            assert_eq!(got, ids[50..]);
+        }
+        ev => panic!("expected Newer, got {}", name(&ev)),
+    }
+    r.worker.send(Job::Jump(Some(at))).unwrap();
+    match r.next() {
+        Event::Jumped(page) => {
+            assert_eq!(page.cards[0].message.id, ids[5]);
+            // Counted by whole days before the page's first: all 60 are on one day.
+            assert_eq!(page.older, 0);
+            assert!(page.more_above && page.more_below);
+            assert_eq!(history::total(&page.days), 60);
+        }
+        ev => panic!("expected Jumped, got {}", name(&ev)),
+    }
+    r.send("mais uma: ação");
+    let _ = r.captured();
+    let days = loop {
+        if let Event::Days(d) = r
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the count")
+        {
+            break d;
+        }
+    };
+    assert_eq!(history::total(&days), 61);
 }
 
 /// A project's page is read on the saving thread, right away, even with the model stuck in the

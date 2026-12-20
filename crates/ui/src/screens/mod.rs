@@ -3,6 +3,7 @@
 
 pub mod color;
 pub mod deleted;
+pub mod history;
 pub mod item;
 pub mod new_project;
 pub mod palette;

@@ -195,6 +195,10 @@ mod tests {
                 "largura-arrastando",
                 "largura-minima",
                 "largura-maxima",
+                "barra-datas",
+                "barra-datas-marcas",
+                "barra-datas-arrastando",
+                "barra-datas-cabe",
             ]
         );
     }

@@ -309,6 +309,55 @@ fn every_scene_has_a_board_test_or_is_in_extras() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// Board `chat/20`: the scroll bar over the whole history, at rest, under the pointer, dragged,
+/// absent when the history fits, and without marks in the narrow window.
+#[test]
+fn board_20_the_scroll_bar_over_the_whole_history() {
+    for dark in [false, true] {
+        let rt = scene("barra-datas", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["history-bar", "history-thumb", "stream"],
+            &["history-marks", "history-bubble"],
+        );
+        let rt = scene("barra-datas-marcas", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                "history-bar",
+                "history-thumb",
+                "history-marks",
+                "history-mark",
+            ],
+            &["history-bubble"],
+        );
+        let rt = scene("barra-datas-arrastando", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["history-bar", "history-marks", "history-bubble"],
+            &[],
+        );
+        assert_eq!(text_of(&rt, "history-day"), "8 de janeiro de 2027");
+        assert_eq!(text_of(&rt, "history-count"), "144 notas neste dia");
+        let rt = scene("barra-datas-cabe", Lang::Pt, SIZE, dark);
+        board(&rt, SIZE, &["stream"], &["history-bar"]);
+    }
+    let rt = scene("barra-datas-arrastando", Lang::En, SIZE, true);
+    assert_eq!(text_of(&rt, "history-day"), "January 8, 2027");
+    assert_eq!(text_of(&rt, "history-count"), "144 notes on this day");
+    // No margin beside the column: no marks; the bubble still shows.
+    let rt = scene("barra-datas-arrastando", Lang::Pt, MIN_WINDOW, true);
+    board(
+        &rt,
+        MIN_WINDOW,
+        &["history-bar", "history-bubble"],
+        &["history-marks"],
+    );
+}
+
 #[test]
 fn board_04_without_network() {
     for dark in [false, true] {

@@ -190,6 +190,12 @@ impl Notes {
     pub fn chat(&self) -> Chat {
         let mut chat = load_chat(&*self.store, &self.clock, PAGE).expect("load sample");
         chat.shell.tz = FixedOffset::east_opt(TZ_SECS).expect("time zone");
+        // The scroll bar's days in the sample's zone, not the machine's.
+        chat.stream.days = block_on(ibid_core::ports::Store::notes_per_day(
+            &*self.store,
+            chat.shell.tz,
+        ))
+        .expect("sample days");
         chat.shell.provider = Some("claude".into());
         chat
     }
@@ -304,6 +310,70 @@ pub fn long_log() -> String {
 /// Board 01: old messages, a failure, a question, the newest one organized with the card open and
 /// one waiting. Plus what the board does not show: a replaced decision, a concluded task, an undone
 /// idea, a note with no project, the 12-item minutes and a 412-line log.
+/// Board `chat/20`: three months of notes, from late November 2026 to today, 28 February 2027,
+/// two a day and 144 on 8 January; the newest ones organized as on the board.
+pub fn history() -> Notes {
+    let n = Notes::new();
+    for p in ["projeto-000", "projeto-047", "projeto-049"] {
+        n.project(p);
+    }
+    let things = [
+        "certificado",
+        "reunião",
+        "plantão",
+        "integração",
+        "migração",
+    ];
+    let mut number = 9000;
+    let mut day = chrono::NaiveDate::from_ymd_opt(2026, 11, 21).expect("day");
+    let today = chrono::NaiveDate::from_ymd_opt(2027, 2, 28).expect("today");
+    while day < today {
+        let many = if day == chrono::NaiveDate::from_ymd_opt(2027, 1, 8).expect("day") {
+            144
+        } else {
+            2
+        };
+        for i in 0..many {
+            n.at(&format!("{day}T{:02}:{:02}:00Z", 12 + i / 60, i % 60));
+            number += 1;
+            let thing = things[number % things.len()];
+            n.note(
+                &format!("sobre o {thing} número {number}: não é só isso"),
+                Some(Ok(reply(
+                    &[item("fact", &format!("Nota sobre o {thing} {number}"), &[])],
+                    &[],
+                    None,
+                ))),
+            );
+        }
+        day = day.succ_opt().expect("day");
+    }
+    for (i, (thing, project)) in [
+        ("certificado", "projeto-000"),
+        ("reunião", "projeto-047"),
+        ("plantão", "projeto-000"),
+        ("integração", "projeto-049"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        n.at(&format!("{today}T05:{}0:00Z", 2 + i));
+        number += 1;
+        n.note(
+            &format!("sobre o {thing} número {number}: o prazo mudou #{project}"),
+            Some(Ok(reply(
+                &[
+                    item("fact", &format!("O prazo do {thing} mudou"), &[project]),
+                    item("task", &format!("Rever o {thing} {number}"), &[project]),
+                ],
+                &[],
+                None,
+            ))),
+        );
+    }
+    n
+}
+
 pub fn board_01() -> Notes {
     let n = Notes::new();
     for p in ["notas", "api", SITE, "infra"] {

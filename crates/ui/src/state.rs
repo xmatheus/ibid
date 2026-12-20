@@ -181,6 +181,13 @@ pub struct Stream {
     pub cards: Vec<Card>,
     /// There are messages older than `cards[0]` in the database.
     pub more_above: bool,
+    /// There are messages newer than the last card: the chat jumped into the past.
+    pub more_below: bool,
+    /// How many messages are older than `cards[0]`: where the loaded page sits in the whole
+    /// history (the scroll bar).
+    pub older: usize,
+    /// Notes per day over the whole history (the scroll bar).
+    pub days: Vec<ibid_core::history::DayCount>,
     /// Old cards opened with a click on the compact line.
     pub expanded: HashSet<MessageId>,
     /// Long messages shown in full ("Mostrar tudo").
@@ -197,6 +204,10 @@ pub struct Stream {
     pub far_from_bottom: bool,
     /// Reached the top and asked for the earlier messages; the worker fetches them.
     pub loading_older: bool,
+    /// Reached the bottom of a page in the past and asked for the later messages.
+    pub loading_newer: bool,
+    /// The scroll bar over the whole history.
+    pub bar: crate::screens::history::Bar,
     /// The ones the model is structuring, and when (frame clock) it started.
     pub started: HashMap<MessageId, f64>,
     /// The ones the person asked to cancel and whose end the worker has not yet reported.

@@ -22,7 +22,7 @@ use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
 use pollster::block_on;
 
 use super::{Backend, Event, Job, JobError, MoveTo, Poke, Report, Seq, Setting, take};
-use crate::load::{PAGE, load_chat, load_older};
+use crate::load::{PAGE, days, jump, load_chat, load_newer, load_older};
 use crate::screens::settings::SettingsData;
 
 /// The thread of short jobs.
@@ -52,7 +52,7 @@ impl<D: Backend> Quick<'_, D> {
         // Broke midway: the note was not saved, the earlier ones did not arrive.
         let broke = match &job {
             Job::Send { .. } => JobError::Note,
-            Job::LoadOlder(_) => JobError::Older,
+            Job::LoadOlder(_) | Job::LoadNewer(_) | Job::Jump(_) => JobError::Older,
             _ => JobError::Panicked,
         };
         let report = self.report;
@@ -96,6 +96,11 @@ impl<D: Backend> Quick<'_, D> {
                 let done = shown.is_some();
                 if let Some(c) = shown {
                     report(Event::Captured(seq, c));
+                }
+                // The scroll bar counts it; without the count, the bar keeps the one it had. While
+                // closing nothing is read.
+                if let (false, Ok(d)) = (self.closing.load(Ordering::SeqCst), days(store, clock)) {
+                    report(Event::Days(d));
                 }
                 // Cited issues and PRs missing from the cache are read first; the note is held
                 // (still on this turn) and the read thread releases it and wakes the organizer.
@@ -153,6 +158,9 @@ impl<D: Backend> Quick<'_, D> {
                 let touched = block_on(purge_touches(store, id)).map_err(JobError::Store)?;
                 block_on(purge(store, clock, id)).map_err(JobError::Store)?;
                 report(Event::Removed(id));
+                if let Ok(d) = days(store, clock) {
+                    report(Event::Days(d));
+                }
                 // Was it the note that showed the model as down? The organizer checks.
                 self.organize(Poke::Organize);
                 self.redraw(touched, id)?;
@@ -177,6 +185,19 @@ impl<D: Backend> Quick<'_, D> {
             Job::LoadOlder(before) => {
                 let older = load_older(store, before, PAGE).map_err(|_| JobError::Older)?;
                 report(Event::Older(older));
+                Ok(())
+            }
+            Job::LoadNewer(after) => {
+                let newer = load_newer(store, after, PAGE).map_err(|_| JobError::Older)?;
+                report(Event::Newer(newer));
+                Ok(())
+            }
+            Job::Jump(at) => {
+                let tz = *ibid_core::ports::Clock::now(clock)
+                    .with_timezone(&chrono::Local)
+                    .offset();
+                let page = jump(store, at, tz, PAGE).map_err(|_| JobError::Older)?;
+                report(Event::Jumped(Box::new(page)));
                 Ok(())
             }
             Job::LoadSource(tagged) => {

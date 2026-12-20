@@ -211,6 +211,15 @@ pub mod size {
     /// The narrowest content column the person can drag to: the field's widest bar (the three
     /// tagging hints, «Escolher modelo» and «Enviar», 605 measured) still fits on one line.
     pub const CONTENT_MIN: f32 = 608.0;
+    /// `.history-bar { width: 16px }`: the chat's scroll bar, the strip the pointer hovers.
+    pub const BAR_STRIP: f32 = 16.0;
+    /// `.history-bar .thumb { width: 4px }` at rest and `8px` under the pointer.
+    pub const BAR_THUMB: f32 = 4.0;
+    pub const BAR_THUMB_WIDE: f32 = 8.0;
+    /// `.history-bar .thumb { min-height: 32px }`: the shortest thumb, still easy to take.
+    pub const BAR_THUMB_MIN: f32 = 32.0;
+    /// The room the bar's month marks need right of the content column; with less, no marks.
+    pub const BAR_MARKS: f32 = 96.0;
     /// `.width-handle { width: 8px }`: the hit area of each edge of the content column.
     pub const WIDTH_HANDLE: f32 = 8.0;
     /// `.msg { grid-template-columns: 48px … }`: the time column.

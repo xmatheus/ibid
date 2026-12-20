@@ -65,6 +65,11 @@ pub enum Job {
     CreatePerson(String),
     /// The notes before this one.
     LoadOlder(MessageId),
+    /// The notes after this one: below a page the chat jumped to.
+    LoadNewer(MessageId),
+    /// The page from this instant on (the scroll bar let go there), or the newest page (`None`):
+    /// `Event::Jumped`.
+    Jump(Option<chrono::DateTime<chrono::Utc>>),
     /// The thumbnails of the images saved with these sha256.
     Thumbs(Vec<String>),
     /// The image saved with this sha256, whole, for the viewer.
@@ -189,6 +194,8 @@ impl Job {
             self,
             Job::Reload
                 | Job::LoadOlder(_)
+                | Job::LoadNewer(_)
+                | Job::Jump(_)
                 | Job::LoadSource(_)
                 | Job::Thumbs(_)
                 | Job::Image(_)
@@ -219,6 +226,8 @@ impl Job {
                 | Job::RetryNow
                 | Job::Reload
                 | Job::LoadOlder(_)
+                | Job::LoadNewer(_)
+                | Job::Jump(_)
                 | Job::Thumbs(_)
                 | Job::Image(_)
                 | Job::Project(_)
@@ -284,6 +293,12 @@ pub enum Event {
     /// The preview of deleting this message.
     Preview(MessageId, PurgePreview),
     Older(Vec<Card>),
+    /// The later messages, below a page in the past.
+    Newer(Vec<Card>),
+    /// The page the chat jumped to, in place of the loaded ones.
+    Jumped(Box<crate::load::Page>),
+    /// Notes per day over the whole history, after a note was saved or deleted.
+    Days(Vec<ibid_core::history::DayCount>),
     /// What «Excluídos» lists, newest first.
     Deleted(Seq, Vec<ibid_core::deleted::Deleted>),
     /// The open ones of "Notas sem projeto" and the projects.

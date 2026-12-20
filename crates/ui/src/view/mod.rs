@@ -12,6 +12,7 @@ pub(crate) mod dialog;
 pub mod empty;
 pub mod fatal;
 pub(crate) mod first_run;
+pub(crate) mod history;
 pub(crate) mod item;
 pub(crate) mod message;
 pub(crate) mod model_menu;
@@ -26,6 +27,8 @@ pub(crate) mod settings;
 pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub mod stream;
+#[cfg(test)]
+mod tests_history;
 #[cfg(test)]
 mod tests_sidebar_hide;
 #[cfg(test)]
@@ -66,7 +69,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let screen = match &s.screen {
         Screen::Fatal(e) => fatal::view(s, e, &t, &tr),
         Screen::Chat => {
-            let main = chat(s, &t, &tr, cx);
+            let main = col()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(chat(s, &t, &tr, cx))
+                .children(history::view(s, &t, &tr, narrow, cx.layout("stream")));
             shell::frame(s, &t, &tr, cx, main)
         }
         Screen::Project(p) => {

@@ -229,6 +229,10 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         }
         Event::Captured(seq, ref card) => {
             crate::screens::project::captured(s, seq, card.message.id);
+            // Written while the chat shows the past: the chat goes back to the end, where it is.
+            if s.chat.stream.more_below {
+                crate::screens::history::to_latest(s);
+            }
             ev
         }
         Event::Moved { seq, was, now } => {
@@ -273,8 +277,8 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     let loaded = matches!(ev, Event::Loaded(_));
     let host_done = matches!(&ev, Event::Host(h) if *h != crate::health::HostHealth::Reading);
     let sidebar = matches!(ev, Event::Sidebar(..) | Event::Loaded(_));
-    let older = matches!(ev, Event::Older(_));
-    change(c, tx, ev);
+    let older = matches!(ev, Event::Older(_) | Event::Jumped(_));
+    change(c, tx, &tr, ev);
     if let Some((text, how)) = before.news(c, finished.as_ref(), &tr) {
         tx.announce(text, how);
     }
@@ -404,7 +408,7 @@ fn ask_thumbs(c: &mut Chat, w: &crate::worker::Worker) {
     }
 }
 
-fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
+fn change(c: &mut Chat, tx: &mut Tx, tr: &crate::i18n::T, ev: Event) {
     match ev {
         Event::Loaded(fresh) => {
             let fresh = *fresh;
@@ -450,7 +454,10 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         Event::Captured(seq, card) => {
             c.composer.sending.retain(|(s, ..)| *s != seq);
             upsert(c, card, true);
-            tx.scroll_to_bottom("stream");
+            // Away in the past, the newest page asked for in `apply` goes to the end when it lands.
+            if !c.stream.more_below {
+                tx.scroll_to_bottom("stream");
+            }
             close_if_saved(c, tx);
         }
         Event::Started(id) => {
@@ -526,6 +533,12 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             }
         }
         Event::Older(older) => crate::view::stream::older_into(c, tx, older, PAGE),
+        Event::Newer(newer) => crate::load::add_newer(c, newer, PAGE),
+        Event::Jumped(page) => crate::view::stream::jumped(c, tx, tr, *page),
+        Event::Days(days) => {
+            c.stream.days = days;
+            c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
+        }
         Event::Sidebar(inbox, rows) => {
             c.shell.inbox_open = inbox;
             c.shell.projects = rows;
@@ -622,6 +635,8 @@ fn upsert(c: &mut Chat, card: Card, new: bool) {
     let id = card.message.id;
     match c.stream.cards.iter_mut().find(|k| k.message.id == id) {
         Some(k) => *k = card,
+        // The chat shows the past: the note comes with the newest page (`Job::Jump(None)`).
+        None if new && c.stream.more_below => return,
         None if new => c.stream.cards.push(card),
         None => {
             let above = c.stream.more_above
@@ -706,6 +721,7 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         JobError::Person(n) => Some(SendError::Person(n)),
         JobError::Older => {
             c.stream.loading_older = false;
+            c.stream.loading_newer = false;
             // «Ver no chat» does not wait for a page that will not come.
             c.stream.seeking = None;
             return;

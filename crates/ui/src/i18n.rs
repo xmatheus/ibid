@@ -1099,6 +1099,7 @@ macro_rules! strings {
 
 mod color;
 mod deleted;
+mod history;
 mod item;
 mod new_project;
 pub use item::{Ended, Reopened};
@@ -1428,6 +1429,7 @@ mod tests {
             .chain(color::ALL)
             .chain(viewer::ALL)
             .chain(deleted::ALL)
+            .chain(history::ALL)
         {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),
@@ -1452,6 +1454,7 @@ mod tests {
                     .chain(settings::ALL)
                     .chain(color::ALL)
                     .chain(viewer::ALL)
+                    .chain(history::ALL)
                     .any(|(n, _, _)| n == name),
                 "SAME cites {name}, which does not exist"
             );
@@ -2139,6 +2142,20 @@ mod tests {
                 t.renamed_mark("cooperativa-sul/site-novo")
             });
             add("already_linked_to", &|t| t.already_linked_to("api", &[]));
+            let day = chrono::NaiveDate::from_ymd_opt(2025, 2, 6).unwrap();
+            for n in [1, 144] {
+                add("notes_that_day", &|t| t.notes_that_day(n));
+            }
+            add("notes_from", &|t| t.notes_from(day));
+            add("long_date", &|t| t.long_date(day));
+            for m in 1..=12 {
+                add("bar_mark", &|t| {
+                    t.bar_mark(ibid_core::history::Mark::Month {
+                        month: m,
+                        year: Some(2025),
+                    })
+                });
+            }
             add("already_linked_to", &|t| {
                 t.already_linked_to("api", &["site".into(), "notas".into()])
             });
@@ -2154,6 +2171,8 @@ mod tests {
             .chain(settings::ALL)
             .chain(color::ALL)
             .chain(viewer::ALL)
+            .chain(deleted::ALL)
+            .chain(history::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
             // The permanent state is «excluído» / "deleted"; «desfazer» / "undo" names only the

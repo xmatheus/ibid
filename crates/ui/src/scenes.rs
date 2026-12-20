@@ -316,7 +316,40 @@ pub(crate) const SCENES: &[Scene] = &[
         padrao(s);
         s.chat.shell.content_width = Some(4000.0);
     }),
+    #[cfg(any(test, feature = "scenes"))]
+    ("barra-datas", barra_datas),
+    #[cfg(any(test, feature = "scenes"))]
+    ("barra-datas-marcas", |s| {
+        barra_datas(s);
+        s.chat.stream.bar.hover = true;
+    }),
+    #[cfg(any(test, feature = "scenes"))]
+    ("barra-datas-arrastando", |s| {
+        barra_datas(s);
+        s.chat.stream.bar.hover = true;
+        s.chat.stream.bar.drag = Some(0.4);
+    }),
+    #[cfg(any(test, feature = "scenes"))]
+    ("barra-datas-cabe", |s| {
+        s.screen = Screen::Chat;
+        let n = crate::sample::Notes::new();
+        for text in [
+            "água viva na praia",
+            "não é só isso",
+            "a migração ficou para março",
+        ] {
+            n.note(text, None);
+        }
+        s.chat = n.chat();
+    }),
 ];
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `chat/20`: three months of notes, at their end.
+fn barra_datas(s: &mut State) {
+    s.screen = Screen::Chat;
+    s.chat = crate::sample::history().chat();
+}
 
 #[cfg(any(test, feature = "scenes"))]
 mod item;

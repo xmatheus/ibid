@@ -141,6 +141,12 @@ fn seek(s: &mut State, tx: &mut Tx, id: MessageId) {
         return;
     }
     stream.seeking = Some(id);
+    // On a page in the past the note may be newer: from the newest page it is always above.
+    if stream.more_below {
+        crate::screens::history::to_latest(s);
+        return;
+    }
+    let stream = &mut s.chat.stream;
     let first = stream.cards.first().map(|c| c.message.id);
     if let (false, Some(first), Some(w)) = (stream.loading_older, first, &s.worker)
         && w.send(crate::worker::Job::LoadOlder(first)).is_ok()

@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use ibid_core::card::Card;
 use ibid_core::ids::MessageId;
 use ibid_core::model::MessageState;
-use rune::{El, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, ScrollPos, ScrollSpec, Tx, col, el, row, text};
 
 use super::message::{self, with_chat};
 use super::parts::{Button, Size};
@@ -87,7 +87,12 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
         .key("stream")
         .grow(1.0)
         .min_h(0.0)
-        .scroll(ScrollSpec::stick_bottom())
+        // A page in the past does not stick to its end: the later pages arrive there.
+        .scroll(if chat.stream.more_below {
+            ScrollSpec::default()
+        } else {
+            ScrollSpec::stick_bottom()
+        })
         .scroll_anchor()
         .scroll_edge_fade(space::S48)
         .on_near_top(NEAR_TOP, |s: &mut State, near| {
@@ -107,6 +112,19 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
         })
         .on_far_from_bottom(0.0, |s: &mut State, far| {
             with_chat(s, |c| c.stream.far_from_bottom = far);
+        })
+        // The scroll bar follows in live values; near the end of a page in the past, the later
+        // messages are asked for.
+        .on_scroll_offset_state(|s: &mut State, pos: ScrollPos, tx: &mut Tx| {
+            let f = crate::screens::history::follow(&mut s.chat.stream, pos);
+            let last = s.chat.stream.cards.last().map(|c| c.message.id);
+            if let (true, Some(last), Some(w)) = (f.newer, last, &s.worker)
+                && w.send(Job::LoadNewer(last)).is_ok()
+            {
+                with_chat(s, |c| c.stream.loading_newer = true);
+            } else if !f.redraw {
+                tx.live_only();
+            }
         })
         .child(
             // `.stream { justify-content: flex-end }`: few messages stay next to the
@@ -140,7 +158,7 @@ pub(crate) fn view(chat: &Chat, on: crate::screens::picker::OnCards, t: &Theme, 
                 }),
         );
     let mut pane = col().grow(1.0).min_h(0.0).child(list);
-    if chat.stream.far_from_bottom {
+    if chat.stream.far_from_bottom || chat.stream.more_below {
         pane = pane.child(
             row()
                 .pin(Some(0.0), None, Some(0.0), Some(space::S16))
@@ -174,11 +192,40 @@ fn jump(t: &Theme, tr: &T) -> El {
     Button::new("jump", tr.jump_latest())
         .size(Size::Md)
         .icon(&icons::ARROW_DOWN)
-        .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_to_bottom("stream"))
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            // Away from the newest page: it is read, and the stream goes to its end.
+            if s.chat.stream.more_below {
+                crate::screens::history::to_latest(s);
+            } else {
+                tx.scroll_to_bottom("stream");
+            }
+        })
         .el(t)
         .pl(space::S8)
         .radius(radius::FULL)
         .shadow(shadow::Y, shadow::BLUR, t.shadow)
+}
+
+/// The page the chat jumped to arrived: it takes the place of the loaded ones. From an instant, the
+/// stream opens at its first note and says the date; the newest page opens at the end.
+pub(crate) fn jumped(c: &mut Chat, tx: &mut Tx, tr: &T, page: crate::load::Page) {
+    let s = &mut c.stream;
+    s.cards = page.cards;
+    s.more_above = page.more_above;
+    s.more_below = page.more_below;
+    s.older = page.older;
+    s.days = page.days;
+    s.loading_older = false;
+    s.loading_newer = false;
+    s.stream_rev = s.stream_rev.wrapping_add(1);
+    match (page.at, s.cards.is_empty()) {
+        (Some(at), false) => {
+            let day = at.with_timezone(&c.shell.tz).date_naive();
+            tx.scroll_to_instant("stream", 0.0, 0.0);
+            tx.announce(tr.notes_from(day), rune::LiveRegion::Polite);
+        }
+        _ => tx.scroll_to_bottom_instant("stream"),
+    }
 }
 
 /// The earlier messages arrived (the worker calls this): they enter at the top, and the message
