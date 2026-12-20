@@ -1820,6 +1820,56 @@ mod tests {
             });
         }
 
+        /// A file left with a note the model cannot organize and a GitHub that cannot be read: once
+        /// both failed, nothing draws and nothing runs until the 60 s request.
+        #[test]
+        fn a_note_that_cannot_be_organized_leaves_the_window_still_until_the_next_request() {
+            let (notes, _) = organized();
+            crate::sample::link(&notes, &[("notas", "acme/site")]);
+            let waiting = notes.note("sem resposta: ação #notas", None);
+            let (model, replies, calls) = Scripted::new();
+            // No one answers: every call is «indisponível» at once.
+            drop(replies);
+            let mut backend = TestBackend::new(
+                notes.shared(),
+                FixedClock::at(&notes.clock().now().to_rfc3339()),
+                Some(model),
+            );
+            let host =
+                crate::testing::TestHost::new(ibid_core::testing::FakeHost::new().unavailable());
+            let fake = host.fake.clone();
+            backend.host = Some(host);
+            let mut rt = crate::testing::started(worker_rt(notes.chat(), backend));
+            settle(&mut rt, "both failed", |rt| {
+                let c = chat_of(rt);
+                c.stream.cards.iter().any(|k| {
+                    k.message.id == waiting
+                        && k.state
+                            == MessageState::Unstructured(StructureFailure::ProviderUnavailable)
+                }) && c.stream.started.is_empty()
+                    && matches!(c.shell.host, crate::health::HostHealth::Failed { .. })
+            });
+            // Without the blinking cursor of the field (Rune's, which rests on its own).
+            rt.update(|_, tx| tx.blur());
+            rt.frame(0.016);
+            let (asked, read) = (calls.load(Ordering::SeqCst), fake.calls().len());
+            let retry_at = rt.state.retry_at.expect("set on the first frame");
+            let mut drawn = 0;
+            while chat_of(&rt).shell.clock + 0.5 < retry_at {
+                drawn += usize::from(rt.frame(0.5));
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(drawn, 0, "frames asked for with nothing happening");
+            assert_eq!(
+                calls.load(Ordering::SeqCst),
+                asked,
+                "model calls before 60 s"
+            );
+            assert_eq!(fake.calls().len(), read, "GitHub reads before 60 s");
+            let wake = rt.next_wake().expect("the 60 s request wakes it");
+            assert!(wake <= std::time::Duration::from_secs(1), "{wake:?}");
+        }
+
         #[test]
         fn reaching_the_top_loads_older_ones_through_the_worker() {
             let notes = Notes::new();
