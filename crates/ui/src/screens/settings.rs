@@ -191,7 +191,8 @@ pub fn landed(s: &mut State, seq: Seq, data: SettingsData) {
         return;
     }
     let g = &mut s.settings.guidance;
-    let untouched = g.field.text.is_empty() || g.field.text == saved_text(g);
+    // Rebuilt only when it would not move the cursor: empty, or unchanged and not focused.
+    let untouched = g.field.text.is_empty() || (g.field.text == saved_text(g) && !g.field.focused);
     g.saved = data.guidance.clone();
     g.loaded = true;
     if untouched && !matches!(g.status, GuidanceStatus::Saving(..)) {
@@ -439,4 +440,47 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     }
     save_guidance(s);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SettingsData, landed};
+    use crate::state::Screen;
+
+    fn reply(guidance: &str) -> SettingsData {
+        SettingsData {
+            guidance: Some(guidance.into()),
+            ..Default::default()
+        }
+    }
+
+    /// A settings reply never rebuilds the guidelines field under the cursor: focused, it keeps
+    /// what is there; not focused and unchanged, it shows the newly saved text; empty before the
+    /// first read, it is filled even if focused.
+    #[test]
+    fn a_reply_does_not_rebuild_the_focused_guidance_field() {
+        let mut s = crate::testing::state(Screen::Chat);
+        landed(&mut s, 1, reply("Notas da migração, não é só código."));
+        let g = &mut s.settings.guidance;
+        assert_eq!(g.field.text, "Notas da migração, não é só código.");
+        g.field.focused = true;
+        landed(&mut s, 2, reply("Ação: outra orientação"));
+        let g = &mut s.settings.guidance;
+        assert_eq!(
+            g.field.text, "Notas da migração, não é só código.",
+            "focused: kept"
+        );
+        assert!(g.field.focused);
+        g.field.focused = false;
+        landed(&mut s, 3, reply("Ação: outra orientação"));
+        assert_eq!(
+            s.settings.guidance.field.text,
+            "Notas da migração, não é só código."
+        );
+
+        let mut s = crate::testing::state(Screen::Chat);
+        s.settings.guidance.field.focused = true;
+        landed(&mut s, 1, reply("Água viva"));
+        assert_eq!(s.settings.guidance.field.text, "Água viva", "empty: filled");
+    }
 }
