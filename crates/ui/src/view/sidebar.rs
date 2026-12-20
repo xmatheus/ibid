@@ -1125,11 +1125,7 @@ mod tests {
     #[test]
     fn without_gh_or_an_account_the_status_line_opens_settings() {
         let cases = [
-            (
-                HostHealth::NoGh,
-                "gh não instalado",
-                "github-look-again",
-            ),
+            (HostHealth::NoGh, "gh não instalado", "github-look-again"),
             (
                 crate::sample::failed_read(HostError::Unavailable, None),
                 "gh sem login",

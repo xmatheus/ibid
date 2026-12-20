@@ -550,7 +550,10 @@ mod tests {
             rt.find(&key("result", new)).is_some(),
             "the card stays open"
         );
-        assert_eq!(text_of(&rt, &key("undone-at", new)), "Itens excluídos às 14h06");
+        assert_eq!(
+            text_of(&rt, &key("undone-at", new)),
+            "Itens excluídos às 14h06"
+        );
         assert_eq!(
             text_of(&rt, &key("back", new)),
             "«Banco: Postgres» voltou a ficar ativo"
@@ -763,9 +766,7 @@ mod tests {
         // card's.
         typ(&mut rt, "nota nova");
         press(&mut rt, Key::Enter, Mods::default());
-        settle(&mut rt, "salva", |rt| {
-            chat_of(rt).stream.cards.len() == 3
-        });
+        settle(&mut rt, "salva", |rt| chat_of(rt).stream.cards.len() == 3);
         model
             .send(crate::testing::Reply::Ok(reply(&[], &[], None)))
             .unwrap();
@@ -791,9 +792,7 @@ mod tests {
             "writing, Ctrl Z belongs to the field"
         );
         press(&mut rt, Key::Enter, Mods::default());
-        settle(&mut rt, "salva", |rt| {
-            chat_of(rt).stream.cards.len() == 3
-        });
+        settle(&mut rt, "salva", |rt| chat_of(rt).stream.cards.len() == 3);
         model
             .send(crate::testing::Reply::Ok(reply(
                 &[item("task", "Revisar a migração", &["notas"])],

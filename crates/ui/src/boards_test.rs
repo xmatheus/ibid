@@ -1736,7 +1736,10 @@ fn novo_projeto_01_the_dialog_and_its_states() {
         }
     }
     let rt = scene("ligar-desmarcado", Lang::Pt, SIZE, false);
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "será desvinculado deste projeto");
+    assert_eq!(
+        text_of(&rt, "np-row-1-meta"),
+        "será desvinculado deste projeto"
+    );
     assert_eq!(text_of(&rt, "np-create"), "Vincular 1 e desvincular 1");
     let rt = scene("ligar-repositorios", Lang::Pt, SIZE, false);
     assert_eq!(text_of(&rt, "np-title"), "Vincular repositórios");

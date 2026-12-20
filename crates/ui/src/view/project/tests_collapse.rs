@@ -155,7 +155,7 @@ fn a_link_at_the_end_of_a_closed_head_still_acts_and_opens_its_group() {
 }
 
 #[test]
-fn the_host_group_closes_and_read_now_stays_at_its_end() {
+fn the_host_group_closes_and_the_refresh_stays_at_its_end() {
     let (mut rt, jobs) = scene("projeto-issues");
     rest(&mut rt);
     click(&mut rt, "section-host-head-toggle");
@@ -172,7 +172,7 @@ fn the_host_group_closes_and_read_now_stays_at_its_end() {
     click(&mut rt, "host-read");
     assert!(
         jobs.try_iter().any(|(_, j)| j == Job::ReadHost),
-        "«Ler agora» reads with the group closed"
+        "«Atualizar» reads with the group closed"
     );
 }
 

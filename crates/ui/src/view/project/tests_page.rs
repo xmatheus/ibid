@@ -82,7 +82,7 @@ fn board_projeto_01_the_top() {
         text_of(&rt, "page-open-on-host"),
         "4 issues e 2 PRs abertos"
     );
-    assert_eq!(text_of(&rt, "page-read"), "lidos há 12 min");
+    assert_eq!(text_of(&rt, "page-read"), "atualizado há 12 min");
     // The unorganized note, without the project's own tag at the end.
     assert_eq!(
         text_of(&rt, "unorganized-says"),
@@ -118,7 +118,7 @@ fn board_projeto_01_scrolled_to_issues() {
     let at = format!("issue-{}#41", crate::sample::REPO);
     assert_eq!(text_of(&rt, &format!("{at}-num")), "#41");
     assert_eq!(text_of(&rt, &format!("{at}-cited")), "2 itens");
-    assert_eq!(text_of(&rt, "host-read"), "Ler agora");
+    assert_eq!(el(&rt, "host-read").label.as_deref(), Some("Atualizar"));
     assert_eq!(text_of(&rt, "host-closed"), "2 fecharam nesta semana");
 }
 
@@ -213,17 +213,14 @@ fn a_failed_reading_keeps_the_list_and_says_when_it_was_read() {
     let (rt, _) = scene("projeto-estados", SIZE);
     let why = text_of(&rt, "host-why");
     assert!(why.contains("o gh demorou demais para responder"), "{why}");
-    assert!(
-        why.ends_with("A lista abaixo é a leitura de hoje, 13h08."),
-        "{why}"
-    );
+    assert!(why.ends_with("A lista abaixo é de hoje, 13h08."), "{why}");
     assert_eq!(text_of(&rt, "host-read"), "Tentar de novo");
     let issues = find_key(&rt, |k| k.starts_with("issue-") && k.ends_with("-num"));
     assert_eq!(issues.len(), 6, "the list stays");
 }
 
 #[test]
-fn read_now_asks_one_reading_and_shows_the_ring() {
+fn the_refresh_asks_one_reading_and_shows_the_ring() {
     let (mut rt, inbox) = scene("projeto-issues", SIZE);
     click(&mut rt, "host-read");
     click(&mut rt, "host-read");
@@ -770,7 +767,7 @@ fn the_hint_row_follows_the_row_with_the_focus() {
     rt.frame(0.016);
     assert!(
         rt.find("page-hint").is_none(),
-        "on «Ler agora», the arrows do not move"
+        "on «Atualizar», the arrows do not move"
     );
 }
 
@@ -868,7 +865,7 @@ fn issues_never_read_show_no_number() {
         s.chat.shell.host = crate::health::HostHealth::NotYet;
     });
     rt.frame(0.016);
-    assert_eq!(text_of(&rt, "host-said"), "issues e PRs ainda não lidos");
+    assert_eq!(text_of(&rt, "host-said"), "ainda não atualizado");
     assert!(rt.find("section-host-head-count").is_none());
 }
 

@@ -1242,7 +1242,10 @@ mod tests {
             let rt = rt_sized(s, (720.0, 480.0), false);
             assert_eq!(el(&rt, "palette").rect[1], 48.0);
             let last = el(&rt, "palette-row-7");
-            assert_eq!(last.visible[3], last.rect[3], "«Configurações» whole in view");
+            assert_eq!(
+                last.visible[3], last.rect[3],
+                "«Configurações» whole in view"
+            );
         }
         let rt = scene(busca_vazia, crate::app::SIZE, false);
         assert_eq!(el(&rt, "palette").rect[1], 96.0, "wide: 96");

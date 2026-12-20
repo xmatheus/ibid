@@ -905,15 +905,15 @@ fn try_now_on_the_model_section_says_what_happened() {
     );
 }
 
-/// Without a gh account «Ler agora» cannot read, and its name says why.
+/// Without a gh account «Atualizar» cannot read, and its name says why.
 #[test]
-fn the_disabled_read_now_says_why() {
+fn the_disabled_refresh_says_why() {
     let (rt, _) = scene("ajustes-sem-conta");
     let b = el(&rt, "github-read");
     assert!(b.disabled);
     assert_eq!(
         b.label.as_deref(),
-        Some("Ler agora: precisa de login no gh")
+        Some("Atualizar: precisa de login no gh")
     );
 }
 

@@ -441,8 +441,14 @@ mod tests {
         let (pt, en) = (T(Lang::Pt), T(Lang::En));
         let d = |m, day| NaiveDate::from_ymd_opt(2026, m, day).unwrap();
         let today = d(12, 19);
-        assert_eq!(pt.earlier_back(ClaimKind::Fact), "fica ativo junto com o novo");
-        assert_eq!(pt.earlier_back(ClaimKind::Idea), "fica ativa junto com a nova");
+        assert_eq!(
+            pt.earlier_back(ClaimKind::Fact),
+            "fica ativo junto com o novo"
+        );
+        assert_eq!(
+            pt.earlier_back(ClaimKind::Idea),
+            "fica ativa junto com a nova"
+        );
         assert_eq!(pt.was_due(d(12, 16), today), "era até 16/12");
         assert_eq!(en.was_due(d(12, 16), today), "was due Dec 16");
         assert_eq!(pt.steps_n(8), " · 8 passos");

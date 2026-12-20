@@ -156,13 +156,13 @@ fn the_github_warning_says_not_read_whatever_the_reason() {
 }
 
 /// Finding 3: Without a `gh` account the cached repositories stay listed with when each was read, under a
-/// «Ler agora» that cannot be pressed.
+/// «Atualizar» that cannot be pressed.
 #[test]
 fn without_an_account_the_repository_list_stays() {
     let (rt, _) = scene("ajustes-sem-conta");
     assert_eq!(text_of(&rt, "repo-0-name"), crate::sample::REPO);
     assert_eq!(text_of(&rt, "repo-0-meta"), "lido há 12 min");
-    assert!(el(&rt, "github-read").disabled, "«Ler agora» cannot read");
+    assert!(el(&rt, "github-read").disabled, "the refresh button cannot read");
     assert!(rt.find("gh-login").is_some(), "the command stays");
     assert!(
         rt.find("github-through").is_none(),

@@ -15,7 +15,9 @@ use crate::icons;
 use crate::screens::project::{ProjectScreen, RowKey};
 use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
-use crate::view::parts::{Button, command_copies, link, outside_tab, with_commands};
+use crate::view::parts::{
+    Button, command_copies, icon_button_with, link, outside_tab, spinner, with_commands,
+};
 
 /// What the page knows about the read of its repositories.
 pub(super) struct Reading<'a> {
@@ -67,7 +69,7 @@ impl<'a> Reading<'a> {
     }
 }
 
-/// «Ler agora» and «Tentar de novo»: one read of GitHub, if none is in progress.
+/// The refresh and «Tentar de novo»: one read, if none is in progress.
 fn read(s: &mut State) {
     if let (true, Some(w)) = (s.screen.live(), &s.worker) {
         crate::events::read_host(&mut s.chat, w);
@@ -130,17 +132,24 @@ pub(super) fn section(
     // Without gh or without an account, reading again changes nothing: the way is through
     // settings.
     if !no_gh && !no_account {
-        let label = if retry && !r.busy {
-            tr.try_again()
-        } else {
-            tr.read_now()
-        };
-        end.push(aside(
-            Button::new("host-read", label)
-                .loading(r.busy)
+        // «Tentar de novo» after a failure that retrying can cure; otherwise the refresh icon,
+        // which turns into the ring while it reads.
+        let button = if retry && !r.busy {
+            Button::new("host-read", tr.try_again())
                 .on_press(read)
-                .el(t),
-        ));
+                .el(t)
+        } else {
+            let glyph = if r.busy {
+                spinner(t, "host-read-spin")
+            } else {
+                icon(&icons::REFRESH, size::ICON).color(t.text_muted)
+            };
+            icon_button_with(t, "host-read", glyph, tr.refresh())
+                .help(tr.refresh())
+                .busy(r.busy)
+                .on_press(read)
+        };
+        end.push(aside(button));
     }
     // Before any read, no number: «0» would say there is none open.
     let count = read_once.then_some(page.host_items.len());
@@ -151,7 +160,7 @@ pub(super) fn section(
         (tr.host_title(), count, count.map(|n| n.to_string())),
         end,
     ));
-    // Closed: only the head, with «Ler agora» at its end.
+    // Closed: only the head, with «Atualizar» at its end.
     if p.collapsed.contains(&PageGroup::Host) {
         return Some(group);
     }

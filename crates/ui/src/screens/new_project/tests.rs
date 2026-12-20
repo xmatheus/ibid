@@ -1272,7 +1272,10 @@ fn in_link_mode_a_linked_repository_can_be_unmarked_to_unlink_it() {
     assert_eq!(text_of(&rt, "np-row-1-meta"), "já vinculado");
     click(&mut rt, "np-row-1");
     assert!(!row_is_on(&rt, 1));
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "será desvinculado deste projeto");
+    assert_eq!(
+        text_of(&rt, "np-row-1-meta"),
+        "será desvinculado deste projeto"
+    );
     assert_eq!(text_of(&rt, "np-create"), "Desvincular 1 repositório");
     click(&mut rt, "np-row-4");
     assert_eq!(text_of(&rt, "np-create"), "Vincular 1 e desvincular 1");
@@ -1394,7 +1397,10 @@ fn a_renamed_repository_is_cured_through_the_dialog() {
     );
     click(&mut rt, "np-row-0");
     click(&mut rt, "np-row-1");
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "será desvinculado deste projeto");
+    assert_eq!(
+        text_of(&rt, "np-row-1-meta"),
+        "será desvinculado deste projeto"
+    );
     assert_eq!(text_of(&rt, "np-create"), "Vincular 1 e desvincular 1");
     press(&mut rt, Key::Enter, CTRL);
     settle(&mut rt, "o diálogo fechado", |rt| {
@@ -1723,7 +1729,10 @@ fn a_repository_linked_to_two_projects_names_both() {
     });
     tell(&mut rt, Event::Repos(seq, Ok(rows)));
     assert_eq!(text_of(&rt, "np-row-0-meta"), "já vinculado a notas e api");
-    assert_eq!(text_of(&rt, "np-row-4-meta"), "já vinculado a notas e mais 2");
+    assert_eq!(
+        text_of(&rt, "np-row-4-meta"),
+        "já vinculado a notas e mais 2"
+    );
 }
 
 #[test]

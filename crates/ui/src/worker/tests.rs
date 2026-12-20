@@ -908,9 +908,7 @@ fn the_card_a_new_note_replaces_changes_in_the_open_chat_and_in_the_recents() {
     rt.pointer_up(x, y);
     typ(&mut rt, "#notas mudamos pra sqlite, postgres era exagero");
     press(&mut rt, Key::Enter, Mods::default());
-    settle(&mut rt, "salva", |rt| {
-        chat_of(rt).stream.cards.len() == 2
-    });
+    settle(&mut rt, "salva", |rt| chat_of(rt).stream.cards.len() == 2);
     model
         .send(Reply::Ok(reply(
             &[item("decision", "Banco: SQLite", &["notas"])],

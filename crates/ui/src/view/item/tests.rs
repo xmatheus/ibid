@@ -232,10 +232,7 @@ fn an_item_in_two_projects_lists_both() {
 fn a_replaced_item_links_to_the_one_in_effect() {
     let (mut rt, inbox) = scene("item-substituida", SIZE);
     assert_eq!(text_of(&rt, "item-state"), "Substituída em 18/12");
-    assert_eq!(
-        text_of(&rt, "item-notice-text"),
-        "Foi substituída por:"
-    );
+    assert_eq!(text_of(&rt, "item-notice-text"), "Foi substituída por:");
     assert_eq!(
         text_of(&rt, "item-notice-link"),
         "Lançamento passa para março de 2027"
@@ -381,11 +378,7 @@ fn completing_shows_undo_for_eight_seconds_then_the_reopen_action() {
     rt.frame(0.2);
     rt.frame(0.0);
     assert!(rt.find("item-strip").is_none(), "8.1 s: gone");
-    assert_eq!(
-        actions(&rt),
-        ["Reabrir"],
-        "8.1 s: the reopen action"
-    );
+    assert_eq!(actions(&rt), ["Reabrir"], "8.1 s: the reopen action");
     assert!(text_of(&rt, "item-state").starts_with("Concluída em"));
 }
 

@@ -555,10 +555,7 @@ mod tests {
         };
         click(&mut rt, &format!("{}-0", key("option", id)));
         fail(&mut rt, StoreError::Backend("disco cheio".into()));
-        assert_eq!(
-            text_of(&rt, &key("card-error", id)),
-            "Resposta não salva"
-        );
+        assert_eq!(text_of(&rt, &key("card-error", id)), "Resposta não salva");
         assert_eq!(
             text_of(&rt, &key("card-error-why", id)),
             "o banco de notas não respondeu"
@@ -616,10 +613,7 @@ mod tests {
             chat_of(&rt).stream.drafts[&id].field.text,
             "muda só em api, por enquanto"
         );
-        assert_eq!(
-            text_of(&rt, &key("card-error", id)),
-            "Resposta não salva"
-        );
+        assert_eq!(text_of(&rt, &key("card-error", id)), "Resposta não salva");
         assert!(text_of(&rt, &key("card-error-why", id)).contains("A resposta continua no campo"));
         assert_eq!(
             chat_of(&rt).composer.send_error,

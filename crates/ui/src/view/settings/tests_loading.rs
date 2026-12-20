@@ -143,10 +143,7 @@ fn before_the_store_answers_the_guidance_is_loading_not_an_empty_field() {
     use crate::screens::settings::Section;
     let (mut rt, _jobs) = opened_unanswered();
     on(&mut rt, Section::Guidance);
-    assert_eq!(
-        text_of(&rt, "guidance-loading"),
-        "Carregando…"
-    );
+    assert_eq!(text_of(&rt, "guidance-loading"), "Carregando…");
     for k in [
         "guidance-field",
         "guidance-status",

@@ -559,7 +559,10 @@ impl T {
                 let mut kind = kind_the(self.0, *k);
                 kind[..1].make_ascii_uppercase();
                 out.push_str(&if pt {
-                    format!(" {kind} anterior, «{text}», volta a ficar ativ{}.", gender(*k))
+                    format!(
+                        " {kind} anterior, «{text}», volta a ficar ativ{}.",
+                        gender(*k)
+                    )
                 } else {
                     format!(
                         " {} previous {}, “{text}”, is active again.",
@@ -1042,7 +1045,9 @@ impl T {
                 "O {p} não está instalado neste computador. As notas são salvas, mas não organizadas."
             ),
             Lang::En => {
-                format!("{p} is not installed on this computer. The notes are saved, not organized.")
+                format!(
+                    "{p} is not installed on this computer. The notes are saved, not organized."
+                )
             }
         }
     }
@@ -2163,12 +2168,18 @@ mod tests {
             for word in FORBIDDEN.iter().chain(FORBIDDEN_VISIBLE) {
                 assert!(!lower.contains(word), "{name}: «{pt}» uses «{word}»");
             }
-            assert!(!suggests_writing(&pt, REFRESH_PT), "{name}: «{pt}» suggests writing");
+            assert!(
+                !suggests_writing(&pt, REFRESH_PT),
+                "{name}: «{pt}» suggests writing"
+            );
             let lower = en.to_lowercase();
             for word in FORBIDDEN_EN.iter().chain(BRITISH_EN) {
                 assert!(!lower.contains(word), "{name}: «{en}» uses «{word}»");
             }
-            assert!(!suggests_writing(&en, REFRESH_EN), "{name}: «{en}» suggests writing");
+            assert!(
+                !suggests_writing(&en, REFRESH_EN),
+                "{name}: «{en}» suggests writing"
+            );
             // One quote style: «…» in Portuguese, “…” in English (`#"…"` is the hash syntax).
             for text in [&pt, &en] {
                 let mut parts = text.split("#\"");

@@ -940,8 +940,7 @@ mod tests {
             assert_eq!(
                 rt.take_announcements(),
                 vec![(
-                    "Sem rede. As notas são salvas e organizadas quando a rede voltar."
-                        .to_owned(),
+                    "Sem rede. As notas são salvas e organizadas quando a rede voltar.".to_owned(),
                     Polite
                 )]
             );
@@ -1990,9 +1989,7 @@ mod tests {
             to(&mut rt, Dest::Project(id));
             typ(&mut rt, "rever a migração");
             press(&mut rt, Key::Enter);
-            settle(&mut rt, "salva", |rt| {
-                chat_of(rt).stream.cards.len() == 1
-            });
+            settle(&mut rt, "salva", |rt| chat_of(rt).stream.cards.len() == 1);
             // Already marked (written in the field without the list): does not mark twice.
             rt.update(|s, _| {
                 s.chat
@@ -2001,15 +1998,11 @@ mod tests {
                     .insert("ação do #\"Água Viva\" amanhã")
             });
             press(&mut rt, Key::Enter);
-            settle(&mut rt, "salva", |rt| {
-                chat_of(rt).stream.cards.len() == 2
-            });
+            settle(&mut rt, "salva", |rt| chat_of(rt).stream.cards.len() == 2);
             to(&mut rt, Dest::Inbox);
             typ(&mut rt, "sem projeto: migração");
             press(&mut rt, Key::Enter);
-            settle(&mut rt, "salva", |rt| {
-                chat_of(rt).stream.cards.len() == 3
-            });
+            settle(&mut rt, "salva", |rt| chat_of(rt).stream.cards.len() == 3);
             assert_eq!(
                 saved(&db),
                 [
@@ -2119,9 +2112,7 @@ mod tests {
             });
             typ(&mut rt, "print da migração");
             press(&mut rt, Key::Enter);
-            settle(&mut rt, "salva", |rt| {
-                chat_of(rt).stream.cards.len() == 1
-            });
+            settle(&mut rt, "salva", |rt| chat_of(rt).stream.cards.len() == 1);
             let card = &chat_of(&rt).stream.cards[0];
             assert_eq!(card.message.attachments.len(), 1);
             assert_eq!(card.message.text, "print da migração #notas");

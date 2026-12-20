@@ -26,8 +26,8 @@ strings! {
     completed_by_you: "por você", "by you";
     see_in_chat_lc: "ver no chat", "see in chat";
     see: "ver", "see";
-    not_read_yet: "issues e PRs ainda não lidos", "issues and PRs not read yet";
-    reading_host: "lendo do GitHub", "reading from GitHub";
+    not_read_yet: "ainda não atualizado", "not updated yet";
+    reading_host: "Atualizando…", "Refreshing…";
     reading_host_body: "Aparecem aqui quando a leitura terminar. Dá para escrever enquanto isso.", "They appear here when the reading ends. Writing works meanwhile.";
     note_is_saved: "a nota está salva", "the note is saved";
     no_one: "sem responsável", "no one assigned";
@@ -256,25 +256,25 @@ impl T {
         format!("{day}, {}", self.time(at.time()))
     }
 
-    /// "A lista abaixo é a leitura de hoje, 13h08." (`when` from `read_when`).
+    /// "A lista abaixo é de hoje, 13h08." (`when` from `read_when`).
     pub fn list_is_from(&self, when: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("A lista abaixo é a leitura de {when}."),
-            Lang::En => format!("The list below is the reading from {when}."),
+            Lang::Pt => format!("A lista abaixo é de {when}."),
+            Lang::En => format!("The list below is from {when}."),
         }
     }
 
-    /// "lidos há 12 min"; from one day back, the date (`on`): "lidos em 17/12".
+    /// "atualizado há 12 min"; from one day back, the date (`on`): "atualizado em 17/12".
     pub fn items_read(&self, minutes: i64, on: &str) -> String {
         match (self.0, minutes) {
-            (Lang::Pt, ..1) => "lidos agora".into(),
-            (Lang::Pt, ..60) => format!("lidos há {minutes} min"),
-            (Lang::Pt, ..1440) => format!("lidos há {} h", minutes / 60),
-            (Lang::Pt, _) => format!("lidos em {on}"),
-            (Lang::En, ..1) => "read just now".into(),
-            (Lang::En, ..60) => format!("read {minutes} min ago"),
-            (Lang::En, ..1440) => format!("read {} h ago", minutes / 60),
-            (Lang::En, _) => format!("read on {on}"),
+            (Lang::Pt, ..1) => "atualizado agora".into(),
+            (Lang::Pt, ..60) => format!("atualizado há {minutes} min"),
+            (Lang::Pt, ..1440) => format!("atualizado há {} h", minutes / 60),
+            (Lang::Pt, _) => format!("atualizado em {on}"),
+            (Lang::En, ..1) => "updated just now".into(),
+            (Lang::En, ..60) => format!("updated {minutes} min ago"),
+            (Lang::En, ..1440) => format!("updated {} h ago", minutes / 60),
+            (Lang::En, _) => format!("updated on {on}"),
         }
     }
 
@@ -432,10 +432,7 @@ mod tests {
             (both(&|t| t.undone_n(1, Task)), ("1 excluída", "1 deleted")),
             (both(&|t| t.undone_n(1, Fact)), ("1 excluído", "1 deleted")),
             (both(&|t| t.hide_past().into()), ("Esconder", "Hide")),
-            (
-                both(&|t| t.past_head().into()),
-                ("Inativos", "Inactive"),
-            ),
+            (both(&|t| t.past_head().into()), ("Inativos", "Inactive")),
             (
                 both(&|t| t.show_more_of(6, Decision)),
                 ("Mostrar mais 6 decisões", "Show 6 more decisions"),
@@ -513,13 +510,10 @@ mod tests {
                 ("ver no chat", "see in chat"),
             ),
             (both(&|t| t.see().into()), ("ver", "see")),
-            (both(&|t| t.read_now().into()), ("Ler agora", "Read now")),
+            (both(&|t| t.refresh().into()), ("Atualizar", "Refresh")),
             (
                 both(&|t| t.not_read_yet().into()),
-                (
-                    "issues e PRs ainda não lidos",
-                    "issues and PRs not read yet",
-                ),
+                ("ainda não atualizado", "not updated yet"),
             ),
             (
                 both(&|t| t.not_read_yet_of("cooperativa-sul/site")),
@@ -530,7 +524,7 @@ mod tests {
             ),
             (
                 both(&|t| t.reading_host().into()),
-                ("lendo do GitHub", "reading from GitHub"),
+                ("Atualizando…", "Refreshing…"),
             ),
             (
                 both(&|t| t.reading_host_body().into()),
@@ -542,13 +536,13 @@ mod tests {
             (
                 both(&|t| t.list_is_from(&t.read_when(at, today))),
                 (
-                    "A lista abaixo é a leitura de hoje, 13h08.",
-                    "The list below is the reading from today, 13:08.",
+                    "A lista abaixo é de hoje, 13h08.",
+                    "The list below is from today, 13:08.",
                 ),
             ),
             (
                 both(&|t| t.items_read(12, "")),
-                ("lidos há 12 min", "read 12 min ago"),
+                ("atualizado há 12 min", "updated 12 min ago"),
             ),
             (
                 both(&|t| t.closed_this_week(2)),

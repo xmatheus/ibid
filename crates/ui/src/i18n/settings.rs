@@ -74,8 +74,8 @@ strings! {
         "`gh` is installed, but not logged in. Run `gh auth login` in a terminal.";
     read_through: "Lido pelo", "Read through";
     repositories: "Repositórios", "Repositories";
-    read_now: "Ler agora", "Read now";
-    read_now_no_account: "Ler agora: precisa de login no gh", "Read now: needs a gh login";
+    refresh: "Atualizar", "Refresh";
+    refresh_no_account: "Atualizar: precisa de login no gh", "Refresh: requires gh login";
     repo_reading: "lendo", "reading";
     repo_never: "ainda não lido", "not read yet";
     no_repos_linked:

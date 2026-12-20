@@ -20,7 +20,7 @@ pub(crate) fn no_account(h: &HostHealth) -> bool {
         if !failed.is_empty() && failed.iter().all(|(_, e)| *e == HostError::Unavailable))
 }
 
-/// «Verificar de novo» and «Ler agora»: one read of GitHub, if none is in progress.
+/// «Verificar de novo» and the refresh: one read, if none is in progress.
 fn read(s: &mut State) {
     if let (true, Some(w)) = (s.screen.live(), &s.worker) {
         crate::events::read_host(&mut s.chat, w);
@@ -60,7 +60,7 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
         return sec.child(problem(Tag::Neutral, tr.no_gh_tag(), tr.no_gh_settings()));
     }
     // Without an account the cache still says when each repository was last read: the list stays,
-    // under a «Ler agora» that cannot read.
+    // under a «Atualizar» that cannot read.
     let account = !no_account(&shell.host);
     let mut sec = sec;
     if !account {
@@ -90,16 +90,17 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
     let head = line(t, "github-repos", Some(tr.repositories()))
         .child(rune::el().grow(1.0))
         .child(
-            Button::new("github-read", tr.read_now())
+            Button::new("github-read", tr.refresh())
+                .icon(&icons::REFRESH)
                 .loading(reading && account)
                 .disabled(!account)
                 .on_press(read)
                 .el(t)
                 // Disabled, it says why to whoever reaches it by name.
                 .label(if account {
-                    tr.read_now()
+                    tr.refresh()
                 } else {
-                    tr.read_now_no_account()
+                    tr.refresh_no_account()
                 }),
         );
     let repos = s.settings.data.as_ref().map_or(&[][..], |d| &d.repos[..]);
