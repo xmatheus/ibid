@@ -260,10 +260,10 @@ const TOPBAR = `<div class="topbar"><span class="btn sm plain" title="Abrir a ba
 
 // ——— today ———
 const HOJE = `<div class="page-head"><h1>${PIC()}<span>${NAME}</span></h1>
-  <div class="meta"><span>Criado em 02/12</span><span class="link neutral">${R1.join('')}</span><span class="link neutral">${R2.join('')}</span><span class="link neutral">Ligar outro</span></div>
+  <div class="meta"><span>Criado em 02/12</span><span class="link neutral">${R1.join('')}</span><span class="link neutral">${R2.join('')}</span><span class="link neutral">Vincular outro</span></div>
   <div class="meta"><span>14 itens</span><span class="link neutral">3 issues e 2 PRs abertos</span><span>lidos há 10 min</span></div></div>`;
 const HOJE_T = `<div class="page-head"><h1>${PIC('folder', '')}<span>Teste23</span></h1>
-  <div class="meta"><span>Criado em 02/12</span><span class="link neutral">Ligar a um repositório do GitHub</span></div>
+  <div class="meta"><span>Criado em 02/12</span><span class="link neutral">Vincular repositório do GitHub</span></div>
   <div class="meta"><span>3 itens</span></div></div>`;
 const SW = [['', 'Padrão'], ['amber', 'Âmbar'], ['olive', 'Oliva'], ['moss', 'Musgo'], ['green', 'Verde'], ['teal', 'Turquesa'], ['indigo', 'Anil'], ['violet', 'Violeta'], ['plum', 'Ameixa']];
 const CK = S(G.check);
@@ -271,7 +271,7 @@ const sws = (on, focus, extra = '') => SW.map(([c, n]) => `<span class="sw${c ? 
 const HOJE_COR = `<div class="page-head" style="position:relative"><h1>${PIC('book', 'teal', ' is-open')}<span>${NAME}</span></h1>
   <div class="meta"><span>Criado em 02/12</span><span class="link neutral">${R1.join('')}</span></div>
   <div class="popup is-colors is-floating" style="left:-6px;top:100px"><div class="swatches">${sws('teal', 'indigo')}</div><div class="name">Anil</div>
-  <div class="hint"><span class="kbd">← →</span>escolher<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fecha</div></div></div>`;
+  <div class="hint"><span class="kbd">← →</span>escolher<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fechar</div></div></div>`;
 
 // ——— A ———
 const A_head = ({ title = `<span>${NAME}</span>`, pic = PIC(), dotsOn = '', repos = chip(R1) + chip(R2), st = status, extra = '', more = '' } = {}) =>
@@ -349,7 +349,7 @@ const H1 = '<span class="kbd">← →</span>escolher<span class="kbd">↵</span>
 const H2 = '<span class="kbd">Tab</span>mudar<span class="kbd">← →</span>mover<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>voltar';
 const HB = '<span class="kbd">← →</span>escolher<span class="kbd">Tab</span>seletor<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fechar';
 Object.assign(H, {
-  'COR-HOJE': `<div class="popup is-colors"><div class="swatches">${sws('teal', 'indigo')}</div><div class="name">Anil</div><div class="hint"><span class="kbd">← →</span>escolher<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fecha</div></div>`,
+  'COR-HOJE': `<div class="popup is-colors"><div class="swatches">${sws('teal', 'indigo')}</div><div class="name">Anil</div><div class="hint"><span class="kbd">← →</span>escolher<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fechar</div></div>`,
   'COR-A1': pop(`<div class="swatches">${sws('', 'x') + anySw(true)}</div><div class="name">Outra cor…<span class="muted">· abre o seletor</span></div>`, H1),
   'COR-A2': pop(`<div class="swatches">${sws('', 'x') + anySw(false)}</div><div class="name">Outra cor</div>${picker({ focus: 'sv' })}`, H2),
   'COR-A3': pop(`<div class="swatches">${sws('', 'x') + anySw(false)}</div><div class="name">Outra cor</div>${picker({ hex: '#12G', err: true, focus: 'hex' })}`, H2),

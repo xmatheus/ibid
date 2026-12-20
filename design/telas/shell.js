@@ -14,9 +14,9 @@ const SIDEBAR = `<aside class="sidebar">
     <div class="grow"></div>
     <div class="rule"></div>
     <div class="status"><span class="spin"></span>Lendo issues e PRs do GitHub</div>
-    <div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M6.50 3.65 L6.54 1.67 L9.46 1.67 L9.50 3.65 L11.02 4.53 L12.75 3.57 L14.22 6.10 L12.52 7.12 L12.52 8.88 L14.22 9.90 L12.75 12.43 L11.02 11.47 L9.50 12.35 L9.46 14.33 L6.54 14.33 L6.50 12.35 L4.98 11.47 L3.25 12.43 L1.78 9.90 L3.48 8.88 L3.48 7.12 L1.78 6.10 L3.25 3.57 L4.98 4.53z"/><circle cx="8" cy="8" r="1.75"/></svg><span class="label">Ajustes</span></div>
+    <div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M6.50 3.65 L6.54 1.67 L9.46 1.67 L9.50 3.65 L11.02 4.53 L12.75 3.57 L14.22 6.10 L12.52 7.12 L12.52 8.88 L14.22 9.90 L12.75 12.43 L11.02 11.47 L9.50 12.35 L9.46 14.33 L6.54 14.33 L6.50 12.35 L4.98 11.47 L3.25 12.43 L1.78 9.90 L3.48 8.88 L3.48 7.12 L1.78 6.10 L3.25 3.57 L4.98 4.53z"/><circle cx="8" cy="8" r="1.75"/></svg><span class="label">Configurações</span></div>
   </aside>`;
-const EN = [["Buscar ou ir para","Search or go to"],["Notas sem projeto","Notes without a project"],["Projetos","Projects"],["Novo projeto","New project"],["Recolher a barra lateral","Collapse the sidebar"],["Lendo issues e PRs do GitHub","Reading GitHub issues and PRs"],["Ajustes","Settings"]];
+const EN = [["Buscar ou ir para","Search or go to"],["Notas sem projeto","Notes without a project"],["Projetos","Projects"],["Novo projeto","New project"],["Recolher a barra lateral","Collapse the sidebar"],["Lendo issues e PRs do GitHub","Reading GitHub issues and PRs"],["Configurações","Settings"]];
 const CLIP = '<svg class="ic" viewBox="0 0 16 16"><path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.500 5"/></svg>';
 const composer = (en, idle) => `<div class="composer${idle ? '' : ' is-focus'}"><div class="input">${idle ? '' : '<span class="caret"></span>'}<span class="ph">${en ? 'Write a note' : 'Escreva uma nota'}</span></div>
   <div class="bar"><span class="btn sm plain">${CLIP}${en ? 'Attach' : 'Anexar'}</span>
