@@ -372,3 +372,28 @@ fn a_broken_program_search_stops_searching_and_says_it_failed() {
         "the error line says ibid failed"
     );
 }
+
+/// The person chose a program while the first run was still searching: the first run decides
+/// nothing and leaves that choice as it is.
+#[test]
+fn a_program_chosen_during_the_first_run_search_is_kept() {
+    let (release, gate) = channel();
+    let store = store();
+    let r = rig_with(store.clone(), |b| {
+        b.installed = programs(true);
+        b.detect_gate = Some(std::sync::Mutex::new(gate));
+    });
+    r.worker.send(Job::FirstRun).unwrap();
+    // The first run is reading what is saved or already waiting on the search; either way the
+    // choice lands before it saves.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let clock = FixedClock::at(AT);
+    block_on(settings::save_provider(&*store, &clock, "claude")).unwrap();
+    block_on(settings::save_model(&*store, &clock, "opus")).unwrap();
+    release.send(()).unwrap();
+    assert!(matches!(r.next(), Event::FirstRunSkipped));
+    assert_eq!(
+        block_on(settings::model(&*store)).unwrap().as_deref(),
+        Some("opus")
+    );
+}

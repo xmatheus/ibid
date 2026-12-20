@@ -55,6 +55,10 @@ pub(super) fn first_run<D: Backend>(
             .installed()
             .into_iter()
             .any(|i| i.kind == ProviderKind::Claude && i.found && i.usable);
+        // The search can take seconds: a program the person chose meanwhile stays.
+        if !matches!(block_on(provider(store)), Ok(None)) {
+            return;
+        }
         skipped.0 = None;
         if !claude {
             report(Event::FirstRun(FirstRun::NoneInstalled));
