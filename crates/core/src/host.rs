@@ -196,6 +196,8 @@ const STOPWORDS: &[&str] = &[
 fn words(text: &str) -> std::collections::HashSet<String> {
     let folded: String = text
         .chars()
+        // Combining accents (NFD text): the letter before them stays.
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
         .flat_map(char::to_lowercase)
         .map(|c| match c {
             'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
@@ -448,6 +450,9 @@ mod tests {
             ("revisar a ação", "Acao de exportar"),
             ("água viva", "Ícone da agua some"),
             ("Exportação", "exportacao lenta"),
+            // Accents typed as combining marks (NFD, as macOS and some pages paste them).
+            ("a migrac\u{327}a\u{303}o", "Migração do servidor"),
+            ("revisar a ação", "Ac\u{327}a\u{303}o de exportar"),
         ] {
             let items = vec![cached("acme/site#1", HostState::Open, DAY1, title)];
             assert_eq!(
