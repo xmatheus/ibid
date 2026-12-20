@@ -8,7 +8,7 @@ use ibid_core::prompt::RESPONSE_SCHEMA;
 const SYSTEM_PROMPT: &str =
     "Você é um assistente que só converte texto em JSON. Responda apenas com o JSON pedido.";
 
-// Flags conferidas em `claude --help` (2.1.353):
+// Flags checked against `claude --help` (2.1.353):
 // --tools ""            "Built-in tools to make available: "" for none"
 // --strict-mcp-config   "Only use built-in MCP servers and those from --mcp-config"
 // --safe-mode           "all customizations (CLAUDE.md, skills, installed plugins, hooks, MCP servers, ...) disabled ... Auth ... work normally"; admin-managed settings and hooks of managed plugins still apply
