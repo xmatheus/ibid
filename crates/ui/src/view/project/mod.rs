@@ -14,10 +14,11 @@ mod tests_collapse;
 mod tests_page;
 
 use ibid_core::project_page::ProjectPage;
-use rune::{El, ScrollSpec, Tx, col, row, text};
+use rune::{El, ScrollSpec, Tx, col, icon, row, text};
 
 use super::parts::{Button, Tag, chip, error_row, key_hints, link, outside_tab, tag};
 use crate::i18n::T;
+use crate::icons;
 use crate::screens::project::{ProjectScreen, RowKey, refresh, rows};
 use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
@@ -215,34 +216,56 @@ pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<E
     Some(key_hints(t, "page-hint", pairs))
 }
 
-/// `.empty`: the project with no item, and where to write for it to have one.
+/// `.empty`: the project with no item, and where to write for it to have one. «Notas sem
+/// projeto» empty is good news, so it says so and how a note comes to land there.
 fn empty(p: &ProjectScreen, t: &Theme, tr: &T) -> El {
-    let body = if p.inbox() {
-        text(tr.no_items_inbox())
-    } else {
-        // The tag as in the flow: `#água viva`, without the quotes.
-        let tag = format!("#{}", p.stored_name());
-        let sentence = tr.no_items_body(&tag);
-        let at = sentence.find(&tag).unwrap_or(0);
+    let title = |s: &str| {
+        text(s.to_owned())
+            .key("page-empty-title")
+            .font(type_::TITLE)
+            .color(t.text)
+            .wrap()
+    };
+    let pilled = |sentence: String, tag: &str| {
+        let at = sentence.find(tag).unwrap_or(0);
         text(sentence).pills(vec![(at..at + tag.len(), chip(t))])
     };
-    col()
-        .key("page-empty")
-        .mt(space::S24)
-        .child(
-            text(tr.no_items_title())
-                .key("page-empty-title")
-                .font(type_::TITLE)
-                .color(t.text)
-                .mb(space::S8)
-                .wrap(),
-        )
-        .child(
-            body.key("page-empty-body")
-                .font(type_::BODY)
-                .color(t.text_muted)
-                .wrap(),
-        )
+    let page = col().key("page-empty").mt(space::S24);
+    if p.inbox() {
+        return page
+            .child(
+                row()
+                    .items_center()
+                    .gap(space::S8)
+                    .mb(space::S8)
+                    .child(icon(&icons::CHECK, size::ICON).color(t.success))
+                    .child(title(tr.inbox_clear_title()).grow(1.0).min_w(0.0)),
+            )
+            .child(
+                text(tr.no_items_inbox())
+                    .key("page-empty-body")
+                    .font(type_::BODY)
+                    .color(t.text_muted)
+                    .wrap(),
+            )
+            .child(
+                pilled(tr.inbox_clear_hint().to_owned(), tr.inbox_clear_tag())
+                    .key("page-empty-hint")
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .mt(space::S16)
+                    .wrap(),
+            );
+    }
+    // The tag as in the flow: `#água viva`, without the quotes.
+    let tag = format!("#{}", p.stored_name());
+    page.child(title(tr.no_items_title()).mb(space::S8)).child(
+        pilled(tr.no_items_body(&tag), &tag)
+            .key("page-empty-body")
+            .font(type_::BODY)
+            .color(t.text_muted)
+            .wrap(),
+    )
 }
 
 #[cfg(test)]
@@ -545,7 +568,15 @@ mod tests {
         assert_eq!(text_of(&rt, "page-name"), "Notas sem projeto");
         assert_eq!(
             text_of(&rt, "page-empty-body"),
-            "As notas que não foram para nenhum projeto aparecem aqui."
+            "Quando o ibid não sabe de qual projeto é uma nota, os itens dela ficam aqui até você escolher."
+        );
+        assert_eq!(
+            text_of(&rt, "page-empty-title"),
+            "Todas as notas têm projeto"
+        );
+        assert_eq!(
+            text_of(&rt, "page-empty-hint"),
+            "Para uma nota ir direto, escreva #projeto nela."
         );
     }
 

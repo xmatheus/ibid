@@ -8,7 +8,10 @@ use super::{Lang, T};
 
 strings! {
     no_items_title: "Nenhum item ainda", "No items yet";
-    no_items_inbox: "As notas que não foram para nenhum projeto aparecem aqui.", "Notes that did not go to any project appear here.";
+    no_items_inbox: "Quando o ibid não sabe de qual projeto é uma nota, os itens dela ficam aqui até você escolher.", "When ibid cannot tell which project a note belongs to, its items stay here until you choose.";
+    inbox_clear_title: "Todas as notas têm projeto", "Every note has a project";
+    inbox_clear_hint: "Para uma nota ir direto, escreva #projeto nela.", "To send a note straight there, write #project in it.";
+    inbox_clear_tag: "#projeto", "#project";
     project_gone: "Este projeto não existe mais.", "This project no longer exists.";
     stream_label: "Notas", "Notes";
     host_title: "Issues e PRs abertos", "Open issues and PRs";
@@ -341,11 +344,11 @@ mod tests {
         );
         assert_eq!(
             pt.no_items_inbox(),
-            "As notas que não foram para nenhum projeto aparecem aqui."
+            "Quando o ibid não sabe de qual projeto é uma nota, os itens dela ficam aqui até você escolher."
         );
         assert_eq!(
             en.no_items_inbox(),
-            "Notes that did not go to any project appear here."
+            "When ibid cannot tell which project a note belongs to, its items stay here until you choose."
         );
         assert_eq!(pt.project_gone(), "Este projeto não existe mais.");
         assert_eq!(en.project_gone(), "This project no longer exists.");
