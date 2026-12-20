@@ -20,6 +20,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     commit_batch_twice_is_conflict(make());
     commit_batch_can_replace_pending_claims(make());
     entity_lookup_ignores_case_and_follows_merges(make());
+    the_inbox_is_never_merged(make());
     claims_of_entity_includes_merged_ones(make());
     claim_with_two_projects_shows_in_both(make());
     search_finds_by_word_and_by_accentless_word(make());
@@ -644,6 +645,32 @@ fn commit_batch_can_replace_pending_claims<S: Store>(s: S) {
         again.answers = Some(q.id);
         assert_eq!(s.commit_batch(&again).await, Err(StoreError::Conflict));
         assert_eq!(s.claims_of_message(m.id).await.unwrap().len(), 4);
+    })
+}
+
+/// «Notas sem projeto» neither absorbs a project nor is absorbed: either way the survivor would be
+/// the reserved project. Conflict, and nothing is written.
+fn the_inbox_is_never_merged<S: Store>(s: S) {
+    block_on(async {
+        let inbox = entity(EntityKind::Project, crate::model::INBOX_NAME);
+        let p = Entity {
+            id: EntityId::new(t("2026-12-18T14:01:00Z")),
+            ..entity(EntityKind::Project, "migração")
+        };
+        s.add_entity(&inbox).await.unwrap();
+        s.add_entity(&p).await.unwrap();
+        let at = t("2026-12-18T14:05:00Z");
+        for (from, into) in [(inbox.id, p.id), (p.id, inbox.id)] {
+            assert_eq!(
+                s.merge_entities(from, into, at).await,
+                Err(StoreError::Conflict)
+            );
+        }
+        assert_eq!(s.entities(EntityKind::Project).await.unwrap().len(), 2);
+        assert_eq!(
+            s.entity_by_name(EntityKind::Project, "migração").await,
+            Ok(Some(p))
+        );
     })
 }
 

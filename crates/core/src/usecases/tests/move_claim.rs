@@ -196,26 +196,27 @@ fn move_requires_the_claim_to_be_in_the_source_project() {
 
 #[test]
 fn move_follows_merges_for_same_project_and_for_the_target() {
-    let (store, clock, _, old, inbox, notas) = in_inbox();
+    let (store, clock, _, old, _, notas) = in_projects(&["notas", "migração"]);
+    let migracao = project(&store, "migração");
     clock.advance(60);
     let alias = block_on(create_project(&store, &clock, "caixa")).unwrap();
-    block_on(merge(&store, &clock, alias, inbox.id)).unwrap();
-    // `alias` became `inbox`: the item is already there.
+    block_on(merge(&store, &clock, alias, notas.id)).unwrap();
+    // `alias` became `notas`: the item is already there.
     assert_eq!(
-        block_on(move_claim(&store, &clock, old.id, inbox.id, alias)),
+        block_on(move_claim(&store, &clock, old.id, notas.id, alias)),
         Err(MoveError::SameProject)
     );
     assert_eq!(
-        block_on(move_claim(&store, &clock, old.id, alias, inbox.id)),
+        block_on(move_claim(&store, &clock, old.id, alias, notas.id)),
         Err(MoveError::SameProject)
     );
-    // Destination merged into `notas`: saves `notas`, not the old name.
+    // Destination merged into `migração`: saves `migração`, not the old name.
     let velho = block_on(create_project(&store, &clock, "velho")).unwrap();
-    block_on(merge(&store, &clock, velho, notas.id)).unwrap();
+    block_on(merge(&store, &clock, velho, migracao.id)).unwrap();
     clock.advance(60);
-    let new = block_on(move_claim(&store, &clock, old.id, inbox.id, velho)).unwrap();
+    let new = block_on(move_claim(&store, &clock, old.id, notas.id, velho)).unwrap();
     let new = block_on(store.claim(new)).unwrap().unwrap();
-    assert!(new.entities.contains(&notas.id) && !new.entities.contains(&velho));
+    assert!(new.entities.contains(&migracao.id) && !new.entities.contains(&velho));
 }
 
 #[test]

@@ -318,8 +318,11 @@ impl Store for SqliteStore {
     ) -> Result<(), StoreError> {
         self.write(|c| {
             for id in [from, into] {
-                if !exists(c, "SELECT 1 FROM entities WHERE id = ?1", [id.0])? {
-                    return Err(StoreError::NotFound.into());
+                match load_entity(c, id)? {
+                    None => return Err(StoreError::NotFound.into()),
+                    // The survivor would be the reserved project.
+                    Some(e) if e.is_inbox() => return Err(StoreError::Conflict.into()),
+                    Some(_) => {}
                 }
             }
             // Cycle: the chain from `into` already reaches `from` (includes from == into).

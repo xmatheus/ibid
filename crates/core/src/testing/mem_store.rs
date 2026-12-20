@@ -516,8 +516,11 @@ impl Store for MemStore {
     ) -> Result<(), StoreError> {
         let mut db = self.db();
         for id in [from, into] {
-            if !db.entities.iter().any(|e| e.id == id) {
-                return Err(StoreError::NotFound);
+            match db.entities.iter().find(|e| e.id == id) {
+                None => return Err(StoreError::NotFound),
+                // The survivor would be the reserved project.
+                Some(e) if e.is_inbox() => return Err(StoreError::Conflict),
+                Some(_) => {}
             }
         }
         // Cycle: the chain starting at `into` already reaches `from` (includes from == into).

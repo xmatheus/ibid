@@ -37,6 +37,8 @@ pub enum MergeError {
     KindMismatch,
     /// One of the two has already been merged into another.
     AlreadyMerged,
+    /// One of the two is «Notas sem projeto»: the survivor would be the reserved project.
+    Inbox,
     Store(StoreError),
 }
 
@@ -123,8 +125,8 @@ async fn create_entity<S: Store, C: Clock>(
     Ok(id)
 }
 
-/// Merges `from` into `into`. Both must exist, be of the same kind and not have been merged before;
-/// the Store is what refuses a cycle.
+/// Merges `from` into `into`. Both must exist, be of the same kind, not be «Notas sem projeto» and
+/// not have been merged before; the Store is what refuses a cycle.
 pub async fn merge<S: Store, C: Clock>(
     store: &S,
     clock: &C,
@@ -135,6 +137,9 @@ pub async fn merge<S: Store, C: Clock>(
     let into_entity = store.entity(into).await?.ok_or(StoreError::NotFound)?;
     if from_entity.kind != into_entity.kind {
         return Err(MergeError::KindMismatch);
+    }
+    if from_entity.is_inbox() || into_entity.is_inbox() {
+        return Err(MergeError::Inbox);
     }
     // `entities` hides the merged ones.
     let live = store.entities(from_entity.kind).await?;

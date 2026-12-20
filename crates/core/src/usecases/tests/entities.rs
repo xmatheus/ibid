@@ -75,6 +75,27 @@ fn merged_project_shows_claims_of_both() {
 }
 
 #[test]
+fn merge_refuses_the_inbox_on_either_side() {
+    let (store, clock) = setup();
+    let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))
+        .unwrap()
+        .unwrap();
+    clock.advance(1);
+    let inbox = Entity {
+        id: EntityId::new(clock.now()),
+        kind: EntityKind::Project,
+        name: INBOX_NAME.into(),
+    };
+    block_on(store.add_entity(&inbox)).unwrap();
+    for (from, into) in [(inbox.id, notas.id), (notas.id, inbox.id)] {
+        assert_eq!(
+            block_on(merge(&store, &clock, from, into)),
+            Err(MergeError::Inbox)
+        );
+    }
+}
+
+#[test]
 fn merge_refuses_different_kinds_unknown_entities_and_self_merge() {
     let (store, clock) = setup();
     let notas = block_on(store.entity_by_name(EntityKind::Project, "notas"))

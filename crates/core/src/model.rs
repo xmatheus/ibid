@@ -180,6 +180,13 @@ pub struct Entity {
     pub name: String,
 }
 
+impl Entity {
+    /// «Notas sem projeto»: the project stored as `INBOX_NAME` (names ignore case).
+    pub fn is_inbox(&self) -> bool {
+        self.kind == EntityKind::Project && self.name.eq_ignore_ascii_case(INBOX_NAME)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Claim {
     pub id: ClaimId,
