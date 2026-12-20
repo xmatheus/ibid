@@ -391,10 +391,6 @@ fn log(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-fn issues(a: u64, b: u64) -> String {
-    json_array((a..b).map(|n| issue_json(n, "open", None, None)))
-}
-
 /// Fake `gh` that serves GitHub's offset paging over open items #1..=#n, newest first: `page=k`
 /// with `per_page=p` is items (k-1)*p+1 ..= k*p. With `close`, item #close leaves the list (it was
 /// closed) right after the first call. Each call's argv goes to `dir/log`, one line.
