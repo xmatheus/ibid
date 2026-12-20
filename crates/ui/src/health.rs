@@ -64,7 +64,7 @@ pub enum HostHealth {
     NotRead,
 }
 
-/// What «Ligar repositórios» read of its project: goes into the footer without erasing what belongs
+/// What «Vincular repositórios» read of its project: goes into the footer without erasing what belongs
 /// to other projects.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProjectRead {
@@ -399,7 +399,7 @@ mod tests {
             ..read.clone()
         };
         assert_eq!(only.with_project(&none, now), Some(HostHealth::NoRepos));
-        // The database did not say how many are linked: the footer stays, never «nenhum ligado».
+        // The database did not say how many are linked: the footer stays, never «nenhum vinculado».
         let unknown = ProjectRead {
             of: None,
             ..read.clone()

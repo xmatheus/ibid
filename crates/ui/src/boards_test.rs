@@ -1582,7 +1582,7 @@ fn board_09_the_list_over_a_result() {
 }
 
 /// `novo-projeto/01`: the hand-made dialog and the one from repositories, each state of the list
-/// and «Ligar repositórios», in both themes.
+/// and «Vincular repositórios», in both themes.
 #[test]
 fn novo_projeto_01_the_dialog_and_its_states() {
     type Board<'a> = (&'a str, &'a [&'a str], &'a [&'a str]);
@@ -1736,11 +1736,11 @@ fn novo_projeto_01_the_dialog_and_its_states() {
         }
     }
     let rt = scene("ligar-desmarcado", Lang::Pt, SIZE, false);
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "desligar deste projeto");
-    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 e desligar 1");
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "será desvinculado deste projeto");
+    assert_eq!(text_of(&rt, "np-create"), "Vincular 1 e desvincular 1");
     let rt = scene("ligar-repositorios", Lang::Pt, SIZE, false);
-    assert_eq!(text_of(&rt, "np-title"), "Ligar repositórios");
-    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 repositório");
+    assert_eq!(text_of(&rt, "np-title"), "Vincular repositórios");
+    assert_eq!(text_of(&rt, "np-create"), "Vincular 1 repositório");
     assert!(
         rt.find("np-row-1-on").is_some(),
         "the one already linked comes marked"
@@ -1955,7 +1955,7 @@ fn the_github_scenes_draw_their_linked_projects_with_the_repository_icon() {
     }
 }
 
-/// C5a: «Novo projeto» keeps one height over both tabs and every state (and «Ligar repositórios»
+/// C5a: «Novo projeto» keeps one height over both tabs and every state (and «Vincular repositórios»
 /// its own), with the tabs and the foot at the same places; only the list inside gives way.
 #[test]
 fn the_new_project_dialog_never_changes_size_between_states() {

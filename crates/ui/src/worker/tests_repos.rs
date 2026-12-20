@@ -1,4 +1,4 @@
-//! «Novo projeto» from repositories and «Ligar repositórios» on the worker: the three requests go
+//! «Novo projeto» from repositories and «Vincular repositórios» on the worker: the three requests go
 //! to the read thread (the only one that calls `gh`), with the fake GitHub.
 
 use std::sync::mpsc::{Receiver, channel};
@@ -152,7 +152,7 @@ fn importing_three_where_the_second_fails_makes_two_in_order_and_nothing_for_it(
     assert_eq!(
         block_on(store.repos_of_project(made[1].0)).unwrap(),
         [c],
-        "ligado"
+        "vinculado"
     );
 }
 

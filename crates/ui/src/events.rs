@@ -98,7 +98,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::deleted::landed(s, seq, rows);
             return;
         }
-        // «Novo projeto» and «Ligar repositórios»: only the dialog changes; an answer to a request
+        // «Novo projeto» and «Vincular repositórios»: only the dialog changes; an answer to a request
         // that is no longer its own disappears, never into the field.
         Event::Repos(seq, r) => {
             crate::screens::new_project::listed(s, tx, seq, r);

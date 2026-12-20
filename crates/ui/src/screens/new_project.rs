@@ -1,5 +1,5 @@
 //! «Novo projeto» (board `novo-projeto/01`): create by hand, by name, or from the GitHub
-//! repositories the person picks; the same list, alone, is «Ligar repositórios» on a project.
+//! repositories the person picks; the same list, alone, is «Vincular repositórios» on a project.
 //! Nothing calls `gh` before the person asks for the list. Dialog on top of the screen: the screen
 //! below does not change or receive keys while it is open.
 
@@ -37,7 +37,7 @@ pub enum Way {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purpose {
     Create,
-    /// Only the list, with the title «Ligar repositórios».
+    /// Only the list, with the title «Vincular repositórios».
     Link {
         project: EntityId,
         name: String,
@@ -85,7 +85,7 @@ pub struct NewProject {
     pub unread: Vec<(RepoRef, HostError)>,
     /// Who had focus on open: focus returns to it on close.
     pub back_to: Option<String>,
-    /// In «Ligar repositórios», GitHub did not list: the list holds only the linked ones, and
+    /// In «Vincular repositórios», GitHub did not list: the list holds only the linked ones, and
     /// this says why and when.
     pub list_failed: Option<(HostError, DateTime<Utc>)>,
 }
@@ -114,7 +114,7 @@ impl NewProject {
         }
     }
 
-    /// The project the list links to, in «Ligar repositórios».
+    /// The project the list links to, in «Vincular repositórios».
     pub fn linking(&self) -> Option<EntityId> {
         match &self.purpose {
             Purpose::Link { project, .. } => Some(*project),
@@ -122,7 +122,7 @@ impl NewProject {
         }
     }
 
-    /// The row can be marked (or unmarked): free to become a project; in «Ligar repositórios», all
+    /// The row can be marked (or unmarked): free to become a project; in «Vincular repositórios», all
     /// of them (unmarking one already linked unlinks it from this project).
     pub fn markable(&self, row: &RepoRow) -> bool {
         match self.purpose {
@@ -143,7 +143,7 @@ impl NewProject {
         }
     }
 
-    /// In «Ligar repositórios»: the marked ones not yet linked, and the linked ones that were
+    /// In «Vincular repositórios»: the marked ones not yet linked, and the linked ones that were
     /// unmarked.
     pub fn changes(&self) -> (Vec<RepoRef>, Vec<RepoRef>) {
         let here = self.here();
@@ -225,7 +225,7 @@ pub fn open(s: &mut State, tx: &mut Tx, purpose: Purpose) {
     }
 }
 
-/// «Ligar a api» on a repository row: the dialog becomes «Ligar repositórios» of that project, with
+/// «Vincular a api» on a repository row: the dialog becomes «Vincular repositórios» of that project, with
 /// the repository already marked.
 pub fn link_to(s: &mut State, tx: &mut Tx, project: EntityId, name: String, repo: RepoRef) {
     let Some(back_to) = s.new_project.as_ref().map(|n| n.back_to.clone()) else {
@@ -468,7 +468,7 @@ pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, Repo
 }
 
 /// The repositories became projects: all → closes and opens the first; otherwise the dialog stays,
-/// the created ones become «já ligado a um projeto» and each one that was not says why.
+/// the created ones become «já vinculado a um projeto» and each one that was not says why.
 pub fn imported(
     s: &mut State,
     tx: &mut Tx,

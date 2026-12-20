@@ -1,6 +1,6 @@
 //! «Novo projeto» (board `novo-projeto/01`): `.dialog.is-wide` over the scrim, with the title, the
 //! control for the two ways, the body of the chosen way and the foot with «Cancelar» and the
-//! primary. «Ligar repositórios» is the same dialog, only with the list.
+//! primary. «Vincular repositórios» is the same dialog, only with the list.
 
 mod by_hand;
 mod repos;

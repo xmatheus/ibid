@@ -877,10 +877,10 @@ fn issues_never_read_show_no_number() {
 fn the_narrow_header_names_what_the_link_links() {
     let (rt, _) = scene("projeto-issues", MIN_WINDOW);
     assert!(rt.find("page-repo-0").is_none(), "names hidden when narrow");
-    assert_eq!(text_of(&rt, "page-link-another"), "Ligar repositório");
+    assert_eq!(text_of(&rt, "page-link-another"), "Vincular repositório");
     let (rt, _) = scene("projeto-issues", SIZE);
     assert!(rt.find("page-repo-0").is_some());
-    assert_eq!(text_of(&rt, "page-link-another"), "Ligar outro");
+    assert_eq!(text_of(&rt, "page-link-another"), "Vincular outro");
 }
 
 /// C17: two linked repositories wrap the header's second line; every line sits the same distance

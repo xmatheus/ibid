@@ -285,7 +285,7 @@ pub fn meeting(n: &Notes) -> MessageId {
         },
     ];
     n.note(
-        &format!("ata da reunião de planejamento do trimestre #{SITE}\n- lançamento em março\n- página de adesão com o jurídico\n- formulário antigo: não é só desligar"),
+        &format!("ata da reunião de planejamento do trimestre #{SITE}\n- lançamento em março\n- página de adesão com o jurídico\n- formulário antigo: não é só desvincular"),
         Some(Ok(reply(&items, &[], None))),
     )
 }

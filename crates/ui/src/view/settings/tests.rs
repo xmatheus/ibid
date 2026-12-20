@@ -456,7 +456,7 @@ fn github_section_states() {
     rt.frame(0.016);
     assert_eq!(
         text_of(&rt, "github-none"),
-        "Nenhum repositório ligado. Para ligar, abra um projeto e escolha «Ligar a um repositório do GitHub»."
+        "Nenhum repositório vinculado. Para vincular, abra um projeto e escolha «Vincular repositório do GitHub»."
     );
     // 8d: three repositories in three states — reading, never read and one that failed.
     let (mut rt, _) = scene("ajustes-github");

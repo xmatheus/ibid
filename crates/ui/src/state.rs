@@ -428,7 +428,7 @@ pub struct State {
     pub picker: Option<crate::screens::picker::Picker>,
     /// The 8 s after moving an item: the «Desfazer» in place of the link.
     pub moved: Option<crate::screens::picker::Moved>,
-    /// «Novo projeto» or «Ligar repositórios», open on top of the screen.
+    /// «Novo projeto» or «Vincular repositórios», open on top of the screen.
     pub new_project: Option<crate::screens::new_project::NewProject>,
     /// The dialog's requests still unanswered (even with it closed): the answer to one of them
     /// never becomes an error in the field.

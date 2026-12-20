@@ -1900,7 +1900,7 @@ fn novo_projeto_parcial(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// «Ligar repositórios» on a hand-made project, with one repository already linked and one chosen.
+/// «Vincular repositórios» on a hand-made project, with one repository already linked and one chosen.
 fn ligar_repositorios(s: &mut State) {
     use crate::screens::new_project::{NewProject, Purpose, Repos};
     let (notes, id) = crate::sample::by_hand();
@@ -1924,7 +1924,7 @@ fn ligar_repositorios(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// «Ligar repositórios» with the already linked one unchecked: on confirm, it leaves this project.
+/// «Vincular repositórios» with the already linked one unchecked: on confirm, it leaves this project.
 fn ligar_desmarcado(s: &mut State) {
     ligar_repositorios(s);
     let n = s.new_project.as_mut().expect("the dialog");
@@ -1965,7 +1965,7 @@ fn novo_projeto_falhas_10(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// «Ligar repositórios» with a linked one that GitHub no longer lists (renamed): it comes at the
+/// «Vincular repositórios» with a linked one that GitHub no longer lists (renamed): it comes at the
 /// end, checked, and says why; the new name, unchecked, at the start.
 fn ligar_sumido(s: &mut State) {
     use ibid_core::usecases::{RepoRow, Taken};

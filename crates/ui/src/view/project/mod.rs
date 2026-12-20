@@ -300,7 +300,7 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
                     })
                     .mr(space::S16)
             }));
-        // Link: without a repository, «Ligar a um repositório do GitHub»; with one, «Ligar outro».
+        // Link: without a repository, «Vincular repositório do GitHub»; with one, «Vincular outro».
         let to_link = p.id.map(|project| {
             let name = p.stored_name().to_owned();
             let (key, label) = if repos.is_empty() {

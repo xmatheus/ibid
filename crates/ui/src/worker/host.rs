@@ -154,7 +154,7 @@ pub(super) fn reader<D: Backend>(
     }
 }
 
-/// «Novo projeto» and «Ligar repositórios»: the list, create from it or link. Without `gh`, nothing
+/// «Novo projeto» and «Vincular repositórios»: the list, create from it or link. Without `gh`, nothing
 /// is created or linked, and the answer says it is missing.
 fn repos_job<D: Backend>(
     deps: &D,

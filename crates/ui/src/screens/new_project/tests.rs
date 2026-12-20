@@ -1,4 +1,4 @@
-//! «Novo projeto» and «Ligar repositórios» without a window: the idle worker (`Worker::idle`) to
+//! «Novo projeto» and «Vincular repositórios» without a window: the idle worker (`Worker::idle`) to
 //! see what is requested and give the answers, or a real one over the fake GitHub.
 
 use std::sync::mpsc::Receiver;
@@ -296,7 +296,7 @@ fn board_novo_projeto_the_repo_list() {
     listed(&mut rt, &inbox);
     assert_eq!(
         text_of(&rt, "np-intro"),
-        "Lidos pelo gh. Cada repositório escolhido vira um projeto, e o ibid passa a ler as issues e os PRs dele. Nada é escrito no GitHub."
+        "A lista vem do gh. Cada repositório escolhido vira um projeto, e o ibid passa a ler as issues e os PRs dele. Nada é escrito no GitHub."
     );
     assert_eq!(text_of(&rt, "np-count"), "81 repositórios");
     assert_eq!(
@@ -308,7 +308,7 @@ fn board_novo_projeto_the_repo_list() {
     assert!(row_is_on(&rt, 0) && el(&rt, "np-row-0").disabled);
     assert_eq!(
         text_of(&rt, "np-row-0-meta"),
-        "já ligado a site-institucional-da-cooperativa-2027"
+        "já vinculado a site-institucional-da-cooperativa-2027"
     );
     assert_eq!(dialog(&rt).selected, 1, "starts at the first free one");
     press(&mut rt, Key::Down, Mods::default());
@@ -326,7 +326,7 @@ fn board_novo_projeto_the_repo_list() {
     );
     // The one with the same name as a project says which and offers to link to it.
     assert_eq!(text_of(&rt, "np-row-3-meta"), "já existe o projeto «api»");
-    assert_eq!(text_of(&rt, "np-row-3-link"), "Ligar a api");
+    assert_eq!(text_of(&rt, "np-row-3-link"), "Vincular a api");
     assert_eq!(el(&rt, "np-row-3-link").role, "button", "it acts: a button");
     // The chosen row: only the background (after the transition).
     rt.frame(0.5);
@@ -478,11 +478,11 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
     assert!(rt.state.new_project.is_some(), "the dialog stays");
     assert_eq!(
         text_of(&rt, "np-row-1-meta"),
-        "já ligado a portal-transparencia-coopsul"
+        "já vinculado a portal-transparencia-coopsul"
     );
     assert_eq!(
         text_of(&rt, "np-row-5-meta"),
-        "já ligado a emissor-nfe-pelotas"
+        "já vinculado a emissor-nfe-pelotas"
     );
     assert_eq!(text_of(&rt, "np-fail-0"), "Não criado");
     assert_eq!(
@@ -552,7 +552,7 @@ fn a_project_whose_read_failed_in_the_database_says_created_not_read() {
     );
     assert_eq!(
         text_of(&rt, "np-row-1-meta"),
-        "já ligado a portal-transparencia-coopsul"
+        "já vinculado a portal-transparencia-coopsul"
     );
     assert!(dialog(&rt).marked.is_empty(), "{:?}", dialog(&rt).marked);
     let heard = rt.take_announcements();
@@ -718,7 +718,7 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     rt.update(|s, _| s.worker = Some(worker));
     assert_eq!(
         text_of(&rt, "page-link-repo"),
-        "Ligar a um repositório do GitHub"
+        "Vincular repositório do GitHub"
     );
     click(&mut rt, "page-link-repo");
     assert!(matches!(
@@ -726,10 +726,10 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
         Purpose::Link { project, .. } if project == id
     ));
     assert!(rt.find("np-ways").is_none(), "only the list");
-    assert_eq!(text_of(&rt, "np-title"), "Ligar repositórios");
+    assert_eq!(text_of(&rt, "np-title"), "Vincular repositórios");
     assert_eq!(
         text_of(&rt, "np-intro"),
-        "Lidos pelo gh. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub. Desligar não apaga nada: as issues e PRs já lidos ficam guardados e voltam se o repositório for ligado de novo."
+        "A lista vem do gh. As issues e os PRs dos repositórios marcados aparecem neste projeto. Desmarcar desvincula o repositório e não apaga nada. Nada é escrito no GitHub."
     );
     let jobs: Vec<_> = asked(&inbox)
         .into_iter()
@@ -740,13 +740,13 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     let mut rows = repo_rows(None);
     rows[1].taken = Some(ibid_core::usecases::Taken::Here);
     tell(&mut rt, Event::Repos(jobs[0].0, Ok(rows.clone())));
-    // The already linked one comes marked and can be unmarked (to unlink from this project).
+    // The already linked one comes marked and can be unmarked (to will be unlinked from this project).
     assert!(row_is_on(&rt, 1) && !el(&rt, "np-row-1").disabled);
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "já ligado");
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "já vinculado");
     // Linked to another project can also be linked here.
     assert!(!el(&rt, "np-row-0").disabled);
     click(&mut rt, "np-row-4");
-    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 repositório");
+    assert_eq!(text_of(&rt, "np-create"), "Vincular 1 repositório");
     press(&mut rt, Key::Enter, CTRL);
     let (seq, job) = asked(&inbox).pop().unwrap();
     assert_eq!(
@@ -1108,12 +1108,12 @@ fn linked_but_not_read_says_so_and_keeps_the_dialog() {
         rt.state.new_project.is_some(),
         "stays to say what was not read"
     );
-    assert_eq!(text_of(&rt, "np-unread"), "Ligado, ainda não lido");
+    assert_eq!(text_of(&rt, "np-unread"), "Vinculado, ainda não lido");
     assert_eq!(
         text_of(&rt, "np-unread-why"),
         "Não foi possível ler este repositório: o GitHub não respondeu. Confira a internet e tente de novo."
     );
-    assert_eq!(text_of(&rt, "np-row-4-meta"), "já ligado");
+    assert_eq!(text_of(&rt, "np-row-4-meta"), "já vinculado");
 }
 
 #[test]
@@ -1243,7 +1243,7 @@ fn clicking_a_row_chooses_it() {
     assert_eq!(dialog(&rt).selected, 6);
 }
 
-/// «Ligar repositórios» of a hand-made project, with the list read (`rows[1]` already linked to
+/// «Vincular repositórios» of a hand-made project, with the list read (`rows[1]` already linked to
 /// it).
 fn link_mode() -> (Runtime<State>, Inbox, EntityId, Vec<RepoRow>) {
     let (notes, id) = crate::sample::by_hand();
@@ -1269,13 +1269,13 @@ fn link_mode() -> (Runtime<State>, Inbox, EntityId, Vec<RepoRow>) {
 fn in_link_mode_a_linked_repository_can_be_unmarked_to_unlink_it() {
     let (mut rt, inbox, id, rows) = link_mode();
     assert!(row_is_on(&rt, 1) && !el(&rt, "np-row-1").disabled);
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "já ligado");
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "já vinculado");
     click(&mut rt, "np-row-1");
     assert!(!row_is_on(&rt, 1));
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "desligar deste projeto");
-    assert_eq!(text_of(&rt, "np-create"), "Desligar 1 repositório");
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "será desvinculado deste projeto");
+    assert_eq!(text_of(&rt, "np-create"), "Desvincular 1 repositório");
     click(&mut rt, "np-row-4");
-    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 e desligar 1");
+    assert_eq!(text_of(&rt, "np-create"), "Vincular 1 e desvincular 1");
     press(&mut rt, Key::Enter, CTRL);
     let (_, job) = asked(&inbox).pop().unwrap();
     assert_eq!(
@@ -1311,7 +1311,7 @@ fn a_repository_linked_to_another_project_names_it() {
         also: vec![],
     });
     tell(&mut rt, Event::Repos(seq, Ok(rows)));
-    assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a notas");
+    assert_eq!(text_of(&rt, "np-row-0-meta"), "já vinculado a notas");
 }
 
 #[test]
@@ -1325,7 +1325,7 @@ fn the_live_name_check_is_the_rule_of_the_core() {
     assert_eq!(dialog(&rt).name_error, None, "an accent counts, as in core");
 }
 
-/// What «Ligar repositórios» read, for the fake requests: only `failed` counts for the dialog.
+/// What «Vincular repositórios» read, for the fake requests: only `failed` counts for the dialog.
 fn read_of(failed: Vec<(RepoRef, HostError)>) -> crate::health::ProjectRead {
     crate::health::ProjectRead {
         failed,
@@ -1394,8 +1394,8 @@ fn a_renamed_repository_is_cured_through_the_dialog() {
     );
     click(&mut rt, "np-row-0");
     click(&mut rt, "np-row-1");
-    assert_eq!(text_of(&rt, "np-row-1-meta"), "desligar deste projeto");
-    assert_eq!(text_of(&rt, "np-create"), "Ligar 1 e desligar 1");
+    assert_eq!(text_of(&rt, "np-row-1-meta"), "será desvinculado deste projeto");
+    assert_eq!(text_of(&rt, "np-create"), "Vincular 1 e desvincular 1");
     press(&mut rt, Key::Enter, CTRL);
     settle(&mut rt, "o diálogo fechado", |rt| {
         rt.state.new_project.is_none()
@@ -1420,15 +1420,15 @@ fn a_repository_not_found_is_unlinked_through_the_dialog() {
     let (mut rt, db, _host, site) = stale_link(&old, vec![], HostError::NotFound);
     assert_eq!(text_of(&rt, "np-row-0-name"), old.to_string());
     click(&mut rt, "np-row-0");
-    assert_eq!(text_of(&rt, "np-create"), "Desligar 1 repositório");
+    assert_eq!(text_of(&rt, "np-create"), "Desvincular 1 repositório");
     assert_eq!(
         text_of(&rt, "np-chosen"),
-        "1 a desligar",
+        "1 a desvincular",
         "the foot counts the changes"
     );
     // Only unlinks: the Ctrl ↵ hint follows the button's verb.
     assert!(
-        text_of(&rt, "np-hints-2") == "desligar",
+        text_of(&rt, "np-hints-2") == "desvincular",
         "{}",
         text_of(&rt, "np-hints-2")
     );
@@ -1475,8 +1475,8 @@ fn two_repositories_with_the_same_name_make_one_project_and_the_other_is_not_sho
             not_made: vec![(b.clone(), ImportError::NameTaken)],
         },
     );
-    assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a reforma");
-    // The second did not become a project: no «já ligado»; the name now belongs to a project.
+    assert_eq!(text_of(&rt, "np-row-0-meta"), "já vinculado a reforma");
+    // The second did not become a project: no «já vinculado»; the name now belongs to a project.
     assert_eq!(
         text_of(&rt, "np-row-1-meta"),
         "já existe o projeto «reforma»"
@@ -1623,9 +1623,9 @@ fn the_foot_counts_the_changes_in_link_mode() {
         "nothing to change: the footer does not count"
     );
     click(&mut rt, "np-row-1");
-    assert_eq!(text_of(&rt, "np-chosen"), "1 a desligar");
+    assert_eq!(text_of(&rt, "np-chosen"), "1 a desvincular");
     click(&mut rt, "np-row-4");
-    assert_eq!(text_of(&rt, "np-chosen"), "1 a ligar · 1 a desligar");
+    assert_eq!(text_of(&rt, "np-chosen"), "1 a vincular · 1 a desvincular");
 }
 
 #[test]
@@ -1633,7 +1633,7 @@ fn the_intro_of_link_mode_says_unlinking_deletes_nothing() {
     let (rt, ..) = link_mode();
     assert_eq!(
         text_of(&rt, "np-intro"),
-        "Lidos pelo gh. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub. Desligar não apaga nada: as issues e PRs já lidos ficam guardados e voltam se o repositório for ligado de novo."
+        "A lista vem do gh. As issues e os PRs dos repositórios marcados aparecem neste projeto. Desmarcar desvincula o repositório e não apaga nada. Nada é escrito no GitHub."
     );
 }
 
@@ -1658,12 +1658,12 @@ fn a_failed_unlink_says_not_unlinked_and_the_result_is_announced() {
             read: read_of(vec![]),
         },
     );
-    assert_eq!(text_of(&rt, "np-fail-0"), "Não desligado");
+    assert_eq!(text_of(&rt, "np-fail-0"), "Não desvinculado");
     let heard = rt.take_announcements();
     assert!(
         heard
             .iter()
-            .any(|(t, _)| t == "1 repositório ligado, 1 não desligado"),
+            .any(|(t, _)| t == "1 repositório vinculado, 1 não desvinculado"),
         "{heard:?}"
     );
 }
@@ -1698,7 +1698,7 @@ fn a_link_that_closes_the_dialog_is_announced_and_clears_the_old_footer_failure(
     assert_eq!(chat_of(&rt).shell.host, crate::health::HostHealth::NoRepos);
     let heard = rt.take_announcements();
     assert!(
-        heard.iter().any(|(t, _)| t == "1 repositório desligado"),
+        heard.iter().any(|(t, _)| t == "1 repositório desvinculado"),
         "{heard:?}"
     );
 }
@@ -1722,8 +1722,8 @@ fn a_repository_linked_to_two_projects_names_both() {
         also: vec!["api".into(), "site".into()],
     });
     tell(&mut rt, Event::Repos(seq, Ok(rows)));
-    assert_eq!(text_of(&rt, "np-row-0-meta"), "já ligado a notas e api");
-    assert_eq!(text_of(&rt, "np-row-4-meta"), "já ligado a notas e mais 2");
+    assert_eq!(text_of(&rt, "np-row-0-meta"), "já vinculado a notas e api");
+    assert_eq!(text_of(&rt, "np-row-4-meta"), "já vinculado a notas e mais 2");
 }
 
 #[test]
@@ -1805,7 +1805,7 @@ fn no_backtick_in_any_failure_of_the_dialog() {
             );
             for el in rt.elements() {
                 let t = el.text.unwrap_or_default();
-                assert!(!t.contains('`'), "ligar {lang:?} {e:?}: «{t}»");
+                assert!(!t.contains('`'), "vincular {lang:?} {e:?}: «{t}»");
             }
         }
     }
@@ -1887,7 +1887,7 @@ fn without_the_github_list_the_linked_repositories_can_still_be_unlinked() {
     assert_eq!(text_of(&rt, "np-list-failed"), "Não lido");
     assert_eq!(
         text_of(&rt, "np-list-failed-why"),
-        "Só os repositórios já ligados a este projeto aparecem; desmarcar um o desliga sem o GitHub."
+        "Aparecem só os repositórios já vinculados a este projeto. Dá para desvincular mesmo sem o GitHub."
     );
     assert!(row_is_on(&rt, 0) && row_is_on(&rt, 1));
     click(&mut rt, "np-row-1");
@@ -1900,8 +1900,8 @@ fn without_the_github_list_the_linked_repositories_can_still_be_unlinked() {
     );
 }
 
-/// Linked, and then the database failed during the read: the dialog says «Ligado, ainda não lido»,
-/// never «Não ligado», and the row stays linked.
+/// Linked, and then the database failed during the read: the dialog says «Vinculado, ainda não lido»,
+/// never «Não vinculado», and the row stays linked.
 #[test]
 fn a_link_whose_read_failed_in_the_database_says_linked_not_read() {
     let (mut rt, inbox, _id, rows) = link_mode();
@@ -1920,18 +1920,18 @@ fn a_link_whose_read_failed_in_the_database_says_linked_not_read() {
             read: read_of(vec![]),
         },
     );
-    assert_eq!(text_of(&rt, "np-fail-0"), "Ligado, ainda não lido");
+    assert_eq!(text_of(&rt, "np-fail-0"), "Vinculado, ainda não lido");
     assert_eq!(
         text_of(&rt, "np-fail-0-why"),
         "O banco de notas não respondeu."
     );
     assert!(row_is_on(&rt, 4));
-    assert_eq!(text_of(&rt, "np-row-4-meta"), "já ligado");
+    assert_eq!(text_of(&rt, "np-row-4-meta"), "já vinculado");
     let heard = rt.take_announcements();
     assert!(
         heard
             .iter()
-            .any(|(t, _)| t.contains("1 repositório ligado")),
+            .any(|(t, _)| t.contains("1 repositório vinculado")),
         "{heard:?}"
     );
 }

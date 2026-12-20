@@ -1,4 +1,4 @@
-//! The text of «Novo projeto» and «Ligar repositórios». For GitHub, only "read": the dialog creates
+//! The text of «Novo projeto» and «Vincular repositórios». For GitHub, only "read": the dialog creates
 //! a project from a repository and reads its issues and PRs.
 
 use chrono::NaiveTime;
@@ -18,9 +18,9 @@ strings! {
     create_one_project: "Criar projeto", "Create project";
     create_projects: "Criar projetos", "Create projects";
     repos_intro:
-        "Lidos pelo `gh`. Cada repositório escolhido vira um projeto, e o ibid passa a ler as issues e os PRs dele. Nada é escrito no GitHub.",
-        "Read through `gh`. Each chosen repository becomes a project, and ibid starts reading its issues and PRs. Nothing is written to GitHub.";
-    already_linked: "já ligado", "already linked";
+        "A lista vem do `gh`. Cada repositório escolhido vira um projeto, e o ibid passa a ler as issues e os PRs dele. Nada é escrito no GitHub.",
+        "The list comes from `gh`. Each chosen repository becomes a project, and ibid starts reading its issues and PRs. Nothing is written to GitHub.";
+    already_linked: "já vinculado", "already linked";
     reading_repos: "Lendo seus repositórios no GitHub", "Reading your repositories on GitHub";
     no_gh_dialog:
         "O programa `gh` não está instalado. O ibid lê o GitHub por ele. Instale o `gh` (cli.github.com), rode `gh auth login` num terminal e procure de novo.",
@@ -30,34 +30,34 @@ strings! {
         "O `gh` está sem conta. Rode `gh auth login` num terminal e procure de novo. Projetos criados à mão continuam funcionando.",
         "`gh` has no account. Run `gh auth login` in a terminal and look again. Projects created by hand keep working.";
     not_created: "Não criado", "Not created";
-    not_linked: "Não ligado", "Not linked";
+    not_linked: "Não vinculado", "Not linked";
     list_not_read: "Não lido", "Not read";
     repo_list: "a lista de repositórios", "the list of repositories";
     filter_repos_plain: "Filtrar repositórios", "Filter repositories";
-    link_title: "Ligar repositórios", "Link repositories";
+    link_title: "Vincular repositórios", "Link repositories";
     link_intro:
-        "Lidos pelo `gh`. O ibid lê neste projeto as issues e os PRs dos repositórios marcados; desmarcar um o desliga deste projeto. Nada é escrito no GitHub. Desligar não apaga nada: as issues e PRs já lidos ficam guardados e voltam se o repositório for ligado de novo.",
-        "Read through `gh`. ibid reads in this project the issues and PRs of the marked repositories; unmarking one unlinks it from this project. Nothing is written to GitHub. Unlinking deletes nothing: the issues and PRs already read stay saved and come back if the repository is linked again.";
-    will_unlink: "desligar deste projeto", "unlink from this project";
-    link_a_repo: "Ligar a um repositório do GitHub", "Link to a GitHub repository";
-    link_another: "Ligar outro", "Link another";
-    link_repository: "Ligar repositório", "Link repository";
+        "A lista vem do `gh`. As issues e os PRs dos repositórios marcados aparecem neste projeto. Desmarcar desvincula o repositório e não apaga nada. Nada é escrito no GitHub.",
+        "The list comes from `gh`. The issues and PRs of the marked repositories appear in this project. Unmarking unlinks the repository and deletes nothing. Nothing is written to GitHub.";
+    will_unlink: "será desvinculado deste projeto", "will be unlinked from this project";
+    link_a_repo: "Vincular repositório do GitHub", "Link a GitHub repository";
+    link_another: "Vincular outro", "Link another";
+    link_repository: "Vincular repositório", "Link repository";
     space_key: "Espaço", "Space";
     hint_mark: "marcar", "mark";
     hint_create: "criar", "create";
-    hint_link: "ligar", "link";
-    hint_unlink: "desligar", "unlink";
-    hint_link_unlink: "ligar e desligar", "link and unlink";
+    hint_link: "vincular", "link";
+    hint_unlink: "desvincular", "unlink";
+    hint_link_unlink: "vincular e desvincular", "link and unlink";
     what_failed: "O que não deu", "What did not work";
     gone_from_list: "não está mais na lista do GitHub", "no longer in GitHub's list";
     same_name_taken:
         "Já existe um projeto com o mesmo nome.",
         "A project with the same name already exists.";
-    linked_unread: "Ligado, ainda não lido", "Linked, not read yet";
+    linked_unread: "Vinculado, ainda não lido", "Linked, not read yet";
     created_unread: "Criado, ainda não lido", "Created, not read yet";
     db_no_answer: "O banco de notas não respondeu.", "The notes database did not respond.";
-    inbox_no_repos: "«Notas sem projeto» não pode ter repositórios ligados.", "“Notes without a project” cannot have linked repositories.";
-    only_linked_shown: "Só os repositórios já ligados a este projeto aparecem; desmarcar um o desliga sem o GitHub.", "Only the repositories already linked to this project are shown; unmarking one unlinks it without GitHub.";
+    inbox_no_repos: "«Notas sem projeto» não pode ter repositórios vinculados.", "“Notes without a project” cannot have linked repositories.";
+    only_linked_shown: "Aparecem só os repositórios já vinculados a este projeto. Dá para desvincular mesmo sem o GitHub.", "Only the repositories already linked to this project appear. You can unlink even without GitHub.";
 }
 
 impl T {
@@ -95,8 +95,8 @@ impl T {
 
     pub fn link_n(&self, n: usize) -> String {
         match (self.0, n) {
-            (Lang::Pt, 1) => "Ligar 1 repositório".into(),
-            (Lang::Pt, n) => format!("Ligar {n} repositórios"),
+            (Lang::Pt, 1) => "Vincular 1 repositório".into(),
+            (Lang::Pt, n) => format!("Vincular {n} repositórios"),
             (Lang::En, 1) => "Link 1 repository".into(),
             (Lang::En, n) => format!("Link {n} repositories"),
         }
@@ -175,19 +175,19 @@ impl T {
     /// On the row of a repository linked to another project (`also`: the others, if more than one).
     pub fn already_linked_to(&self, name: &str, also: &[String]) -> String {
         match (self.0, also) {
-            (Lang::Pt, []) => format!("já ligado a {name}"),
-            (Lang::Pt, [b]) => format!("já ligado a {name} e {b}"),
-            (Lang::Pt, more) => format!("já ligado a {name} e mais {}", more.len()),
+            (Lang::Pt, []) => format!("já vinculado a {name}"),
+            (Lang::Pt, [b]) => format!("já vinculado a {name} e {b}"),
+            (Lang::Pt, more) => format!("já vinculado a {name} e mais {}", more.len()),
             (Lang::En, []) => format!("already linked to {name}"),
             (Lang::En, [b]) => format!("already linked to {name} and {b}"),
             (Lang::En, more) => format!("already linked to {name} and {} more", more.len()),
         }
     }
 
-    /// In the footer of «Ligar repositórios»: the changes the button will make.
+    /// In the footer of «Vincular repositórios»: the changes the button will make.
     pub fn changes_n(&self, l: usize, u: usize) -> String {
         let (link, unlink, sep) = match self.0 {
-            Lang::Pt => ("a ligar", "a desligar", " · "),
+            Lang::Pt => ("a vincular", "a desvincular", " · "),
             Lang::En => ("to link", "to unlink", " · "),
         };
         match (l, u) {
@@ -199,8 +199,8 @@ impl T {
 
     pub fn unlink_n(&self, n: usize) -> String {
         match (self.0, n) {
-            (Lang::Pt, 1) => "Desligar 1 repositório".into(),
-            (Lang::Pt, n) => format!("Desligar {n} repositórios"),
+            (Lang::Pt, 1) => "Desvincular 1 repositório".into(),
+            (Lang::Pt, n) => format!("Desvincular {n} repositórios"),
             (Lang::En, 1) => "Unlink 1 repository".into(),
             (Lang::En, n) => format!("Unlink {n} repositories"),
         }
@@ -208,7 +208,7 @@ impl T {
 
     pub fn link_and_unlink(&self, l: usize, u: usize) -> String {
         match self.0 {
-            Lang::Pt => format!("Ligar {l} e desligar {u}"),
+            Lang::Pt => format!("Vincular {l} e desvincular {u}"),
             Lang::En => format!("Link {l} and unlink {u}"),
         }
     }
@@ -216,7 +216,7 @@ impl T {
     /// The link that links the repository to the project of the same name.
     pub fn link_to(&self, name: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Ligar a {name}"),
+            Lang::Pt => format!("Vincular a {name}"),
             Lang::En => format!("Link to {name}"),
         }
     }
@@ -233,8 +233,8 @@ impl T {
 
     pub fn not_linked_n(&self, n: usize) -> String {
         match (self.0, n) {
-            (Lang::Pt, 1) => "Não ligado".into(),
-            (Lang::Pt, n) => format!("Não ligados ({n})"),
+            (Lang::Pt, 1) => "Não vinculado".into(),
+            (Lang::Pt, n) => format!("Não vinculados ({n})"),
             (Lang::En, 1) => "Not linked".into(),
             (Lang::En, n) => format!("Not linked ({n})"),
         }
@@ -242,8 +242,8 @@ impl T {
 
     pub fn not_unlinked_n(&self, n: usize) -> String {
         match (self.0, n) {
-            (Lang::Pt, 1) => "Não desligado".into(),
-            (Lang::Pt, n) => format!("Não desligados ({n})"),
+            (Lang::Pt, 1) => "Não desvinculado".into(),
+            (Lang::Pt, n) => format!("Não desvinculados ({n})"),
             (Lang::En, 1) => "Not unlinked".into(),
             (Lang::En, n) => format!("Not unlinked ({n})"),
         }
@@ -308,7 +308,7 @@ impl T {
         }
     }
 
-    /// Linked and not read, inside «Ligar repositórios»: the person is already in the list that
+    /// Linked and not read, inside «Vincular repositórios»: the person is already in the list that
     /// resolves it.
     pub fn unread_why(&self, e: &ibid_core::ports::HostError, repos: &str, n: usize) -> String {
         use ibid_core::ports::HostError as H;
@@ -346,21 +346,21 @@ impl T {
         let [l, u, nl, nu] = n;
         if l > 0 {
             parts.push(if pt {
-                format!("{} ligado{}", repos(l), s(l))
+                format!("{} vinculado{}", repos(l), s(l))
             } else {
                 format!("{} linked", repos(l))
             });
         }
         if u > 0 {
             parts.push(if pt {
-                format!("{} desligado{}", repos(u), s(u))
+                format!("{} desvinculado{}", repos(u), s(u))
             } else {
                 format!("{} unlinked", repos(u))
             });
         }
         for (k, pt_w, en_w) in [
-            (nl, "não ligado", "not linked"),
-            (nu, "não desligado", "not unlinked"),
+            (nl, "não vinculado", "not linked"),
+            (nu, "não desvinculado", "not unlinked"),
             (unread, "não lido", "not read"),
         ] {
             if k > 0 {
@@ -469,8 +469,8 @@ mod tests {
         assert_eq!(pt.create_n(1), "Criar 1 projeto");
         assert_eq!(en.create_n(3), "Create 3 projects");
         assert_eq!(en.create_n(1), "Create 1 project");
-        assert_eq!(pt.link_n(2), "Ligar 2 repositórios");
-        assert_eq!(pt.link_n(1), "Ligar 1 repositório");
+        assert_eq!(pt.link_n(2), "Vincular 2 repositórios");
+        assert_eq!(pt.link_n(1), "Vincular 1 repositório");
         assert_eq!(en.link_n(2), "Link 2 repositories");
         assert_eq!(pt.filter_repos(81), "Filtrar 81 repositórios");
         assert_eq!(en.filter_repos(81), "Filter 81 repositories");
@@ -495,12 +495,12 @@ mod tests {
         assert_eq!(pt.tried_at(t), "Tentado às 14h20.");
         assert_eq!(en.tried_at(t), "Tried at 14:20.");
         assert_eq!(pt.already_named("api"), "já existe o projeto «api»");
-        assert_eq!(pt.link_to("api"), "Ligar a api");
-        assert_eq!(pt.changes_n(1, 0), "1 a ligar");
+        assert_eq!(pt.link_to("api"), "Vincular a api");
+        assert_eq!(pt.changes_n(1, 0), "1 a vincular");
         assert_eq!(en.changes_n(2, 1), "2 to link · 1 to unlink");
         assert_eq!(
             pt.link_summary([2, 1, 0, 1], 1),
-            "2 repositórios ligados, 1 repositório desligado, 1 não desligado, 1 não lido"
+            "2 repositórios vinculados, 1 repositório desvinculado, 1 não desvinculado, 1 não lido"
         );
         assert_eq!(
             en.link_summary([1, 0, 2, 0], 0),

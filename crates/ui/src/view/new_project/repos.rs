@@ -183,7 +183,7 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
 /// foot stays in view.
 fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
     let copied = s.copied.as_ref();
-    // In «Ligar repositórios», what failed to unlink stays linked and unchecked.
+    // In «Vincular repositórios», what failed to unlink stays linked and unchecked.
     let (_, unlink) = n.changes();
     let mut groups: Vec<((&ImportError, bool), Vec<&RepoRef>)> = Vec::new();
     for (repo, e) in &n.not_made {

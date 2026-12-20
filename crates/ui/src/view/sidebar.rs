@@ -950,7 +950,7 @@ mod tests {
         let detail = text_of(&rt, "host-detail");
         assert!(
             detail.ends_with(
-                "No projeto «notas», em «Ligar outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site-institucional-da-cooperativa-2027."
+                "No projeto «notas», em «Vincular outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site-institucional-da-cooperativa-2027."
             ),
             "{detail}"
         );

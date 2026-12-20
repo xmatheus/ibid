@@ -61,7 +61,7 @@ strings! {
         "As orientações não podem ficar vazias. Para voltar ao texto original, use Restaurar o padrão.",
         "The guidance cannot be empty. To go back to the original text, use Restore the default.";
     github_intro:
-        "O ibid só lê issues e PRs dos repositórios ligados aos seus projetos. Nada é escrito, comentado ou fechado no GitHub.",
+        "O ibid só lê issues e PRs dos repositórios vinculados aos seus projetos. Nada é escrito, comentado ou fechado no GitHub.",
         "ibid only reads issues and PRs of the repositories linked to your projects. Nothing is written, commented on or closed on GitHub.";
     no_gh_tag: "Sem gh", "No gh";
     no_gh_settings:
@@ -78,8 +78,8 @@ strings! {
     repo_reading: "lendo", "reading";
     repo_never: "ainda não lido", "not read yet";
     no_repos_linked:
-        "Nenhum repositório ligado. Para ligar, abra um projeto e escolha «Ligar a um repositório do GitHub».",
-        "No repository linked. To link one, open a project and choose “Link to a GitHub repository”.";
+        "Nenhum repositório vinculado. Para vincular, abra um projeto e escolha «Vincular repositório do GitHub».",
+        "No repository linked. To link one, open a project and choose “Link a GitHub repository”.";
     data_intro:
         "Todas as notas ficam num arquivo só, nesta máquina, com as imagens numa pasta ao lado.",
         "All notes are in a single file, on this machine, with the images in a folder beside it.";

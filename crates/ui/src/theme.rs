@@ -211,7 +211,7 @@ pub mod size {
     pub const KIND_COL: f32 = 56.0;
     /// `.pick .list { height: 320px }`: the repository list of «Novo projeto».
     pub const PICK_LIST: f32 = 320.0;
-    /// «Novo projeto» (both tabs, every state) and «Ligar repositórios»: one height each, so
+    /// «Novo projeto» (both tabs, every state) and «Vincular repositórios»: one height each, so
     /// nothing under the title moves; the list takes what the failures leave.
     pub const NP_DIALOG: f32 = 632.0;
     /// The bar under the guidance field: room for the two-line «Não salvo» row.

@@ -738,7 +738,7 @@ impl T {
             (Lang::Pt, HostError::NotFound) => {
                 let place = project.map_or("no projeto dele".to_owned(), |p| format!("no projeto «{p}»"));
                 format!(
-                    "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, {place}, em «Ligar outro», marque o novo e desmarque este."
+                    "o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, {place}, em «Vincular outro», marque o novo e desmarque este."
                 )
             }
             (Lang::Pt, HostError::Timeout) => {
@@ -751,12 +751,12 @@ impl T {
                 "o GitHub limitou o número de leituras por enquanto. Tente de novo mais tarde."
                     .to_owned()
             }
-            // «Ligar outro», in the project header: checking links, unchecking unlinks from this
+            // «Vincular outro», in the project header: checking links, unchecking unlinks from this
             // project.
             (Lang::Pt, HostError::Renamed { now }) => {
                 let place = project.map_or("No projeto dele".to_owned(), |p| format!("No projeto «{p}»"));
                 format!(
-                    "ele mudou de nome para {now}. {place}, em «Ligar outro», marque {now} e desmarque {repos}."
+                    "ele mudou de nome para {now}. {place}, em «Vincular outro», marque {now} e desmarque {repos}."
                 )
             }
             // Only when closing the window; the sentence never gets shown.
@@ -1262,7 +1262,7 @@ strings! {
     host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error interrupted the read. Try again.";
     no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
     see_settings_github: "Veja em Ajustes › GitHub.", "See Settings › GitHub.";
-    no_repos_items: "Sem issues e PRs: nenhum repositório ligado a um projeto.", "No issues or PRs: no repository is linked to a project.";
+    no_repos_items: "Sem issues e PRs: nenhum repositório vinculado a um projeto.", "No issues or PRs: no repository is linked to a project.";
     banner_not_configured: "Nenhum modelo configurado. As notas são salvas, mas não organizadas.", "No model is set up. The notes are saved, not organized.";
     banner_no_answer: "O modelo não respondeu. As notas são salvas e organizadas quando ele voltar a responder.", "The model did not respond. The notes are saved and get organized when it responds again.";
     banner_offline: "Sem rede. As notas são salvas e organizadas quando a rede voltar.", "No network. The notes are saved and get organized when the network comes back.";
@@ -2020,7 +2020,7 @@ mod tests {
         add("total", &|t| t.total(200, true));
         add("results_over", &|t| t.results_over());
         add("nothing_with", &|t| t.nothing_with("orçamento hostgator"));
-        // «Novo projeto» and «Ligar repositórios».
+        // «Novo projeto» and «Vincular repositórios».
         for n in [0, 1, 3] {
             add("create_n", &|t| t.create_n(n));
             add("link_n", &|t| t.link_n(n));
@@ -2354,7 +2354,7 @@ mod tests {
         assert_eq!(tr.host_more(1), "e mais 1 repositório");
         assert_eq!(T(Lang::En).host_more(2), "and 2 more repositories");
         assert_eq!(T(Lang::En).host_more(1), "and 1 more repository");
-        // Renamed and not found: what happened and where to link the new one, in the window («Ligar
+        // Renamed and not found: what happened and where to link the new one, in the window («Vincular
         // outro», in the project header). Unlinking does not exist: no sentence says to do that.
         let renamed = [(
             repo.clone(),
@@ -2364,7 +2364,7 @@ mod tests {
         )];
         assert_eq!(
             tr.host_sentences(&renamed),
-            "Não foi possível ler cooperativa-sul/site: ele mudou de nome para cooperativa-sul/site-novo. No projeto dele, em «Ligar outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site."
+            "Não foi possível ler cooperativa-sul/site: ele mudou de nome para cooperativa-sul/site-novo. No projeto dele, em «Vincular outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site."
         );
         assert_eq!(
             T(Lang::En).host_sentences(&renamed),
@@ -2373,7 +2373,7 @@ mod tests {
         let missing = [(repo.clone(), HostError::NotFound)];
         assert_eq!(
             tr.host_sentences(&missing),
-            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, no projeto dele, em «Ligar outro», marque o novo e desmarque este."
+            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, no projeto dele, em «Vincular outro», marque o novo e desmarque este."
         );
         assert_eq!(
             T(Lang::En).host_sentences(&missing),
@@ -2382,7 +2382,7 @@ mod tests {
         let linked = [(repo.clone(), "notas".to_owned())];
         assert_eq!(
             tr.host_sentences_in(&missing, &linked),
-            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, no projeto «notas», em «Ligar outro», marque o novo e desmarque este."
+            "Não foi possível ler cooperativa-sul/site: o repositório não existe ou a sua conta não tem acesso. Se ele mudou de lugar, no projeto «notas», em «Vincular outro», marque o novo e desmarque este."
         );
         assert_eq!(
             T(Lang::En).host_sentences_in(&missing, &linked),
@@ -2390,11 +2390,11 @@ mod tests {
         );
         assert_eq!(
             tr.no_repos_linked(),
-            "Nenhum repositório ligado. Para ligar, abra um projeto e escolha «Ligar a um repositório do GitHub»."
+            "Nenhum repositório vinculado. Para vincular, abra um projeto e escolha «Vincular repositório do GitHub»."
         );
         assert_eq!(
             T(Lang::En).no_repos_linked(),
-            "No repository linked. To link one, open a project and choose “Link to a GitHub repository”."
+            "No repository linked. To link one, open a project and choose “Link a GitHub repository”."
         );
         // Only the network and the delay «did not answer».
         assert_eq!(

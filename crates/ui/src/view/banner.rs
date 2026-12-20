@@ -853,7 +853,7 @@ mod tests {
         let rt = popup_on("rever o #", HostHealth::NoRepos);
         assert_eq!(
             text_of(&rt, "popup-host-note"),
-            "Sem issues e PRs: nenhum repositório ligado a um projeto."
+            "Sem issues e PRs: nenhum repositório vinculado a um projeto."
         );
         for h in [
             HostHealth::NotYet,
