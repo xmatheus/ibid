@@ -1,6 +1,6 @@
 //! The model menu (board `chat/09`, second half): at the foot of the compose field, the button
 //! with the model name; open, the program's models with «atual» on the one in effect, and
-//! «Abrir ajustes». Settings choose the model with their own toggle.
+//! «Abrir configurações». Settings choose the model with their own toggle.
 
 use ibid_providers::{kind_named, models};
 use rune::{Align, El, Side, Tx, col, el, icon, row, text};

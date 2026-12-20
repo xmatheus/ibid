@@ -130,7 +130,7 @@ pub(crate) fn view(s: &State, p: &ItemPanel, t: &Theme, tr: &T, narrow: bool) ->
         .child(panel)
 }
 
-/// The item as a page (Ajustes › Aparência › «Em página», or «Abrir em página») in the content
+/// The item as a page (Configurações › Aparência › «Em página», or «Abrir em página») in the content
 /// area, `width` wide: from `TWO_COLUMNS` on, the text and its actions on the left and the
 /// properties and the history in a column on the right; narrower, the panel's single column.
 pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T, width: f32) -> El {

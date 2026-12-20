@@ -4,10 +4,10 @@
 use super::{Lang, T, provider_name};
 
 strings! {
-    settings: "Ajustes", "Settings";
-    open_settings: "Abrir ajustes", "Open settings";
+    settings: "Configurações", "Settings";
+    open_settings: "Abrir configurações", "Open settings";
     section_model: "Modelo", "Model";
-    section_guidance: "Orientações", "Guidance";
+    section_guidance: "Instruções", "Instructions";
     section_github: "GitHub", "GitHub";
     section_data: "Dados", "Data";
     section_appearance: "Aparência", "Appearance";
@@ -47,8 +47,9 @@ strings! {
     guidance_intro:
         "Um texto seu que vai junto com cada nota, para guiar como o ibid organiza. Vale para todos os projetos.",
         "A text of yours that goes with each note, to guide how ibid organizes. It applies to all projects.";
-    guidance_label: "Orientações para o modelo", "Guidance for the model";
+    guidance_label: "Instruções para o modelo", "Instructions for the model";
     restore_default: "Restaurar o padrão", "Restore the default";
+    guidance_reset: "Voltar ao texto padrão", "Reset to default";
     save: "Salvar", "Save";
     ctrl_s: "Ctrl S", "Ctrl S";
     guidance_changed: "Alterações não salvas", "Unsaved changes";
@@ -58,8 +59,8 @@ strings! {
         "Saved just now. Applies from the next note on.";
     setting_not_saved: "Não salvo", "Not saved";
     guidance_empty:
-        "As orientações não podem ficar vazias. Para voltar ao texto original, use Restaurar o padrão.",
-        "The guidance cannot be empty. To go back to the original text, use Restore the default.";
+        "As instruções não podem ficar vazias. Para voltar ao texto original, use Voltar ao texto padrão.",
+        "The instructions cannot be empty. To go back to the original text, use Reset to default.";
     github_intro:
         "O ibid só lê issues e PRs dos repositórios vinculados aos seus projetos. Nada é escrito, comentado ou fechado no GitHub.",
         "ibid only reads issues and PRs of the repositories linked to your projects. Nothing is written, commented on or closed on GitHub.";
@@ -104,7 +105,7 @@ strings! {
     sections_word: "seções", "sections";
     enters: "entra", "enters";
     program_head: "Programa", "Program";
-    guidance_not_saved: "Instruções não salvas", "Guidance not saved";
+    guidance_not_saved: "Instruções não salvas", "Instructions not saved";
 }
 
 impl T {

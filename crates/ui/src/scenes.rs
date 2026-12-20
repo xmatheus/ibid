@@ -258,7 +258,7 @@ pub(crate) const SCENES: &[Scene] = &[
     ("item-pagina-editada-agora", item::item_pagina_editada_agora),
     #[cfg(any(test, feature = "scenes"))]
     ("item-excluida-agora", item::item_excluida_agora),
-    // Ajustes › Aparência › «Em página»: the item in the content area, in place of the project page.
+    // Configurações › Aparência › «Em página»: the item in the content area, in place of the project page.
     #[cfg(any(test, feature = "scenes"))]
     ("item-pagina", item::item_pagina),
     // The history seen in the following year: the date of each step carries the year.
@@ -1238,7 +1238,7 @@ fn ajustes_deslogado(s: &mut State) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// Board `ajustes/01` › Orientações: the text changed and not yet saved.
+/// Board `ajustes/01` › Instruções: the text changed and not yet saved.
 fn ajustes_orientacoes(s: &mut State) {
     ajustes(s, crate::screens::settings::Section::Guidance);
     let g = &mut s.settings.guidance;

@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(text_of(&rt, "palette-sec-5"), "Ir para");
         assert_eq!(
             labels(&rt)[5..],
-            ["Chat", "Notas sem projeto", "Ajustes", "Novo projeto"].map(String::from)
+            ["Chat", "Notas sem projeto", "Configurações", "Novo projeto"].map(String::from)
         );
         assert_eq!(text_of(&rt, "palette-row-0-meta"), "projeto");
         assert_eq!(text_of(&rt, "palette-row-2-meta"), "pessoa");
@@ -861,7 +861,7 @@ mod tests {
     fn enter_on_go_to_rows_goes_there() {
         let mut rt = project_page();
         ctrl_k(&mut rt);
-        // Chat, Notas sem projeto, Ajustes, Novo projeto: ↑ wraps around to Novo projeto, which
+        // Chat, Notas sem projeto, Configurações, Novo projeto: ↑ wraps around to Novo projeto, which
         // opens the dialog on top of the page.
         press(&mut rt, Key::Up, Mods::default());
         press(&mut rt, Key::Enter, Mods::default());
@@ -1242,7 +1242,7 @@ mod tests {
             let rt = rt_sized(s, (720.0, 480.0), false);
             assert_eq!(el(&rt, "palette").rect[1], 48.0);
             let last = el(&rt, "palette-row-7");
-            assert_eq!(last.visible[3], last.rect[3], "«Ajustes» whole in view");
+            assert_eq!(last.visible[3], last.rect[3], "«Configurações» whole in view");
         }
         let rt = scene(busca_vazia, crate::app::SIZE, false);
         assert_eq!(el(&rt, "palette").rect[1], 96.0, "wide: 96");

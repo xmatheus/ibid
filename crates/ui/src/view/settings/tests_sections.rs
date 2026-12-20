@@ -101,7 +101,7 @@ fn up_and_down_move_the_section_and_the_focus_with_it() {
     press(&mut rt, Key::Down, Mods::default());
     press(&mut rt, Key::Up, Mods::default());
     assert_eq!(focused(&rt).as_deref(), Some("settings-sec-guidance"));
-    // Tab enters the section: the first control of Orientações, not the next row.
+    // Tab enters the section: the first control of Instruções, not the next row.
     press(&mut rt, Key::Tab, Mods::default());
     let at = focused(&rt).unwrap_or_default();
     assert!(!at.starts_with("settings-sec-"), "Tab went to «{at}»");

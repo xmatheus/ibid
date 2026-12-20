@@ -170,7 +170,7 @@ fn without_an_account_the_repository_list_stays() {
     );
 }
 
-/// Finding 4: On the settings screen the login strip never offers «Abrir ajustes», and over Modelo, which
+/// Finding 4: On the settings screen the login strip never offers «Abrir configurações», and over Modelo, which
 /// already says it with the commands and its own «Tentar agora», it is not drawn.
 #[test]
 fn settings_shows_no_login_strip_over_modelo_and_never_open_settings() {
@@ -229,7 +229,7 @@ fn a_later_success_clears_a_model_failure_and_a_later_failure_shows() {
     );
 }
 
-/// Finding 7: `Ctrl S` saves the guidance only while Orientações is in view; a failed save marks its row.
+/// Finding 7: `Ctrl S` saves the guidance only while Instruções is in view; a failed save marks its row.
 #[test]
 fn ctrl_s_saves_only_on_orientacoes_and_a_failed_save_marks_its_row() {
     let (mut rt, jobs) = scene("ajustes-orientacoes");

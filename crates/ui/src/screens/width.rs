@@ -77,7 +77,7 @@ pub fn step(s: &mut State, steps: i32, room: f32) {
     save_if_changed(s, before);
 }
 
-/// A double click on a handle, Home on it, or «Restaurar o padrão» in Ajustes › Aparência.
+/// A double click on a handle, Home on it, or «Restaurar o padrão» in Configurações › Aparência.
 pub fn reset(s: &mut State) {
     let before = s.chat.shell.content_width;
     s.chat.shell.content_width = None;

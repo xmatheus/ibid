@@ -175,7 +175,7 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T, narrow: bool) -> 
         .child(rune::el().grow(1.0));
     if g.field.text != DEFAULT_GUIDANCE {
         bar = bar.child(
-            Button::new("guidance-restore", tr.restore_default())
+            Button::new("guidance-restore", tr.guidance_reset())
                 .on_press(restore_default)
                 .el(t),
         );

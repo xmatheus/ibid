@@ -101,7 +101,7 @@ pub struct Shell {
     pub tz: FixedOffset,
     /// The program that structures notes (`claude`…), when known: names the missing answer.
     pub provider: Option<String>,
-    /// Where an item opens (Ajustes › Aparência), read at start; applied at once when chosen.
+    /// Where an item opens (Configurações › Aparência), read at start; applied at once when chosen.
     pub item_opening: ibid_core::usecases::ItemOpening,
     /// The request that saved the last choice of `item_opening`: a chat read asked before it
     /// does not bring the old choice back.

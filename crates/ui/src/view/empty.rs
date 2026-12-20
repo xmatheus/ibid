@@ -158,7 +158,7 @@ mod tests {
         }
         assert!(
             rt.find("nav-settings").is_some(),
-            "«Ajustes» in the sidebar's foot"
+            "«Configurações» in the sidebar's foot"
         );
         assert!(
             rt.find("find").is_none(),

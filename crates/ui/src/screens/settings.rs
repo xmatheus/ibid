@@ -119,7 +119,7 @@ pub struct Settings {
     pub failed: Option<Setting>,
     /// Already asked for the settings and the first opening in this session.
     pub started: bool,
-    /// «Abrir ajustes» of the banner before the lookup finished: the focus goes to the first
+    /// «Abrir configurações» of the banner before the lookup finished: the focus goes to the first
     /// program when it arrives.
     pub focus_program: bool,
     /// The section in view.
@@ -290,7 +290,7 @@ pub fn installed(s: &mut State, tx: &mut rune::Tx, list: Vec<Installed>) {
     focus_program_if_shown(s, tx);
 }
 
-/// «Abrir ajustes» of the banner asked for the focus on the first program: it goes when the list
+/// «Abrir configurações» of the banner asked for the focus on the first program: it goes when the list
 /// appears, with the programs found and the settings read (or the read failed).
 pub fn focus_program_if_shown(s: &mut State, tx: &mut rune::Tx) {
     let Screen::Settings(p) = &s.screen else {
@@ -529,7 +529,7 @@ pub fn first_run_again(s: &mut State) {
     }
 }
 
-/// `Ctrl S` stores the guidelines, only on this screen with Orientações in view.
+/// `Ctrl S` stores the guidelines, only on this screen with Instruções in view.
 pub fn on_key(s: &mut State, ev: &KeyEvent, _tx: &mut Tx) -> bool {
     if !matches!(s.screen, Screen::Settings(_))
         || s.settings.section != Section::Guidance

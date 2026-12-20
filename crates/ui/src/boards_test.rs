@@ -1845,7 +1845,7 @@ fn item_01_the_item_panel() {
             .concat(),
             &["item-actions", "item-text"],
         );
-        // As a page (Ajustes › Aparência › «Em página»), at both sizes: «Voltar» and «Mostrar ao
+        // As a page (Configurações › Aparência › «Em página»), at both sizes: «Voltar» and «Mostrar ao
         // lado» in the bar, the composer below, no close button and no scrim.
         for size in [SIZE, MIN_WINDOW] {
             let rt = scene("item-pagina", Lang::Pt, size, dark);

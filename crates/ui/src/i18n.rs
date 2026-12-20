@@ -931,7 +931,7 @@ impl T {
         linked: &[(RepoRef, String)],
         when: Option<String>,
     ) -> String {
-        // The first sentence whole and a count of the rest: all of them are in Ajustes › GitHub.
+        // The first sentence whole and a count of the rest: all of them are in Configurações › GitHub.
         let mut why = self.host_sentences_in(&failed[..1.min(failed.len())], linked);
         if failed.len() > 1 {
             why = format!("{why} {}", self.host_more_not_read(failed.len() - 1));
@@ -1261,7 +1261,7 @@ strings! {
     host_details: "Por que issues e PRs não foram lidos", "Why issues and PRs were not read";
     host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error interrupted the read. Try again.";
     no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
-    see_settings_github: "Veja em Ajustes › GitHub.", "See Settings › GitHub.";
+    see_settings_github: "Veja em Configurações › GitHub.", "See Settings › GitHub.";
     no_repos_items: "Sem issues e PRs: nenhum repositório vinculado a um projeto.", "No issues or PRs: no repository is linked to a project.";
     banner_not_configured: "Nenhum modelo configurado. As notas são salvas, mas não organizadas.", "No model is set up. The notes are saved, not organized.";
     banner_no_answer: "O modelo não respondeu. As notas são salvas e organizadas quando ele voltar a responder.", "The model did not respond. The notes are saved and get organized when it responds again.";

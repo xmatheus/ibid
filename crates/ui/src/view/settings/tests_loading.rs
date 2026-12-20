@@ -57,7 +57,7 @@ fn open(rt: &mut Runtime<State>) {
 fn the_saved_guidance_and_model_show_before_the_programs_are_found() {
     let (mut rt, release) = slow_detection();
     open(&mut rt);
-    settle(&mut rt, "as orientações guardadas", |rt| {
+    settle(&mut rt, "as instruções salvas", |rt| {
         rt.state.settings.guidance.field.text == GUIDANCE
     });
     assert!(rt.find("programs-looking").is_some(), "still searching");
@@ -69,7 +69,7 @@ fn the_saved_guidance_and_model_show_before_the_programs_are_found() {
 fn the_guidance_shows_on_the_first_run_while_the_programs_are_looked_for() {
     let (mut rt, release) = slow(false);
     open(&mut rt);
-    settle(&mut rt, "as orientações guardadas", |rt| {
+    settle(&mut rt, "as instruções salvas", |rt| {
         rt.state.settings.guidance.field.text == GUIDANCE
     });
     assert!(rt.find("programs-looking").is_some(), "still searching");
@@ -85,7 +85,7 @@ fn leaving_and_coming_back_while_looking_ends_with_the_programs() {
     rt.frame(0.016);
     open(&mut rt);
     open(&mut rt);
-    settle(&mut rt, "as orientações guardadas", |rt| {
+    settle(&mut rt, "as instruções salvas", |rt| {
         rt.state.settings.guidance.field.text == GUIDANCE
     });
     release.send(()).unwrap();
@@ -209,7 +209,7 @@ fn the_empty_guidance_sentence_comes_only_after_the_person_empties_the_field() {
     crate::testing::press(&mut rt, rune::Key::Backspace, rune::Mods::default());
     assert_eq!(
         text_of(&rt, "guidance-status"),
-        "As orientações não podem ficar vazias. Para voltar ao texto original, use Restaurar o padrão."
+        "As instruções não podem ficar vazias. Para voltar ao texto original, use Voltar ao texto padrão."
     );
 }
 

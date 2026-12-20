@@ -26,7 +26,7 @@ pub(crate) fn sentence(chat: &Chat, which: &Banner, tr: &T) -> String {
 /// The strip the organizer's state calls for, if it does.
 /// `setup_shown`: what fixes it is already on screen (settings, or the first-run card):
 /// the setup strips do not appear.
-/// `in_settings`: the settings screen is open: «Abrir ajustes» would lead where the person is.
+/// `in_settings`: the settings screen is open: «Abrir configurações» would lead where the person is.
 pub(crate) fn view(
     chat: &Chat,
     t: &Theme,
@@ -223,7 +223,7 @@ mod tests {
         }
     }
 
-    /// Enter on «Abrir ajustes» (by keyboard) and a few frames: the screen and who got focus.
+    /// Enter on «Abrir configurações» (by keyboard) and a few frames: the screen and who got focus.
     fn open_settings_by_keyboard(chat: Chat) -> rune::Runtime<crate::state::State> {
         let mut rt = chat_rt(chat);
         crate::testing::tab_to(&mut rt, "banner-settings");
@@ -276,7 +276,7 @@ mod tests {
             text_of(&rt, "banner-text"),
             "Nenhum modelo configurado. As notas são salvas, mas não organizadas."
         );
-        assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
+        assert_eq!(text_of(&rt, "banner-settings"), "Abrir configurações");
         assert_eq!(el(&rt, "banner-settings").role, "button");
         no_command_in(&rt);
         assert!(rt.find("banner-retry").is_none());
@@ -302,7 +302,7 @@ mod tests {
             text_of(&rt, "banner-text"),
             "O Claude Code está deslogado. As notas são salvas, mas não organizadas."
         );
-        assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
+        assert_eq!(text_of(&rt, "banner-settings"), "Abrir configurações");
         no_command_in(&rt);
         assert_eq!(text_of(&rt, "banner-retry"), "Tentar agora");
         // In settings, focus on what explains the login: the first command to copy.
@@ -325,7 +325,7 @@ mod tests {
             rt.find("banner-retry").is_none(),
             "trying does not find the program"
         );
-        assert_eq!(text_of(&rt, "banner-settings"), "Abrir ajustes");
+        assert_eq!(text_of(&rt, "banner-settings"), "Abrir configurações");
         no_command_in(&rt);
         let rt = chat_rt(with(ProviderHealth::Missing {
             provider: "opencode".into(),
@@ -823,7 +823,7 @@ mod tests {
             assert_eq!(
                 text_of(&rt, "popup-host-note"),
                 format!(
-                    "Não foi possível ler {}: o gh está sem login. Veja em Ajustes › GitHub.",
+                    "Não foi possível ler {}: o gh está sem login. Veja em Configurações › GitHub.",
                     crate::sample::REPO
                 ),
                 "{size:?}"
@@ -838,7 +838,7 @@ mod tests {
         }
         let rt = popup_with("rever o #");
         assert!(
-            !text_of(&rt, "popup-host-note").contains("Ajustes"),
+            !text_of(&rt, "popup-host-note").contains("Configurações"),
             "no command, no path"
         );
     }

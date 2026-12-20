@@ -1,4 +1,4 @@
-//! The item as a page (Ajustes › Aparência › «Em página», and «Abrir em página» in the panel), in
+//! The item as a page (Configurações › Aparência › «Em página», and «Abrir em página» in the panel), in
 //! headless mode.
 
 use std::sync::mpsc::Receiver;

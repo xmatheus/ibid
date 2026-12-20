@@ -639,7 +639,7 @@ mod tests {
             [
                 Row::Go(Dest::Chat, "Chat".into()),
                 Row::Go(Dest::Inbox, "Notas sem projeto".into()),
-                Row::Go(Dest::Settings, "Ajustes".into()),
+                Row::Go(Dest::Settings, "Configurações".into()),
                 Row::Go(Dest::NewProject, "Novo projeto".into()),
             ]
         );

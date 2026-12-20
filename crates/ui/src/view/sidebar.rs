@@ -367,7 +367,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         .child(head)
         .child(projects)
         .child(deleted_row(t, tr, s, drawer))
-        // The GitHub note, then «Ajustes» as the last row: it never moves with the note's length.
+        // The GitHub note, then «Configurações» as the last row: it never moves with the note's length.
         .child(status(t, tr, chat, s.copied.as_ref(), h))
         .child(nav_item(
             t,
@@ -570,7 +570,7 @@ fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&crate::clip::Copied>, 
 
 #[cfg(test)]
 mod tests {
-    /// «Ajustes» is a gear, the same as the boards' (`shell.js` and `parts.js`), not the sun with
+    /// «Configurações» is a gear, the same as the boards' (`shell.js` and `parts.js`), not the sun with
     /// rays of before.
     #[test]
     fn the_settings_icon_is_the_gear_of_the_boards() {
@@ -605,7 +605,7 @@ mod tests {
     use crate::state::Screen;
     use crate::testing::{chat_rt, click, el, text_of};
 
-    /// C5c: «Ajustes» is the last row of the sidebar, pinned to the bottom edge, whatever the
+    /// C5c: «Configurações» is the last row of the sidebar, pinned to the bottom edge, whatever the
     /// GitHub note above it says (none, one line, the capped note).
     #[test]
     fn settings_stays_at_the_bottom_with_any_footer() {
@@ -624,7 +624,7 @@ mod tests {
                 let r = el(&rt, "nav-settings").rect;
                 assert!(
                     el(&rt, "sidebar-status").rect[1] + 0.5 < r[1] || case == 0,
-                    "the note sits above «Ajustes»"
+                    "the note sits above «Configurações»"
                 );
                 bottoms.push((size, r[1] + r[3]));
             }
@@ -729,7 +729,7 @@ mod tests {
             rt.find("sidebar-status").is_some(),
             "the status line's place"
         );
-        assert_eq!(text_of(&rt, "nav-settings-label"), "Ajustes");
+        assert_eq!(text_of(&rt, "nav-settings-label"), "Configurações");
         assert!(
             rt.find("find").is_none(),
             "«find» does not work yet and does not appear"

@@ -74,7 +74,7 @@ pub(super) fn item(s: &mut State) {
     no_site(s, ANALYTICS, |_| {});
 }
 
-/// Board `item/04`: the same item as a page (Ajustes › Aparência › «Em página»).
+/// Board `item/04`: the same item as a page (Configurações › Aparência › «Em página»).
 pub(super) fn item_pagina(s: &mut State) {
     item(s);
     s.chat.shell.item_opening = ibid_core::usecases::ItemOpening::Page;

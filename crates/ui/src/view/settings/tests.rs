@@ -31,7 +31,7 @@ fn scene(name: &str) -> (Runtime<State>, Receiver<(Seq, Job)>) {
     (rt_sized(s, TALL, false), jobs)
 }
 
-/// Settings on Orientações with ibid's own text, as read.
+/// Settings on Instruções with ibid's own text, as read.
 fn guidance() -> (Runtime<State>, Receiver<(Seq, Job)>) {
     let (mut rt, jobs) = scene("ajustes-modelo");
     rt.update(|s, _| s.settings.section = Section::Guidance);
@@ -76,7 +76,7 @@ fn board_ajustes_01() {
     ] {
         let (rt, _) = scene(name);
         assert!(rt.find(key).is_some(), "no «{key}» in {name}");
-        assert_eq!(text_of(&rt, "settings-title"), "Ajustes");
+        assert_eq!(text_of(&rt, "settings-title"), "Configurações");
         // No primary button besides «Enviar» and «Salvar» with an unsaved change.
         let primary = theme(false).primary;
         let strong: Vec<String> = rt
@@ -87,7 +87,7 @@ fn board_ajustes_01() {
             .filter(|k| k != "send" && k != "guidance-save")
             .collect();
         assert!(strong.is_empty(), "{strong:?}");
-        // The sidebar marks «Ajustes».
+        // The sidebar marks «Configurações».
         assert_eq!(
             el(&rt, "nav-settings").fill,
             theme(false).tint_selected,
@@ -261,7 +261,7 @@ fn guidance_save_states() {
     rt.frame(0.016);
     assert_eq!(
         text_of(&rt, "guidance-status"),
-        "As orientações não podem ficar vazias. Para voltar ao texto original, use Restaurar o padrão."
+        "As instruções não podem ficar vazias. Para voltar ao texto original, use Voltar ao texto padrão."
     );
     assert!(el(&rt, "guidance-save").disabled);
 }
@@ -967,7 +967,7 @@ fn look_again_that_decides_nothing_stops_the_ring() {
     assert_eq!(asked, 2);
 }
 
-/// With the first-run card, the strip does not say the same thing: just one «Abrir ajustes».
+/// With the first-run card, the strip does not say the same thing: just one «Abrir configurações».
 /// Without the card, the strip comes back.
 #[test]
 fn the_first_run_card_is_not_repeated_by_the_banner() {
@@ -980,7 +980,7 @@ fn the_first_run_card_is_not_repeated_by_the_banner() {
     let opens = rt
         .elements()
         .iter()
-        .filter(|e| e.text.as_deref() == Some("Abrir ajustes"))
+        .filter(|e| e.text.as_deref() == Some("Abrir configurações"))
         .count();
     assert_eq!(opens, 1);
     rt.update(|s, _| s.settings.first_run = None);
