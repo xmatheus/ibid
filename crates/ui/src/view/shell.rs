@@ -7,7 +7,7 @@ use rune::{Cx, El, col, row};
 use super::{banner, composer, sidebar};
 use crate::i18n::T;
 use crate::state::{Screen, State};
-use crate::theme::{Theme, space};
+use crate::theme::{Theme, size, space};
 
 /// How many characters of the project name the field's hint shows: with the sentence, it fits on
 /// one line of the field in the narrowest window (720).
@@ -82,12 +82,12 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         .w_full()
         // The item as a page takes the content's place; the screen it came from stays mounted
         // but hidden, so it comes back as it was (scroll, rows read).
-        .children(
-            s.panel
-                .as_ref()
-                .filter(|p| p.as_page)
-                .map(|p| super::item::page(s, p, t, tr)),
-        )
+        .children(s.panel.as_ref().filter(|p| p.as_page).map(|p| {
+            // Part 3 of the trash brief: the item as a page takes the whole content area, not
+            // the adjustable reading column.
+            let side = if strip { 0.0 } else { size::SIDEBAR };
+            super::item::page(s, p, t, tr, cx.window_width() - side)
+        }))
         .child(main.hidden(item_page))
         // Settings have no field to carry a refusal (a project colour chosen from the sidebar):
         // the same failure piece, at the foot of the page.

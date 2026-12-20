@@ -4,8 +4,8 @@ use ibid_core::ids::{ClaimId, EntityId};
 use ibid_core::item_page::ItemAction;
 use ibid_core::ports::{Clock, Repos, Store};
 use ibid_core::usecases::{
-    ItemError, conclude_item, inbox_id, item_page, project_page, reopen_item, restore_item,
-    retract_item, unreplace_item,
+    ItemError, conclude_item, delete_item, inbox_id, item_page, project_page, reopen_item,
+    restore_item, unreplace_item,
 };
 use pollster::block_on;
 
@@ -55,7 +55,7 @@ pub(super) fn item_act<S: Store>(
         ItemAction::Complete => block_on(conclude_item(store, clock, id)).map(drop),
         ItemAction::Reopen => block_on(reopen_item(store, clock, id)),
         ItemAction::Unreplace => block_on(unreplace_item(store, clock, id)),
-        ItemAction::Undo => block_on(retract_item(store, clock, id)),
+        ItemAction::Undo => block_on(delete_item(store, clock, id)),
         ItemAction::Redo => block_on(restore_item(store, clock, id)),
         // Go through the project list (`Job::Move`) and the panel's field (`Job::Edit`).
         ItemAction::Move | ItemAction::Edit => Err(ItemError::NotCurrent),

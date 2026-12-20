@@ -97,6 +97,27 @@ pub(crate) fn disclosure(t: &Theme, key: &str, label: String, open: bool, inside
         .children(inside)
 }
 
+/// A text that opens its own editing when pressed (or with Enter in focus): a text cursor and, on
+/// hover, a field's border; the border is always there, in the surface colour, so nothing moves,
+/// and the box reaches 8 past the text on each side so the text stays in its column.
+pub(crate) fn editable_text(t: &Theme, key: &str, name: &str, words: El) -> El {
+    tab_stop(col())
+        .key(key)
+        .role("button")
+        .label(name)
+        .help(name)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
+        .cursor(rune::Cursor::Text)
+        .mx(-space::S8)
+        .px(space::S8 - size::STROKE)
+        .radius(radius::MD)
+        .border(size::STROKE, t.surface)
+        .hover_border(t.border_hover)
+        .child(words)
+}
+
 /// `.thumb .x`: the round 20 × in a thumbnail's corner; `name` is what the screen reader says.
 pub(crate) fn thumb_x(t: &Theme, key: &str, name: &str) -> El {
     tab_stop(row())
@@ -264,6 +285,9 @@ pub(crate) fn key_hints(t: &Theme, key: &str, pairs: &[(&str, &str)]) -> El {
         .shrink()
         .min_w(0.0)
         .clip_x()
+        // The clip is snapped to whole pixels: one more keeps a last word that ends on a fraction
+        // of a pixel whole.
+        .pr(1.0)
         .items_center()
         .gap(space::S8)
         .children(pairs.iter().enumerate().flat_map(|(i, (cap, word))| {

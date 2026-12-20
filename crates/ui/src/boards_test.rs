@@ -1770,7 +1770,7 @@ fn item_01_the_item_panel() {
             SIZE,
             &[
                 PANEL,
-                &["item-notice", "item-facts", "item-origin", "item-foot"],
+                &["item-notice", "item-facts", "item-origin", "item-actions"],
             ]
             .concat(),
             &["item-scrim", "item-error"],
@@ -1781,7 +1781,7 @@ fn item_01_the_item_panel() {
         board(
             &rt,
             narrow,
-            &[PANEL, &["item-scrim", "item-foot"]].concat(),
+            &[PANEL, &["item-scrim", "item-actions"]].concat(),
             &[],
         );
 
@@ -1805,9 +1805,9 @@ fn item_01_the_item_panel() {
                 &[],
             ),
             ("item-desfeita", &["item-notice", "item-act-redo"], &[]),
-            ("item-pendente", &["item-notice-link"], &["item-foot"]),
-            ("item-longo", &["item-foot", "item-act-complete"], &[]),
-            ("item-historico", &["item-foot"], &[]),
+            ("item-pendente", &["item-notice-link"], &["item-actions"]),
+            ("item-longo", &["item-actions", "item-act-complete"], &[]),
+            ("item-historico", &["item-actions"], &[]),
             ("item-mover", &["picker", "item-act-move"], &[]),
             (
                 "item-nao-concluida",
@@ -1816,7 +1816,7 @@ fn item_01_the_item_panel() {
             ),
             (
                 "item-concluida-agora",
-                &["item-act-reopen"],
+                &["item-strip", "item-strip-undo"],
                 &["item-act-complete"],
             ),
             (
@@ -1843,7 +1843,7 @@ fn item_01_the_item_panel() {
                 ],
             ]
             .concat(),
-            &["item-foot", "item-text"],
+            &["item-actions", "item-text"],
         );
         // As a page (Ajustes › Aparência › «Em página»), at both sizes: «Voltar» and «Mostrar ao
         // lado» in the bar, the composer below, no close button and no scrim.
@@ -1859,7 +1859,7 @@ fn item_01_the_item_panel() {
                     "item-kind",
                     "item-collapse",
                     "item-text",
-                    "item-foot",
+                    "item-actions",
                     "field",
                 ],
                 &["item-close", "item-expand", "item-scrim"],
@@ -2059,6 +2059,58 @@ fn board_excluidos_01() {
             SIZE,
             &["nav-deleted", "deleted-empty", "deleted-empty-title"],
             &[crate::screens::deleted::LIST],
+        );
+    }
+}
+
+/// The item after «Excluir» and as a page (Part 2 and 3 of `lixeira-brief.md`): the actions row
+/// under the text, the 8 s strip at the foot, the two columns from 880 of content on and the one
+/// column below it.
+#[test]
+fn board_item_excluir_and_page_columns() {
+    for dark in [false, true] {
+        let rt = scene("item-excluida-agora", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["item-state", "item-strip", "item-strip-undo", "item-text"],
+            &["item-text-box", "item-actions"],
+        );
+        for name in [
+            "item-pagina-longa",
+            "item-pagina-editando",
+            "item-pagina-editada-agora",
+        ] {
+            let rt = scene(name, Lang::Pt, SIZE, dark);
+            board(
+                &rt,
+                SIZE,
+                // The columns scroll with the page: their tops are on screen, not all of them.
+                &["item-prop-state", "item-prop-kind", "item-bar"],
+                &[],
+            );
+            let main = crate::testing::el(&rt, "item-main").rect;
+            let side = crate::testing::el(&rt, "item-side").rect;
+            assert!((side[2] - 264.0).abs() < 0.5, "{name}: the 264 side column");
+            assert!(
+                (side[1] - main[1]).abs() < 0.5,
+                "{name}: both columns start at the top"
+            );
+            let narrow = (720.0, 480.0);
+            let rt = scene(name, Lang::Pt, narrow, dark);
+            assert!(rt.find("item-side").is_none(), "{name}: one column at 720");
+            assert!(rt.find("item-body").is_some());
+        }
+        let rt = scene("item-pagina-editando", Lang::Pt, SIZE, dark);
+        let field = crate::testing::el(&rt, "item-edit").rect;
+        let main = crate::testing::el(&rt, "item-main").rect;
+        assert!(field[0] >= main[0] && field[0] + field[2] <= main[0] + main[2] + 0.5);
+        let rt = scene("item-pagina-editada-agora", Lang::Pt, SIZE, dark);
+        let strip = crate::testing::el(&rt, "item-strip").rect;
+        let body = crate::testing::el(&rt, "item-body").rect;
+        assert!(
+            strip[1] >= body[1] + body[3] - 0.5,
+            "the strip under the page"
         );
     }
 }

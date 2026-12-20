@@ -109,8 +109,8 @@ fn expand_and_collapse_keep_the_focus_and_the_scroll() {
     assert_eq!(focused(&rt).as_deref(), Some(COLLAPSE));
     assert_eq!(el(&rt, COLLAPSE).label.as_deref(), Some("Mostrar ao lado"));
     assert!(
-        (el(&rt, "item-bar").rect[2] - crate::theme::size::CONTENT).abs() < 0.5,
-        "the content width"
+        (el(&rt, "item-bar").rect[2] - (SIZE.0 - crate::theme::size::SIDEBAR)).abs() < 0.5,
+        "the whole content area, not a centred strip"
     );
     click(&mut rt, COLLAPSE);
     rt.frame(0.016);

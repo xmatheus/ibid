@@ -3,7 +3,7 @@
 //! an open card and from the search; `Esc` closes it and returns the focus to whoever opened it.
 
 use ibid_core::ids::{ClaimId, MessageId};
-use ibid_core::item_page::{ItemAction, ItemPage, edited_from, moved_from};
+use ibid_core::item_page::{ItemAction, ItemPage};
 use ibid_core::ports::StoreError;
 use ibid_core::state::Standing;
 use ibid_core::usecases::{EditError, ItemError};
@@ -21,6 +21,12 @@ pub const KEY: &str = "item-panel";
 /// «Abrir em página» in the panel's bar, and «Mostrar ao lado» in the page's.
 pub const EXPAND: &str = "item-expand";
 pub const COLLAPSE: &str = "item-collapse";
+
+/// The item's text that opens «Editar» when pressed.
+pub const TEXT_BOX: &str = "item-text-box";
+
+/// The «Desfazer» of the 8 s strip at the foot.
+pub const STRIP_UNDO: &str = "item-strip-undo";
 
 /// The key of the field that rewrites the item's text.
 pub const EDIT_FIELD: &str = "item-edit-field";
@@ -279,9 +285,54 @@ pub fn act(s: &mut State, tx: &mut Tx, a: ItemAction) {
 
 /// The 8 s of «Desfazer» after completing the panel's item.
 pub fn completion_window(s: &State) -> bool {
-    match (&s.moved, &s.panel) {
-        (Some(m), Some(p)) => m.what == Took::Completion && m.now == p.id,
-        _ => false,
+    strip(s).is_some_and(|m| m.what == Took::Completion)
+}
+
+/// The 8 s after an action on the item shown (completed, moved, edited or deleted): the strip at
+/// the foot says so, with «Desfazer».
+pub fn strip(s: &State) -> Option<&Moved> {
+    let p = s.panel.as_ref()?;
+    s.moved.as_ref().filter(|m| m.now == p.id)
+}
+
+/// The strip's «Desfazer» (or `Ctrl Z`): the completion reopens, the deleted item is restored, and
+/// a move or an edit is taken back, the panel going back to the item as it was.
+pub fn undo_strip(s: &mut State, tx: &mut Tx) {
+    let Some(m) = strip(s).cloned() else {
+        return;
+    };
+    match m.what {
+        Took::Completion => act(s, tx, ItemAction::Reopen),
+        Took::Delete => act(s, tx, ItemAction::Redo),
+        Took::Move | Took::Edit => {
+            let Some(pg) = s.panel.as_ref().and_then(|p| p.page.as_ref()) else {
+                return;
+            };
+            let message = pg.line.claim.message;
+            // The projects it goes back to, by their names in the sidebar (the notes box is not
+            // one).
+            let to: Vec<String> = ibid_core::item_page::moved_from(&pg.line)
+                .map(|c| {
+                    c.entities
+                        .iter()
+                        .filter_map(|e| s.chat.shell.projects.iter().find(|r| r.id == *e))
+                        .map(|r| r.name.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            crate::screens::picker::undo(s, message, m.now);
+            s.moved = None;
+            s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
+            let tr = T(s.lang);
+            let said = if m.what == Took::Edit {
+                tr.step_reopened(crate::i18n::Reopened::Edit).to_owned()
+            } else {
+                tr.move_undone_to(&to)
+            };
+            tx.announce(said, LiveRegion::Polite);
+            follow(s, m.was, None);
+            tx.focus_when_shown(KEY, false);
+        }
     }
 }
 
@@ -300,64 +351,37 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     let (_, a) = p.acting.take().expect("the request's action");
     let kind = p.page.as_ref().map(|pg| pg.line.claim.kind);
     let id = p.id;
-    // «Desfazer» on a moved copy undid the move: the panel goes back to the item, which holds again
-    // where it was.
-    // «Desfazer» on an edited copy undid the edit: the panel goes back to the item and its text.
-    let unedited = p
-        .page
+    // Another item's 8 s (a move from the chat) is not cut short by this one.
+    let free = s
+        .moved
         .as_ref()
-        .filter(|_| a == ItemAction::Undo)
-        .and_then(|pg| edited_from(&pg.line))
-        .map(|c| c.id);
-    if let Some(original) = unedited {
-        s.moved.take_if(|m| m.what == Took::Edit && m.now == id);
-        s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
-        tx.announce(
-            tr.step_reopened(crate::i18n::Reopened::Edit),
-            LiveRegion::Polite,
-        );
-        follow(s, original, None);
-        return true;
-    }
-    let back = p
-        .page
-        .as_ref()
-        .filter(|_| a == ItemAction::Undo)
-        .and_then(|pg| moved_from(&pg.line))
-        .map(|c| (c.id, c.entities.clone()));
-    if let Some((original, entities)) = back {
-        // The projects it went back to, by their names in the sidebar (the notes box is not one).
-        let to: Vec<String> = entities
-            .iter()
-            .filter_map(|e| s.chat.shell.projects.iter().find(|r| r.id == *e))
-            .map(|r| r.name.clone())
-            .collect();
-        s.moved.take_if(|m| m.what == Took::Move && m.now == id);
-        s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
-        tx.announce(tr.move_undone_to(&to), LiveRegion::Polite);
-        follow(s, original, None);
-        return true;
-    }
+        .is_none_or(|m| m.now == id && !matches!(m.what, Took::Move | Took::Edit));
+    let window = |what| {
+        free.then_some(Moved {
+            was: id,
+            now: id,
+            until: clock + UNDO_FOR,
+            what,
+        })
+    };
     match a {
-        // The 8 s of a move (or an edit) still standing stay: completing does not erase them.
-        ItemAction::Complete
-            if !s
-                .moved
-                .as_ref()
-                .is_some_and(|m| matches!(m.what, Took::Move | Took::Edit)) =>
-        {
-            s.moved = Some(Moved {
-                was: id,
-                now: id,
-                until: clock + UNDO_FOR,
-                what: Took::Completion,
-            });
+        ItemAction::Complete if free => {
+            s.moved = window(Took::Completion);
             s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
-            tx.focus_when_shown(action_key(ItemAction::Reopen), true);
+            tx.focus_when_shown(STRIP_UNDO, true);
+        }
+        // «Excluir»: the item stays shown, deleted, with 8 s to take it back.
+        ItemAction::Undo if free => {
+            s.moved = window(Took::Delete);
+            s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
+            tx.focus_when_shown(STRIP_UNDO, true);
         }
         ItemAction::Reopen => {
             s.moved
                 .take_if(|m| m.what == Took::Completion && m.now == id);
+        }
+        ItemAction::Redo => {
+            s.moved.take_if(|m| m.what == Took::Delete && m.now == id);
         }
         _ => {}
     }
@@ -517,7 +541,8 @@ pub fn removed(s: &mut State, tx: &mut Tx, id: MessageId) {
             .is_some_and(|pg| pg.origin.id == id || pg.line.claim.message == id)
     });
     if of_it {
-        s.moved.take_if(|m| m.what == Took::Completion);
+        s.moved
+            .take_if(|m| matches!(m.what, Took::Completion | Took::Delete));
         close(s, tx);
     }
 }
@@ -540,12 +565,12 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         save_edit(s);
         return true;
     }
-    // `Ctrl Z` within the 8 s after completing undoes the completion.
-    if ev.is_command('z') && !ev.mods.shift && !ev.mods.alt && completion_window(s) {
+    // `Ctrl Z` within the 8 s after an action on the item takes it back.
+    if ev.is_command('z') && !ev.mods.shift && !ev.mods.alt && strip(s).is_some() {
         if tx.text_focused() {
             return false;
         }
-        act(s, tx, ItemAction::Reopen);
+        undo_strip(s, tx);
         return true;
     }
     // As a page, the list it came from is not in view: the arrows do not walk it.

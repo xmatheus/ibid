@@ -1,6 +1,6 @@
 //! The item panel (board `item/01`, option A): the bar with the kind and the state, the body that
-//! scrolls (the text, the notice, the facts, the note it came from and the history) and the foot
-//! with the actions. In the wide window, a 384 column on the right; in the narrow one, on top of
+//! scrolls (the text, the notice, the actions, the facts, the note it came from and the history)
+//! and, for 8 s after an action, the strip with «Desfazer». In the wide window, a 384 column on the right; in the narrow one, on top of
 //! the screen, from the right edge.
 
 mod actions;
@@ -20,10 +20,11 @@ use ibid_core::state::Standing;
 use rune::tok::TextStyle;
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
-use super::parts::{Tag, chip, icon_button, kbd, link, strong, tag};
+use super::parts::{Button, Kind, Tag, chip, editable_text, icon_button, kbd, link, strong, tag};
 use crate::i18n::{Ended, T, kind_name};
 use crate::icons;
 use crate::screens::item::{self, ItemPanel, KEY};
+use crate::screens::picker::Took;
 use crate::state::State;
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 use crate::worker::JobError;
@@ -42,14 +43,10 @@ const FACT_LABEL: f32 = 80.0;
 /// `.origin .text.is-clamped`: three lines of 24 (72 px).
 const ORIGIN_LINES: usize = 3;
 
-/// The width of the text of the note it came from: the panel minus 24 on each side and 16 on each
-/// side inside the box.
-const ORIGIN_W: f32 = size::PANEL - 2.0 * space::S24 - 2.0 * space::S16;
-
-/// The note it came from goes past three lines in its column, measured as Rune lays it out:
-/// «Mostrar tudo».
-fn origin_long(text: &str) -> bool {
-    let (_, h) = rune::text::measure(text, &[], type_::BODY, Some(ORIGIN_W));
+/// The note it came from goes past three lines in a box `w` wide inside, measured as Rune lays
+/// it out: «Mostrar tudo».
+fn origin_long(text: &str, w: f32) -> bool {
+    let (_, h) = rune::text::measure(text, &[], type_::BODY, Some(w));
     h > ORIGIN_LINES as f32 * type_::BODY.line_height + 0.5
 }
 
@@ -101,11 +98,11 @@ pub(crate) fn view(s: &State, p: &ItemPanel, t: &Theme, tr: &T, narrow: bool) ->
         .h_full()
         .min_h(0.0)
         .fill(t.surface)
-        .child(bar(s, p, t, tr, false));
+        .child(bar(s, p, t, tr, false, true));
     if let Some(page) = &p.page {
         panel = panel
-            .child(body(s, p, page, t, tr))
-            .children(actions::foot(s, p, page, t, tr));
+            .child(body(s, p, page, t, tr, size::PANEL - 2.0 * space::S24))
+            .children(actions::strip(s, p, page, t, tr));
     } else {
         panel = panel.child(el().grow(1.0));
     }
@@ -133,21 +130,26 @@ pub(crate) fn view(s: &State, p: &ItemPanel, t: &Theme, tr: &T, narrow: bool) ->
         .child(panel)
 }
 
-/// The item as a page (Ajustes › Aparência › «Em página», or «Abrir em página»): the same bar, body
-/// and foot in the content column, in place of the screen it opened from.
-pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
+/// The item as a page (Ajustes › Aparência › «Em página», or «Abrir em página») in the content
+/// area, `width` wide: from `TWO_COLUMNS` on, the text and its actions on the left and the
+/// properties and the history in a column on the right; narrower, the panel's single column.
+pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T, width: f32) -> El {
     let kind = p.page.as_ref().map(|pg| pg.line.claim.kind);
     let label = tr.panel_label(kind.map_or("", |k| kind_name(tr.0, k)));
+    let two = width >= TWO_COLUMNS;
     let mut column = col()
         .w_full()
-        .max_w(crate::screens::width::content(&s.chat.shell))
         .h_full()
         .min_h(0.0)
-        .child(bar(s, p, t, tr, true));
+        .child(bar(s, p, t, tr, true, !two));
     if let Some(pg) = &p.page {
         column = column
-            .child(body(s, p, pg, t, tr))
-            .children(actions::foot(s, p, pg, t, tr));
+            .child(if two {
+                two_columns(s, p, pg, t, tr, width)
+            } else {
+                body(s, p, pg, t, tr, width - 2.0 * space::S24)
+            })
+            .children(actions::strip(s, p, pg, t, tr));
     }
     col()
         .key(KEY)
@@ -159,14 +161,23 @@ pub(crate) fn page(s: &State, p: &ItemPanel, t: &Theme, tr: &T) -> El {
         .grow(1.0)
         .min_h(0.0)
         .w_full()
-        .items_center()
         .fill(t.surface)
         .child(column)
 }
 
+/// The content area from which the item as a page has two columns.
+pub(crate) const TWO_COLUMNS: f32 = 880.0;
+
+/// The page's side column: the properties and the history.
+const SIDE: f32 = 264.0;
+
+/// The widest the page's main column reads.
+const READING: f32 = 720.0;
+
 /// `.panel .bar`: the kind, the state, «Abrir em página», the `Esc` key and «Fechar o painel»; as
-/// a page, «Voltar» (`Esc`) first and «Mostrar ao lado» at the end.
-fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T, as_page: bool) -> El {
+/// a page, «Voltar» (`Esc`) first and «Mostrar ao lado» at the end. With two columns the state is
+/// in the side column, not here.
+fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T, as_page: bool, with_state: bool) -> El {
     let mut bar = row()
         .key("item-bar")
         .h(space::S48)
@@ -178,22 +189,26 @@ fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T, as_page: bool) -> El {
     if as_page {
         bar = bar
             .child(
-                link(t, "item-back", tr.back().into(), false)
-                    .on_press(|s: &mut State, tx: &mut Tx| item::close(s, tx)),
+                Button::new("item-back", tr.back())
+                    .kind(Kind::Plain)
+                    .icon(&icons::ARROW_LEFT)
+                    .on_press(|s: &mut State, tx: &mut Tx| item::close(s, tx))
+                    .el(t),
             )
             .child(kbd(t, tr.esc()))
             .child(el().w(space::S8));
     }
     if let Some(page) = &p.page {
         let kind = page.line.claim.kind;
-        bar = bar
-            .child(
-                text(kind_name(tr.0, kind))
-                    .key("item-kind")
-                    .font(strong(type_::SMALL))
-                    .color(t.text),
-            )
-            .child(state(s, page, t, tr));
+        bar = bar.child(
+            text(kind_name(tr.0, kind))
+                .key("item-kind")
+                .font(strong(type_::SMALL))
+                .color(t.text),
+        );
+        if with_state {
+            bar = bar.child(state(s, page, t, tr));
+        }
     }
     let bar = bar.child(el().grow(1.0));
     if as_page {
@@ -215,72 +230,109 @@ fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T, as_page: bool) -> El {
     )
 }
 
-/// The state in the bar: «aberta» / «valendo» in gray, or the label of what took the item out of
-/// force, with the day it stopped being valid (the same as on the project page).
+/// The state as a tag, with a sentence that says what it means on hover: «Aberta» / «Valendo», or
+/// what took the item out of force, with the day it stopped being valid (as on the project page).
 fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let days = Days::of(s);
     let line = &page.line;
     let kind = line.claim.kind;
     let ended = |how| tr.ended(how, kind, line.ended_at.map(|at| days.day(at)), days.today);
-    let muted = |label: &str| {
-        text(label.to_owned())
-            .key("item-state")
-            .font(type_::SMALL)
-            .color(t.text_muted)
+    let (look, label, tip) = match line.standing {
+        Standing::ConcludedBy(_) if item::completion_window(s) => (
+            Tag::Success,
+            tr.completed_now().to_owned(),
+            tr.state_tip_done(),
+        ),
+        Standing::Current if kind == ClaimKind::Task => (
+            Tag::Neutral,
+            tr.state_tag_open().to_owned(),
+            tr.state_tip_task(),
+        ),
+        Standing::Current if kind == ClaimKind::Question => (
+            Tag::Neutral,
+            tr.state_tag_open().to_owned(),
+            tr.state_tip_question(),
+        ),
+        Standing::Current => (
+            Tag::Neutral,
+            tr.state_tag_in_effect().to_owned(),
+            tr.state_tip_in_effect(),
+        ),
+        Standing::SupersededBy(_) => (
+            Tag::Neutral,
+            ended(Ended::of(line).unwrap_or(Ended::Replaced)),
+            tr.state_tip_replaced(),
+        ),
+        Standing::ConcludedBy(_) => (Tag::Success, ended(Ended::Completed), tr.state_tip_done()),
+        Standing::Retracted => (Tag::Neutral, ended(Ended::Undone), tr.state_tip_deleted()),
+        Standing::Pending(_) => (
+            Tag::Neutral,
+            tr.state_tag_pending().to_owned(),
+            tr.state_tip_pending(),
+        ),
     };
-    match line.standing {
-        Standing::ConcludedBy(_) if item::completion_window(s) => {
-            tag(t, Tag::Success, "item-state", tr.completed_now().into())
-        }
-        Standing::Current if kind == ClaimKind::Task => muted(tr.state_open()),
-        Standing::Current => muted(tr.state_in_effect()),
-        Standing::SupersededBy(_) => {
-            let label = ended(Ended::of(line).unwrap_or(Ended::Replaced));
-            tag(t, Tag::Neutral, "item-state", label)
-        }
-        Standing::ConcludedBy(_) => tag(t, Tag::Success, "item-state", ended(Ended::Completed)),
-        Standing::Retracted => tag(t, Tag::Neutral, "item-state", ended(Ended::Undone)),
-        Standing::Pending(_) => tag(t, Tag::Neutral, "item-state", tr.pending_tag().into()),
-    }
+    tag(t, look, "item-state", label).help(tip)
 }
 
-/// The body that scrolls: the text, the notice, the facts, the note it came from and the history.
-fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
+/// The item's text, large. While it can be edited (the core offers «Editar»), a click on it, or
+/// Enter with the focus on it, opens the field: a text cursor and a field border on hover say so,
+/// the border always there (transparent) so nothing moves. Otherwise plain, selectable text.
+fn lead(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
+    if let Some(e) = &p.editing {
+        return edit::view(p, e, t, tr);
+    }
     let line = &page.line;
     let in_effect = matches!(line.standing, Standing::Current | Standing::Pending(_));
-    let mut lead = text(line.claim.text.clone())
+    let mut words = text(line.claim.text.clone())
         .key("item-text")
         .font(LEAD)
         .color(if in_effect { t.text } else { t.text_muted })
         .wrap_anywhere();
-    // An undone moved or edited copy was not struck through by the person: the move or the edit
+    // A moved or edited copy undone was not struck through by the person: the move or the edit
     // is what was undone.
     if line.standing == Standing::Retracted
         && moved_from(line).is_none()
         && edited_from(line).is_none()
     {
-        lead = lead.strike(0, line.claim.text.len(), Some(t.border_hover));
+        words = words.strike(0, line.claim.text.len(), Some(t.border_hover));
     }
-    let (lead, under) = match &p.editing {
-        // The field says itself what happened to the save.
-        Some(e) => (edit::view(p, e, t, tr), None),
-        // The action that did not work takes the notice's place: the item stays as it was.
-        None => (
-            lead,
-            match &p.error {
-                Some((a, e)) => Some(actions::error_line(s, p, page, *a, e, t, tr).mt(space::S16)),
-                None => notice(s, page, t, tr),
-            },
-        ),
-    };
+    let editable = page.actions.contains(&ItemAction::Edit) && p.acting.is_none();
+    if !editable || item::strip(s).is_some_and(|m| m.what == Took::Delete) {
+        return words.selectable(true);
+    }
+    editable_text(t, item::TEXT_BOX, tr.edit_text(), words)
+        .on_press(|s: &mut State, tx: &mut Tx| item::act(s, tx, ItemAction::Edit))
+}
+
+/// Under the text: the error of the action that did not work (it takes the notice's place, the
+/// item stays as it was) or the notice.
+fn under(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
+    if p.editing.is_some() {
+        return None;
+    }
+    match &p.error {
+        Some((a, e)) => Some(actions::error_line(s, p, page, *a, e, t, tr).mt(space::S16)),
+        None => notice(s, page, t, tr),
+    }
+}
+
+/// The single column (the panel, and the page below `TWO_COLUMNS`), `w` wide inside: the text,
+/// the actions, the facts, the note it came from and the history, all scrolling together.
+fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T, w: f32) -> El {
     let content = col()
         .padding(space::S24)
-        .child(lead)
-        .children(under)
+        .child(lead(s, p, page, t, tr))
+        .children(under(s, p, page, t, tr))
+        .children(actions::row_of(s, p, page, w, t, tr))
         .children(facts(s, page, t, tr))
         .child(heading(t, "item-origin-title", tr.where_from().to_owned()))
-        .child(origin(s, p, page, t, tr))
+        .child(origin(s, p, page, t, tr, w))
         .child(history::view(s, page, t, tr));
+    scroller(content)
+}
+
+/// The scroller of the body: the whole page scrolls, history included.
+fn scroller(content: El) -> El {
     col()
         .key("item-body")
         .grow(1.0)
@@ -288,6 +340,151 @@ fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
         .scroll(ScrollSpec::default())
         .scroll_edge_fade(space::S32)
         .child(content)
+}
+
+/// The page from `TWO_COLUMNS` on, `width` wide: the main column (the large text, the actions,
+/// the notice and the note it came from) and, past a divider, the 264 side column with the
+/// properties as label over value and the history.
+fn two_columns(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T, width: f32) -> El {
+    let main_w = (width - SIDE - size::STROKE - 2.0 * space::S32).min(READING);
+    let main = col()
+        .key("item-main")
+        .grow(1.0)
+        .min_w(0.0)
+        .py(space::S24)
+        .px(space::S32)
+        .child(
+            col()
+                .max_w(READING)
+                .w_full()
+                .child(lead(s, p, page, t, tr))
+                .children(under(s, p, page, t, tr))
+                .children(actions::row_of(s, p, page, main_w, t, tr))
+                .child(heading(t, "item-origin-title", tr.where_from().to_owned()))
+                .child(origin(s, p, page, t, tr, main_w)),
+        );
+    let side = col()
+        .key("item-side")
+        .w(SIDE)
+        .py(space::S24)
+        .px(space::S24)
+        .gap(space::S16)
+        .border_sides([0.0, 0.0, 0.0, size::STROKE], t.divider)
+        .children(props(s, page, t, tr))
+        .child(history::view(s, page, t, tr).mt(-space::S16));
+    scroller(row().items_stretch().child(main).child(side))
+}
+
+/// The side column's properties, each a label over its value: «Estado», «Projeto», «Tipo»,
+/// «Criada», then the people, the deadline and what cites it.
+fn props(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Vec<El> {
+    let days = Days::of(s);
+    let line = &page.line;
+    let prop = |key: &str, label: &str, value: El| {
+        col()
+            .key(format!("item-prop-{key}"))
+            .gap(space::S4)
+            .child(
+                text(label.to_owned())
+                    .font(type_::SMALL)
+                    .color(t.text_muted),
+            )
+            .child(value)
+    };
+    let value = |key: &str, v: String| {
+        text(v)
+            .key(format!("item-prop-{key}-value"))
+            .font(type_::ITEM_META)
+            .color(t.text)
+            .wrap_anywhere()
+    };
+    let mut v = vec![prop(
+        "state",
+        tr.prop_state(),
+        row().child(state(s, page, t, tr)),
+    )];
+    if !line.projects.is_empty() {
+        let projects = col().gap(space::S4).children(
+            line.projects
+                .iter()
+                .zip(line.project_ids.iter().copied())
+                .enumerate()
+                .map(|(i, (name, id))| {
+                    let inbox = name == INBOX_NAME;
+                    let to = if inbox {
+                        crate::nav::Dest::Inbox
+                    } else {
+                        crate::nav::Dest::Project(id)
+                    };
+                    row()
+                        .items_start()
+                        .w_full()
+                        .min_w(0.0)
+                        .gap(space::S8)
+                        .child(
+                            rune::icon(
+                                if inbox { &icons::INBOX } else { &icons::FOLDER },
+                                size::ICON,
+                            )
+                            .color(t.text_muted),
+                        )
+                        .child(
+                            link(
+                                t,
+                                &format!("item-prop-project-{i}"),
+                                shown(tr, name).into(),
+                                false,
+                            )
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .wrap_anywhere()
+                            .on_press(move |s: &mut State, tx: &mut Tx| crate::nav::go(s, tx, to)),
+                        )
+                }),
+        );
+        let label = if line.projects.len() > 1 {
+            tr.fact_projects()
+        } else {
+            tr.fact_project()
+        };
+        v.push(prop("project", label, projects));
+    }
+    v.push(prop(
+        "kind",
+        tr.prop_kind(),
+        value("kind", kind_name(tr.0, line.claim.kind).to_owned()),
+    ));
+    let at = line.claim.created_at.with_timezone(&days.tz).naive_local();
+    v.push(prop(
+        "created",
+        tr.prop_created(),
+        value("created", tr.sent_on(at, days.today)),
+    ));
+    if !line.people.is_empty() {
+        let label = if line.people.len() > 1 {
+            tr.fact_people()
+        } else {
+            tr.fact_person()
+        };
+        v.push(prop(
+            "people",
+            label,
+            value("people", line.people.join("\n")),
+        ));
+    }
+    if let Some(d) = line.claim.due {
+        let in_effect = matches!(line.standing, Standing::Current | Standing::Pending(_));
+        let due = if in_effect {
+            tr.due(d, days.today)
+        } else {
+            tr.was_due(d, days.today)
+        };
+        v.push(prop("due", tr.fact_due(), value("due", due)));
+    }
+    if !page.cites.is_empty() {
+        v.push(prop("cites", tr.fact_cites(), cites(page, t, tr)));
+    }
+    v
 }
 
 /// `.panel h3`: 13 strong, 24 above and 8 below.
@@ -518,25 +715,7 @@ fn facts(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
         rows.push(("due", tr.fact_due(), value("item-fact-due".into(), due)));
     }
     if !page.cites.is_empty() {
-        let cites = col().key("item-fact-cites").gap(space::S4).children(
-            page.cites.iter().enumerate().map(|(i, it)| {
-                let url = it.url.clone();
-                let closed = (it.state != ibid_core::host::HostState::Open)
-                    .then(|| format!("{}{}", tr.meta_sep(), tr.closed_state(it)));
-                row()
-                    .flex_wrap()
-                    .items_baseline()
-                    .child(
-                        link(t, &format!("item-cite-{i}"), tr.cite(it), url.is_empty()).on_press(
-                            move |s: &mut State| {
-                                (s.open_url)(&url);
-                            },
-                        ),
-                    )
-                    .children(closed.map(|c| small(t, &format!("item-cite-{i}-state"), c)))
-            }),
-        );
-        rows.push(("cites", tr.fact_cites(), cites));
+        rows.push(("cites", tr.fact_cites(), cites(page, t, tr)));
     }
     if rows.is_empty() {
         return None;
@@ -563,14 +742,37 @@ fn facts(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
     )
 }
 
+/// The issues and PRs the item cites, each a link, with its state when closed.
+fn cites(page: &ItemPage, t: &Theme, tr: &T) -> El {
+    col()
+        .key("item-fact-cites")
+        .gap(space::S4)
+        .children(page.cites.iter().enumerate().map(|(i, it)| {
+            let url = it.url.clone();
+            let closed = (it.state != ibid_core::host::HostState::Open)
+                .then(|| format!("{}{}", tr.meta_sep(), tr.closed_state(it)));
+            row()
+                .flex_wrap()
+                .items_baseline()
+                .child(
+                    link(t, &format!("item-cite-{i}"), tr.cite(it), url.is_empty()).on_press(
+                        move |s: &mut State| {
+                            (s.open_url)(&url);
+                        },
+                    ),
+                )
+                .children(closed.map(|c| small(t, &format!("item-cite-{i}-state"), c)))
+        }))
+}
+
 /// `.origin`: the note the item came from, up to three lines with «Mostrar tudo», when it was
 /// written and «Ver no chat».
-fn origin(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
+fn origin(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T, w: f32) -> El {
     let days = Days::of(s);
     let note = &page.origin;
     let (shown, ranges) = super::message::chips(&note.text);
     // Measured as it appears: the tags become pills.
-    let long = origin_long(&shown);
+    let long = origin_long(&shown, w - 2.0 * space::S16);
     let clamped = long && !p.origin_full;
     let pills: Vec<_> = ranges.into_iter().map(|r| (r, chip(t))).collect();
     let mut words = text(shown)
@@ -629,7 +831,7 @@ pub(crate) fn said_done(tr: &T, a: ItemAction, k: ClaimKind) -> String {
         ItemAction::Unreplace => tr.step_reopened(Reopened::Replacement).into(),
         ItemAction::Undo => tr.item_deleted().into(),
         ItemAction::Redo => tr.step_redone(k),
-        ItemAction::Move => tr.move_item().into(),
+        ItemAction::Move => tr.move_to_project().into(),
         ItemAction::Edit => tr.item_edited().into(),
     }
 }

@@ -7,8 +7,6 @@ use ibid_core::model::ClaimKind;
 use super::{Lang, T};
 
 strings! {
-    state_open: "aberta", "open";
-    state_in_effect: "valendo", "in effect";
     completed_now: "Concluída agora", "Completed just now";
     close_panel: "Fechar o painel", "Close the panel";
     fact_project: "Projeto", "Project";
@@ -46,6 +44,21 @@ strings! {
     edit_item: "Editar", "Edit";
     edit_label: "Texto do item", "Item text";
     item_edited: "Item editado", "Item edited";
+    move_to_project: "Mover de projeto", "Move to project";
+    state_tag_open: "Aberta", "Open";
+    state_tag_in_effect: "Valendo", "In effect";
+    state_tag_pending: "Aguardando resposta", "Awaiting answer";
+    state_tip_task: "Tarefa ainda por fazer.", "Task still to do.";
+    state_tip_question: "Dúvida ainda sem resposta.", "Question still unanswered.";
+    state_tip_in_effect: "Vale até outra nota mudar.", "Holds until another note changes it.";
+    state_tip_pending: "Espera a resposta de uma pergunta no chat.", "Waits for the answer to a question in the chat.";
+    state_tip_replaced: "Outra nota tomou o lugar deste item.", "Another note took its place.";
+    state_tip_done: "Tarefa feita.", "Task done.";
+    state_tip_deleted: "Está em Excluídos e pode ser restaurado.", "It is in Deleted and can be restored.";
+    edit_text: "Editar o texto", "Edit the text";
+    prop_state: "Estado", "State";
+    prop_kind: "Tipo", "Kind";
+    prop_created: "Criada", "Created";
     undo_edit: "Desfazer a edição", "Undo the edit";
     edit_not_saved: "Não guardado", "Not saved";
     text_still_here: "O texto continua aqui.", "The text is still here.";

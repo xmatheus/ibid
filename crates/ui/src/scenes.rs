@@ -248,6 +248,16 @@ pub(crate) const SCENES: &[Scene] = &[
     ("item-editando", item::item_editando),
     #[cfg(any(test, feature = "scenes"))]
     ("item-editada-agora", item::item_editada_agora),
+    // Part 3 of «Excluir»: the page in two columns (long text and history, «Editar» open, the
+    // strip after an edit) and the strip after deleting in the panel.
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-pagina-longa", item::item_pagina_longa),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-pagina-editando", item::item_pagina_editando),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-pagina-editada-agora", item::item_pagina_editada_agora),
+    #[cfg(any(test, feature = "scenes"))]
+    ("item-excluida-agora", item::item_excluida_agora),
     // Ajustes › Aparência › «Em página»: the item in the content area, in place of the project page.
     #[cfg(any(test, feature = "scenes"))]
     ("item-pagina", item::item_pagina),

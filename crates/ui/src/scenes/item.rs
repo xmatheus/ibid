@@ -395,3 +395,51 @@ pub(super) fn item_concluida_agora(s: &mut State) {
         what: Took::Completion,
     });
 }
+
+/// The item shown as a page, the setting kept.
+fn em_pagina(s: &mut State) {
+    s.chat.shell.item_opening = ibid_core::usecases::ItemOpening::Page;
+    if let Some(p) = s.panel.as_mut() {
+        p.as_page = true;
+    }
+}
+
+/// The page with two columns: the long text (6 lines and more) and 30 steps of history, which
+/// scroll with the page.
+pub(super) fn item_pagina_longa(s: &mut State) {
+    item_longo(s);
+    em_pagina(s);
+}
+
+/// The page with «Editar» open: the field takes the text's place in the main column.
+pub(super) fn item_pagina_editando(s: &mut State) {
+    item_editando(s);
+    em_pagina(s);
+}
+
+/// The page right after editing: the 8 s strip over the field at the foot.
+pub(super) fn item_pagina_editada_agora(s: &mut State) {
+    item_editada_agora(s);
+    em_pagina(s);
+}
+
+/// Right after «Excluir» in the panel: the item crossed out, «Excluída», and the 8 s strip with
+/// «Desfazer».
+pub(super) fn item_excluida_agora(s: &mut State) {
+    let (n, project) = crate::sample::project_01();
+    site_page(s, &n, project);
+    let line = achar(s, ANALYTICS);
+    let id = line.claim.id;
+    let key = escolher(s, &line);
+    n.clock().advance(60);
+    block_on(ibid_core::usecases::delete_item(n.store(), n.clock(), id)).expect("delete sample");
+    // The page as the worker reads it again: the item has left its list; the panel stays on it.
+    site_page(s, &n, project);
+    painel(s, &n, id, key);
+    s.moved = Some(Moved {
+        was: id,
+        now: id,
+        until: s.chat.shell.clock + UNDO_FOR,
+        what: Took::Delete,
+    });
+}

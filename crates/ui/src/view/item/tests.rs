@@ -58,7 +58,14 @@ fn actions(rt: &Runtime<State>) -> Vec<String> {
         })
         .collect();
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().map(|(_, k)| text_of(rt, &k)).collect()
+    // A button that kept only its icon says its name to the screen reader and on hover.
+    found
+        .into_iter()
+        .map(|(_, k)| match text_of(rt, &k) {
+            t if t.is_empty() => crate::testing::el(rt, &k).label.unwrap_or_default(),
+            t => t,
+        })
+        .collect()
 }
 
 /// The requests to read the panel since the last look.
@@ -102,13 +109,13 @@ fn board_item_01_on_the_project_page() {
         "item-origin-see",
         "item-history",
         "item-step-0",
-        "item-foot",
+        "item-actions",
     ] {
         assert!(rt.find(k).is_some(), "«{k}» in the panel");
     }
     assert_eq!(el(&rt, "item-bar").rect[3], 48.0);
     assert_eq!(text_of(&rt, "item-kind"), "Tarefa");
-    assert_eq!(text_of(&rt, "item-state"), "aberta");
+    assert_eq!(text_of(&rt, "item-state"), "Aberta");
     assert_eq!(
         text_of(&rt, "item-text"),
         "Remover o Google Analytics de todas as páginas"
@@ -119,7 +126,10 @@ fn board_item_01_on_the_project_page() {
     assert_eq!(text_of(&rt, "item-origin-see"), "Ver no chat");
     assert_eq!(panel.role, "complementary");
     // No primary button: only the three bordered ones, in the core's order.
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
+    assert_eq!(
+        actions(&rt),
+        ["Concluir", "Editar", "Mover de projeto", "Excluir"]
+    );
     // The GitHub step says when the repository was read.
     let host: Vec<String> = (0..8)
         .filter_map(|i| {
@@ -141,7 +151,7 @@ fn board_item_01_narrow_over_the_list() {
         (panel.rect[0] + panel.rect[2] - 720.0).abs() < 0.5,
         "from the right edge"
     );
-    for k in ["item-bar", "item-foot", "item-act-complete"] {
+    for k in ["item-bar", "item-actions", "item-act-complete"] {
         let r = el(&rt, k).rect;
         assert!(r[1] >= 0.0 && r[1] + r[3] <= 480.5, "«{k}» in view");
     }
@@ -215,7 +225,7 @@ fn an_item_in_two_projects_lists_both() {
     let (rt, _) = scene("item-dois-projetos", SIZE);
     assert_eq!(text_of(&rt, "item-fact-projects-label"), "Projetos");
     assert_eq!(text_of(&rt, "item-fact-projects"), "notas\napi");
-    assert_eq!(text_of(&rt, "item-state"), "valendo");
+    assert_eq!(text_of(&rt, "item-state"), "Valendo");
 }
 
 #[test]
@@ -269,36 +279,40 @@ fn an_undone_item_offers_redo() {
 #[test]
 fn a_pending_item_says_what_it_waits_for_and_has_no_action() {
     let (rt, _) = scene("item-pendente", SIZE);
-    assert_eq!(text_of(&rt, "item-state"), "Pendente");
+    assert_eq!(text_of(&rt, "item-state"), "Aguardando resposta");
     assert_eq!(
         text_of(&rt, "item-notice-text"),
         "Espera sua resposta: «O prazo de 15/01 deixa de valer?»"
     );
     assert_eq!(text_of(&rt, "item-notice-link"), "Responder no chat");
-    assert!(rt.find("item-foot").is_none(), "no action");
+    assert!(rt.find("item-actions").is_none(), "no action");
 }
 
 #[test]
-fn a_long_item_scrolls_inside_and_keeps_the_bar_and_the_actions() {
+fn a_long_item_scrolls_inside_with_the_bar_on_top_and_the_actions_under_the_text() {
     for (w, h) in [SIZE, (720.0, 480.0)] {
         let (rt, _) = scene("item-longo", (w, h));
         let body = el(&rt, "item-body").rect;
         let bar = el(&rt, "item-bar").rect;
-        let foot = el(&rt, "item-foot").rect;
+        let foot = el(&rt, "item-actions").rect;
         assert!(
             bar[1] >= -0.5 && bar[1] + bar[3] <= body[1] + 0.5,
             "the bar on top"
         );
+        let text = el(&rt, "item-text").rect;
         assert!(
-            foot[1] + foot[3] <= h + 0.5 && foot[1] >= body[1] + body[3] - 0.5,
-            "the foot at the bottom, in view"
+            foot[1] >= text[1] + text[3] - 0.5 && foot[1] - (text[1] + text[3]) < 64.0,
+            "the actions right under the text (and the notice), scrolling with it"
         );
         assert!(
             el(&rt, "item-history").rect[1] > body[1] + body[3],
             "the history stays at the bottom, scrolling"
         );
         assert_eq!(text_of(&rt, "item-history-count"), " · 30 passos");
-        assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
+        assert_eq!(
+            actions(&rt),
+            ["Concluir", "Editar", "Mover de projeto", "Excluir"]
+        );
         assert!(
             rt.find("item-origin-more").is_some(),
             "the long note with «Mostrar tudo»"
@@ -345,8 +359,12 @@ fn completing_shows_undo_for_eight_seconds_then_the_reopen_action() {
         rt.state.moved.is_some() && rt.state.panel.as_ref().is_some_and(|p| p.asked.is_none())
     });
     assert_eq!(text_of(&rt, "item-state"), "Concluída agora");
-    assert_eq!(actions(&rt), ["Desfazer"]);
-    assert_eq!(text_of(&rt, "item-act-reopen-note"), "some em 8 s");
+    // The row keeps what the item offers (nothing, while the 8 s strip at the foot offers to
+    // take the completion back).
+    assert!(actions(&rt).is_empty());
+    assert_eq!(text_of(&rt, "item-strip-what"), "Concluída agora");
+    assert_eq!(text_of(&rt, "item-strip-undo"), "Desfazer");
+    assert_eq!(text_of(&rt, "item-strip-note"), "some em 8 s");
     assert!(
         rt.take_announcements()
             .iter()
@@ -355,9 +373,10 @@ fn completing_shows_undo_for_eight_seconds_then_the_reopen_action() {
     );
     rt.frame(7.9);
     rt.frame(0.0);
-    assert_eq!(actions(&rt), ["Desfazer"], "7.9 s: still there");
+    assert!(rt.find("item-strip").is_some(), "7.9 s: still there");
     rt.frame(0.2);
     rt.frame(0.0);
+    assert!(rt.find("item-strip").is_none(), "8.1 s: gone");
     assert_eq!(
         actions(&rt),
         ["Desfazer a conclusão"],
@@ -372,7 +391,7 @@ fn undo_within_eight_seconds_reopens_the_item() {
     let mut rt = domain_on(&notes, notes.shared());
     click(&mut rt, "item-act-complete");
     settle(&mut rt, "concluída", |rt| rt.state.moved.is_some());
-    click(&mut rt, "item-act-reopen");
+    click(&mut rt, "item-strip-undo");
     settle(&mut rt, "reaberta", |rt| {
         rt.state.moved.is_none()
             && rt.state.panel.as_ref().is_some_and(|p| {
@@ -383,8 +402,11 @@ fn undo_within_eight_seconds_reopens_the_item() {
                         .is_some_and(|pg| pg.line.standing == ibid_core::state::Standing::Current)
             })
     });
-    assert_eq!(text_of(&rt, "item-state"), "aberta");
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
+    assert_eq!(text_of(&rt, "item-state"), "Aberta");
+    assert_eq!(
+        actions(&rt),
+        ["Concluir", "Editar", "Mover de projeto", "Excluir"]
+    );
 }
 
 #[test]
@@ -403,10 +425,10 @@ fn a_failed_completion_keeps_the_item_open_and_offers_to_try_again() {
         text_of(&rt, "item-error-why"),
         "O banco de notas não respondeu. O item continua aberto."
     );
-    assert_eq!(text_of(&rt, "item-state"), "aberta");
+    assert_eq!(text_of(&rt, "item-state"), "Aberta");
     assert_eq!(
         actions(&rt),
-        ["Tentar de novo", "Mover", "Editar", "Excluir"]
+        ["Tentar de novo", "Editar", "Mover de projeto", "Excluir"]
     );
     assert!(
         rt.state.chat.composer.send_error.is_none(),
@@ -859,27 +881,30 @@ fn a_moved_original_says_where_it_went_never_replaced_by_itself() {
         rt.find("item-notice-link").is_none(),
         "no «No lugar dela: [ele mesmo]»"
     );
-    assert_eq!(text_of(&rt, "item-act-unreplace"), "Desfazer o movimento");
-    assert!(rt.find("item-act-unreplace-note").is_none());
+    // The move is taken back from the 8 s strip only; afterwards the item is moved again.
+    assert!(rt.find("item-act-unreplace").is_none());
 }
 
 /// With the move undone, the item is valid again on site, with no «Você desfez» or strikethrough.
 #[test]
 fn after_undoing_the_move_the_item_is_open_where_it_was() {
     let (rt, _) = scene("item-movimento-desfeito", SIZE);
-    assert_eq!(text_of(&rt, "item-state"), "aberta");
+    assert_eq!(text_of(&rt, "item-state"), "Aberta");
     assert!(rt.find("item-notice").is_none());
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
+    assert_eq!(
+        actions(&rt),
+        ["Concluir", "Editar", "Mover de projeto", "Excluir"]
+    );
     let (rt, _) = scene("item-copia-movida", SIZE);
     assert_eq!(
         actions(&rt),
-        ["Concluir", "Mover", "Editar", "Desfazer o movimento"]
+        ["Concluir", "Editar", "Mover de projeto", "Excluir"]
     );
     assert_eq!(text_of(&rt, "item-fact-projects"), "financeiro");
 }
 
-/// Item 1: «Desfazer» on a moved copy undoes the move: the button says so, and the panel goes back
-/// to the item, which is valid again in the earlier project. On the real database.
+/// The 8 s strip's «Desfazer» after a move takes it back: the panel goes back to the item, which is
+/// valid again in the earlier project. On the real database.
 #[test]
 fn undoing_the_move_from_the_panel_follows_the_item_back() {
     use ibid_core::testing::FakeStructurer;
@@ -925,14 +950,14 @@ fn undoing_the_move_from_the_panel_follows_the_item_back() {
         })
     });
     let copy = panel_id(&rt).unwrap();
-    // Item 18: «Desfazer o movimento» also in the panel (on the copy, «Desfazer» is that, and
-    // it does not go away after 8 s).
+    // On the copy the row is the usual one; the strip at the foot takes the move back.
     assert_eq!(
         actions(&rt),
-        ["Concluir", "Mover", "Editar", "Desfazer o movimento"]
+        ["Concluir", "Editar", "Mover de projeto", "Excluir"]
     );
+    assert_eq!(text_of(&rt, "item-strip-what"), "Movido para api");
     rt.take_announcements();
-    click(&mut rt, "item-act-undo");
+    click(&mut rt, "item-strip-undo");
     settle(&mut rt, "o painel de volta no item", |rt| {
         rt.state.panel.as_ref().is_some_and(|p| {
             p.id == original
@@ -944,7 +969,7 @@ fn undoing_the_move_from_the_panel_follows_the_item_back() {
         })
     });
     assert_ne!(copy, original);
-    assert_eq!(text_of(&rt, "item-state"), "aberta");
+    assert_eq!(text_of(&rt, "item-state"), "Aberta");
     assert_eq!(text_of(&rt, "item-fact-projects"), "notas");
     assert!(
         rt.find("item-notice").is_none(),
@@ -1048,12 +1073,15 @@ fn edit_saves_a_new_item_and_offers_to_undo_the_edit() {
     let mut rt = domain_on(&notes, notes.shared());
     let was = panel_id(&rt).unwrap();
     let old = page_of(&rt).line.claim.text;
-    assert_eq!(actions(&rt), ["Concluir", "Mover", "Editar", "Excluir"]);
+    assert_eq!(
+        actions(&rt),
+        ["Concluir", "Editar", "Mover de projeto", "Excluir"]
+    );
     click(&mut rt, "item-act-edit");
     rt.frame(0.016);
     assert_eq!(focused(&rt).as_deref(), Some("item-edit-field"));
     assert_eq!(field_text(&rt), old);
-    assert!(rt.find("item-foot").is_none(), "the other actions hide");
+    assert!(rt.find("item-actions").is_none(), "the other actions hide");
     assert!(save_disabled(&rt), "unchanged: nothing to save");
     assert_eq!(text_of(&rt, "item-edit-save-cap"), "Ctrl ↵");
     crate::testing::typ(&mut rt, " até 10/01");
@@ -1078,8 +1106,9 @@ fn edit_saves_a_new_item_and_offers_to_undo_the_edit() {
     assert_eq!(text_of(&rt, "item-step-0-who"), "você");
     assert_eq!(
         actions(&rt),
-        ["Concluir", "Mover", "Editar", "Desfazer a edição"]
+        ["Concluir", "Editar", "Mover de projeto", "Excluir"]
     );
+    assert_eq!(text_of(&rt, "item-strip-what"), "Item editado");
     assert!(
         rt.take_announcements()
             .iter()
@@ -1104,15 +1133,15 @@ fn edit_saves_a_new_item_and_offers_to_undo_the_edit() {
         rt.find(&format!("{undo}-cap")).is_none(),
         "a button without a key"
     );
-    // «Desfazer a edição» in the panel: the old text is back.
-    click(&mut rt, "item-act-undo");
+    // The strip's «Desfazer» in the panel: the old text is back.
+    click(&mut rt, "item-strip-undo");
     settle(&mut rt, "edição desfeita", |rt| {
         rt.state.panel.as_ref().is_some_and(|p| {
             p.id == was && p.page.as_ref().is_some_and(|pg| pg.line.claim.id == was)
         })
     });
     assert_eq!(text_of(&rt, "item-text"), old);
-    assert_eq!(text_of(&rt, "item-state"), "aberta");
+    assert_eq!(text_of(&rt, "item-state"), "Aberta");
 }
 
 #[test]
@@ -1363,4 +1392,143 @@ fn while_the_edit_is_open_send_is_not_a_primary() {
         .filter_map(|e| e.key)
         .collect();
     assert_eq!(primaries, ["item-edit-save"], "one primary on screen");
+}
+
+// ---- «Excluir», the 8 s strip, the state tag and the text that opens «Editar» ----
+
+#[test]
+fn delete_says_so_and_the_strip_brings_the_item_back() {
+    let notes = crate::sample::board_09();
+    let mut rt = domain_on(&notes, notes.shared());
+    let id = panel_id(&rt).unwrap();
+    rt.take_announcements();
+    click(&mut rt, "item-act-undo");
+    settle(&mut rt, "excluída", |rt| {
+        rt.state.panel.as_ref().is_some_and(|p| {
+            p.asked.is_none()
+                && p.page
+                    .as_ref()
+                    .is_some_and(|pg| pg.line.standing == ibid_core::state::Standing::Retracted)
+        })
+    });
+    assert!(
+        rt.take_announcements()
+            .iter()
+            .any(|(a, _)| a == "Item excluído"),
+        "the screen reader hears it"
+    );
+    assert_eq!(text_of(&rt, "item-strip-what"), "Item excluído");
+    assert_eq!(text_of(&rt, "item-strip-undo"), "Desfazer");
+    assert_eq!(focused(&rt).as_deref(), Some("item-strip-undo"));
+    assert!(text_of(&rt, "item-state").starts_with("Excluída"));
+    assert!(
+        rt.find(crate::screens::item::TEXT_BOX).is_none(),
+        "a deleted item's text is plain"
+    );
+    click(&mut rt, "item-strip-undo");
+    settle(&mut rt, "restaurada", |rt| {
+        rt.state.panel.as_ref().is_some_and(|p| {
+            p.asked.is_none()
+                && p.acting.is_none()
+                && p.page
+                    .as_ref()
+                    .is_some_and(|pg| pg.line.standing == ibid_core::state::Standing::Current)
+        })
+    });
+    assert_eq!(panel_id(&rt), Some(id));
+    assert!(
+        rt.find("item-strip").is_none(),
+        "the strip goes with the undo"
+    );
+    assert_eq!(text_of(&rt, "item-state"), "Aberta");
+}
+
+#[test]
+fn ctrl_z_within_the_strip_takes_the_delete_back() {
+    let notes = crate::sample::board_09();
+    let mut rt = domain_on(&notes, notes.shared());
+    click(&mut rt, "item-act-undo");
+    settle(&mut rt, "a faixa", |rt| rt.find("item-strip").is_some());
+    rt.update(|_, tx| tx.focus(crate::screens::item::KEY, false));
+    rt.frame(0.016);
+    press(&mut rt, Key::Command('z'), ctrl());
+    settle(&mut rt, "restaurada", |rt| {
+        rt.state.moved.is_none()
+            && rt.state.panel.as_ref().is_some_and(|p| {
+                p.acting.is_none()
+                    && p.page
+                        .as_ref()
+                        .is_some_and(|pg| pg.line.standing == ibid_core::state::Standing::Current)
+            })
+    });
+}
+
+#[test]
+fn the_state_is_a_tag_that_says_what_it_means() {
+    let (rt, _) = scene("item", SIZE);
+    assert_eq!(text_of(&rt, "item-state"), "Aberta");
+    assert_eq!(
+        el(&rt, "item-state").help.as_deref(),
+        Some("Tarefa ainda por fazer.")
+    );
+    let (rt, _) = scene("item-pendente", SIZE);
+    assert_eq!(text_of(&rt, "item-state"), "Aguardando resposta");
+    assert!(el(&rt, "item-state").help.is_some());
+}
+
+#[test]
+fn a_click_on_the_text_opens_the_edit_and_so_does_enter_on_it() {
+    let (mut rt, _) = scene("item", SIZE);
+    let boxed = el(&rt, crate::screens::item::TEXT_BOX);
+    assert_eq!(boxed.label.as_deref(), Some("Editar o texto"));
+    let words = el(&rt, "item-text").rect;
+    click(&mut rt, crate::screens::item::TEXT_BOX);
+    rt.frame(0.016);
+    assert!(editing(&rt), "a click opens «Editar»");
+    assert_eq!(focused(&rt).as_deref(), Some("item-edit-field"));
+    press(&mut rt, Key::Escape, Mods::default());
+    assert!(!editing(&rt));
+    assert!(
+        (el(&rt, "item-text").rect[0] - words[0]).abs() < 0.5,
+        "the text did not move"
+    );
+    rt.update(|_, tx| tx.focus(crate::screens::item::TEXT_BOX, true));
+    rt.frame(0.016);
+    press(&mut rt, Key::Enter, Mods::default());
+    rt.frame(0.016);
+    assert!(editing(&rt), "Enter on the text opens it too");
+}
+
+#[test]
+fn superseded_pending_and_deleted_text_does_not_open_the_edit() {
+    for name in ["item-substituida", "item-pendente", "item-desfeita"] {
+        let (rt, _) = scene(name, SIZE);
+        assert!(
+            rt.find(crate::screens::item::TEXT_BOX).is_none(),
+            "{name}: plain, selectable text"
+        );
+        assert!(rt.find("item-text").is_some());
+    }
+}
+
+#[test]
+fn the_actions_stay_on_one_line_dropping_labels_from_the_end() {
+    for (name, size) in [("item", SIZE), ("item-estreita", (720.0, 480.0))] {
+        let (rt, _) = scene(name, size);
+        let row = el(&rt, "item-actions").rect;
+        assert!(
+            (row[3] - size::CONTROL_SM).abs() < 0.5,
+            "{name}: one line, never two"
+        );
+        // The panel has no room for every label: «Excluir» and «Mover de projeto» keep only their
+        // icon, with their name on hover; «Concluir» and «Editar» keep theirs.
+        assert_eq!(text_of(&rt, "item-act-complete"), "Concluir");
+        assert_eq!(text_of(&rt, "item-act-edit"), "Editar");
+        let undo = el(&rt, "item-act-undo");
+        assert_eq!(undo.help.as_deref(), Some("Excluir"));
+        assert!(
+            undo.rect[0] + undo.rect[2] > row[0] + row[2] - 0.5,
+            "{name}: «Excluir» last, at the end"
+        );
+    }
 }

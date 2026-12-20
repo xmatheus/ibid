@@ -2,52 +2,31 @@
 //! primary button; and, above them, why the last action did not work.
 
 use ibid_core::ids::ClaimId;
-use ibid_core::item_page::{
-    ItemAction, ItemPage, Step, copied_away, edited_away, edited_from, moved_away, moved_from,
-};
+use ibid_core::item_page::{ItemAction, ItemPage, Step, copied_away, edited_away, moved_away};
 use ibid_core::model::INBOX_NAME;
-use ibid_core::state::Standing;
 use ibid_core::usecases::{ItemError, MoveError};
-use rune::{El, Tx, row, text};
+use rune::{El, Tx, el, row, text};
 
 use super::{internal, small};
 use crate::i18n::T;
+use crate::icons;
 use crate::screens::item::{self, ItemPanel, action_key};
+use crate::screens::picker::Took;
 use crate::state::{SendError, State};
 use crate::theme::{Theme, size, space, type_};
-use crate::view::parts::{Button, error_row, link};
+use crate::view::parts::{Button, error_row, icon_button, link};
 use crate::worker::JobError;
 
-/// The panel's item is one end of a move: «Desfazer» on the copy and «Desfazer a troca»
-/// on the original undo the move.
-pub(super) fn of_a_move(page: &ItemPage, a: ItemAction) -> bool {
-    match a {
-        ItemAction::Undo => moved_from(&page.line).is_some(),
-        ItemAction::Unreplace => moved_away(&page.line),
-        _ => false,
-    }
+/// The panel's item is the original of a move or an edit: its «Desfazer a troca» would take the
+/// move or the edit back, which only the 8 s strip offers.
+fn left_for_a_copy(page: &ItemPage) -> bool {
+    moved_away(&page.line) || edited_away(&page.line)
 }
 
-/// The panel's item is one end of an edit: «Desfazer» on the copy and «Desfazer a troca» on the
-/// original undo the edit.
-fn of_an_edit(page: &ItemPage, a: ItemAction) -> bool {
-    match a {
-        ItemAction::Undo => edited_from(&page.line).is_some(),
-        ItemAction::Unreplace => edited_away(&page.line),
-        _ => false,
-    }
-}
-
-fn label(tr: &T, page: &ItemPage, a: ItemAction) -> &'static str {
-    if of_a_move(page, a) {
-        return tr.undo_move();
-    }
-    if of_an_edit(page, a) {
-        return tr.undo_edit();
-    }
+fn label(tr: &T, a: ItemAction) -> &'static str {
     match a {
         ItemAction::Complete => tr.act_complete(),
-        ItemAction::Move => tr.move_item(),
+        ItemAction::Move => tr.move_to_project(),
         ItemAction::Edit => tr.edit_item(),
         ItemAction::Undo => tr.delete_item(),
         ItemAction::Unreplace => tr.act_unreplace(),
@@ -141,17 +120,96 @@ pub(crate) fn said_failed(s: &State, a: ItemAction, e: &JobError) -> String {
     format!("{}: {why}", not_done(&tr, a))
 }
 
-/// The foot: the error line of the last action, if any, and the buttons. No action and no error,
-/// nothing.
-pub(super) fn foot(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
-    let completing =
-        item::completion_window(s) && matches!(page.line.standing, Standing::ConcludedBy(_));
-    let offered: Vec<ItemAction> = if completing {
-        vec![ItemAction::Reopen]
-    } else {
-        page.actions.clone()
+/// The icon of each action in the row.
+fn icon_of(a: ItemAction) -> Option<&'static rune::Icon> {
+    match a {
+        ItemAction::Complete => Some(&icons::CHECK),
+        ItemAction::Edit => Some(&icons::PENCIL),
+        ItemAction::Move => Some(&icons::FOLDER_MOVE),
+        ItemAction::Undo => Some(&icons::BIN),
+        ItemAction::Unreplace | ItemAction::Reopen | ItemAction::Redo => None,
+    }
+}
+
+/// The row's order: complete, edit, move, the undos of a state, and «Excluir» last.
+fn order(a: ItemAction) -> u8 {
+    match a {
+        ItemAction::Complete => 0,
+        ItemAction::Edit => 1,
+        ItemAction::Move => 2,
+        ItemAction::Unreplace | ItemAction::Reopen | ItemAction::Redo => 3,
+        ItemAction::Undo => 4,
+    }
+}
+
+/// The actions the row shows: those the core offers, but not the undo of a move or an edit (the
+/// person moves or edits again; the history keeps both) nor the undo of a completion or a delete
+/// while the 8 s strip offers it.
+pub(super) fn shown(s: &State, page: &ItemPage) -> Vec<ItemAction> {
+    let strip = item::strip(s).map(|m| m.what);
+    let mut v: Vec<ItemAction> = page
+        .actions
+        .iter()
+        .copied()
+        .filter(|a| !(*a == ItemAction::Unreplace && left_for_a_copy(page)))
+        .filter(|a| !(strip == Some(Took::Completion) && *a == ItemAction::Reopen))
+        .filter(|a| !(strip == Some(Took::Delete) && *a == ItemAction::Redo))
+        .collect();
+    v.sort_by_key(|a| order(*a));
+    v
+}
+
+/// The width of an action's button with its label, in whole pixels: the buttons after it, and the
+/// list that hangs from «Mover de projeto», start on a pixel.
+fn label_w(tr: &T, a: ItemAction) -> f32 {
+    let (w, _) = rune::text::measure(label(tr, a), &[], type_::SMALL, None);
+    // `.btn.sm`: 8 on each side, the 16 icon and its 8 gap.
+    (w + 2.0 * space::S8 + icon_of(a).map_or(0.0, |_| size::ICON + space::S8)).ceil()
+}
+
+/// Which buttons keep only their icon (with their name as a tooltip) so the row stays on one line
+/// in `width`: none when all fit; otherwise from «Excluir» backwards, «Concluir» last.
+fn iconic(tr: &T, offered: &[ItemAction], width: f32) -> Vec<bool> {
+    let mut iconic = vec![false; offered.len()];
+    // The gaps, and room for the flexible one before «Excluir».
+    let gaps = space::S8 * offered.len() as f32 + space::S16;
+    let total = |iconic: &[bool]| {
+        offered
+            .iter()
+            .zip(iconic)
+            .map(|(a, i)| {
+                if *i {
+                    size::CONTROL_SM
+                } else {
+                    label_w(tr, *a)
+                }
+            })
+            .sum::<f32>()
+            + gaps
     };
-    // While the text is being edited, only the field's own buttons.
+    for i in (0..offered.len()).rev() {
+        if total(&iconic) <= width {
+            break;
+        }
+        if icon_of(offered[i]).is_some() {
+            iconic[i] = true;
+        }
+    }
+    iconic
+}
+
+/// `.item-actions`: one bordered small button per action, icon and label, right under the item's
+/// text; «Excluir» last, after a flexible gap, quiet. In `width` the labels must fit on one line, or
+/// the buttons keep only the icons. Nothing while the text is being edited.
+pub(super) fn row_of(
+    s: &State,
+    p: &ItemPanel,
+    page: &ItemPage,
+    width: f32,
+    t: &Theme,
+    tr: &T,
+) -> Option<El> {
+    let offered = shown(s, page);
     if offered.is_empty() || p.editing.is_some() {
         return None;
     }
@@ -159,54 +217,110 @@ pub(super) fn foot(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T)
         .picker
         .as_ref()
         .is_some_and(|pk| pk.anchor == action_key(ItemAction::Move));
+    let iconic = iconic(tr, &offered, width);
     let mut buttons = row()
         .key("item-actions")
-        .flex_wrap()
+        .mt(space::S16)
         .items_center()
         .gap(space::S8);
-    for a in offered {
+    for (a, only_icon) in offered.into_iter().zip(iconic) {
         let key = action_key(a);
         let failed = p.error.as_ref().is_some_and(|(f, _)| *f == a);
-        let shown = if completing {
-            tr.undo()
-        } else if failed {
-            tr.try_again()
-        } else {
-            label(tr, page, a)
-        };
+        let name = if failed { tr.try_again() } else { label(tr, a) };
+        if a == ItemAction::Undo {
+            buttons = buttons.child(el().grow(1.0));
+        }
         let loading = p.acting.is_some_and(|(_, x)| x == a);
-        let mut b = Button::new(&key, shown)
-            .loading(loading)
-            .disabled(p.acting.is_some() && !loading)
-            .on_press(move |s: &mut State, tx: &mut Tx| item::act(s, tx, a));
-        if a == ItemAction::Move {
-            b = b.pressed(picker_open);
-        }
-        if completing {
-            b = b.cap(tr.ctrl_z());
-        }
-        buttons = buttons.child(b.el(t));
-        let beside = match a {
-            _ if completing => Some(tr.gone_in_8().to_owned()),
-            ItemAction::Unreplace if !of_a_move(page, a) && !of_an_edit(page, a) => {
-                Some(tr.earlier_back(page.line.claim.kind))
+        let disabled = p.acting.is_some() && !loading;
+        let press = move |s: &mut State, tx: &mut Tx| item::act(s, tx, a);
+        let b = match icon_of(a) {
+            Some(ic) if only_icon && !failed => icon_button(t, &key, ic, name)
+                .help(name)
+                .border(size::STROKE, t.border)
+                .disabled(disabled || loading)
+                .on_press(press),
+            ic => {
+                let mut b = Button::new(&key, name)
+                    .min_w(if failed { 0.0 } else { label_w(tr, a) })
+                    .loading(loading)
+                    .disabled(disabled)
+                    .on_press(press);
+                if let Some(ic) = ic {
+                    b = b.icon(ic);
+                }
+                if a == ItemAction::Move {
+                    b = b.pressed(picker_open);
+                }
+                b.el(t)
             }
-            _ => None,
         };
-        if let Some(b) = beside {
-            buttons = buttons.child(small(t, &format!("{key}-note"), b));
+        buttons = buttons.child(b);
+        if a == ItemAction::Unreplace {
+            buttons = buttons.child(small(
+                t,
+                &format!("{key}-note"),
+                tr.earlier_back(page.line.claim.kind),
+            ));
         }
     }
+    Some(buttons)
+}
+
+/// The 8 s strip at the foot of the panel or page: what just happened, «Desfazer» and that it goes
+/// away in 8 s; the same piece after completing, moving, editing and deleting the item shown.
+pub(super) fn strip(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
+    let m = item::strip(s)?;
+    let what = match m.what {
+        Took::Completion => tr.completed_now().to_owned(),
+        Took::Edit => tr.item_edited().to_owned(),
+        Took::Delete => tr.item_deleted().to_owned(),
+        Took::Move => {
+            let to = page.line.projects.first().map_or("", |n| {
+                if n == INBOX_NAME {
+                    tr.inbox()
+                } else {
+                    n.as_str()
+                }
+            });
+            capitalized(&tr.moved_to(to))
+        }
+    };
+    let busy = p.acting.is_some();
     Some(
-        rune::col()
-            .key("item-foot")
+        row()
+            .key("item-strip")
+            .role("status")
+            .items_center()
             .gap(space::S8)
-            .pt(space::S8)
+            .py(space::S8)
             .px(space::S24)
-            .pb(space::S16)
             .border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider)
-            .child(buttons),
+            .fill(t.fill_1)
+            .child(
+                text(what)
+                    .key("item-strip-what")
+                    .font(type_::SMALL)
+                    .color(t.text)
+                    .min_w(0.0)
+                    .truncate(),
+            )
+            .child(
+                Button::new(item::STRIP_UNDO, tr.undo())
+                    .cap(tr.ctrl_z())
+                    .loading(busy)
+                    .on_press(|s: &mut State, tx: &mut Tx| item::undo_strip(s, tx))
+                    .el(t),
+            )
+            .child(small(t, "item-strip-note", tr.gone_in_8().to_owned())),
     )
+}
+
+/// «movido para api» → «Movido para api».
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 /// `.status` with the red label, the why and, depending on the case, the item in the way (opens in
