@@ -49,6 +49,8 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Vincule e desvincule um repositório de um projeto: o ícone troca entre livro e pasta na hora.
 - Pare o mouse sobre o número à direita de um projeto (e de «Notas sem projeto»): a dica diz o que ele conta, por exemplo «3 tarefas ou dúvidas abertas»; acima da lista não há mais o «abertas».
 - Deixe o ibid aberto por umas horas: «Hoje» e «Ontem» trocam na virada do dia; o rodapé lê o GitHub de novo a cada 15 minutos.
+- Num projeto vinculado a um repositório com mais de 300 issues e PRs abertos: no fim de «Issues e PRs abertos» aparece «Mostrando os 300 mais recentes de N abertos», com N igual ao número de abertos que o GitHub mostra no repositório.
+- Escreva uma nota que cita uma issue que não está na lista (`dono/repo#N` de uma issue antiga ou fechada): a issue é lida primeiro (uma leitura só dela) e a nota é organizada já citando a issue.
 
 ## Página do projeto
 
