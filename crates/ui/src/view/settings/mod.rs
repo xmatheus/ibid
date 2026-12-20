@@ -36,13 +36,14 @@ pub(crate) fn view(s: &State, p: &SettingsScreen, t: &Theme, tr: &T, narrow: boo
         wide_layout(s, t, tr, body)
     };
     // `.page`: 24 on the sides, the content in the middle; scrolls and fades at the scroll edge.
-    col()
+    let page = col()
         .key("page")
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .scroll_edge_fade(space::S32)
-        .child(col().w_full().px(space::S24).items_center().child(inner))
+        .child(col().w_full().px(space::S24).items_center().child(inner));
+    crate::view::parts::scroll_bar(t, page)
 }
 
 /// `.settings-split`: the list with its title and key hint, 48, the body.

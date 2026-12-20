@@ -125,7 +125,7 @@ pub(crate) fn view(s: &State, p: &Palette, t: &Theme, tr: &T, narrow: bool) -> E
             }
             list = list.child(opt(s, p, r, i, i == selected, (t, tr)));
         }
-        list
+        crate::view::parts::scroll_bar(t, list)
     };
     let pairs: Vec<(&str, &str)> = if nothing || p.failed {
         vec![(tr.esc(), tr.hint_closes())]

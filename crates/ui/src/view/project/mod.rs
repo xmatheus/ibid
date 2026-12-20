@@ -74,7 +74,7 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
         column = column.child(empty(p, t, tr));
     }
     // `.page`: 24 on the sides, the 640 column in the middle; scrolls and fades at the scroll edge.
-    col()
+    let page = col()
         .key("page")
         .grow(1.0)
         .min_h(0.0)
@@ -87,7 +87,8 @@ pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
                 .pb(space::S24)
                 .items_center()
                 .child(column),
-        )
+        );
+    crate::view::parts::scroll_bar(t, page)
 }
 
 /// The page list: the row of unorganized notes, the sections and the issues and PRs. It is a single

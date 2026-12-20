@@ -14,7 +14,7 @@ use crate::i18n::Lang;
 use crate::scenes::SCENES;
 use crate::state::{Screen, State};
 use crate::testing::{chat_state, el, press, rt_sized, text_of};
-use crate::theme::size::MIN_WINDOW;
+use crate::theme::size::{self, MIN_WINDOW};
 
 /// The scene `name` in `lang`, in a window of `size`.
 pub(crate) fn scene(name: &str, lang: Lang, size: (f32, f32), dark: bool) -> Runtime<State> {
@@ -356,6 +356,22 @@ fn board_20_the_scroll_bar_over_the_whole_history() {
         &["history-bar", "history-bubble"],
         &["history-marks"],
     );
+}
+
+/// The plain bar of the long pages and lists (`parts::scroll_bar`): a thin thumb over the
+/// page's right edge while it overflows.
+#[test]
+fn the_long_pages_show_a_thin_scroll_bar_at_their_right_edge() {
+    for name in ["projeto", "ajustes-modelo"] {
+        let rt = scene(name, Lang::Pt, MIN_WINDOW, true);
+        let page = el(&rt, "page").rect;
+        let thumb = rt.presented("thumb").expect("the thumb").0;
+        assert_eq!(thumb[2], size::BAR_THUMB, "{name}: thin at rest");
+        assert!(
+            page[0] + page[2] - (thumb[0] + thumb[2]) <= 4.0,
+            "{name}: at the right edge {thumb:?} {page:?}"
+        );
+    }
 }
 
 #[test]

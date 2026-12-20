@@ -597,6 +597,21 @@ pub(crate) fn find_control(t: &Theme, tr: &crate::i18n::T, key: &str) -> El {
         .on_press(|s: &mut State, tx: &mut Tx| crate::screens::palette::open(s, tx))
 }
 
+/// `.scroll-bar`: the plain bar of a long page or list, over the viewport's right edge while its
+/// content overflows. Thin in `border_hover` at rest; under the pointer `text_muted` and wider, on
+/// a faint track (the chat's own bar over the whole history is `view/history.rs`).
+pub fn scroll_bar(t: &Theme, viewport: El) -> El {
+    use rune_kit_core::{ScrollBar, ScrollBarStyle};
+    viewport.scroll_bar_styled(
+        ScrollBarStyle::native(t.border_hover, t.text_muted)
+            .width(size::BAR_THUMB)
+            .hover_width(size::BAR_THUMB_WIDE)
+            .track_hover(t.tint_hover)
+            .inside()
+            .always_visible(),
+    )
+}
+
 /// `.skel`: a waiting row in the shape of a list row (a checkbox square, the name bar and, when
 /// `bars.1 > 0`, a shorter bar on the right), without shimmer; the widths vary like real names.
 pub fn skeleton_row(t: &Theme, key: &str, (name, why): (f32, f32)) -> El {

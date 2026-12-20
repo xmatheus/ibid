@@ -441,6 +441,7 @@ dependencies = [
  "ibid-store-sqlite",
  "pollster",
  "rune",
+ "rune-kit-core",
  "rusqlite",
  "tempfile",
 ]
@@ -828,6 +829,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-headless"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=45ab7129ed9d948b3f8c39add9f078e71dc27c25#45ab7129ed9d948b3f8c39add9f078e71dc27c25"
+dependencies = [
+ "rune",
+]
+
+[[package]]
 name = "rune-host"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=45ab7129ed9d948b3f8c39add9f078e71dc27c25#45ab7129ed9d948b3f8c39add9f078e71dc27c25"
@@ -904,6 +913,19 @@ source = "git+https://github.com/anomalyco/rune?rev=45ab7129ed9d948b3f8c39add9f0
 name = "rune-justify"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=45ab7129ed9d948b3f8c39add9f078e71dc27c25#45ab7129ed9d948b3f8c39add9f078e71dc27c25"
+
+[[package]]
+name = "rune-kit-core"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=45ab7129ed9d948b3f8c39add9f078e71dc27c25#45ab7129ed9d948b3f8c39add9f078e71dc27c25"
+dependencies = [
+ "procwatch",
+ "rune",
+ "rune-core",
+ "rune-headless",
+ "rune-motion",
+ "rune-unicode",
+]
 
 [[package]]
 name = "rune-layout"

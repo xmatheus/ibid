@@ -11,6 +11,7 @@ all = "deny"
 [workspace.dependencies]
 # All Rune lines use the same url and the same rev.
 rune = { git = "https://github.com/anomalyco/rune", rev = "45ab7129ed9d948b3f8c39add9f078e71dc27c25" }
+rune-kit-core = { git = "https://github.com/anomalyco/rune", rev = "45ab7129ed9d948b3f8c39add9f078e71dc27c25", default-features = false }
 pollster = "1.0.3"
 chrono = "0.4.46"
 tempfile = "3.27.0"

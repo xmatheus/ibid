@@ -18,6 +18,8 @@ ibid-store-sqlite = { version = "0.1.0", path = "../store-sqlite" }
 pollster.workspace = true
 # The file picker of "Anexar" (the XDG portal, over the D-Bus that Rune already uses).
 rune = { workspace = true, features = ["native-file-dialog"] }
+# The plain scroll bar of the long pages and lists (`parts::scroll_bar`).
+rune-kit-core.workspace = true
 
 [dev-dependencies]
 ibid-core = { version = "0.1.0", path = "../core", features = ["testing"] }

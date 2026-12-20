@@ -95,7 +95,7 @@ pub(crate) fn view(s: &State, p: &DeletedScreen, t: &Theme, tr: &T) -> El {
             )
         }
     };
-    col()
+    let page = col()
         .key("page")
         .grow(1.0)
         .min_h(0.0)
@@ -108,7 +108,8 @@ pub(crate) fn view(s: &State, p: &DeletedScreen, t: &Theme, tr: &T) -> El {
                 .pb(space::S24)
                 .items_center()
                 .child(column),
-        )
+        );
+    crate::view::parts::scroll_bar(t, page)
 }
 
 /// One row: the kind's tag, the text (two lines at most), the meta line and the actions.
