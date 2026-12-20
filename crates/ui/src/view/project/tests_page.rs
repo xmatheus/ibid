@@ -754,3 +754,14 @@ fn issues_never_read_show_no_number() {
     assert_eq!(text_of(&rt, "host-said"), "issues e PRs ainda não lidos");
     assert!(rt.find("section-host-head-count").is_none());
 }
+
+/// C14: with the repository names hidden (narrow window) the link does not say «outro».
+#[test]
+fn the_narrow_header_names_what_the_link_links() {
+    let (rt, _) = scene("projeto-issues", MIN_WINDOW);
+    assert!(rt.find("page-repo-0").is_none(), "names hidden when narrow");
+    assert_eq!(text_of(&rt, "page-link-another"), "Ligar repositório");
+    let (rt, _) = scene("projeto-issues", SIZE);
+    assert!(rt.find("page-repo-0").is_some());
+    assert_eq!(text_of(&rt, "page-link-another"), "Ligar outro");
+}

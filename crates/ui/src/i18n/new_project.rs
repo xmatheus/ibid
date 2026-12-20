@@ -41,6 +41,7 @@ strings! {
     will_unlink: "desligar deste projeto", "unlink from this project";
     link_a_repo: "Ligar a um repositório do GitHub", "Link to a GitHub repository";
     link_another: "Ligar outro", "Link another";
+    link_repository: "Ligar repositório", "Link repository";
     space_key: "Espaço", "Space";
     hint_mark: "marcar", "mark";
     hint_create: "criar", "create";

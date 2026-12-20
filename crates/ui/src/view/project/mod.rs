@@ -299,6 +299,9 @@ fn head(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
             let name = p.stored_name().to_owned();
             let (key, label) = if repos.is_empty() {
                 ("page-link-repo", tr.link_a_repo())
+            } else if narrow {
+                // The names are hidden here: «outro» would have nothing to be another of.
+                ("page-link-another", tr.link_repository())
             } else {
                 ("page-link-another", tr.link_another())
             };
