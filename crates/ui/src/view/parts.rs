@@ -611,6 +611,19 @@ mod tests {
         assert!(!el(&rt, "long-text").wrap, "one line");
     }
 
+    /// With «reduzir animações» on, the spinner holds still (a non-essential loop): nothing asks
+    /// for the next frame.
+    #[test]
+    fn the_spinner_holds_still_with_reduced_motion() {
+        let show = |t: &crate::theme::Theme| super::spinner(t, "spin");
+        let mut rt = probe(show, (200.0, 200.0));
+        assert!(rt.frame(0.016), "it turns normally");
+        let mut rt = probe(show, (200.0, 200.0));
+        rt.set_system_reduced_motion(true);
+        rt.frame(0.016);
+        assert!(!rt.frame(0.016), "held still");
+    }
+
     /// The block's edge stays visible on the dark code background (#000): the border token, not the
     /// divider, which disappears on black.
     #[test]
