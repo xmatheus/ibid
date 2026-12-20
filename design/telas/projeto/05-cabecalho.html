@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<meta charset="utf-8">
+<title>projeto · 05 · cabeçalho, renomear, cor livre e excluir</title>
+<link rel="stylesheet" href="../../guia/tokens.css">
+<link rel="stylesheet" href="../../guia/components.css">
+<link rel="stylesheet" href="../board.css">
+<style>
+/* Board-only pieces (proposal). Tokens only, except the colour picker's own gradients, which show arbitrary colours by nature. */
+body { width: 1328px; padding-bottom: var(--space-5) }
+.x-sec { padding-top: var(--space-3) }
+.x-h2 { margin: var(--space-5) var(--space-4) var(--space-1); font-size: var(--text-title); line-height: var(--leading-title); color: var(--color-text) }
+.x-sub { margin: 0 var(--space-4) var(--space-3); max-width: 1280px; font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.x-sub b { color: var(--color-text) }
+.x-row { display: flex; gap: var(--space-5); margin: 0 var(--space-4) var(--space-4); align-items: flex-start; width: 1280px }
+.x-row > .frame { margin: 0 }
+.x-ann { flex: 1; min-width: 0; font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.x-ann h4 { margin: 0 0 var(--space-1); font-size: var(--text-body); line-height: var(--leading-body); color: var(--color-text) }
+.x-ann p { margin: 0 0 var(--space-2) }
+.x-ann b { color: var(--color-text); font-weight: var(--weight-strong) }
+.x-crop { flex: none; border: var(--stroke) solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; position: relative }
+.x-crop .x-pad { padding: 0 var(--space-4) var(--space-3) }
+.legend .x-ok { color: var(--color-text) }
+
+/* head */
+.x-head { position: relative }
+.x-titlerow { display: flex; align-items: flex-start; gap: var(--space-2) }
+.x-titlerow h1 { flex: 1; min-width: 0 }
+.x-titlerow > .btn-ic { flex: none; margin-top: 2px }
+.btn-ic.x-on, .btn.x-on { background: var(--color-tint-pressed) }
+.x-repos { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2) }
+.x-repo { display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; max-width: 100%; padding: 0 var(--space-1) 0 var(--space-2); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-sm);
+          font: var(--text-mono)/20px var(--font-mono); color: var(--color-text); position: relative }
+.x-repo .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.x-repo .own { color: var(--color-text-muted) }
+.x-repo svg.ic { color: var(--color-text-muted) }
+.x-repo.x-on { background: var(--color-tint-pressed); border-color: var(--color-border-hover) }
+.x-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); min-height: 24px; font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
+.x-status .btn { margin-left: calc(-1 * var(--space-1)) }
+.x-status a.lnk { color: var(--color-text-muted); text-decoration: underline; text-decoration-color: var(--color-border-hover); text-underline-offset: 3px; display: inline-flex; align-items: center; gap: var(--space-1); font-family: var(--font-mono) }
+.x-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: var(--space-2); margin-left: calc(-1 * var(--space-2)); font-size: var(--text-small); color: var(--color-text-muted) }
+.x-actions .grow { flex: 1 }
+.x-actions .when { margin-right: var(--space-1) }
+/* the name as a button (B): hover shows the pencil */
+.x-name { border-radius: var(--radius-md); padding: 0 var(--space-1); margin: 0 calc(-1 * var(--space-1)) }
+.x-name .ic { visibility: hidden; width: 16px !important; height: 16px !important; margin: 0 0 0 var(--space-2) !important; vertical-align: -1px }
+.x-name.is-hover { background: var(--color-tint-hover) }
+.x-name.is-hover .ic { visibility: visible }
+/* rename in place: same box as the title (32 high), text where it was */
+.page-head h1 .x-namefield { flex: 1; min-width: 0; min-height: 32px; max-height: none; padding: 0 var(--space-2); margin: 0 calc(-1 * var(--space-2) - 1px);
+  font-size: var(--text-title); line-height: 30px; font-weight: var(--weight-strong) }
+.x-sel { background: var(--color-primary-bg); color: var(--color-text) }
+.popup.x-note { width: 432px }
+.popup.x-note .note { color: var(--color-text); padding: var(--space-2) }
+.popup.x-note .note.is-error { color: var(--color-danger-text) }
+.popup .opt .kbd { margin-left: auto }
+.popup .opt.x-head { height: auto; padding-top: var(--space-1) }
+.popup .x-cap { font-size: 12px; line-height: 16px; color: var(--color-text-muted); padding: var(--space-2) var(--space-2) var(--space-1) }
+
+/* C: the project bar */
+.x-pbar { height: 48px; flex: none; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3) 0 var(--space-3); border-bottom: var(--stroke) solid var(--color-divider); position: relative }
+.x-pbar .btn-ic svg.ic { width: 16px; height: 16px }
+.x-pname { font-size: var(--text-body) !important; font-weight: var(--weight-strong); max-width: 320px; padding: 0 var(--space-2) !important }
+.x-pname .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.x-pname svg.ic { color: var(--color-text-muted) }
+.x-vr { width: 1px; height: 24px; background: var(--color-divider); flex: none; margin: 0 var(--space-1) }
+.x-pbar .x-repo { max-width: 232px; flex: 0 1 auto }
+.x-pbar .when { font-size: var(--text-small); color: var(--color-text-muted); white-space: nowrap }
+.x-pbar .grow { flex: 1 }
+.x-pbar .field.x-pfield { flex: none; width: auto; max-width: 320px; min-height: 32px; padding: 0 var(--space-5) 0 var(--space-2); white-space: nowrap; overflow: hidden; line-height: 30px; font-weight: var(--weight-strong) }
+
+/* colour picker (proposal) */
+.x-stages { display: grid; grid-template-columns: repeat(3, 400px); gap: var(--space-4) var(--space-5); margin: 0 var(--space-4) var(--space-4); width: 1280px; align-items: start }
+.x-stage { min-width: 0 }
+.x-stage .lab { font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted); margin-bottom: var(--space-2); min-height: 40px }
+.x-stage .lab b { color: var(--color-text) }
+.popup.is-colors.x-w { width: 376px; position: relative }
+.sw.x-any::before { background: conic-gradient(#e5484d, #f5d90a, #46a758, #12a594, #3e63dd, #8e4ec6, #e5484d) }
+.sw.x-any.is-hover { background: var(--color-tint-hover) }
+.x-pick { border-top: var(--stroke) solid var(--color-divider); margin: var(--space-3) calc(-1 * var(--space-3)) 0; padding: var(--space-3) var(--space-3) 0 }
+.x-sv { position: relative; height: 144px; border-radius: var(--radius-md); background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h) 100% 50%)) }
+.x-hue { position: relative; height: 16px; margin-top: var(--space-3); border-radius: var(--radius-full); background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) }
+.x-thumb { position: absolute; width: 16px; height: 16px; border-radius: var(--radius-full); border: 2px solid #fff; box-shadow: 0 0 0 1px #0000008c; transform: translate(-50%, -50%) }
+.x-hue .x-thumb { top: 50% }
+.x-thumb.is-focus { outline-offset: 2px }
+.x-hexrow { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3) }
+.x-hexrow .k { font-size: var(--text-small); color: var(--color-text-muted); width: 32px }
+.x-hexrow .field { flex: none; width: 128px; font-family: var(--font-mono); font-size: var(--text-mono) }
+.x-hexrow .grow { flex: 1 }
+.x-help { min-height: 20px; margin-top: var(--space-1); padding-left: 40px; font-size: 12px; line-height: 16px; color: var(--color-text-muted) }
+.x-help.is-error { color: var(--color-danger-text) }
+.x-prev { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: var(--space-2) }
+.x-tile { border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3) }
+.x-tile .r { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-small); line-height: var(--leading-small) }
+.x-tile .c { font-size: 12px; line-height: 16px; color: var(--color-text-muted); margin-top: var(--space-1) }
+.x-tile svg.ic { color: var(--x) }
+
+/* dialogs on a dimmed page */
+.x-dim { position: relative; height: 336px; width: 624px; border-radius: var(--radius-lg); overflow: hidden; border: var(--stroke) solid var(--color-border); background: var(--color-surface) }
+.x-dim .scrim { position: absolute }
+.x-dim .x-behind { padding: var(--space-4); opacity: 1 }
+
+/* crop pages */
+body.x-only > *:not(.x-show) { display: none !important }
+body.x-only { width: auto }
+</style>
+<body>
+<div id="board">
+
+<div class="note"><b>projeto · 05 · cabeçalho (aprovado em 20/12: opção A), cor livre (opção A) e «Excluir projeto».</b> O título é o título (20 px, quebra em vez de cortar); ao lado, «⋯» com Renomear (<span class="kbd">F2</span>), Trocar a cor, Vincular repositório e Excluir projeto…, e no pé «Criado em». Cada repositório é uma etiqueta com a marca do GitHub que abre Abrir no GitHub, Copiar o link e Desvincular deste projeto («Nada muda no GitHub.»). Uma linha de situação: itens · issues e PRs abertos · atualizado há · Atualizar, e no fim «Por tipo | Por data». Projeto sem repositório: «Vincular repositório do GitHub» com borda no lugar das etiquetas. A cor livre: «Outra cor…» é a última amostra; abre o seletor embaixo, na mesma largura. Na janela, o seletor encolhe a área quando a janela tem menos de 640 de altura, para caber em 720×480.</div>
+
+
+
+<!-- ———————————————————————————— HOJE ———————————————————————————— -->
+
+
+<!-- ———————————————————————————— A ———————————————————————————— -->
+<section class="x-sec" id="opt-a">
+<h2 class="x-h2">A · ⋯ ao lado do nome <span class="tag" style="vertical-align:4px">recomendada</span></h2>
+<p class="x-sub">Janela 1280 × 640, escuro. Estados que a diferença afeta: menu aberto, menu de um repositório, renomeando (e nome repetido), projeto manual, «Notas sem projeto», janela estreita.</p>
+<template data-screen data-themes="dark" data-h="640" data-name="a">
+<div class="app ibid" data-at="site-institucional-da-cooperativa-2027">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 10 min"></aside>
+  <main class="main"><div class="page"><div class="col">{{A}}{{GROUPS}}</div></div>{{DOCK}}</main>
+</div>
+</template>
+
+<div class="x-row">
+  <div class="x-crop ibid" data-theme="dark" style="width:688px;height:336px"><div class="x-pad">{{A-MENU}}{{GROUP}}</div></div>
+  <div class="x-ann"><h4>Menu «⋯» aberto</h4><p>Clique no «⋯» (dica «Ações do projeto»), ou <span class="kbd">Shift F10</span> com o foco no título. ↑ ↓ andam, ↵ escolhe, Esc fecha e devolve o foco ao «⋯».</p><p><b>Renomear</b> <span class="kbd">F2</span> vale na página toda. <b>Trocar a cor</b> abre o mesmo popover do ícone. <b>Excluir projeto…</b> abre a confirmação (as reticências dizem que pergunta antes). «Criado em 02/12» mora aqui, no rodapé do menu: é informação, não estado.</p></div>
+</div>
+<div class="x-row">
+  <div class="x-crop ibid" data-theme="dark" style="width:688px;height:336px"><div class="x-pad">{{A-REPO}}{{GROUP}}</div></div>
+  <div class="x-ann"><h4>Menu de um repositório</h4><p>Cada etiqueta é um botão: marca do GitHub, <span class="mono">dono/</span> em cinza e o nome do repositório como está no GitHub (mono, porque é um identificador). Abre: <b>Abrir no GitHub</b> (<span class="kbd">Ctrl ↵</span>, a mesma tecla das issues), <b>Copiar o link</b>, <b>Desvincular deste projeto</b>, e a linha «Nada muda no GitHub.». Desvincular aplica na hora (os vínculos são linhas novas; vincular de novo desfaz), sem diálogo.</p><p>Desvincular o último troca o livro pela pasta, como hoje.</p></div>
+</div>
+<div class="x-row">
+  <div class="x-crop ibid" data-theme="dark" style="width:688px;height:312px"><div class="x-pad">{{A-REN}}{{GROUP}}</div></div>
+  <div class="x-ann"><h4>Renomeando</h4><p>«Renomear» ou <span class="kbd">F2</span> troca o título por um campo do mesmo tamanho, com o texto selecionado; nada se mexe embaixo. A nota flutuante diz o limite numa frase: <b>muda o nome no ibid; os repositórios continuam com o nome que têm no GitHub.</b> <span class="kbd">↵</span> salva, <span class="kbd">Esc</span> cancela, clicar fora salva. As marcas <span class="chip">#site-…</span> nas notas antigas seguem o projeto (o vínculo é pelo id, não pelo texto).</p></div>
+</div>
+<div class="x-row">
+  <div class="x-crop ibid" data-theme="dark" style="width:688px;height:312px"><div class="x-pad">{{A-REN-ERR}}{{GROUP}}</div></div>
+  <div class="x-ann"><h4>Nome que não pode</h4><p>A frase troca no mesmo lugar, a borda fica vermelha e ↵ não salva. As três recusas: «Já existe um projeto chamado api.», «Notas sem projeto é um nome reservado.», «O nome não pode ter aspas (") nem quebra de linha.». Nome vazio: ↵ não faz nada e a frase diz «Escreva um nome.».</p></div>
+</div>
+<div class="x-row">
+  <div class="x-crop ibid" data-theme="dark" style="width:688px"><div class="x-pad">{{A-MAN}}{{GROUP}}</div></div>
+  <div class="x-ann"><h4>Projeto manual, sem repositório</h4><p>Pasta, sem cor. No lugar das etiquetas, um botão com borda e a marca do GitHub: <b>Vincular repositório do GitHub</b>, que abre a lista de «Vincular repositórios». A linha de estado só tem «3 itens»: sem GitHub não há o que atualizar, e um controle que não faz nada não é desenhado. O «⋯» é o mesmo (Renomear, Trocar a cor, Vincular repositório, Excluir projeto…).</p></div>
+</div>
+<div class="x-row">
+  <div class="x-crop ibid" data-theme="dark" style="width:688px"><div class="x-pad">{{A-INBOX}}{{GROUP}}</div></div>
+  <div class="x-ann"><h4>«Notas sem projeto»</h4><p>Não tem «⋯», o título não é botão e <span class="kbd">F2</span> não faz nada: não se renomeia, não se exclui e não tem cor. Fica só a contagem.</p></div>
+</div>
+<div class="x-row">
+  <div class="x-crop ibid" data-theme="dark" style="width:720px">{{TOPBAR}}<div class="x-pad">{{A-NARROW}}{{GROUP}}</div></div>
+  <div class="x-ann"><h4>Janela estreita, 720</h4><p>A mesma estrutura, sem mudar nada: a coluna continua com 640. Um nome mais longo quebra em mais linhas e o «⋯» fica preso no topo à direita; uma etiqueta mais larga que a coluna corta o nome com reticências (o nome inteiro na dica e para o leitor de tela); a linha de estado quebra antes de «atualizado há».</p></div>
+</div>
+</section>
+
+<!-- ———————————————————————————— B ———————————————————————————— -->
+
+
+<!-- ———————————————————————————— C ———————————————————————————— -->
+
+
+<!-- ———————————————————————————— COR ———————————————————————————— -->
+<section class="x-sec" id="cor">
+<h2 class="x-h2">Cor do ícone: escolha livre</h2>
+<p class="x-sub">Decisão do dono: <b>um seletor de cor de verdade</b> (área de saturação e claridade, faixa de matiz, campo hex), e <b>a cor vale exatamente como escolhida</b>, nos dois temas — sem ajuste automático. Por isso o seletor mostra o ícone ao vivo no fundo escuro e no claro. As oito amostras rápidas e «Padrão» continuam; a cor livre escolhida vira a décima amostra. Largura fixa de 376 em todos os estados (só a altura muda quando o seletor abre). Projeto de exemplo: Teste23.</p>
+<div class="x-stages">
+  <div class="x-stage"><div class="lab"><b>Hoje</b> · nove amostras, Turquesa escolhida, foco em Anil.</div>{{COR-HOJE}}</div>
+  <div class="x-stage"><div class="lab"><b>A · 1</b> · uma 10ª amostra, «Outra cor…», com o foco. ↵ abre o seletor embaixo.</div>{{COR-A1}}</div>
+  <div class="x-stage"><div class="lab"><b>A · 2</b> · seletor aberto. Arrastar ou setas na área e na faixa; o ícone muda ao vivo nos dois fundos.</div>{{COR-A2}}</div>
+  <div class="x-stage"><div class="lab"><b>A · 3</b> · hex inválido: a frase diz o que falta; «Aplicar» e ↵ não fazem nada; a prévia guarda a última cor válida.</div>{{COR-A3}}</div>
+  <div class="x-stage"><div class="lab"><b>A · 4</b> · na próxima vez: a cor livre é a 10ª amostra, escolhida; «Outra cor…» vai para o fim.</div>{{COR-A4}}</div>
+</div>
+</section>
+
+<!-- ———————————————————————————— EXCLUIR ———————————————————————————— -->
+<section class="x-sec" id="excluir">
+<h2 class="x-h2">Excluir projeto</h2>
+<p class="x-sub">O diálogo de sempre. O projeto vai para «Excluídos» <b>junto com os itens</b>; «Restaurar» traz o projeto e todos os itens de volta. O perigo só no botão que confirma. Aberto pelo teclado, o foco começa em «Cancelar».</p>
+<div class="x-row">
+  {{DEL-SITE}}
+  {{DEL-T}}
+</div>
+<div class="x-row"><div class="x-ann"><p>Depois de confirmar: a janela vai para o Chat e a barra lateral perde a linha do projeto. «Notas sem projeto» nunca mostra «Excluir projeto…». O texto conta os itens que valem hoje (14); se a contagem incluir os que não valem mais, o número muda — ver perguntas.</p></div></div>
+</section>
+
+<!-- ———————————————————————————— CLARO ———————————————————————————— -->
+<section class="x-sec" id="claro">
+<h2 class="x-h2">A no tema claro</h2>
+<template data-screen data-themes="light" data-h="640" data-name="a">
+<div class="app ibid" data-at="site-institucional-da-cooperativa-2027">
+  <aside data-sidebar data-foot="Issues e PRs lidos há 10 min"></aside>
+  <main class="main"><div class="page"><div class="col">{{A-MENU}}{{GROUPS}}</div></div>{{DOCK}}</main>
+</div>
+</template>
+</section>
+
+</div>
+
+<script>
+// ——— pieces ———
+const S = (d, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 16 16">${d}</svg>`;
+const G = {
+  book: '<path d="M3.5 12V3.5a1 1 0 0 1 1-1h8v9h-8a1 1 0 0 0 0 2h8"/>',
+  folder: '<path d="M2 4h4l1.5 1.5H14v7H2z"/>',
+  inbox: '<path d="M2.5 9.5 4.5 3.5h7l2 6v3h-11zM2.5 9.5H6l.5 1.5h3l.5-1.5h3.5"/>',
+  dots: '<circle cx="3.5" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12.5" cy="8" r=".9" fill="currentColor"/>',
+  pencil: '<path d="M10.5 2.5 13.5 5.5 6 13H3v-3z"/><path d="m9 4 3 3"/>',
+  trash: '<path d="M2.5 4.5h11M6.5 4.5v-2h3v2M4 4.5l.6 9h6.8l.6-9"/>',
+  swatch: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2" fill="currentColor"/>',
+  refresh: '<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/>',
+  out: '<path d="M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 8 8"/>',
+  copy: '<rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 3.5v-1h-8v8h1"/>',
+  unlink: '<path d="M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1M2.5 2.5l11 11"/>',
+  down: '<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>',
+  check: '<path d="m3.5 8.5 3 3 6-7"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>',
+  panel: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>',
+  clip: '<path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.5 5"/>',
+};
+const GH = '<svg class="ic mark" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>';
+const NAME = 'site-institucional-da-cooperativa-2027';
+const R1 = ['cooperativa-sul/', 'site-institucional-da-cooperativa-2027'], R2 = ['cooperativa-sul/', 'design-tokens-portal'];
+const PIC = (k = 'book', c = 'amber', open = '') => `<span class="pic-btn${open}" role="button" title="Trocar a cor">${S(G[k], 'pic' + (c ? ' pc-' + c : ''))}</span>`;
+const chip = (r, on = '', inner = '') => `<span class="x-repo${on}" role="button" title="${r.join('')}">${GH}<span class="t"><span class="own">${r[0]}</span>${r[1]}</span>${S(G.down)}${inner}</span>`;
+const dots = (on = '') => `<span class="btn-ic${on}" title="Ações do projeto">${S(G.dots)}</span>`;
+const status = `<div class="x-status">14 itens<span>·</span><span class="link neutral" style="color:inherit">3 issues e 2 PRs abertos</span><span>·</span><span>atualizado há 10 min</span><span class="btn sm plain">${S(G.refresh)}Atualizar</span></div>`;
+const menu = (style, foot = 'Criado em 02/12') => `<div class="popup is-floating" style="width:264px;${style}" role="menu">
+  <div class="opt is-selected">${S(G.pencil)}<span class="label">Renomear</span><span class="kbd">F2</span></div>
+  <div class="opt">${S(G.swatch, 'pic pc-amber')}<span class="label">Trocar a cor</span></div>
+  <div class="opt">${GH}<span class="label">Vincular repositório</span></div>
+  <div class="sep"></div>
+  <div class="opt">${S(G.trash)}<span class="label">Excluir projeto…</span></div>
+  <div class="sep"></div><div class="x-cap">${foot}</div></div>`;
+const repoMenu = (style) => `<div class="popup is-floating" style="width:272px;${style};font-family:var(--font-sans)" role="menu">
+  <div class="opt is-selected">${S(G.out)}<span class="label">Abrir no GitHub</span><span class="kbd">Ctrl ↵</span></div>
+  <div class="opt">${S(G.copy)}<span class="label">Copiar o link</span></div>
+  <div class="sep"></div>
+  <div class="opt">${S(G.unlink)}<span class="label">Desvincular deste projeto</span></div>
+  <div class="x-cap">Nada muda no GitHub.</div></div>`;
+const renField = (txt, err = '') => `<span class="field x-namefield is-focus${err}"><span class="x-sel">${txt}</span><span class="caret"></span></span>`;
+const renNote = (style, err) => `<div class="popup is-floating x-note" style="${style}">
+  <div class="note${err ? ' is-error' : ''}">${err || 'Muda o nome no ibid. Os repositórios continuam com o nome que têm no GitHub.'}</div>
+  <div class="hint"><span class="kbd">↵</span>salvar<span class="kbd">Esc</span>cancelar</div></div>`;
+const GROUP = `<div class="group"><div class="group-head">Decisões<span class="count">9</span><span class="end"><span class="link neutral">3 substituídas</span></span></div>
+  <div class="item"><div class="tx">Lançamento passa para março de 2027</div><span class="meta">18/12</span></div></div>`;
+const GROUPS = `<div class="group"><div class="group-head">Decisões<span class="count">9</span><span class="end"><span class="link neutral">3 substituídas</span></span></div>
+  <div class="item"><div class="tx">Lançamento passa para março de 2027<div class="sub">substitui «Lançamento em fevereiro», de 02/12</div></div><span class="meta">18/12</span></div>
+  <div class="item"><div class="tx">O formulário antigo continua no ar durante a troca, com um aviso no topo</div><span class="meta">18/12</span></div>
+  <div class="more"><span class="link neutral">Mostrar mais 7 decisões</span></div></div>
+  <div class="group"><div class="group-head">Tarefas<span class="count">4</span><span class="end"><span class="link neutral">9 concluídas</span></span></div>
+  <div class="item"><div class="tx">Renovar o domínio coopsul.com.br no registro.br (o boleto vai para o email antigo)</div><span class="meta">até 10/01</span></div>
+  <div class="item"><div class="tx">Mandar as fotos da assembleia com as autorizações assinadas</div><span class="meta">até 15/01</span></div></div>
+  <div class="group"><div class="group-head">Issues e PRs abertos<span class="count">5</span></div>
+  <div class="item"><svg class="ic open" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r=".8" fill="currentColor"/></svg><div class="tx">Formulário de adesão não aceita CPF com zero à esquerda</div><span class="num">#41</span></div></div>`;
+const DOCK = `<div class="dock"><div class="col"><div class="composer"><div class="input"><span class="ph">Escreva uma nota em ${NAME}</span></div><div class="bar"><span class="btn sm plain">${S(G.clip)}Anexar</span><span class="grow"></span><span class="btn sm plain muted">Sonnet${S(G.down)}</span><span class="btn sm primary is-disabled">Enviar <span class="kbd">↵</span></span></div></div></div></div>`;
+const TOPBAR = `<div class="topbar"><span class="btn sm plain" title="Abrir a barra lateral">${S(G.panel)}</span><div class="find">${S(G.search)}<span class="grow">Buscar ou ir para</span><span class="kbd">Ctrl K</span></div></div>`;
+
+// ——— today ———
+const HOJE = `<div class="page-head"><h1>${PIC()}<span>${NAME}</span></h1>
+  <div class="meta"><span>Criado em 02/12</span><span class="link neutral">${R1.join('')}</span><span class="link neutral">${R2.join('')}</span><span class="link neutral">Ligar outro</span></div>
+  <div class="meta"><span>14 itens</span><span class="link neutral">3 issues e 2 PRs abertos</span><span>lidos há 10 min</span></div></div>`;
+const HOJE_T = `<div class="page-head"><h1>${PIC('folder', '')}<span>Teste23</span></h1>
+  <div class="meta"><span>Criado em 02/12</span><span class="link neutral">Ligar a um repositório do GitHub</span></div>
+  <div class="meta"><span>3 itens</span></div></div>`;
+const SW = [['', 'Padrão'], ['amber', 'Âmbar'], ['olive', 'Oliva'], ['moss', 'Musgo'], ['green', 'Verde'], ['teal', 'Turquesa'], ['indigo', 'Anil'], ['violet', 'Violeta'], ['plum', 'Ameixa']];
+const CK = S(G.check);
+const sws = (on, focus, extra = '') => SW.map(([c, n]) => `<span class="sw${c ? ' pc-' + c : ''}${c === on ? ' is-on' : ''}${c === focus ? ' is-focus' : ''}" role="radio" aria-label="${n}">${c === on ? CK : ''}</span>`).join('') + extra;
+const HOJE_COR = `<div class="page-head" style="position:relative"><h1>${PIC('book', 'teal', ' is-open')}<span>${NAME}</span></h1>
+  <div class="meta"><span>Criado em 02/12</span><span class="link neutral">${R1.join('')}</span></div>
+  <div class="popup is-colors is-floating" style="left:-6px;top:100px"><div class="swatches">${sws('teal', 'indigo')}</div><div class="name">Anil</div>
+  <div class="hint"><span class="kbd">← →</span>escolher<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fecha</div></div></div>`;
+
+// ——— A ———
+const A_head = ({ title = `<span>${NAME}</span>`, pic = PIC(), dotsOn = '', repos = chip(R1) + chip(R2), st = status, extra = '', more = '' } = {}) =>
+  `<div class="page-head x-head"><div class="x-titlerow"><h1>${pic}${title}</h1>${dotsOn === null ? '' : dots(dotsOn)}</div>
+   ${repos ? `<div class="x-repos">${repos}</div>` : ''}${st}${extra}</div>${more}`;
+const H = {
+  HOJE, 'HOJE-T': HOJE_T, 'HOJE-COR': HOJE_COR, GROUP, GROUPS, DOCK, TOPBAR,
+  A: A_head(),
+  'A-MENU': A_head({ dotsOn: ' x-on', extra: menu('right:0;top:72px') }),
+  'A-REPO': A_head({ repos: chip(R1, ' x-on') + chip(R2), extra: repoMenu('left:0;top:136px') }),
+  'A-REN': A_head({ title: renField(NAME), extra: renNote('left:-8px;top:72px') }),
+  'A-REN-ERR': A_head({ title: renField('api', ' is-error'), extra: renNote('left:-8px;top:72px', 'Já existe um projeto chamado api.') }),
+  'A-MAN': A_head({ title: '<span>Teste23</span>', pic: PIC('folder', ''), repos: `<span class="btn sm bordered">${GH}Vincular repositório do GitHub</span>`, st: '<div class="x-status">3 itens</div>' }),
+  'A-INBOX': A_head({ title: '<span>Notas sem projeto</span>', pic: S(G.inbox), dotsOn: null, repos: '', st: '<div class="x-status">5 itens</div>' }),
+  'A-NARROW': A_head(),
+};
+H['A-NARROW'] = H['A-NARROW'].replace('class="page-head x-head"', 'class="page-head x-head" style="padding-top:var(--space-4)"');
+
+// ——— B ———
+const bLine = (man) => man ? `<div class="x-status">Criado em 02/12<span>·</span>sem repositório do GitHub</div>`
+  : `<div class="x-status">Criado em 02/12<span>·</span>${GH}<a class="lnk">${R1.join('')}${S(G.out)}</a><a class="lnk">${R2.join('')}${S(G.out)}</a></div>`;
+const bActs = (man, narrow) => {
+  const b = (ic, t) => narrow ? `<span class="btn-ic" title="${t}">${ic}</span>` : `<span class="btn sm plain">${ic}${t}</span>`;
+  return `<div class="x-actions">${b(S(G.pencil), 'Renomear')}${man ? b(GH, 'Vincular repositório') : b(GH, 'Repositórios…')}${b(S(G.trash), 'Excluir projeto')}<span class="grow"></span>${man ? '' : `<span class="when">atualizado há 10 min</span><span class="btn sm plain">${S(G.refresh)}Atualizar</span>`}</div>`;
+};
+const B_head = ({ title = `<span class="x-name">${NAME}${S(G.pencil)}</span>`, pic = PIC(), man = false, narrow = false, extra = '' } = {}) =>
+  `<div class="page-head x-head"${narrow ? ' style="padding-top:var(--space-4)"' : ''}><h1>${pic}${title}</h1>${bLine(man)}${bActs(man, narrow)}${extra}</div>`;
+Object.assign(H, {
+  B: B_head(),
+  'B-HOVER': B_head({ title: `<span class="x-name is-hover">${NAME}${S(G.pencil)}</span>` }),
+  'B-REN': B_head({ title: renField(NAME), extra: renNote('left:-8px;top:72px') }),
+  'B-MAN': B_head({ title: `<span class="x-name">Teste23${S(G.pencil)}</span>`, pic: PIC('folder', ''), man: true }),
+  'B-NARROW': B_head({ narrow: true }),
+});
+
+// ——— C ———
+const cBar = ({ name = `<span class="btn plain x-pname"><span class="t">${NAME}</span>${S(G.down)}</span>`, pic = 'book', c = 'amber', repos = true, extra = '' } = {}) =>
+  `<div class="x-pbar"><span class="btn-ic" title="Trocar a cor">${S(G[pic], 'pic' + (c ? ' pc-' + c : ''))}</span>${name}<span class="x-vr"></span>
+  ${repos ? chip(R1) + chip(R2) + `<span class="grow"></span><span class="when">atualizado há 10 min</span><span class="btn-ic" title="Atualizar">${S(G.refresh)}</span>`
+          : `<span class="btn sm bordered">${GH}Vincular repositório do GitHub</span><span class="grow"></span>`}${extra}</div>`;
+Object.assign(H, {
+  C: cBar(),
+  'C-MENU': cBar({ name: `<span class="btn plain x-pname x-on"><span class="t">${NAME}</span>${S(G.down)}</span>`, extra: menu('left:56px;top:44px', 'Criado em 02/12 · 14 itens') }),
+  'C-REN': cBar({ name: `<span class="field x-pfield is-focus"><span class="x-sel">${NAME}</span><span class="caret"></span></span>`, extra: renNote('left:48px;top:44px') }),
+  'C-MAN': cBar({ name: `<span class="btn plain x-pname"><span class="t">Teste23</span>${S(G.down)}</span>`, pic: 'folder', c: '', repos: false }),
+  'C-NARROW': `<div class="topbar" style="position:relative"><span class="btn sm plain" title="Abrir a barra lateral">${S(G.panel)}</span>
+    <span class="btn-ic">${S(G.book, 'pic pc-amber')}</span><span class="btn plain x-pname x-on" style="max-width:360px"><span class="t">${NAME}</span>${S(G.down)}</span>
+    <span class="grow" style="flex:1"></span><span class="btn-ic" title="Buscar ou ir para (Ctrl K)">${S(G.search)}</span><span class="btn-ic" title="Atualizar">${S(G.refresh)}</span>
+    <div class="popup is-floating" style="width:432px;left:88px;top:44px" role="menu">
+      <div class="opt is-selected">${S(G.pencil)}<span class="label">Renomear</span><span class="kbd">F2</span></div>
+      <div class="opt">${S(G.swatch, 'pic pc-amber')}<span class="label">Trocar a cor</span></div>
+      <div class="opt">${GH}<span class="label">Vincular repositório</span></div>
+      <div class="opt">${S(G.trash)}<span class="label">Excluir projeto…</span></div>
+      <div class="sep"></div><div class="sec">No GitHub</div>
+      <div class="opt">${S(G.out)}<span class="label mono">${R1.join('')}</span></div>
+      <div class="opt">${S(G.out)}<span class="label mono">${R2.join('')}</span></div>
+      <div class="sep"></div><div class="x-cap">Criado em 02/12 · 14 itens · atualizado há 10 min</div></div></div>`,
+});
+
+// ——— colour ———
+const CUSTOM = '#3A7BD5';
+const anySw = (focus) => `<span class="sw x-any${focus ? ' is-focus' : ''}" role="radio" aria-label="Outra cor" title="Outra cor…"></span>`;
+const custSw = (on) => `<span class="sw${on ? ' is-on' : ''}" style="--pc:${CUSTOM}" role="radio" aria-label="${CUSTOM}">${on ? CK : ''}</span>`;
+const tiles = (col, cap = col) => `<div class="x-prev">
+  <div class="x-tile ibid" data-theme="dark" style="--x:${col}"><div class="r">${S(G.folder)}Teste23</div><div class="c">No tema escuro</div></div>
+  <div class="x-tile ibid" data-theme="light" style="--x:${col}"><div class="r">${S(G.folder)}Teste23</div><div class="c">No tema claro</div></div></div>`;
+const picker = ({ hex = CUSTOM, err = false, sv = 'left:72%;top:16%', hue = 'left:59%', focus = '' } = {}) => `<div class="x-pick">
+  <div class="x-sv" style="--h:214"><span class="x-thumb${focus === 'sv' ? ' is-focus' : ''}" style="${sv}"></span></div>
+  <div class="x-hue"><span class="x-thumb${focus === 'hue' ? ' is-focus' : ''}" style="${hue}"></span></div>
+  <div class="x-hexrow"><span class="k">Hex</span><span class="field${focus === 'hex' ? ' is-focus' : ''}${err ? ' is-error' : ''}">${hex}${focus === 'hex' ? '<span class="caret"></span>' : ''}</span><span class="grow"></span><span class="btn sm bordered${err ? ' is-disabled' : ''}">Aplicar</span></div>
+  <div class="x-help${err ? ' is-error' : ''}">${err ? '#12G não é uma cor. Use 0 a 9 e A a F.' : ''}</div>
+  ${tiles(CUSTOM)}</div>`;
+const pop = (body, hint) => `<div class="popup is-colors x-w" role="dialog" aria-label="Cor do ícone de Teste23">${body}<div class="hint">${hint}</div></div>`;
+const H1 = '<span class="kbd">← →</span>escolher<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fechar';
+const H2 = '<span class="kbd">Tab</span>mudar<span class="kbd">← →</span>mover<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>voltar';
+const HB = '<span class="kbd">← →</span>escolher<span class="kbd">Tab</span>seletor<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fechar';
+Object.assign(H, {
+  'COR-HOJE': `<div class="popup is-colors"><div class="swatches">${sws('teal', 'indigo')}</div><div class="name">Anil</div><div class="hint"><span class="kbd">← →</span>escolher<span class="kbd">↵</span>aplicar<span class="kbd">Esc</span>fecha</div></div>`,
+  'COR-A1': pop(`<div class="swatches">${sws('', 'x') + anySw(true)}</div><div class="name">Outra cor…<span class="muted">· abre o seletor</span></div>`, H1),
+  'COR-A2': pop(`<div class="swatches">${sws('', 'x') + anySw(false)}</div><div class="name">Outra cor</div>${picker({ focus: 'sv' })}`, H2),
+  'COR-A3': pop(`<div class="swatches">${sws('', 'x') + anySw(false)}</div><div class="name">Outra cor</div>${picker({ hex: '#12G', err: true, focus: 'hex' })}`, H2),
+  'COR-A4': pop(`<div class="swatches">${sws('x', 'x') + custSw(true) + anySw(false)}</div><div class="name">${CUSTOM}<span class="muted">· escolhida</span></div>`, H1),
+  'COR-B1': pop(`<div class="swatches">${sws('', '')}</div><div class="name">Padrão<span class="muted">· escolhida</span></div>${picker({ hex: '<span class="ph">#3A7BD5</span>' })}`, HB),
+  'COR-B2': pop(`<div class="swatches">${sws('', 'x')}</div><div class="name">Outra cor</div>${picker({ hex: '#12G', err: true, focus: 'hex' })}`, HB),
+  'COR-B3': pop(`<div class="swatches">${sws('x', 'x') + custSw(true)}</div><div class="name">${CUSTOM}<span class="muted">· escolhida</span></div>${picker()}`, HB),
+});
+
+// ——— delete ———
+const del = (name, n, gh) => `<div class="x-dim ibid" data-theme="dark"><div class="x-behind">${name === NAME ? A_head() : A_head({ title: '<span>Teste23</span>', pic: PIC('folder', ''), repos: '', st: '<div class="x-status">3 itens</div>' })}</div>
+  <div class="scrim"><div class="dialog" role="alertdialog"><h2>Excluir o projeto ${name}?</h2>
+  <p>O projeto e os ${n} itens dele vão juntos para Excluídos. Lá, «Restaurar» traz o projeto e todos os itens de volta.${gh ? ' Nada muda no GitHub.' : ''}</p>
+  <div class="actions"><span class="btn bordered is-focus">Cancelar</span><span class="btn danger">Excluir projeto</span></div></div></div></div>`;
+H['DEL-SITE'] = del(NAME, 14, true);
+H['DEL-T'] = del('Teste23', 3, false);
+
+const board = document.getElementById('board');
+for (let i = 0; i < 3; i++) board.innerHTML = board.innerHTML.replace(/\{\{([A-Z0-9-]+)\}\}/g, (m, k) => H[k] ?? m);
+</script>
+<script src="../shell.js"></script>
+<script>PROJECTS['Teste23'] = ['folder', ''];</script>
+<script src="../parts.js"></script>
+<script>
+// Approved vocabulary of 20/12 in the shared sidebar.
+for (const l of document.querySelectorAll('.sidebar .label')) if (l.textContent === 'Ajustes') l.textContent = 'Configurações';
+// Crop pages: #only=<section id> shows that section alone.
+const ONLY = location.hash.match(/^#only=(.+)/);
+if (ONLY) { document.body.classList.add('x-only'); const b = document.getElementById('board'); b.classList.add('x-show');
+  for (const s of b.children) s.style.display = s.id === ONLY[1] ? '' : 'none'; }
+</script>
+</body>
+</html>

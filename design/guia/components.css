@@ -499,3 +499,34 @@
 .prog.is-past > .ic.mark { color: var(--color-text-muted) }
 /* a command does not break in the middle */
 .saved .mono, .health .mono { white-space: nowrap }
+
+/* .repo-chip (board projeto/05-cabecalho): a linked repository on the project page, a button that
+   opens its menu. GitHub's mark, `owner/` muted, the name (cut with an ellipsis, whole in the
+   hint), a chevron. Open: the pressed tint and the hover border. */
+.repo-chip { display: inline-flex; align-items: center; gap: var(--space-1); height: 24px; max-width: 100%; padding: 0 var(--space-1); border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); font: var(--text-mono)/20px var(--font-mono); color: var(--color-text) }
+.repo-chip .own { color: var(--color-text-muted) }
+.repo-chip .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.repo-chip svg.ic { color: var(--color-text-muted) }
+.repo-chip.is-hover { background: var(--color-tint-hover) }
+.repo-chip.is-open { background: var(--color-tint-pressed); border-color: var(--color-border-hover) }
+.repo-chip.is-focus { outline: var(--focus-ring) solid var(--color-focus); outline-offset: var(--focus-offset) }
+
+/* .picker (board projeto/05-cabecalho, colour A): «Outra cor…» open under the swatches, in the
+   popover's same 376. The gradients show arbitrary colours by nature: the one place outside the
+   tokens, as `theme::chosen` is in the window. */
+.popup.is-colors.is-wide { width: 376px }
+.sw.is-any::before { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) }
+.picker { border-top: var(--stroke) solid var(--color-divider); margin: var(--space-2) calc(-1 * var(--space-3)) 0; padding: var(--space-2) var(--space-3) 0 }
+.picker .sv { position: relative; height: 144px; border-radius: var(--radius-md); background: linear-gradient(to bottom, #fff, transparent 50%, transparent 50%, #000), linear-gradient(to right, hsl(var(--h) 0% 50%), hsl(var(--h) 100% 50%)) }
+.picker .hue { position: relative; height: 16px; margin-top: var(--space-2); border-radius: var(--radius-full); background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) }
+.picker .thumb { position: absolute; width: 12px; height: 12px; border-radius: var(--radius-full); border: 2px solid var(--color-surface); transform: translate(-50%, -50%) }
+.picker .hue .thumb { top: 50% }
+.picker .hexrow { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2) }
+.picker .hexrow .k { width: 32px; font-size: var(--text-small); color: var(--color-text-muted) }
+.picker .hexrow .field { flex: none; width: 128px; font-family: var(--font-mono) }
+.picker .hexrow .grow { flex: 1 }
+.picker .help { min-height: 20px; margin-top: var(--space-1); padding-left: 40px; font-size: 12px; line-height: 16px; color: var(--color-danger-text) }
+.picker .prev { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: var(--space-1) }
+.picker .tile { border: var(--stroke) solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); background: var(--color-surface) }
+.picker .tile .r { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-small); color: var(--color-text) }
+.picker .tile .c { margin-top: var(--space-1); font-size: 12px; line-height: 16px; color: var(--color-text-muted) }

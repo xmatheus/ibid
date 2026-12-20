@@ -122,6 +122,41 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Num item em dois projetos, escolha de qual ele sai e digite o nome desse mesmo projeto: a lista diz «O item já está saindo de …».
 - Feche a lista com Esc: o foco volta ao link «Escolher projeto».
 
+## Cabeçalho do projeto
+
+- Abra um projeto com repositório: o nome em 20 px; ao lado, «⋯»; embaixo, uma etiqueta por repositório (marca do GitHub, `dono/` apagado, o nome e uma seta) e uma linha só: «N itens · issues e PRs abertos · atualizado há … · Atualizar», com «Por tipo | Por data» no fim.
+- «⋯» abre Renomear (F2), Trocar a cor, Vincular repositório, Excluir projeto… e, no pé, «Criado em …». Esc fecha e o foco volta ao «⋯».
+- Uma etiqueta de repositório abre Abrir no GitHub (abre o navegador), Copiar o link (diz «Copiado») e Desvincular deste projeto, que vale na hora e não muda nada no GitHub.
+- Num projeto criado à mão: no lugar das etiquetas, «Vincular repositório do GitHub» com borda, e sem «Atualizar».
+- Em «Notas sem projeto»: sem «⋯»; F2 não faz nada.
+- Na janela de 720×480 nada corta: as etiquetas ficam uma por linha.
+
+## Renomear e excluir um projeto
+
+- F2 (ou «⋯» › Renomear): o título vira um campo do mesmo tamanho, com o nome selecionado, e uma nota embaixo. Digite o nome de outro projeto e Enter: «Já existe um projeto chamado ….»; Esc volta ao nome de antes.
+- Um nome novo e Enter: o título, a barra lateral, a busca e a lista do `#` passam a usar o nome novo; notas antigas com `#nome-antigo` continuam no projeto.
+- No terminal: `ibid project rename <antigo> <novo>`.
+- «⋯» › Excluir projeto…: o diálogo diz quantos itens vão juntos; o foco começa em «Cancelar». «Excluir projeto»: a janela vai para o Chat, o projeto some da barra lateral e a faixa «Desfazer» aparece sobre o campo por 8 s; Ctrl Z traz tudo de volta.
+- Depois dos 8 s, «Excluídos» mostra o projeto numa linha («Projeto», N itens) com «Restaurar». Crie outro projeto com o mesmo nome e tente restaurar: a linha diz que o nome está em uso e pede outro nome.
+- Uma nota nova com `#nome-do-excluído` não cai no projeto excluído.
+
+## Cor livre do ícone
+
+- No ícone do título (ou Shift F10 numa linha da barra lateral): a última amostra, com todas as cores, é «Outra cor…»; com o foco nela, o nome diz «· abre o seletor». ↵ abre o seletor embaixo, sem mudar a largura.
+- Tab passa pela área, pela faixa de matiz e pelo campo «Hex»; as setas mexem 1 % (com Shift, 10 %); o leitor de tela diz «Saturação 62 %, claridade 84 %» e «Matiz 214°».
+- Digite `#12G`: «#12G não é uma cor. Use 0 a 9 e A a F.» e «Aplicar» apagado. `#3A7BD5` e ↵: o ícone fica exatamente nessa cor, nos dois temas; da próxima vez, ela é a 10ª amostra.
+- Esc no seletor volta às amostras; outro Esc fecha sem mudar nada.
+
+## Por data
+
+- Na linha de situação do projeto, «Por data»: os itens do mais novo para o mais antigo, sob «Hoje», «Ontem» e datas; cada linha começa pelo tipo. «N inativos», fechado, mostra o que não vale mais. Issues e PRs continuam embaixo.
+- Feche e abra a janela: a escolha continua, em todos os projetos.
+
+## Faixas de 8 s e o item em página
+
+- Conclua um item pelo painel, pela página e exclua um projeto: cada faixa «Desfazer» começa na mesma linha vertical do texto de cima. Depois de um clique, nada mostra o anel de foco; só depois do teclado.
+- Com o item em página numa janela larga (2000×900), a página fica no meio e o campo de escrever começa onde começa o texto e acaba onde acaba a coluna da direita.
+
 ## Busca (Ctrl K)
 
 - Com um banco grande (milhares de notas), digite rápido na busca: as letras aparecem sem atraso e a lista acompanha a última palavra.
