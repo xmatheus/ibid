@@ -107,6 +107,36 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - 2026-12-19 — A linha «A imagem ficou guardada; o modelo não a leu.» só aparece na sessão em que a nota foi organizada; reabrindo a janela, ela não volta (decisão do controlador, a rever).
 - 2026-12-19 — Hora em 24 h também em inglês (14:02), como nos boards 01 e 06 (decisão do controlador, a rever).
 - 2026-12-19 — O rodapé do GitHub mostra até três linhas inteiras da frase (menos, se um terço da barra não couber três), nunca uma linha cortada ao meio; passando disso, a caixa rola, a borda esmaece onde há mais, e só então entra no Tab, com anel de foco, o papel de região e o nome «Por que issues e PRs não foram lidos». A nota da lista de `#` esmaece do mesmo jeito, e Page Up e Page Down só vão para ela quando ela rola (decisão do controlador, a rever).
+- 2026-12-19 — Plano 4 (telas): as 18 decisões abaixo foram construídas a partir das propostas dos boards, lendo cada uma do jeito mais barato e verdadeiro diante do código; todas aguardam a revisão do dono (lista completa, com o custo de mudar, em `docs/superpowers/plans/2026-12-20-ibid-telas.md`, «Decisions made in this plan»).
+- 2026-12-19 — «Concluir» à mão é uma relação «conclui» do item com ele mesmo (proposta construída, aguarda o dono).
+- 2026-12-19 — «Desfazer a troca» tira só a troca: o item anterior volta a valer e o novo continua valendo; numa troca que foi mover, a cópia movida sai também (proposta construída, aguarda o dono).
+- 2026-12-19 — Item pendente não tem ações no painel, só «Responder no chat»; o board mostra Mover e Desfazer (proposta construída, aguarda o dono).
+- 2026-12-19 — O estado «nota de origem apagada para sempre» não existe: apagar para sempre leva os itens junto (proposta construída, aguarda o dono).
+- 2026-12-19 — «abrir» na linha compacta continua abrindo o cartão; o painel do item abre pela linha do item (proposta construída, aguarda o dono).
+- 2026-12-19 — `Ctrl Z` tem um sentido só; o «Desfazer» de 8 s depois de mover ou concluir é botão sem tecla (proposta construída, aguarda o dono).
+- 2026-12-19 — Só o Claude Code pode ser escolhido; opencode e cursor-agent aparecem como instalados ou não, com o motivo. Sem chamada de teste ao escolher: a primeira nota é o teste (proposta construída, aguarda o dono).
+- 2026-12-19 — Sem comandos de instalação na tela: a frase diz o nome do programa (proposta construída, aguarda o dono).
+- 2026-12-19 — Linhas de repositório mostram só o nome (e «já é um projeto»): sem privado/arquivado/idade, sem conta, sem versão do gh (proposta construída, aguarda o dono).
+- 2026-12-19 — Ajustes › Dados mostra o arquivo e o tamanho, sem contagem de notas e imagens (proposta construída, aguarda o dono).
+- 2026-12-19 — Orientações: «Restaurar o padrão» põe o texto padrão no campo e não guarda; o verbo é «guardar»; «Guardado hoje às …» só aparece depois de guardar nesta sessão (proposta construída, aguarda o dono).
+- 2026-12-19 — Cabeçalho do projeto diz «Criado em 02/12» e os repositórios ligados; «Criado a partir de 2 repositórios» não fica gravado em lugar nenhum (proposta construída, aguarda o dono).
+- 2026-12-19 — Nota cancelada diz «você cancelou», sem a hora do board (proposta construída, aguarda o dono).
+- 2026-12-19 — Problemas do GitHub ficam no rodapé da barra lateral; a faixa «O acesso ao GitHub venceu» e «Entrar de novo» pertencem ao login pelo navegador, que não foi construído (proposta construída, aguarda o dono).
+- 2026-12-19 — Busca: recentes só desta sessão; até 50 itens dos 200 mais novos, com «mais de 200 resultados» além disso; a dica de «nada achado» não calcula uma palavra mais curta (proposta construída, aguarda o dono).
+- 2026-12-19 — Teclado: `Esc` sem nada aberto põe o cursor no campo de escrever; o fluxo é uma parada de Tab e ↑ ↓ andam nas mensagens (proposta construída, aguarda o dono).
+- 2026-12-19 — Um campo de escrever para a janela inteira: o texto escrito no chat continua lá numa página de projeto (proposta construída, aguarda o dono).
+- 2026-12-19 — Seções com muitas linhas abrem de 50 em 50 (proposta construída, aguarda o dono).
+- 2026-12-19 — Ajustes na direção B, «Seções ao lado»: lista de 192 px com ícones (Modelo, Orientações, GitHub, Dados) ao lado do corpo de 560 px que mostra só a seção escolhida; abaixo de 960 px a lista vira abas no topo; a linha do GitHub leva o ícone de atenção quando algo não foi lido — escolha do dono do projeto, que rejeitou a página empilhada.
+- 2026-12-19 — Em Ajustes › Modelo, o modelo é um seletor de três posições (haiku, sonnet, opus), que aplica na hora; o menu de modelo do campo de escrever continua sendo menu, na mesma ordem — construído a partir do board B.
+- 2026-12-19 — Ícone de projeto: livro para projeto com repositório do GitHub ligado agora, pasta para projeto sem repositório; o tipo segue as ligações e não é gravado — pedido do dono do projeto.
+- 2026-12-19 — Cor do ícone de projeto: um conjunto fechado de 8 cores (âmbar, oliva, musgo, verde, turquesa, anil, violeta, ameixa) mais «Padrão», na mesma claridade nos dois temas; a cor é só o traço do ícone de 16 px, nunca o nome, uma barra ou um fundo; cada escolha é uma linha gravada (só INSERT); ao unir projetos, o que fica guarda a sua própria cor — pedido do dono, paleta construída pelo design.
+- 2026-12-19 — A cor se troca pelo botão do ícone no cabeçalho do projeto ou, na barra lateral, com Shift F10 (ou a tecla Menu) na linha do projeto; o clique com o botão direito também abre a cor (decisão do controlador, a rever).
+- 2026-12-19 — Programas de modelo aparecem com a marca oficial de cada um, num espaço fixo — pedido do dono do projeto.
+- 2026-12-19 — Bloco de comando com cara de terminal (fonte mono, fundo de código, «Copiar»); no escuro o fundo é #000, contraste 1,18:1 com a página, o limite para continuar mais escuro que ela (decisão do controlador, a rever).
+- 2026-12-19 — Código, comentários e mensagens de commit em inglês; português só nos textos da interface, da linha de comando, nos dados de teste e nos documentos para o dono — ordem do dono do projeto.
+- 2026-12-19 — Uma janela por arquivo de notas: a segunda diz «O ibid já está aberto em outra janela. Feche esta e use a que já está aberta.» e só oferece «Fechar»; a linha de comando continua funcionando ao lado. A alternativa, trazer a primeira para a frente, o Rune não oferece hoje (proposta construída, aguarda o dono).
+- 2026-12-19 — Frases do GitHub na linha de comando sem primeira pessoa («acme/site ligado ao projeto…», «4 issues e 2 PRs lidos de acme/site.», «acme/site não foi lido: …») — regra do dono; as outras frases da linha de comando em primeira pessoa («não consegui organizar») continuam, aprovadas no plano 1.
+- 2026-12-19 — «Notas sem projeto» e «Notes without a project» são nomes reservados: nenhum projeto pode ter esses nomes, como já não podia ter «inbox» (decisão do controlador, a rever).
 
 ## Open questions
 
@@ -124,3 +154,5 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - O ⋯ de cada mensagem sempre à mostra, ou só com o mouse em cima ou com foco.
 - Maiúscula nos links: «abrir» e «ver a nova» começam com minúscula; «Ver a nota» e «Mostrar tudo», com maiúscula.
 - Diferenças do board 07 que ninguém decidiu: a etiqueta de vencida numa linha própria; «Mostrar tudo» numa linha própria; texto cortado em três linhas sem esmaecer; a dica de teclas fica com o campo em várias linhas; mensagens antigas mostram a hora e não a data; a lista de `@` sem os identificadores das pessoas.
+- Fechadas pelo plano 4: a tela de Ajustes (direção B), o ícone e a cor de projeto, a busca, o painel do item, mover item, «Novo projeto» e uma janela por arquivo.
+- Abertas pelo plano 4, para o dono: as cores âmbar, oliva, musgo e verde ficam perto do vermelho de perigo para quem tem daltonismo; o fundo #000 do bloco de comando no escuro (1,18:1); dobrar acentos nos nomes de projeto («ação» e «acao» hoje são dois projetos); recusar a segunda janela em vez de trazer a primeira para a frente; a lista completa em `docs/conferir-na-janela.md`, «Decisões que são suas».

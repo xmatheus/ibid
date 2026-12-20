@@ -25,15 +25,16 @@ crates/
 2. **Invalid states do not compile:** identifiers with their own type for each thing, enums for the kind of claim and of relation, no loose strings.
 3. **One set of contract tests per port:** every `Store` adapter, present or future, passes the same tests.
 4. **Real model responses recorded as test files,** including the malformed ones, to test JSON reading without calling a model.
-5. **Interface checked through Rune's headless mode:** tests with `App::headless_runtime` (`crates/ui/src/testing.rs`, 1280×800 window, each piece found by its `.key(..)`), without opening a window; images only with `--snap`. The scenes with sample notes (`padrao`, `estados`) use the core's test doubles and only exist with the `scenes` feature, which is off in the app: `cargo run -p ibid-ui --features scenes -- --snap tela.png --scene padrao`.
+5. **Interface checked through Rune's headless mode:** tests with `App::headless_runtime` (`crates/ui/src/testing.rs`, 1280×800 window, each piece found by its `.key(..)`), without opening a window; images only with `--snap`. The scenes with sample notes (`padrao`, `estados`, …) use the core's test doubles and only exist with the `scenes` feature, which is off in the app: `cargo run -p ibid-ui --features scenes -- --snap tela.png --scene padrao [--theme light|dark] [--size 720x480] [--lang pt|en]`. Built without `scenes`, `ibid-ui` refuses every argument (exit code 2): the shipped program has no tooling. Every scene in `SCENES` has a board test in `boards_test.rs` or is listed in its `WALK_ONLY` (a test checks it), and the clipping walk runs every scene in both languages, both themes, at 720×480 and 1280×800. Worker tests that count what the screen reader heard wait for the start-up report first (`testing::started`).
 6. **Automatic gates:** `cargo fmt`, `clippy` without warnings and tests, run before any change is accepted.
 7. **This `AGENTS.md` at the root** with the rules above and where each kind of change belongs.
 
-## Gates (run all three before accepting a change)
+## Gates (run all four before accepting a change)
 
 ```
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p ibid-ui --features scenes --all-targets -- -D warnings
 cargo test --workspace
 ```
 
@@ -49,6 +50,9 @@ cargo test --workspace
 - A user's message is never lost: it is written before anything else.
 - Model CLIs are called with tools turned off.
 - The model never creates projects; it may create people and topics.
+- «Notas sem projeto» is the reserved project (`INBOX_NAME`); no project may take its stored name or the names it is shown as in either language (`model::reserved_project_name`).
+- One window per notes file: the window takes `ibid.lock` beside the database (`File::try_lock`, held in `compose::Deps.lock` for the life of the worker; the OS releases it when the process ends); a second window shows «O ibid já está aberto em outra janela.» and only «Fechar». The command line does not take the lock and keeps working beside the window. Tests and scenes open databases and locks only under temp dirs.
+- A note cancelled by the person («Cancelar») stays «Não organizada» and is organized again only when the person asks; the automatic retry covers only the failures where the model did not answer (unavailable, logged out, offline, timeout).
 - No UI text in `core`: errors are enums.
 - Test data in Portuguese with accents ("ação", "não é só", "migração").
 - Code comments, doc comments, assertion messages and commit messages are written in English; Portuguese is only for UI strings, CLI user text and test data.
@@ -66,7 +70,14 @@ cargo test --workspace
 | `RESPONSE_SCHEMA` (`core/prompt.rs`): changes together with the `CONTRACT` and with the response reading | `core` |
 | Reading issues, PRs and repositories through `gh` (read-only) | `github` |
 | `ibid github …` commands and the issues and PRs section of `show` | `cli` |
+| Read models the screens show: `project_page`, `item_page`, `palette` (search), `card` | `core` |
+| Use cases of the item panel, the settings and the upkeep (`usecases/{item,settings,upkeep}.rs`) | `core` |
+| The colour of a project's icon (`Store::set_project_color`, rule `model::colors_in_force`) | `core` (port), `store-sqlite` (table) |
+| State and keys of each screen and overlay (`ui/src/screens/<screen>.rs`); a screen reads another only through the functions it exports | `ui` |
+| Drawing of each screen (`ui/src/view/<screen>…`); shared pieces (buttons, tags, skeleton rows) in `ui/src/view/parts.rs` | `ui` |
+| Changing the current screen (`State::screen` is assigned only here) and `Esc` order | `ui/src/nav.rs` |
+| The single-window lock and opening the database | `ui/src/compose.rs` |
 | Screens, components, wiring of the pieces | `ui` |
-| Text visible in the window, in both languages | `ui/src/i18n.rs` |
+| Text visible in the window, in both languages: shared text in `ui/src/i18n.rs`, each screen's in `ui/src/i18n/<screen>.rs` | `ui` |
 | Colors, spacing and type | `ui/src/theme.rs`, copied from `design/guia/tokens.css` |
 | Commands, arguments and texts of the command line | `cli` |

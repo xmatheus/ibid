@@ -1,6 +1,6 @@
 # Conferir na janela
 
-O que os testes sem janela não mostram. Leva uns 15 minutos.
+O que os testes sem janela não mostram. Uma linha por coisa a tentar, agrupada por tela. Leva uns 40 minutos.
 
 > A janela de verdade chama o `claude` e o `gh` de verdade. Organizar uma nota é uma chamada real ao modelo, na sua assinatura. O ibid só lê o GitHub.
 
@@ -12,101 +12,117 @@ Abra o ibid com um banco descartável, para não tocar nas suas notas:
 mkdir -p /tmp/ibid-conferir && IBID_DB=/tmp/ibid-conferir/notas.db cargo run -p ibid-ui
 ```
 
-Sem modelo escolhido, a janela abre com a faixa «Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.» e o comando para escolher um: confira a faixa antes de seguir. Escreva uma nota: ela fica no fluxo, sem organizar. Então escolha o modelo deste banco, num terminal:
+Todo comando deste roteiro leva o mesmo `IBID_DB=/tmp/ibid-conferir/notas.db`: sem ele, o comando grava nas suas notas de verdade. Para recomeçar do zero, apague `/tmp/ibid-conferir`.
 
-```
-IBID_DB=/tmp/ibid-conferir/notas.db cargo run -q -p ibid-cli -- config provider claude
-```
+Na primeira abertura, sem modelo escolhido, a janela procura os programas instalados e escolhe o Claude Code sozinha se ele for o único que serve; se não, Ajustes › Modelo mostra o que falta.
 
-Não precisa reabrir a janela: o modelo é procurado de novo a cada minuto, e as notas que ficaram guardadas são organizadas sozinhas (reabrir a janela também as organiza).
+## Chat e campo de escrever
 
-Todo comando `ibid` deste roteiro leva o mesmo `IBID_DB=/tmp/ibid-conferir/notas.db`: sem ele, o comando grava nas suas notas de verdade.
+- Digite `ação, não, é, ç` com teclas mortas, no campo e em «Responder com texto»: as letras saem acentuadas, sem `~a` solto nem letra repetida.
+- Cole um print com Ctrl V: a miniatura aparece no campo; ao enviar, a nota mostra a imagem.
+- Arraste um PNG e depois um PDF para a janela: o campo diz «Solte para anexar à nota»; o PNG entra; o PDF fica de fora com «Não anexado» e o motivo.
+- Clique em «Anexar»: abre o seletor do sistema; Cancelar no seletor não muda nada.
+- Envie uma nota e não mexa em nada: «Organizando» vira o resultado sozinho.
+- Ctrl Z com texto no campo desfaz a escrita, nunca uma nota; com o campo vazio e intocado, desfaz a nota organizada mais nova; Ctrl Shift Z refaz.
+- Envie uma nota e feche a janela logo em seguida: se ainda estiver guardando, o campo avisa e a janela fecha sozinha depois; ao reabrir, a nota está lá.
+- Selecione com o mouse o comando de uma faixa (ou do rodapé do GitHub), copie e cole num terminal: sai só o comando, sem crases nem espaços.
 
-Para recomeçar do zero, apague `/tmp/ibid-conferir`.
+## Cancelar (só para o controlador, com modelo de verdade)
 
-## O que conferir
+- Envie uma nota longa e aperte «Cancelar» enquanto organiza: a nota fica «Não organizada · você cancelou», com «Tentar de novo»; nenhum processo `claude` fica rodando (`pgrep -a claude`).
+- Cancele e feche a janela logo em seguida: confira com `pgrep -a claude` o que ficou para trás (veja «Decisões que são suas»).
 
-1. **Acentos com tecla morta e IME (Wayland)**
-   - Faça: no campo de escrever, digite `ação, não, é, ç` usando as teclas mortas (`~` depois `a`, `´` depois `e`). Depois abra uma pergunta, clique em «Responder com texto» e digite o mesmo.
-   - Deve acontecer: as letras saem acentuadas nos dois campos, sem `~a` solto nem letra repetida.
+## Barra lateral
 
-2. **Imagem colada**
-   - Faça: tire um print (Print Screen), clique no campo e aperte Ctrl V.
-   - Deve acontecer: a miniatura aparece acima da linha de baixo do campo; com Enviar, a nota mostra a imagem.
+- Estreite a janela para menos de 960 px, passando várias vezes pelos 960: a barra vira a faixa de cima, nada pisca, e a janela não fica menor que 720×480.
+- Na janela estreita, abra a barra e escolha um projeto: a barra fecha sozinha e a página do projeto aparece.
+- Na janela estreita, abra a barra e aperte Esc, ou clique fora: ela fecha e o foco volta ao botão que a abriu.
+- Com o foco numa linha de projeto, aperte Shift F10 (ou a tecla Menu): abre a escolha de cor; Esc fecha e o foco volta para a linha.
+- Clique com o botão direito numa linha de projeto: abre a mesma escolha de cor.
+- Ligue e desligue um repositório de um projeto: o ícone troca entre livro e pasta na hora.
+- Deixe o ibid aberto por umas horas: «Hoje» e «Ontem» trocam na virada do dia; o rodapé lê o GitHub de novo a cada 15 minutos.
 
-3. **Arrastar e soltar**
-   - Faça: arraste uma imagem PNG ou JPEG do gerenciador de arquivos para a janela; depois arraste um PDF.
-   - Deve acontecer: durante o arraste, o campo mostra «Solte para anexar à nota»; a imagem entra; o PDF fica de fora, com «Não anexado» e o motivo.
+## Página do projeto
 
-4. **«Anexar»**
-   - Faça: clique em «Anexar».
-   - Deve acontecer: abre o seletor de arquivos do sistema; a imagem escolhida entra no campo; Cancelar no seletor não muda nada.
+- Abra um projeto com mais de 300 itens e role até o fim com a roda e com Page Down: a rolagem não engasga, e as seções grandes abrem de 50 em 50.
+- Clique num link de seção com o mouse e anote se aparece um anel de foco no link que entra no lugar (com o mouse não deveria aparecer).
+- Clique no ícone ao lado do título: abre a escolha de cor; escolha uma; ela vale na barra lateral também.
+- Escreva uma nota no campo da página: o resultado aparece acima do campo.
 
-5. **A janela acorda sozinha**
-   - Faça: com um modelo configurado, envie uma nota e não mexa no mouse nem no teclado.
-   - Deve acontecer: «Organizando» vira o resultado sozinho, sem precisar mover o mouse.
+## Painel do item
 
-6. **Letras**
-   - Faça: olhe o fluxo, a barra lateral e o campo, nos dois temas.
-   - Deve acontecer: Atkinson Hyperlegible em todo lugar, sem letra borrada nem cortada embaixo; as horas em fonte mono.
+- Abra um item e feche com Esc: o foco volta para a linha que o abriu.
+- Com o painel aberto, ↑ ↓ na lista: o painel acompanha o item escolhido.
+- «Concluir» e depois «Desfazer» dentro de 8 s: o item volta a «aberta».
+- Num item que cita um PR já mesclado: o histórico diz «lido do GitHub às …» com a hora da última leitura.
 
-7. **Tema do sistema**
-   - Faça: com o ibid aberto, troque o sistema entre claro e escuro.
-   - Deve acontecer: a janela troca de tema junto, sem reabrir.
+## Mover um item
 
-8. **Ctrl Z**
-   - Faça: escreva algo no campo e aperte Ctrl Z até o campo esvaziar; aperte Ctrl Z mais uma vez. Depois escreva uma nota com algo a organizar (por exemplo «revisar a migração do importador amanhã»), aperte Enter, espere ela ser organizada e, sem tocar no campo, aperte Ctrl Z.
-   - Deve acontecer: enquanto o campo tem texto ou o que desfazer da escrita, o Ctrl Z é dele: desfaz o que foi escrito e nunca uma nota, nem com o campo já vazio. Enviar limpa o campo e o histórico dele; o Ctrl Z seguinte desfaz a nota organizada mais nova («Desfeita às …», com «Refazer»), e Ctrl Shift Z refaz.
+- Em «escolher projeto» de um item, digite parte do nome e aperte Enter: o item muda de projeto e aparece «Desfazer» por 8 s.
+- Num item em dois projetos, escolha de qual ele sai e digite o nome desse mesmo projeto: a lista diz «O item já sai de …».
+- Feche a lista com Esc: o foco volta ao link «escolher projeto».
 
-9. **Fechar enquanto guarda**
-   - Faça: escreva uma nota, aperte Enter e feche a janela logo em seguida.
-   - Deve acontecer: se a nota ainda estiver sendo guardada, o campo diz «Guardando a nota; a janela fecha em seguida.» e a janela fecha sozinha logo depois; ao abrir de novo, a nota está no fluxo.
+## Busca (Ctrl K)
 
-10. **Janela estreita**
-    - Faça: estreite a janela até menos de 960 px, devagar, passando várias vezes de um lado para o outro dos 960 px.
-    - Deve acontecer: a barra lateral some e aparece a faixa de cima com um botão e uma linha embaixo. O botão abre a barra por cima do chat; Esc, um clique fora ou escolher Chat a fecham. Alargar a janela com ela aberta também fecha. Nada pisca nem pula ao passar dos 960 px, e a janela não fica menor que 720×480.
+- Com um banco grande (milhares de notas), digite rápido na busca: as letras aparecem sem atraso e a lista acompanha a última palavra.
+- Feche a busca com Esc: o foco volta para onde estava.
+- Escolha uma pessoa: ela vira filtro; ⌫ com o campo vazio tira a pessoa do filtro.
 
-11. **Primeira leitura do GitHub**
-    - Faça: com o `gh` logado, crie um projeto ligado a um repositório seu (`github import` cria o projeto com o nome do repositório e lê as issues e os PRs dele) e abra o ibid:
+## Novo projeto
 
-      ```
-      IBID_DB=/tmp/ibid-conferir/notas.db cargo run -q -p ibid-cli -- github import dono/repo
-      mkdir -p /tmp/ibid-conferir && IBID_DB=/tmp/ibid-conferir/notas.db cargo run -p ibid-ui
-      ```
+- Crie um projeto à mão: a janela fecha e abre a página do projeto.
+- Tente criar um projeto chamado «Notas sem projeto»: o nome é recusado como reservado.
+- Na aba de repositórios, com o `gh` logado: a lista mostra os seus repositórios; marque dois e crie: os dois projetos aparecem na barra.
+- Com a rede desligada, abra «Ligar repositórios» de um projeto que já tem repositório: aparece «Não lido» e os repositórios já ligados, que dá para desmarcar e desligar sem o GitHub.
+- Feche o diálogo com Esc: o foco volta para quem o abriu.
 
-    - Deve acontecer: o rodapé da barra lateral mostra «Lendo issues e PRs do GitHub» e depois «Issues e PRs lidos agora»; no campo, `#` lista as issues abertas. O ibid só lê: nada muda no GitHub.
+## Ajustes
 
-12. **Tela com escala fracionária (HiDPI)**
-    - Faça: com o sistema em escala de 125 % ou 150 %, abra o ibid; depois arraste a janela para outro monitor com escala diferente, se houver.
-    - Deve acontecer: letras e linhas nítidas, sem borrão; as linhas finas (a da faixa de cima, a da barra lateral) com um pixel, sem sumir nem dobrar.
+- Abra Ajustes: ↑ ↓ trocam de seção, Tab entra nela; abaixo de 960 px as seções viram abas.
+- Em Modelo, troque haiku, sonnet, opus no seletor: vale na hora para a próxima nota.
+- Em Orientações, escreva algo, troque de seção e volte: o texto não guardado continua lá; Ctrl S guarda.
+- Em GitHub, com o `gh` deslogado: a frase diz o que fazer, com o comando e «Copiar».
 
-13. **Copiar um comando**
-    - Faça: com a faixa de modelo à mostra (veja «Antes de começar»), selecione o comando da faixa com o mouse e copie com Ctrl C; cole num terminal. Quando a frase do rodapé do GitHub tiver um comando (com um repositório renomeado, ou com o `gh` deslogado), copie-o do mesmo jeito.
-    - Deve acontecer: o texto colado é exatamente o comando, sem crases nem espaços a mais.
+## Uma janela só
 
-14. **Banco que não abre**
-    - Faça: crie um arquivo que não é um banco e abra o ibid com ele:
+- Com o ibid aberto, abra outro com o mesmo `IBID_DB`: o segundo mostra «O ibid já está aberto em outra janela. Feche esta e use a que já está aberta.» e só «Fechar», que fecha essa janela.
+- Com a janela aberta, rode `IBID_DB=/tmp/ibid-conferir/notas.db cargo run -q -p ibid-cli -- log`: a linha de comando funciona normalmente.
+- Feche a primeira janela e abra de novo: abre normalmente (o sistema solta a trava quando o programa termina, mesmo se ele travar).
 
-      ```
-      mkdir -p /tmp/ibid-conferir && printf lixo > /tmp/ibid-conferir/quebrado.db
-      IBID_DB=/tmp/ibid-conferir/quebrado.db cargo run -p ibid-ui
-      ```
+## Banco que não abre
 
-      Aperte «Copiar o erro» e cole num editor; aperte «Abrir a pasta».
-    - Deve acontecer: a tela «Não foi possível abrir o banco de notas»; o erro colado tem o caminho e o detalhe do SQLite; «Abrir a pasta» abre `/tmp/ibid-conferir` no gerenciador de arquivos (se não abrir, a tela diz onde a pasta fica). O arquivo `quebrado.db` continua com `lixo`.
+- `printf lixo > /tmp/ibid-conferir/quebrado.db` e abra com `IBID_DB=/tmp/ibid-conferir/quebrado.db cargo run -p ibid-ui`: aparece «Não foi possível abrir o banco de notas»; «Copiar o erro» copia o caminho e o detalhe; «Abrir a pasta» abre a pasta; o arquivo continua com `lixo`.
 
-15. **Nome e ícone na barra de tarefas**
-    - Faça: com o ibid aberto, olhe a barra de tarefas e o alternador de janelas (Alt Tab).
-    - Deve acontecer: o nome «ibid». O ibid ainda não define um ícone próprio: anote qual ícone aparece.
+## A janela em geral
 
-16. **Menos movimento**
-    - Faça: ligue «reduzir animações» nas configurações de acessibilidade do sistema e use o ibid: envie uma nota, abra e feche a barra na janela estreita.
-    - Deve acontecer: nada desliza nem gira além do necessário; as mudanças aparecem direto.
+- Olhe tudo nos dois temas: Atkinson Hyperlegible em todo lugar, horas em mono, nada cortado embaixo.
+- Troque o tema do sistema com o ibid aberto: a janela troca junto.
+- Com escala de 125 % ou 150 %: letras nítidas, linhas finas com um pixel.
+- Ligue «reduzir animações» no sistema: nada desliza nem gira além do necessário; anote se o indicador de «Lendo» continua girando.
+- Olhe a barra de tarefas e o Alt Tab: o nome é «ibid»; anote qual ícone aparece (ainda não há ícone próprio).
+- Com o Orca ligado, passe com Tab por enviar, anexar, a barra, a busca, o painel e Ajustes: cada controle diz o nome, e os avisos (nota organizada, faixa nova, algo não guardado, cor trocada) são lidos sozinhos.
 
-17. **Uma sessão longa**
-    - Faça: deixe o ibid aberto por algumas horas (passando da meia-noite, se der), com notas enviadas de vez em quando.
-    - Deve acontecer: «Hoje» e «Ontem» trocam na virada do dia; o rodapé do GitHub diz há quanto tempo leu e lê de novo a cada 15 minutos; a janela continua rápida.
+## Decisões que são suas
 
-18. **Leitor de tela (Orca)**
-    - Faça: ligue o Orca (Super Alt S) e passe pelos controles com Tab: enviar, anexar, «Tentar», as ações de um cartão, a lista de `#`.
-    - Deve acontecer: o Orca lê o nome de cada botão e link («Enviar», «Anexar», «Mais ações»…), a lista de `#` como lista com a opção escolhida, e avisa sozinho quando uma nota é organizada, quando uma faixa aparece e quando algo não foi guardado.
+Cada uma diz o que acontece hoje e a alternativa. Nenhuma foi mudada sem você.
+
+- **Cancelar e o processo do modelo.** Hoje: o pedido de cancelar só é visto enquanto o ibid espera a resposta do modelo; um processo neto que o modelo solte com `setsid` escapa; cancelar e fechar a janela no mesmo instante pode deixar o modelo rodando por um instante. Alternativa: um vigia de processos e uma espera maior ao fechar.
+- **Ctrl Z depois de mover.** Hoje: Ctrl Z com o campo vazio desfaz a nota inteira, não só o movimento. Alternativa: o Ctrl Z desfaz o último movimento primeiro.
+- **Ctrl K com a lista de mover aberta.** Hoje: não faz nada. Alternativa: fecha a lista e abre a busca.
+- **Nomes de projeto com e sem acento.** Hoje: «ação» e «acao» são dois projetos diferentes. Alternativa: tratar como o mesmo nome (muda a regra do banco).
+- **Um repositório em dois projetos.** Hoje: pode; a lista diz «já ligado a notas e api». Alternativa: um repositório só pode estar ligado a um projeto.
+- **Onde abre a lista de mover.** Hoje: «Mover» do painel abre a lista fora do painel. Alternativa: a lista dentro do painel.
+- **Item pendente.** Hoje: sem ações no painel, só «Responder no chat». Alternativa: permitir Mover e Desfazer (muda regras do core).
+- **Clique na linha do projeto.** Hoje: clicar numa linha de item na página do projeto abre o painel. Alternativa: abrir só pelo texto do item.
+- **Botão direito na barra lateral.** Hoje: abre a escolha de cor do projeto. Alternativa: um menu com mais ações.
+- **«Restaurar o padrão» nas orientações.** Hoje: põe o texto padrão no campo e não guarda; é preciso apertar «Guardar». Alternativa: guardar na hora.
+- **«Lido pelo gh».** Hoje: Ajustes › GitHub não diz o nome da conta. Alternativa: perguntar ao `gh` qual conta (uma chamada nova ao `gh`).
+- **Ajustes na janela estreita.** Hoje: abaixo de 960 px as seções viram abas no topo. Alternativa: uma lista que abre por cima.
+- **Bloco de comando no escuro.** Hoje: fundo #000, contraste 1,18:1 com a página. Alternativa: um fundo um pouco mais claro que a página.
+- **Cores de projeto e daltonismo.** Hoje: âmbar, oliva, musgo e verde ficam perto do vermelho de perigo para quem tem daltonismo vermelho-verde. Alternativa: trocar duas delas por tons mais distantes.
+- **Reabrir e desfazer no mesmo instante.** Hoje: se «Desfazer a conclusão» e o Ctrl Z da nota caem no mesmo instante, o Ctrl Shift Z seguinte pode trazer de volta só uma das duas coisas. Alternativa: tratar os dois como um passo só.
+- **Segunda janela.** Hoje: a segunda janela é recusada, só com «Fechar». Alternativa: trazer a primeira para a frente (o Rune não oferece isso hoje).
+- **Frases do GitHub na linha de comando.** Hoje: em terceira pessoa («acme/site ligado ao projeto «notas».», «4 issues e 2 PRs lidos de acme/site.»). Alternativa: outro jeito de dizer, com os mesmos fatos.
+- **«Notas sem projeto» como nome reservado.** Hoje: nenhum projeto pode se chamar «Notas sem projeto» nem «Notes without a project». Alternativa: só «inbox» reservado, como antes.
+- **Notas sem marca que não foram organizadas.** Hoje: uma nota sem `#projeto` que falhou não aparece em nenhuma página de projeto, e a página «Notas sem projeto» mostra só as notas marcadas com `#inbox`. Alternativa: mostrar essas notas em «Notas sem projeto».
+- **Velocidade com 10 000 itens.** Hoje: a busca e a página de projeto levam de 126 a 455 ms num banco de 10 000 itens (medido sem otimização). Alternativa: índices novos no banco.
