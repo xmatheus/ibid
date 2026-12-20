@@ -25,9 +25,9 @@ pub(crate) mod settings;
 pub(crate) mod shell;
 pub(crate) mod sidebar;
 pub mod stream;
-pub(crate) mod viewer;
 #[cfg(test)]
 mod tests_sidebar_hide;
+pub(crate) mod viewer;
 
 use rune::{Cursor, Cx, El, HelpLook, col, memo};
 
