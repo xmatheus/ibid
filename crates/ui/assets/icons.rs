@@ -90,6 +90,17 @@ icon16!(
     "ibid-chevron-down",
     r#"<path d="m4.5 6.5 3.5 3.5 3.5-3.5""#
 );
+// The viewer's previous and next image (board chat/12).
+icon16!(
+    CHEVRON_LEFT,
+    "ibid-chevron-left",
+    r#"<path d="m9.5 4.5-3.5 3.5 3.5 3.5""#
+);
+icon16!(
+    CHEVRON_RIGHT,
+    "ibid-chevron-right",
+    r#"<path d="m6.5 4.5 3.5 3.5-3.5 3.5""#
+);
 // «Procurar de novo»: an open circle ending in an arrow head.
 icon16!(
     REFRESH,

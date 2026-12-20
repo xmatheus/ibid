@@ -67,6 +67,8 @@ pub enum Job {
     LoadOlder(MessageId),
     /// The thumbnails of the images saved with these sha256.
     Thumbs(Vec<String>),
+    /// The image saved with this sha256, whole, for the viewer.
+    Image(String),
     /// What the `#` and `@` list offers, with the projects already marked in the field.
     LoadSource(Vec<String>),
     /// Looks for the model, if it has not found it yet, and retries the ones left without an answer
@@ -165,6 +167,7 @@ impl Job {
                 | Job::LoadOlder(_)
                 | Job::LoadSource(_)
                 | Job::Thumbs(_)
+                | Job::Image(_)
                 | Job::Preview(_)
                 | Job::RetryStalled
                 | Job::RetryNow
@@ -191,6 +194,7 @@ impl Job {
                 | Job::Reload
                 | Job::LoadOlder(_)
                 | Job::Thumbs(_)
+                | Job::Image(_)
                 | Job::Project(_)
                 | Job::Inbox
                 | Job::Settings
@@ -237,6 +241,8 @@ pub enum Event {
     ImagesNotRead(MessageId),
     /// The thumbnail of the image saved with this sha256; `None` if it could not be drawn.
     Thumb(String, Option<rune::Pixels>),
+    /// The whole image of this sha256, for the viewer; `None` if it could not be read or drawn.
+    Picture(String, Option<rune::Pixels>),
     /// Finished (structured or not), and how long it took.
     Finished(Card, Duration),
     /// The message changed for another reason (retry, answer, undo).

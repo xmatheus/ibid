@@ -129,6 +129,10 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::new_project::failed(s, seq, e);
             return;
         }
+        Event::Picture(sha, pixels) => {
+            crate::screens::viewer::arrived(s, &sha, pixels);
+            return;
+        }
         Event::Found(seq, found) => {
             crate::screens::palette::landed(s, tx, seq, *found);
             return;
@@ -556,6 +560,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         | Event::Repos(..)
         | Event::Imported { .. }
         | Event::Linked { .. }
+        | Event::Picture(..)
         | Event::Item(..) => {}
     }
 }

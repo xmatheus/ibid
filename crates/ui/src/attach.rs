@@ -20,6 +20,9 @@ use crate::state::{Chat, State};
 pub const MAX_IMAGES: usize = 10;
 /// The thumbnail fits in 256×256: it covers the board's 96×64 with room for scale 2.
 const THUMB_PX: u32 = 256;
+/// The viewer decodes at most this long a side: wider than any window, so the fit never has to
+/// upscale the pixels it has.
+const FULL_PX: u32 = 2560;
 
 /// An image ready to go with the note.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,6 +295,15 @@ fn read_capped(r: impl Read) -> Result<Vec<u8>, Why> {
 pub(crate) fn thumb(bytes: &[u8]) -> Option<Pixels> {
     let made = catch_unwind(AssertUnwindSafe(|| {
         raster_rgba_contain(bytes, THUMB_PX, THUMB_PX, ImageLimits::default())
+    }));
+    let (w, h, rgba) = made.ok()?.ok()?;
+    Some(Pixels::from_rgba(w, h, rgba))
+}
+
+/// The image for the viewer, scaled down to `FULL_PX` if larger; `None` if Rune cannot draw it.
+pub(crate) fn full(bytes: &[u8]) -> Option<Pixels> {
+    let made = catch_unwind(AssertUnwindSafe(|| {
+        raster_rgba_contain(bytes, FULL_PX, FULL_PX, ImageLimits::default())
     }));
     let (w, h, rgba) = made.ok()?.ok()?;
     Some(Pixels::from_rgba(w, h, rgba))

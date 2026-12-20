@@ -202,6 +202,16 @@ impl<D: Backend> Quick<'_, D> {
                 });
                 Ok(())
             }
+            Job::Image(sha) => {
+                // Same path as the thumbnails: read and decoded off this thread.
+                let (deps, report) = (self.deps.clone(), report.clone());
+                let _ = rune::task::spawn("ibid-imagem", move || {
+                    let bytes = block_on(deps.store().attachment(&sha)).ok();
+                    let pixels = bytes.and_then(|b| crate::attach::full(&b));
+                    report(Event::Picture(sha, pixels));
+                });
+                Ok(())
+            }
             Job::Settings => {
                 let data = self.settings().map_err(JobError::Store)?;
                 report(Event::Settings(seq, Box::new(data)));

@@ -181,6 +181,7 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Started(_) => "Started",
         Event::ImagesNotRead(_) => "ImagesNotRead",
         Event::Thumb(..) => "Thumb",
+        Event::Picture(..) => "Picture",
         Event::Finished(..) => "Finished",
         Event::Changed(_) => "Changed",
         Event::Removed(_) => "Removed",
@@ -566,6 +567,39 @@ fn only_jobs_the_person_asked_for_report_done() {
         [asked],
         "the # and @ list, the 60 s request, the thumbnails and reload do not count"
     );
+}
+
+#[test]
+fn the_viewer_image_comes_whole_and_a_missing_one_comes_as_none() {
+    let store = store();
+    let clock = FixedClock::at(AT);
+    block_on(capture(
+        &*store,
+        &clock,
+        "print da água",
+        vec![("image/png".into(), crate::sample::print_png(600, 400))],
+    ))
+    .unwrap();
+    let sha = block_on(store.messages_before(None, 10)).unwrap()[0].attachments[0]
+        .sha256
+        .clone();
+    let r = rig_on(store);
+    while r.events.recv_timeout(Duration::from_millis(300)).is_ok() {}
+    r.worker.send(Job::Image(sha.clone())).unwrap();
+    r.worker.send(Job::Image("0".repeat(64))).unwrap();
+    let mut got = std::collections::HashMap::new();
+    while got.len() < 2 {
+        match r.events.recv_timeout(Duration::from_secs(5)) {
+            Ok(Event::Picture(sha, px)) => {
+                got.insert(sha, px);
+            }
+            Ok(_) => {}
+            Err(_) => panic!("both pictures should have been reported"),
+        }
+    }
+    let whole = got[&sha].as_ref().expect("the stored image decodes");
+    assert_eq!(whole.size(), (600, 400), "whole, not a thumbnail");
+    assert!(got["0".repeat(64).as_str()].is_none(), "missing: no pixels");
 }
 
 #[test]
