@@ -307,6 +307,23 @@ impl T {
         format!("{kind} {n}, {title}, {state}")
     }
 
+    /// «Mostrando os 300 mais recentes de 412 abertos»: an open list cut at the first read's cap;
+    /// without GitHub's count, «Mostrando os 300 mais recentes». With `repo` (a page with more than
+    /// one repository), « em dono/nome» at the end.
+    pub fn showing_recent(&self, shown: usize, open: Option<u64>, repo: Option<&str>) -> String {
+        let said = match (self.0, open) {
+            (Lang::Pt, Some(n)) => format!("Mostrando os {shown} mais recentes de {n} abertos"),
+            (Lang::Pt, None) => format!("Mostrando os {shown} mais recentes"),
+            (Lang::En, Some(n)) => format!("Showing the {shown} most recent of {n} open"),
+            (Lang::En, None) => format!("Showing the {shown} most recent"),
+        };
+        match (self.0, repo) {
+            (_, None) => said,
+            (Lang::Pt, Some(r)) => format!("{said} em {r}"),
+            (Lang::En, Some(r)) => format!("{said} in {r}"),
+        }
+    }
+
     /// "2 fecharam nesta semana" / "2 closed this week".
     pub fn closed_this_week(&self, n: usize) -> String {
         match (self.0, n) {
@@ -553,6 +570,20 @@ mod tests {
             (
                 both(&|t| t.closed_this_week(2)),
                 ("2 fecharam nesta semana", "2 closed this week"),
+            ),
+            (
+                both(&|t| t.showing_recent(300, Some(412), None)),
+                (
+                    "Mostrando os 300 mais recentes de 412 abertos",
+                    "Showing the 300 most recent of 412 open",
+                ),
+            ),
+            (
+                both(&|t| t.showing_recent(300, None, Some("acme/site"))),
+                (
+                    "Mostrando os 300 mais recentes em acme/site",
+                    "Showing the 300 most recent in acme/site",
+                ),
             ),
             (
                 both(&|t| t.note_is_saved().into()),

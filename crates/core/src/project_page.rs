@@ -82,6 +82,17 @@ pub struct ProjectPage {
     pub stale: Vec<(ClaimId, HostItem)>,
     /// Recent unstructured notes that mark the project, newest first.
     pub unorganized: Vec<Message>,
+    /// The repositories whose open list was cut at the first read's cap, in linking order.
+    pub cut: Vec<CutList>,
+}
+
+/// A repository whose open list is cut: the page shows its `shown` most recently updated open
+/// items, of `open` on GitHub (None: that count could not be read).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutList {
+    pub repo: RepoRef,
+    pub shown: usize,
+    pub open: Option<u64>,
 }
 
 const KINDS: [ClaimKind; 5] = [

@@ -11,7 +11,7 @@ use crate::item_page::{HistoryParts, ItemAction, ItemPage, actions, copied_away,
 use crate::model::{Claim, Entity, EntityKind, INBOX_NAME, Message, MessageState};
 use crate::palette::{Found, PALETTE_NAMES, PALETTE_ROWS, PALETTE_SCAN, PaletteQuery, matches};
 use crate::ports::{Clock, Repos, SearchMode, Store, StoreError};
-use crate::project_page::{ProjectPage, sections};
+use crate::project_page::{CutList, ProjectPage, sections};
 use crate::project_view::view_with_cache;
 use crate::state::Standing;
 use crate::tags::{TagKind, tag_name, tag_spans};
@@ -47,16 +47,26 @@ pub async fn project_page<S: Store + Repos>(
     let mut repos = Vec::new();
     let mut open = Vec::new();
     let mut recently_closed = Vec::new();
+    let mut cut = Vec::new();
     for repo in store.repos_of_project(project).await? {
         let read = store.last_read(&repo).await?;
+        let mut shown = 0;
         for i in store.host_items(&repo).await? {
             if i.state == HostState::Open {
+                shown += 1;
                 open.push(i);
             } else if let Some(closed) = i.closed_at
                 && closed >= now - Duration::days(RECENT_DAYS)
             {
                 recently_closed.push(i);
             }
+        }
+        if let Some(c) = store.read_cap(&repo).await? {
+            cut.push(CutList {
+                repo: repo.clone(),
+                shown,
+                open: c.open,
+            });
         }
         repos.push((repo, read));
     }
@@ -72,6 +82,7 @@ pub async fn project_page<S: Store + Repos>(
         host_items: view.host_items,
         recently_closed,
         stale: view.stale,
+        cut,
     }))
 }
 

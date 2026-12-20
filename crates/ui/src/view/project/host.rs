@@ -280,6 +280,14 @@ pub(super) fn section(
             focusable(line, at.clone(), tr.host_row_name(&h.item))
         }));
     }
+    // The first read stopped at its cap: the list is the most recent, and the page says so.
+    for (i, c) in page.cut.iter().enumerate() {
+        let repo = many.then(|| c.repo.to_string());
+        group = group.child(body(
+            &format!("host-cut-{i}"),
+            tr.showing_recent(c.shown, c.open, repo.as_deref()),
+        ));
+    }
     if !page.recently_closed.is_empty() {
         let label = tr.closed_this_week(page.recently_closed.len());
         group = group.child(row().min_h(size::ROW).items_center().child(aside(

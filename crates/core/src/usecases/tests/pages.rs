@@ -671,6 +671,40 @@ fn recently_closed_counts_from_now_not_from_the_reading() {
     assert_eq!(p.recently_closed, vec![], "closed 25 days ago");
 }
 
+#[test]
+fn a_cut_read_tells_the_page_how_many_it_shows_of_how_many() {
+    use crate::host::Capped;
+    use crate::project_page::CutList;
+    let (store, clock) = setup();
+    let site = project(&store, &clock, SITE);
+    let repo: RepoRef = REPO.parse().unwrap();
+    block_on(link_repo(&store, &clock, site, &repo)).unwrap();
+    let items: Vec<HostItem> = (1..=3)
+        .map(|n| host(&format!("{REPO}#{n}"), HostState::Open, None))
+        .chain([host(
+            &format!("{REPO}#4"),
+            HostState::Closed,
+            Some(clock.now()),
+        )])
+        .collect();
+    block_on(store.put_host_items(&items)).unwrap();
+    let page = |store: &MemStore| {
+        block_on(project_page(store, site, clock.now()))
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(page(&store).cut, []);
+    block_on(store.set_read_cap(&repo, Some(Capped { open: Some(412) }))).unwrap();
+    assert_eq!(
+        page(&store).cut,
+        [CutList {
+            repo: repo.clone(),
+            shown: 3,
+            open: Some(412)
+        }]
+    );
+}
+
 /// The step «PR #43 mesclado» says when GitHub was read: the repository's last read.
 #[test]
 fn the_github_step_of_the_history_carries_the_read_instant() {

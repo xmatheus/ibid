@@ -889,3 +889,45 @@ fn the_repository_chips_stack_inside_the_column_at_every_width() {
         assert_eq!(standing, second[1] + second[3] + 8.0, "{size:?}");
     }
 }
+
+#[test]
+fn a_cut_open_list_says_how_many_it_shows_of_how_many() {
+    use ibid_core::project_page::CutList;
+    let (mut rt, _) = scene("projeto", SIZE);
+    assert!(find_key(&rt, |k| k.starts_with("host-cut")).is_empty());
+    let repo = crate::sample::REPO.parse().unwrap();
+    rt.update(move |s, _| {
+        if let Screen::Project(p) = &mut s.screen
+            && let Some(page) = &mut p.page
+        {
+            page.cut = vec![
+                CutList {
+                    repo,
+                    shown: 300,
+                    open: Some(412),
+                },
+                CutList {
+                    repo: crate::sample::TOKENS.parse().unwrap(),
+                    shown: 300,
+                    open: None,
+                },
+            ];
+        }
+    });
+    rt.frame(0.5);
+    // The page has two repositories: each line says which.
+    assert_eq!(
+        text_of(&rt, "host-cut-0"),
+        format!(
+            "Mostrando os 300 mais recentes de 412 abertos em {}",
+            crate::sample::REPO
+        )
+    );
+    assert_eq!(
+        text_of(&rt, "host-cut-1"),
+        format!(
+            "Mostrando os 300 mais recentes em {}",
+            crate::sample::TOKENS
+        )
+    );
+}

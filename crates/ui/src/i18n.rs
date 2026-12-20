@@ -1939,6 +1939,11 @@ mod tests {
                 t.not_read_yet_of("cooperativa-sul/site")
             });
             add("list_is_from", &|t| t.list_is_from("hoje, 13h08"));
+            for open in [Some(412), None] {
+                for repo in [None, Some("cooperativa-sul/site")] {
+                    add("showing_recent", &|t| t.showing_recent(300, open, repo));
+                }
+            }
             for (kind, state) in [
                 (HostItemKind::Issue, HostState::Open),
                 (HostItemKind::Issue, HostState::Closed),
