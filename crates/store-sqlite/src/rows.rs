@@ -199,6 +199,15 @@ pub(crate) fn entity_named(c: &Connection, kind: EntityKind, name: &str) -> R<Op
         .find(|id| !out.contains_key(id)))
 }
 
+/// Every project id, merged ones too.
+pub(crate) fn project_ids(c: &Connection) -> R<Vec<EntityId>> {
+    let mut st = c.prepare_cached("SELECT id FROM entities WHERE kind = ?1")?;
+    let ids = st
+        .query_map([word(&EntityKind::Project)?], |r| Ok(EntityId(r.get(0)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
+}
+
 /// The excluded projects (rows on survivors) with the instant of the row that excluded each.
 pub(crate) fn excluded_projects(c: &Connection) -> R<HashMap<EntityId, DateTime<Utc>>> {
     let mut st = c.prepare_cached(

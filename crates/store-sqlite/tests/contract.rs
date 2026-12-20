@@ -1235,6 +1235,37 @@ fn a_v3_database_gets_project_names_and_frees_a_renamed_away_name() {
     );
 }
 
+#[test]
+fn a_v4_database_gets_project_exclusions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let (_, p) = v1_database(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        for sql in [
+            include_str!("../src/migrations/002_github.sql"),
+            include_str!("../src/migrations/003_project_colors.sql"),
+            include_str!("../src/migrations/004_project_names.sql"),
+        ] {
+            c.execute_batch(sql).unwrap();
+        }
+        c.pragma_update(None, "user_version", 4).unwrap();
+    }
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(user_version(&path), 5);
+    block_on(s.set_project_excluded(p, true, &[], t("2026-12-18T15:00:00Z"))).unwrap();
+    drop(s);
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(
+        block_on(s.excluded_projects())
+            .unwrap()
+            .into_iter()
+            .map(|(e, at)| (e.id, at))
+            .collect::<Vec<_>>(),
+        [(p, t("2026-12-18T15:00:00Z"))]
+    );
+}
+
 fn color_of(s: &SqliteStore, p: EntityId) -> ProjectColor {
     block_on(s.project_colors())
         .unwrap()

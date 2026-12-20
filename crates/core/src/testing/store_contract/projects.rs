@@ -18,6 +18,7 @@ pub(super) fn run<S: Store>(make: &impl Fn() -> S) {
     an_excluded_name_is_free_and_restoring_it_then_conflicts(make());
     exclusion_refusals_write_nothing(make());
     excluding_through_a_merged_id_hides_the_survivor(make());
+    restoring_conflicts_when_an_absorbed_name_is_taken(make());
 }
 
 fn at() -> DateTime<Utc> {
@@ -258,4 +259,20 @@ fn excluding_through_a_merged_id_hides_the_survivor<S: Store>(s: S) {
             .unwrap()
             .is_empty()
     );
+}
+
+fn restoring_conflicts_when_an_absorbed_name_is_taken<S: Store>(s: S) {
+    let survivor = add(&s, EntityKind::Project, "notas");
+    let merged = add(&s, EntityKind::Project, "ibid");
+    block_on(s.merge_entities(merged, survivor, at())).unwrap();
+    exclude(&s, survivor, true, &[], "2026-12-18T15:00:00Z").unwrap();
+    let fresh = add(&s, EntityKind::Project, "Ibid");
+    assert_eq!(found(&s, "ibid"), Some(fresh));
+    assert_eq!(
+        exclude(&s, survivor, false, &[], "2026-12-18T16:00:00Z"),
+        Err(StoreError::Conflict),
+        "the absorbed name «ibid» answers for another live project now"
+    );
+    assert_eq!(found(&s, "ibid"), Some(fresh));
+    assert_eq!(excluded(&s).len(), 1);
 }

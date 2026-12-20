@@ -816,10 +816,23 @@ impl Store for SqliteStore {
             if !is_project {
                 return Err(StoreError::NotFound.into());
             }
-            let root = Merges::load(c)?.resolve(project);
+            let merges = Merges::load(c)?;
+            let root = merges.resolve(project);
             let current = load_entity(c, root)?.ok_or(StoreError::NotFound)?;
             let now_excluded = excluded_projects(c)?.contains_key(&root);
-            let taken = !excluded && entity_named(c, EntityKind::Project, &current.name)?.is_some();
+            // Every name that answers for the root (its own and those merged into it) must be free.
+            let mut taken = false;
+            if !excluded {
+                for id in project_ids(c)? {
+                    if merges.resolve(id) == root
+                        && let Some(e) = load_entity(c, id)?
+                        && entity_named(c, EntityKind::Project, &e.name)?.is_some()
+                    {
+                        taken = true;
+                        break;
+                    }
+                }
+            }
             if current.is_inbox() || now_excluded == excluded || taken {
                 return Err(StoreError::Conflict.into());
             }

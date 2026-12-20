@@ -879,7 +879,13 @@ impl Store for MemStore {
         }
         let root = db.resolve(project);
         let current = db.named(db.entities.iter().find(|e| e.id == root).unwrap());
-        let taken = !excluded && db.find(EntityKind::Project, &current.name).is_some();
+        // Every name that answers for the root (its own and those merged into it) must be free.
+        let taken = !excluded
+            && db
+                .entities
+                .iter()
+                .filter(|e| e.kind == EntityKind::Project && db.resolve(e.id) == root)
+                .any(|e| db.find(EntityKind::Project, &db.named(e).name).is_some());
         if current.is_inbox() || db.excluded_at(root).is_some() == excluded || taken {
             return Err(StoreError::Conflict);
         }
