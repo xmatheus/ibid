@@ -345,3 +345,33 @@ fn the_sidebar_command_block_has_the_shell_prompt() {
     assert_eq!(text_of(&rt, "host-cmd-0-text"), "gh --version");
     assert_eq!(text_of(&rt, "host-cmd-0-prompt"), "$");
 }
+
+/// C5b: «Guardar» becoming «Tentar de novo» and the failure line wrapping never move or resize
+/// anything: the bar keeps its height, the section ends at the same y, the button its width.
+#[test]
+fn the_guidance_bar_keeps_its_size_through_every_status() {
+    use crate::state::GuidanceStatus as G;
+    for size in [crate::app::SIZE, MIN_WINDOW] {
+        let mut seen: Vec<(String, [f32; 4], f32)> = Vec::new();
+        for (name, status) in [
+            ("same", G::Same),
+            ("changed", G::Changed),
+            ("saved now", G::SavedNow),
+            ("not saved", G::NotSaved),
+        ] {
+            let (mut rt, _) = scene_at("ajustes-orientacoes-guardado", size);
+            rt.update(move |s, _| s.settings.guidance.status = status.clone());
+            settle(&mut rt);
+            seen.push((
+                name.into(),
+                el(&rt, "guidance-bar").rect,
+                el(&rt, "guidance-save").rect[2],
+            ));
+        }
+        for (name, bar, w) in &seen[1..] {
+            assert_eq!(bar[1..2], seen[0].1[1..2], "{size:?} {name}: bar y");
+            assert_eq!(bar[3], seen[0].1[3], "{size:?} {name}: bar height");
+            assert_eq!(*w, seen[0].2, "{size:?} {name}: save width");
+        }
+    }
+}

@@ -40,6 +40,7 @@ pub(crate) struct Button<'a> {
     cap: Option<&'static str>,
     icon: Option<&'static rune::Icon>,
     trailing: Option<&'static rune::Icon>,
+    min_w: Option<f32>,
     on_press: Option<TxHandler>,
 }
 
@@ -56,6 +57,7 @@ impl<'a> Button<'a> {
             cap: None,
             icon: None,
             trailing: None,
+            min_w: None,
             on_press: None,
         }
     }
@@ -121,6 +123,14 @@ impl<'a> Button<'a> {
         }
     }
 
+    /// A width the button keeps when its label changes (the label centers inside it).
+    pub fn min_w(self, w: f32) -> Self {
+        Self {
+            min_w: Some(w),
+            ..self
+        }
+    }
+
     /// What the press does; disabled or loading, nothing.
     pub fn on_press<M>(self, handler: impl IntoPressHandler<M>) -> Self {
         Self {
@@ -149,6 +159,9 @@ impl<'a> Button<'a> {
             .radius(radius::MD)
             .items_center()
             .gap(space::S8);
+        if let Some(w) = self.min_w {
+            b = b.min_w(w).justify_center();
+        }
         b = if off {
             b.disabled(true)
         } else {

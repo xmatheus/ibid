@@ -156,6 +156,8 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T, narrow: bool) -> 
         Kind::Bordered
     })
     .cap(tr.ctrl_s())
+    // «Tentar de novo» is the widest label: the button keeps this width in every state.
+    .min_w(size::GUIDANCE_SAVE)
     .loading(saving)
     .disabled(!primary)
     .on_press(save_guidance)
@@ -164,7 +166,8 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T, narrow: bool) -> 
     let mut bar = row()
         .key("guidance-bar")
         .w_full()
-        .min_h(size::CONTROL)
+        // Two lines of the failure sentence, always reserved: the row never grows.
+        .min_h(size::GUIDANCE_BAR)
         .mt(space::S8)
         .gap(space::S8)
         .items_center()
