@@ -281,6 +281,8 @@ pub mod size {
     pub const PALETTE_LIST: f32 = 416.0;
     /// `.popup.is-palette .opt .kindw { width: 64px }`: the item kind column.
     pub const KIND_W: f32 = 64.0;
+    /// The kind tag at the start of a «Por data» row: the widest word in either language fits.
+    pub const KIND_SLOT: f32 = 96.0;
     /// `.popup.is-palette .opt .meta { max-width: 200px }`: the projects of an item.
     pub const PALETTE_META: f32 = 200.0;
 }

@@ -100,14 +100,18 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
     } else {
         tr.date(look.day(c), look.today)
     };
+    // A fixed slot, so every row's text starts at the same place whatever the kind's word.
     let kind = look.kind.then(|| {
-        tag(
-            t,
-            Tag::Neutral,
-            &part("kind"),
-            crate::i18n::kind_name(tr.0, c.kind).to_owned(),
-        )
-        .mt((type_::BODY.line_height - type_::TAG.line_height) / 2.0)
+        row()
+            .key(part("kind-slot"))
+            .min_w(size::KIND_SLOT)
+            .mt((type_::BODY.line_height - type_::TAG.line_height) / 2.0)
+            .child(tag(
+                t,
+                Tag::Neutral,
+                &part("kind"),
+                crate::i18n::kind_name(tr.0, c.kind).to_owned(),
+            ))
     });
     let head = row()
         .items_start()
