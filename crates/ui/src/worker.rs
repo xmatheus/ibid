@@ -150,6 +150,8 @@ pub enum Job {
     },
     /// The item's panel (`Event::Item`).
     Item(ClaimId),
+    /// What «Excluídos» lists (`Event::Deleted`): its page and the sidebar's count.
+    Deleted,
     /// An action of the item's panel, through its use case («Mover» goes through the project list).
     ItemAct(ClaimId, ItemAction),
     /// Saves the colour of the project's icon (`Done` or `Failed`).
@@ -190,6 +192,7 @@ impl Job {
                 | Job::Find(_)
                 | Job::Repos(_)
                 | Job::Item(_)
+                | Job::Deleted
         )
     }
 
@@ -212,6 +215,7 @@ impl Job {
                 | Job::DetectAgain
                 | Job::FirstRun
                 | Job::Item(_)
+                | Job::Deleted
                 // The saved settings answer with `Saved`.
                 | Job::SaveProvider(_)
                 | Job::SaveModel(_)
@@ -266,6 +270,8 @@ pub enum Event {
     /// The preview of deleting this message.
     Preview(MessageId, PurgePreview),
     Older(Vec<Card>),
+    /// What «Excluídos» lists, newest first.
+    Deleted(Seq, Vec<ibid_core::deleted::Deleted>),
     /// The open ones of "Notas sem projeto" and the projects.
     Sidebar(usize, Vec<SidebarRow>),
     Source(MentionSource),

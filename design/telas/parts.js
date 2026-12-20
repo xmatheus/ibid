@@ -32,6 +32,11 @@ const IC = {
   lines: '<path d="M2.5 4h11M2.5 8h11M2.5 12h6.5"/>',
   database: '<ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>',
   offline: '<path d="M2 6.5a9 9 0 0 1 12 0M4.5 9.2a5.2 5.2 0 0 1 7 0M8 12.2v.1M2.5 2.5l11 11"/>', // already in the code (icons.rs), missing here
+  // 20/12: the trash and the item's actions row (ARROW_LEFT, BIN, PENCIL, FOLDER_MOVE in icons.rs)
+  'arrow-left': '<path d="M12 8H4M7 5 4 8l3 3"/>',
+  bin: '<path d="M2.5 4.5h11M6.5 4.5v-2h3v2M4 4.5l.7 9h6.6l.7-9M6.75 7v4M9.25 7v4"/>',
+  pencil: '<path d="M10.5 3 13 5.5 6 12.5H3.5V10z"/>',
+  'folder-move': '<path d="M2 4h4l1.5 1.5H14v7H2z"/><path d="M6 9h4.5M9 7.5 10.5 9 9 10.5"/>',
 };
 // Third-party marks, only to name the model programs in settings: 24×24 paths copied as fetched,
 // filled in the row's text colour (never the brand colour). The same as crates/ui/assets/icons.rs.

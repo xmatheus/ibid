@@ -43,6 +43,11 @@ pub(crate) const SCENES: &[Scene] = &[
     ("pergunta-texto", pergunta_texto),
     #[cfg(any(test, feature = "scenes"))]
     ("desfeita", desfeita),
+    // «Excluídos»: a deleted note and a single deleted item; and the empty page.
+    #[cfg(any(test, feature = "scenes"))]
+    ("excluidos", excluidos),
+    #[cfg(any(test, feature = "scenes"))]
+    ("excluidos-vazio", excluidos_vazio),
     #[cfg(any(test, feature = "scenes"))]
     ("nao-desfeita", nao_desfeita),
     #[cfg(any(test, feature = "scenes"))]
@@ -708,6 +713,77 @@ fn pergunta_texto(s: &mut State) {
         .insert(id, crate::state::Answering { field, open: true });
     s.screen = Screen::Chat;
     s.chat = chat;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Excluídos» with `rows`, read from the notes as the worker reads them.
+fn excluidos_of(s: &mut State, notes: &crate::sample::Notes) {
+    let rows = pollster::block_on(ibid_core::usecases::deleted(notes.store())).expect("deleted");
+    s.chat = notes.chat();
+    s.chat.shell.deleted = rows.len();
+    s.screen = Screen::Deleted(Box::new(crate::screens::deleted::DeletedScreen {
+        rows: Some(rows),
+        ..Default::default()
+    }));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Excluídos»: the note deleted whole (newest) and an item deleted alone from a note that holds.
+fn excluidos(s: &mut State) {
+    use crate::sample::{item, reply};
+    let notes = crate::sample::Notes::new();
+    notes.project("notas");
+    notes.project("api");
+    notes.at("2026-12-18T14:00:00Z");
+    let two = notes.note(
+        "duas coisas do #notas: a migração do banco e a ação em lote",
+        Some(Ok(reply(
+            &[
+                item(
+                    "task",
+                    "Revisar a migração do banco antes de sexta",
+                    &["notas"],
+                ),
+                item("idea", "Ação em lote não é só para tarefas", &["notas"]),
+            ],
+            &[],
+            None,
+        ))),
+    );
+    let one = notes.note(
+        "no #api a sessão expira em 1 h, não em 24 h",
+        Some(Ok(reply(
+            &[item("decision", "Sessão expira em 1 h", &["api"])],
+            &[],
+            None,
+        ))),
+    );
+    let first = notes
+        .chat()
+        .stream
+        .cards
+        .iter()
+        .find(|c| c.message.id == two)
+        .expect("its card")
+        .lines[0]
+        .claim
+        .id;
+    notes.clock().advance(60);
+    pollster::block_on(ibid_core::usecases::delete_item(
+        notes.store(),
+        notes.clock(),
+        first,
+    ))
+    .expect("delete sample");
+    notes.undo(one);
+    excluidos_of(s, &notes);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Excluídos» with nothing deleted.
+fn excluidos_vazio(s: &mut State) {
+    let notes = crate::sample::Notes::new();
+    excluidos_of(s, &notes);
 }
 
 #[cfg(any(test, feature = "scenes"))]

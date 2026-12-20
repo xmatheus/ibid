@@ -37,6 +37,8 @@ pub enum Screen {
     Project(Box<crate::screens::project::ProjectScreen>),
     /// Settings: model, guidance, GitHub and data.
     Settings(Box<crate::screens::settings::SettingsScreen>),
+    /// «Excluídos»: the deleted notes and items.
+    Deleted(Box<crate::screens::deleted::DeletedScreen>),
 }
 
 /// The guidance the person writes: the text matters more than the screen (leaving settings with a
@@ -87,6 +89,8 @@ pub struct Chat {
 pub struct Shell {
     /// Open tasks and questions in "Notas sem projeto".
     pub inbox_open: usize,
+    /// How many things «Excluídos» lists (notes and single items).
+    pub deleted: usize,
     pub projects: Vec<SidebarRow>,
     /// The time of now for "Hoje" and "Ontem": the one from the read, replaced by the wall clock
     /// when the day changes.
@@ -307,6 +311,7 @@ impl Default for Shell {
     fn default() -> Self {
         Self {
             inbox_open: 0,
+            deleted: 0,
             projects: Vec::new(),
             now: DateTime::UNIX_EPOCH,
             clock: 0.0,

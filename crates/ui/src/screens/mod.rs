@@ -2,6 +2,7 @@
 //! the person opened in it. A screen reads another's state only through the functions it exports.
 
 pub mod color;
+pub mod deleted;
 pub mod item;
 pub mod new_project;
 pub mod palette;

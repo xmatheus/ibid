@@ -1320,6 +1320,7 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
     .chain(rows)
     .chain([
         "nav-new-project".to_owned(),
+        "nav-deleted".to_owned(),
         "host-retry".to_owned(),
         "host-details".to_owned(),
         "nav-settings".to_owned(),
@@ -2017,5 +2018,47 @@ fn every_control_of_the_default_chat_has_its_own_accessible_name() {
             }
             seen.push((key, name));
         }
+    }
+}
+
+/// «Excluídos» (board `excluidos/01`): the row in the sidebar with its count, the deleted note with
+/// «Restaurar» and «Apagar definitivamente…», the single item with only «Restaurar» and why; the
+/// empty page.
+#[test]
+fn board_excluidos_01() {
+    for dark in [false, true] {
+        let rt = scene("excluidos", Lang::Pt, SIZE, dark);
+        let rows = match &rt.state.screen {
+            crate::state::Screen::Deleted(p) => p.rows.clone().unwrap_or_default(),
+            _ => panic!("the page"),
+        };
+        assert_eq!(rows.len(), 2);
+        let note = crate::screens::deleted::row_key(&rows[0]);
+        let single = crate::screens::deleted::row_key(&rows[1]);
+        assert!(note.starts_with("deleted-note-") && single.starts_with("deleted-item-"));
+        board(
+            &rt,
+            SIZE,
+            &[
+                "nav-deleted",
+                "nav-deleted-count",
+                "deleted-title",
+                crate::screens::deleted::LIST,
+                &format!("{note}-kind"),
+                &format!("{note}-restore"),
+                &format!("{note}-purge"),
+                &format!("{single}-restore"),
+                &format!("{single}-only-note"),
+                &format!("{single}-see"),
+            ],
+            &[&format!("{single}-purge"), "deleted-empty"],
+        );
+        let rt = scene("excluidos-vazio", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &["nav-deleted", "deleted-empty", "deleted-empty-title"],
+            &[crate::screens::deleted::LIST],
+        );
     }
 }

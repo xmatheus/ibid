@@ -93,6 +93,11 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::project::landed(s, seq, page.map(|p| *p));
             return;
         }
+        Event::Deleted(seq, rows) => {
+            s.page_asks.remove(&seq);
+            crate::screens::deleted::landed(s, seq, rows);
+            return;
+        }
         // «Novo projeto» and «Ligar repositórios»: only the dialog changes; an answer to a request
         // that is no longer its own disappears, never into the field.
         Event::Repos(seq, r) => {
@@ -158,6 +163,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         // Never into the field.
         Event::Failed(Some(seq), _) if s.page_asks.remove(&seq) => {
             crate::screens::project::failed(s, seq);
+            crate::screens::deleted::failed(s, seq);
             settings::not_read(s, seq);
             settings::focus_program_if_shown(s, tx);
             crate::screens::item::not_read(s, seq);
@@ -208,6 +214,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::color::listed(s, &mut rows);
             crate::screens::project::refresh(s);
             crate::screens::item::ask(s);
+            crate::screens::deleted::ask(s);
             Event::Sidebar(inbox, rows)
         }
         // The items of the message that changed stay as they are now in the search's recents. The
@@ -281,6 +288,9 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     // With the project page open, the issues and PRs and the «lidos há» come from the new cache.
     if host_done && matches!(s.screen, crate::state::Screen::Project(_)) {
         crate::screens::project::refresh(s);
+    }
+    if loaded {
+        crate::screens::deleted::ask(s);
     }
     if loaded && !s.settings.started {
         s.settings.started = true;
@@ -573,6 +583,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
         }
         // Handled in `apply`, before the chat.
         Event::Project(..)
+        | Event::Deleted(..)
         | Event::Settings(..)
         | Event::Installed(_)
         | Event::Saved(..)

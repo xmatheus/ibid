@@ -207,6 +207,7 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Moved { .. } => "Moved",
         Event::Edited { .. } => "Edited",
         Event::Item(..) => "Item",
+        Event::Deleted(..) => "Deleted",
     }
 }
 

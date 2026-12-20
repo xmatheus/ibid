@@ -342,6 +342,12 @@ impl<D: Backend> Quick<'_, D> {
                 sidebar_now()
             }
             Job::Item(id) => super::pages::item(store, report, seq, id),
+            Job::Deleted => {
+                let rows =
+                    block_on(ibid_core::usecases::deleted(store)).map_err(JobError::Store)?;
+                report(Event::Deleted(seq, rows));
+                Ok(())
+            }
             Job::ProjectColor(project, color) => {
                 block_on(set_project_color(store, clock, project, color)).map_err(JobError::Store)
             }

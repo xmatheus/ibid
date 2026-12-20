@@ -7,6 +7,7 @@ pub(crate) mod banner;
 pub(crate) mod button;
 pub(crate) mod color;
 pub(crate) mod composer;
+pub(crate) mod deleted;
 pub(crate) mod dialog;
 pub mod empty;
 pub mod fatal;
@@ -74,6 +75,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         Screen::Settings(p) => {
             let main = settings::view(s, p, &t, &tr, narrow);
+            shell::frame(s, &t, &tr, cx, main)
+        }
+        Screen::Deleted(p) => {
+            let main = deleted::view(s, p, &t, &tr);
             shell::frame(s, &t, &tr, cx, main)
         }
     };

@@ -190,6 +190,31 @@ pub static CHECK_SWATCH: Icon = Icon {
 };
 // The «Abrir ajustes» row of the model menu.
 icon16!(ARROW, "ibid-arrow", r#"<path d="M4 8h8M9 5l3 3-3 3""#);
+// «Voltar» on the item page: the arrow pointing back.
+icon16!(
+    ARROW_LEFT,
+    "ibid-arrow-left",
+    r#"<path d="M12 8H4M7 5 4 8l3 3""#
+);
+// «Excluir» and «Excluídos»: a bin.
+icon16!(
+    BIN,
+    "ibid-bin",
+    r#"<path d="M2.5 4.5h11M6.5 4.5v-2h3v2M4 4.5l.7 9h6.6l.7-9M6.75 7v4M9.25 7v4""#
+);
+// «Editar»: a pencil.
+icon16!(
+    PENCIL,
+    "ibid-pencil",
+    r#"<path d="M10.5 3 13 5.5 6 12.5H3.5V10z""#
+);
+// «Mover de projeto»: a folder with an arrow.
+icon16!(
+    FOLDER_MOVE,
+    "ibid-folder-move",
+    r#"<path d="M2 4h4l1.5 1.5H14v7H2z""#,
+    r#"<path d="M6 9h4.5M9 7.5 10.5 9 9 10.5""#
+);
 // «Copiar» de um bloco de comando: duas folhas.
 icon16!(
     COPY,

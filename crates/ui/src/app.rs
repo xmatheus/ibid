@@ -67,6 +67,8 @@ mod tests {
                 "pergunta",
                 "pergunta-texto",
                 "desfeita",
+                "excluidos",
+                "excluidos-vazio",
                 "nao-desfeita",
                 "apagar",
                 "descartada",

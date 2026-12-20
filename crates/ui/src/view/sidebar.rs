@@ -252,7 +252,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         Screen::Chat => (true, None, false),
         Screen::Project(p) if p.inbox() => (false, None, true),
         Screen::Project(p) => (false, p.id, false),
-        Screen::Fatal(_) | Screen::Settings(_) => (false, None, false),
+        _ => (false, None, false),
     };
     let on_settings = matches!(s.screen, Screen::Settings(_));
     let logo = el()
@@ -366,6 +366,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         ))
         .child(head)
         .child(projects)
+        .child(deleted_row(t, tr, s, drawer))
         // The GitHub note, then «Ajustes» as the last row: it never moves with the note's length.
         .child(status(t, tr, chat, s.copied.as_ref(), h))
         .child(nav_item(
@@ -377,6 +378,22 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
             (Dest::Settings, on_settings, drawer),
             tr,
         ))
+}
+
+/// «Excluídos», under the projects' block: always there so the place is findable; the count only
+/// when something is deleted.
+fn deleted_row(t: &Theme, tr: &T, s: &State, drawer: bool) -> El {
+    let n = s.chat.shell.deleted;
+    let on = matches!(s.screen, Screen::Deleted(_));
+    nav_item(
+        t,
+        "nav-deleted",
+        Some(NavIcon::Plain(&icons::BIN)),
+        tr.deleted_place().into(),
+        Some(n),
+        (Dest::Deleted, on, drawer),
+    )
+    .mt(space::S8)
 }
 
 /// `.sidebar .status`, in the foot, below a rule: the GitHub read. Empty without a linked

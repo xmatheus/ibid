@@ -1100,6 +1100,7 @@ macro_rules! strings {
 }
 
 mod color;
+mod deleted;
 mod item;
 mod new_project;
 pub use item::{Ended, Reopened};
@@ -1394,6 +1395,7 @@ mod tests {
             .chain(settings::ALL)
             .chain(color::ALL)
             .chain(viewer::ALL)
+            .chain(deleted::ALL)
         {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),

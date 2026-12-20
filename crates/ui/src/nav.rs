@@ -18,6 +18,8 @@ pub enum Dest {
     Project(EntityId),
     /// The settings.
     Settings,
+    /// «Excluídos».
+    Deleted,
     /// «Novo projeto», opened on top of the current screen (the screen does not change).
     NewProject,
 }
@@ -54,10 +56,14 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         (Screen::Project(p), Dest::Project(id)) => p.id == Some(id),
         (Screen::Project(p), Dest::Inbox) => p.id.is_none(),
         (Screen::Settings(_), Dest::Settings) => true,
+        (Screen::Deleted(_), Dest::Deleted) => true,
         _ => false,
     };
     if same {
         project::refresh(s);
+        if to == Dest::Deleted {
+            crate::screens::deleted::ask(s);
+        }
         if to == Dest::Settings {
             crate::screens::settings::refresh(s);
         }
@@ -85,11 +91,15 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
             }))
         }
         Dest::Settings => Screen::Settings(Box::default()),
+        Dest::Deleted => Screen::Deleted(Box::default()),
         Dest::NewProject => return,
     };
     project::refresh(s);
     if to == Dest::Settings {
         crate::screens::settings::open(s);
+    }
+    if to == Dest::Deleted {
+        crate::screens::deleted::ask(s);
     }
     match to {
         Dest::ChatAt(id) => seek(s, tx, id),
@@ -281,7 +291,8 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && !crate::screens::item::has_focus(s, tx)
         && (crate::view::actions::undo_key(s, ev, tx)
             || crate::screens::settings::on_key(s, ev, tx)
-            || project::on_key(s, ev, tx))
+            || project::on_key(s, ev, tx)
+            || crate::screens::deleted::on_key(s, ev, tx))
     {
         return true;
     }
