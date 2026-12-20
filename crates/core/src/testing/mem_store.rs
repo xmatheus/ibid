@@ -49,6 +49,8 @@ struct Db {
     repo_links: Vec<(EntityId, RepoRef, bool)>,
     /// Insert-only log: (project, colour).
     colors: Vec<(EntityId, ProjectColor)>,
+    /// Insert-only log: (project, name).
+    names: Vec<(EntityId, String)>,
     host_items: HashMap<ItemRef, HostItem>,
     last_reads: HashMap<RepoRef, DateTime<Utc>>,
 }
@@ -112,12 +114,29 @@ impl Db {
             .map_or(MessageState::Waiting, |(_, s, _)| *s)
     }
 
-    /// Same id, or same kind and name ignoring case.
+    /// Same id, or same kind and name in force ignoring case (a project's, through `find`).
     fn entity_taken(&self, e: &Entity) -> bool {
-        let name = e.name.to_lowercase();
+        self.entities.iter().any(|x| x.id == e.id) || self.find(e.kind, &e.name).is_some()
+    }
+
+    /// The entity with its name in force: a project's last name row, else the name it was born with.
+    fn named(&self, e: &Entity) -> Entity {
+        let mut e = e.clone();
+        if let Some((_, n)) = self.names.iter().rfind(|(p, _)| *p == e.id) {
+            e.name = n.clone();
+        }
+        e
+    }
+
+    /// The survivor whose entity (itself or one merged into it) has `name` in force, ignoring case.
+    fn find(&self, kind: EntityKind, name: &str) -> Option<EntityId> {
+        let name = name.to_lowercase();
         self.entities
             .iter()
-            .any(|x| x.id == e.id || (x.kind == e.kind && x.name.to_lowercase() == name))
+            .filter(|e| e.kind == kind)
+            .map(|e| self.named(e))
+            .find(|e| e.name.to_lowercase() == name)
+            .map(|e| self.resolve(e.id))
     }
 
     /// The merge chain starting at `id`, including it; stops on revisiting (defense against a
@@ -439,16 +458,10 @@ impl Store for MemStore {
         name: &str,
     ) -> Result<Option<Entity>, StoreError> {
         let db = self.db();
-        let name = name.to_lowercase();
-        let Some(found) = db
-            .entities
-            .iter()
-            .find(|e| e.kind == kind && e.name.to_lowercase() == name)
-        else {
+        let Some(id) = db.find(kind, name) else {
             return Ok(None);
         };
-        let id = db.resolve(found.id);
-        Ok(db.entities.iter().find(|e| e.id == id).cloned())
+        Ok(db.entities.iter().find(|e| e.id == id).map(|e| db.named(e)))
     }
 
     /// Without those that were merged into another.
@@ -458,12 +471,13 @@ impl Store for MemStore {
             .entities
             .iter()
             .filter(|e| e.kind == kind && db.resolve(e.id) == e.id)
-            .cloned()
+            .map(|e| db.named(e))
             .collect())
     }
 
     async fn entity(&self, id: EntityId) -> Result<Option<Entity>, StoreError> {
-        Ok(self.db().entities.iter().find(|e| e.id == id).cloned())
+        let db = self.db();
+        Ok(db.entities.iter().find(|e| e.id == id).map(|e| db.named(e)))
     }
 
     async fn claim(&self, id: ClaimId) -> Result<Option<Claim>, StoreError> {
@@ -801,6 +815,37 @@ impl Store for MemStore {
 
     async fn project_colors(&self) -> Result<HashMap<EntityId, ProjectColor>, StoreError> {
         Ok(self.db().colors())
+    }
+
+    async fn rename_project(
+        &self,
+        project: EntityId,
+        name: &str,
+        _at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        let mut db = self.db();
+        let Some(e) = db
+            .entities
+            .iter()
+            .find(|e| e.id == project && e.kind == EntityKind::Project)
+        else {
+            return Err(StoreError::NotFound);
+        };
+        let root = db.resolve(e.id);
+        let current = db.named(db.entities.iter().find(|e| e.id == root).unwrap());
+        if current.is_inbox() {
+            return Err(StoreError::Conflict);
+        }
+        if db
+            .find(EntityKind::Project, name)
+            .is_some_and(|x| x != root)
+        {
+            return Err(StoreError::Conflict);
+        }
+        if current.name != name {
+            db.names.push((root, name.to_owned()));
+        }
+        Ok(())
     }
 }
 

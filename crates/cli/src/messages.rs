@@ -133,6 +133,11 @@ pub const REDONE_NONE_SHOWN: &str =
 pub fn project_added(name: &str) -> String {
     format!("Projeto «{name}» criado.")
 }
+pub fn project_renamed(old: &str, new: &str) -> String {
+    format!("Projeto «{old}» agora se chama «{new}». As notas antigas continuam nele.")
+}
+pub const RENAME_EMPTY: &str = "O novo nome está vazio. Escreva um nome.";
+pub const INBOX_NOT_RENAMED: &str = "«Notas sem projeto» não pode mudar de nome.";
 pub fn project_empty(name: &str) -> String {
     format!("Nenhum item em {name} por enquanto.")
 }

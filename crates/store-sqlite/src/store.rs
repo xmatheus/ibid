@@ -275,18 +275,9 @@ impl Store for SqliteStore {
         kind: EntityKind,
         name: &str,
     ) -> Result<Option<Entity>, StoreError> {
-        self.read(|c| {
-            let found: Option<EntityId> = c
-                .query_row(
-                    "SELECT id FROM entities WHERE kind = ?1 AND name_key = ?2",
-                    params![word(&kind)?, name.to_lowercase()],
-                    |r| Ok(EntityId(r.get(0)?)),
-                )
-                .optional()?;
-            match found {
-                Some(id) => load_entity(c, Merges::load(c)?.resolve(id)),
-                None => Ok(None),
-            }
+        self.read(|c| match entity_named(c, kind, name)? {
+            Some(id) => load_entity(c, Merges::load(c)?.resolve(id)),
+            None => Ok(None),
         })
     }
 
@@ -294,8 +285,10 @@ impl Store for SqliteStore {
     async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError> {
         self.read(|c| {
             let merges = Merges::load(c)?;
-            let mut st =
-                c.prepare("SELECT id, kind, name FROM entities WHERE kind = ?1 ORDER BY rowid")?;
+            let mut st = c.prepare(&format!(
+                "SELECT e.id, e.kind, {NAME_IN_FORCE} FROM entities e WHERE e.kind = ?1 \
+                 ORDER BY e.rowid"
+            ))?;
             let all: Vec<Entity> = st
                 .query_map([word(&kind)?], entity_row)?
                 .collect::<Result<_, _>>()?;
@@ -781,5 +774,33 @@ impl Store for SqliteStore {
 
     async fn project_colors(&self) -> Result<HashMap<EntityId, ProjectColor>, StoreError> {
         self.read(colors::in_force)
+    }
+
+    async fn rename_project(
+        &self,
+        project: EntityId,
+        name: &str,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| {
+            let is_project =
+                load_entity(c, project)?.is_some_and(|e| e.kind == EntityKind::Project);
+            if !is_project {
+                return Err(StoreError::NotFound.into());
+            }
+            let root = Merges::load(c)?.resolve(project);
+            let current = load_entity(c, root)?.ok_or(StoreError::NotFound)?;
+            let elsewhere = entity_named(c, EntityKind::Project, name)?
+                .map(|id| Merges::load(c).map(|m| m.resolve(id)))
+                .transpose()?
+                .is_some_and(|id| id != root);
+            if current.is_inbox() || elsewhere {
+                return Err(StoreError::Conflict.into());
+            }
+            if current.name != name {
+                insert_name(c, self.device, root, name, Some(at))?;
+            }
+            Ok(())
+        })
     }
 }

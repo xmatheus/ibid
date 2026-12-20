@@ -301,6 +301,18 @@ pub trait Store {
     /// The colour in force of every surviving project that has one, in one read (the rule of
     /// `model::colors_in_force`); a project missing from the map has `Default`.
     async fn project_colors(&self) -> Result<HashMap<EntityId, ProjectColor>, StoreError>;
+    /// A project's name: an insert-only record of rows on the surviving project (a merged id acts
+    /// on its survivor; each project keeps its own name, a merge moves none); the last row wins and
+    /// is the name `entity`, `entities` and `entity_by_name` give. A name renamed away answers for
+    /// nobody. NotFound if the project does not exist or is not of kind Project; Conflict if it is
+    /// «Notas sem projeto» or `name` already answers (`entity_by_name`) for another project. The
+    /// name in force, exactly, is Ok and writes nothing. The name's rules are the core's.
+    async fn rename_project(
+        &self,
+        project: EntityId,
+        name: &str,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
 }
 
 /// GitHub reading (read-only).

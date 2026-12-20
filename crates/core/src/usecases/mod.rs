@@ -31,7 +31,7 @@ pub use deleted::deleted;
 pub use edit_claim::{EditError, edit_claim};
 pub use entities::{
     MergeError, NameError, create_person, create_project, merge, project_name_problem,
-    set_project_color, valid_name,
+    rename_project, set_project_color, valid_name,
 };
 pub use item::{
     ItemError, conclude_item, delete_item, reopen_item, restore_item, retract_item, unreplace_item,

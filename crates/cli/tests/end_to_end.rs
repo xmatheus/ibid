@@ -2131,3 +2131,46 @@ fn show_of_a_merged_project_uses_the_surviving_name() {
         assert!(show.contains(&want), "{show}");
     }
 }
+
+#[test]
+fn project_rename_changes_the_name_and_refuses_like_add() {
+    let e = Env::new();
+    assert_eq!(e.run(&["project", "add", "ação"]).code, 0);
+    let ok = e.run(&["project", "rename", "notas", "Caderno de migração"]);
+    assert_eq!(ok.code, 0, "{}", ok.stderr);
+    assert!(
+        ok.stdout
+            .contains("Projeto «notas» agora se chama «Caderno de migração»."),
+        "{}",
+        ok.stdout
+    );
+    let taken = e.run(&["project", "rename", "caderno de migração", "AÇÃO"]);
+    assert_ne!(taken.code, 0);
+    assert!(
+        taken.stderr.contains("O projeto «AÇÃO» já existe."),
+        "{}",
+        taken.stderr
+    );
+    let reserved = e.run(&["project", "rename", "ação", "Notas sem projeto"]);
+    assert!(
+        reserved.stderr.contains("é reservado"),
+        "{}",
+        reserved.stderr
+    );
+    let invalid = e.run(&["project", "rename", "ação", "o \"novo\""]);
+    assert!(invalid.stderr.contains("aspas"), "{}", invalid.stderr);
+    let empty = e.run(&["project", "rename", "ação", " "]);
+    assert!(
+        empty.stderr.contains("O novo nome está vazio."),
+        "{}",
+        empty.stderr
+    );
+    let missing = e.run(&["project", "rename", "não é só", "água viva"]);
+    assert!(
+        missing.stderr.contains("Não existe o projeto «não é só»."),
+        "{}",
+        missing.stderr
+    );
+    // The old name is free again.
+    assert_eq!(e.run(&["project", "add", "notas"]).code, 0);
+}

@@ -8,6 +8,7 @@ use chrono::{DateTime, Utc};
 use pollster::block_on;
 
 mod colors;
+mod projects;
 
 /// Every `Store` adapter must pass. Each case starts from a new empty `Store`. Fails by panicking.
 pub fn store_contract<S: Store>(make: impl Fn() -> S) {
@@ -47,6 +48,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     commit_batch_rejects_a_new_entity_no_claim_cites(make());
     deleted_lists_a_moved_and_deleted_item_once(make());
     colors::run(&make);
+    projects::run(&make);
 }
 
 fn t(s: &str) -> DateTime<Utc> {

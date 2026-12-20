@@ -197,6 +197,14 @@ impl Store for SpyStore {
     ) -> Result<std::collections::HashMap<EntityId, crate::model::ProjectColor>, StoreError> {
         self.inner.project_colors().await
     }
+    async fn rename_project(
+        &self,
+        project: EntityId,
+        name: &str,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.inner.rename_project(project, name, at).await
+    }
     fn device(&self) -> DeviceId {
         self.inner.device()
     }

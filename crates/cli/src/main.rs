@@ -175,6 +175,15 @@ enum ProjectAction {
         #[arg(value_name = "NOME")]
         name: String,
     },
+    /// Muda o nome de um projeto (as notas antigas continuam nele)
+    Rename {
+        /// Nome atual do projeto
+        #[arg(value_name = "NOME")]
+        old: String,
+        /// Novo nome
+        #[arg(value_name = "NOVO")]
+        new: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -390,6 +399,28 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
                 .await
                 .map_err(|e| messages::name(&e, name))?;
             say!("{}", messages::project_added(name));
+            Ok(0)
+        }
+        Command::Project {
+            action: ProjectAction::Rename { old, new },
+        } => {
+            let old = old.trim();
+            let found = s
+                .entity_by_name(EntityKind::Project, old)
+                .await
+                .map_err(store_err)?
+                .ok_or_else(|| messages::unknown_project(old))?;
+            if found.is_inbox() {
+                return Err(messages::INBOX_NOT_RENAMED.into());
+            }
+            let new = new.trim();
+            usecases::rename_project(s, &SystemClock, found.id, new)
+                .await
+                .map_err(|e| match e {
+                    usecases::NameError::Empty => messages::RENAME_EMPTY.into(),
+                    e => messages::name(&e, new),
+                })?;
+            say!("{}", messages::project_renamed(&found.name, new));
             Ok(0)
         }
         Command::Note { text, images } => note(s, text.as_deref(), &images).await,

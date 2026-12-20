@@ -766,6 +766,7 @@ mod slow_search {
             set_setting(key: &str, value: &str, at: DateTime<Utc>) -> Result<(), StoreError>;
             purge_message(id: MessageId, at: DateTime<Utc>) -> Result<Vec<String>, StoreError>;
             project_colors() -> Result<std::collections::HashMap<EntityId, ibid_core::model::ProjectColor>, StoreError>;
+            rename_project(project: EntityId, name: &str, at: DateTime<Utc>) -> Result<(), StoreError>;
         }
     }
 

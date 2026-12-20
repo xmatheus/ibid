@@ -492,7 +492,7 @@ fn opening_a_newer_schema_is_an_error() {
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
             found: 99,
-            supported: 3
+            supported: 4
         })
     );
 }
@@ -1070,7 +1070,7 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
     let path = dir.path().join("ibid.db");
     let (m, p) = v1_database(&path);
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 3);
+    assert_eq!(user_version(&path), 4);
     block_on(async {
         assert_eq!(s.message(m).await.unwrap().text, "migração não é só ação");
         assert_eq!(s.entity(p).await.unwrap().unwrap().name, "Migração");
@@ -1092,20 +1092,20 @@ fn a_v1_database_is_migrated_and_keeps_its_data() {
 }
 
 #[test]
-fn a_v4_database_is_refused() {
+fn a_v5_database_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ibid.db");
     drop(SqliteStore::open(&path).unwrap());
     rusqlite::Connection::open(&path)
         .unwrap()
-        .pragma_update(None, "user_version", 4)
+        .pragma_update(None, "user_version", 5)
         .unwrap();
     let before = std::fs::read(&path).unwrap();
     assert_eq!(
         SqliteStore::open(&path).err(),
         Some(StoreError::NewerVersion {
-            found: 4,
-            supported: 3
+            found: 5,
+            supported: 4
         })
     );
     assert_eq!(std::fs::read(&path).unwrap(), before);
@@ -1127,7 +1127,7 @@ fn two_opens_at_once_migrate_once() {
     for d in devices {
         assert_eq!(d, Ok(first));
     }
-    assert_eq!(user_version(&path), 3);
+    assert_eq!(user_version(&path), 4);
     let s = SqliteStore::open(&path).unwrap();
     block_on(s.set_repo_link(p, &repo("acme/site"), true, t("2026-12-18T15:00:00Z"))).unwrap();
 }
@@ -1150,7 +1150,7 @@ fn a_v2_database_gets_project_colors_and_keeps_its_links() {
         c.pragma_update(None, "user_version", 2).unwrap();
     }
     let s = SqliteStore::open(&path).unwrap();
-    assert_eq!(user_version(&path), 3);
+    assert_eq!(user_version(&path), 4);
     assert_eq!(
         block_on(s.repos_of_project(p)).unwrap(),
         vec![repo("acme/site")]
@@ -1160,6 +1160,43 @@ fn a_v2_database_gets_project_colors_and_keeps_its_links() {
     drop(s);
     let s = SqliteStore::open(&path).unwrap();
     assert_eq!(color_of(&s, p), ProjectColor::Moss);
+}
+
+#[test]
+fn a_v3_database_gets_project_names_and_frees_a_renamed_away_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let (_, p) = v1_database(&path);
+    {
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch(include_str!("../src/migrations/002_github.sql"))
+            .unwrap();
+        c.execute_batch(include_str!("../src/migrations/003_project_colors.sql"))
+            .unwrap();
+        c.pragma_update(None, "user_version", 3).unwrap();
+    }
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(user_version(&path), 4);
+    block_on(s.rename_project(p, "Migração antiga", t("2026-12-18T15:00:00Z"))).unwrap();
+    // The old key stays in `entities`; a new project may still take the name.
+    let q = Entity {
+        id: EntityId::new(t("2026-12-18T15:01:00Z")),
+        kind: EntityKind::Project,
+        name: "migração".into(),
+    };
+    block_on(s.add_entity(&q)).unwrap();
+    drop(s);
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(
+        block_on(s.entity_by_name(EntityKind::Project, "MIGRAÇÃO"))
+            .unwrap()
+            .map(|e| (e.id, e.name)),
+        Some((q.id, "migração".to_owned()))
+    );
+    assert_eq!(
+        block_on(s.entity(p)).unwrap().unwrap().name,
+        "Migração antiga"
+    );
 }
 
 fn color_of(s: &SqliteStore, p: EntityId) -> ProjectColor {

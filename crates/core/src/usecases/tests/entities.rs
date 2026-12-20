@@ -1,6 +1,6 @@
 use super::*;
 use crate::project_view::load_project;
-use crate::usecases::{MergeError, NameError, create_project, merge};
+use crate::usecases::{MergeError, NameError, create_project, merge, rename_project};
 
 fn person(clock: &FixedClock, name: &str) -> Entity {
     clock.advance(1);
@@ -283,5 +283,41 @@ fn inbox_or_new_returns_the_inbox_another_writer_just_created() {
     assert_eq!(
         block_on(crate::usecases::inbox_or_new(&racing, &clock)),
         Ok(first)
+    );
+}
+
+#[test]
+fn a_project_is_renamed_with_the_rules_of_a_new_name() {
+    let (store, clock) = setup();
+    clock.advance(60);
+    let mig = block_on(create_project(&store, &clock, "migração")).unwrap();
+    block_on(create_project(&store, &clock, "ação")).unwrap();
+    assert_eq!(
+        block_on(rename_project(&store, &clock, mig, "  Migração de dados ")),
+        Ok(())
+    );
+    assert_eq!(
+        block_on(store.entity(mig)).unwrap().unwrap().name,
+        "Migração de dados"
+    );
+    for (name, err) in [
+        ("AÇÃO", NameError::Taken),
+        (" ", NameError::Empty),
+        ("Notas sem projeto", NameError::Reserved),
+        ("o \"novo\"", NameError::Invalid),
+        ("linha\nquebrada", NameError::Invalid),
+    ] {
+        assert_eq!(
+            block_on(rename_project(&store, &clock, mig, name)),
+            Err(err),
+            "{name:?}"
+        );
+    }
+    // «Notas sem projeto» is never renamed.
+    let inbox = crate::usecases::entities::new_inbox(clock.now());
+    block_on(store.add_entity(&inbox)).unwrap();
+    assert_eq!(
+        block_on(rename_project(&store, &clock, inbox.id, "caixa")),
+        Err(NameError::Reserved)
     );
 }

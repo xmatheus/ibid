@@ -4,7 +4,8 @@ use crate::codec::*;
 use chrono::{DateTime, NaiveDate, Utc};
 use ibid_core::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId};
 use ibid_core::model::{
-    AttachmentRef, Claim, Entity, Message, MessageState, Relation, Retraction, RetractionTarget,
+    AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, Relation, Retraction,
+    RetractionTarget,
 };
 use ibid_core::ports::{StoreError, StructureBatch};
 use rusqlite::{Connection, OptionalExtension, Params, params};
@@ -168,31 +169,71 @@ pub(crate) fn insert_retraction(c: &Connection, device: DeviceId, r: &Retraction
     Ok(())
 }
 
-pub(crate) fn entity_taken(c: &Connection, e: &Entity) -> R<bool> {
-    exists(
-        c,
-        "SELECT 1 FROM entities WHERE id = ?1 OR (kind = ?2 AND name_key = ?3)",
-        params![e.id.0, word(&e.kind)?, e.name.to_lowercase()],
+/// The name in force of the entity `e`: a project's last rename row, else the name it was born with.
+pub(crate) const NAME_IN_FORCE: &str = "COALESCE((SELECT l.name FROM project_name_log l \
+     WHERE l.project_id = e.id ORDER BY l.seq DESC LIMIT 1), e.name)";
+const KEY_IN_FORCE: &str = "COALESCE((SELECT l.name_key FROM project_name_log l \
+     WHERE l.project_id = e.id ORDER BY l.seq DESC LIMIT 1), e.name_key)";
+
+/// The entity of `kind` whose name in force is `name`, ignoring case, without following merges.
+pub(crate) fn entity_named(c: &Connection, kind: EntityKind, name: &str) -> R<Option<EntityId>> {
+    Ok(c.query_row(
+        &format!("SELECT e.id FROM entities e WHERE e.kind = ?1 AND {KEY_IN_FORCE} = ?2"),
+        params![word(&kind)?, name.to_lowercase()],
+        |r| Ok(EntityId(r.get(0)?)),
     )
+    .optional()?)
+}
+
+pub(crate) fn entity_taken(c: &Connection, e: &Entity) -> R<bool> {
+    Ok(exists(c, "SELECT 1 FROM entities WHERE id = ?1", [e.id.0])?
+        || entity_named(c, e.kind, &e.name)?.is_some())
 }
 
 pub(crate) fn insert_entity(c: &Connection, device: DeviceId, e: &Entity) -> R<()> {
+    let key = e.name.to_lowercase();
+    // The key's row belongs to a project renamed away: `UNIQUE (kind, name_key)` would refuse this
+    // one, so it is born with a key of its own and its name as a rename row.
+    let renamed_away = exists(
+        c,
+        "SELECT 1 FROM entities WHERE kind = ?1 AND name_key = ?2",
+        params![word(&e.kind)?, key],
+    )?;
+    let stored_key = if renamed_away {
+        format!("{key}\u{1}{}", e.id.0)
+    } else {
+        key.clone()
+    };
     c.execute(
         "INSERT INTO entities (id, device_id, kind, name, name_key) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            e.id.0,
-            device.0,
-            word(&e.kind)?,
-            e.name,
-            e.name.to_lowercase()
-        ],
+        params![e.id.0, device.0, word(&e.kind)?, e.name, stored_key],
+    )?;
+    if renamed_away {
+        insert_name(c, device, e.id, &e.name, None)?;
+    }
+    Ok(())
+}
+
+/// One rename row. `at`: None at birth (`add_entity` has no instant: the time of writing).
+pub(crate) fn insert_name(
+    c: &Connection,
+    device: DeviceId,
+    project: EntityId,
+    name: &str,
+    at: Option<DateTime<Utc>>,
+) -> R<()> {
+    let at = at.unwrap_or_else(Utc::now);
+    c.execute(
+        "INSERT INTO project_name_log (project_id, name, name_key, at, device_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![project.0, name, name.to_lowercase(), ts(at), device.0],
     )?;
     Ok(())
 }
 
 pub(crate) fn load_entity(c: &Connection, id: EntityId) -> R<Option<Entity>> {
     Ok(c.query_row(
-        "SELECT id, kind, name FROM entities WHERE id = ?1",
+        &format!("SELECT e.id, e.kind, {NAME_IN_FORCE} FROM entities e WHERE e.id = ?1"),
         [id.0],
         entity_row,
     )

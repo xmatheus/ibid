@@ -89,6 +89,29 @@ pub async fn create_project<S: Store, C: Clock>(
     create_entity(store, clock, EntityKind::Project, name).await
 }
 
+/// Renames a project, with the rules of a new name (`project_name_problem`): one row on the project,
+/// the last wins; old notes keep pointing at it by id. «Notas sem projeto» is `Reserved`; a name
+/// another project answers to is `Taken`. The name in force, unchanged, writes nothing.
+pub async fn rename_project<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    project: EntityId,
+    name: &str,
+) -> Result<(), NameError> {
+    let name = name.trim();
+    if let Some(e) = project_name_problem(name, &[]) {
+        return Err(e);
+    }
+    let found = store.entity(project).await?.ok_or(StoreError::NotFound)?;
+    if found.is_inbox() {
+        return Err(NameError::Reserved);
+    }
+    match store.rename_project(project, name, clock.now()).await {
+        Err(StoreError::Conflict) => Err(NameError::Taken),
+        r => Ok(r?),
+    }
+}
+
 /// Person created by the user (`@nome`); same name rules, without the "inbox" reservation.
 pub async fn create_person<S: Store, C: Clock>(
     store: &S,
