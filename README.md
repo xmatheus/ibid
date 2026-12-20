@@ -11,6 +11,16 @@
 </p>
 
 <p align="center">
+  <a href="#why">Why</a> ·
+  <a href="#it-uses-the-model-you-already-pay-for">Models</a> ·
+  <a href="#github-read-only">GitHub</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#the-basics">Basics</a> ·
+  <a href="#development">Development</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
+<p align="center">
   <img src="docs/img/chat.png" width="860" alt="The chat: notes on the left of each card, what ibid made of them inside it">
 </p>
 
