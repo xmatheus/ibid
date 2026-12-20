@@ -23,13 +23,15 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Arraste um PNG e depois um PDF para a janela: o campo diz «Solte para anexar à nota»; o PNG entra; o PDF fica de fora com «Não anexado» e o motivo.
 - Clique em «Anexar»: abre o seletor do sistema; Cancelar no seletor não muda nada.
 - Envie uma nota e não mexa em nada: «Organizando» vira o resultado sozinho.
+- Na primeira abertura, o cartão «Primeira abertura» no alto do chat diz qual programa foi escolhido, com «Trocar nos ajustes»; sem programa instalado, mostra «Procurar de novo» e «Abrir ajustes». Ele só aparece na sessão em que a escolha foi feita.
+- No rodapé do campo, o botão com o nome do modelo abre o menu: os modelos do programa, «atual» no que vale, e «Abrir ajustes». Sem programa, o botão diz «Escolher modelo» e o menu só leva aos ajustes.
 - Ctrl Z com texto no campo desfaz a escrita, nunca uma nota; com o campo vazio e intocado, desfaz a nota organizada mais nova; Ctrl Shift Z refaz.
 - Envie uma nota e feche a janela logo em seguida: se ainda estiver guardando, o campo avisa e a janela fecha sozinha depois; ao reabrir, a nota está lá.
 - Selecione com o mouse o comando de uma faixa (ou do rodapé do GitHub), copie e cole num terminal: sai só o comando, sem crases nem espaços.
 
 ## Cancelar (só para o controlador, com modelo de verdade)
 
-- Envie uma nota longa e aperte «Cancelar» enquanto organiza: a nota fica «Não organizada · você cancelou», com «Tentar de novo»; nenhum processo `claude` fica rodando (`pgrep -a claude`).
+- Envie uma nota longa e aperte «Cancelar» enquanto organiza: a nota fica «Não organizada · você cancelou», com «Organizar»; nenhum processo `claude` fica rodando (`pgrep -a claude`).
 - Cancele e feche a janela logo em seguida: confira com `pgrep -a claude` o que ficou para trás (veja «Decisões que são suas»).
 
 ## Barra lateral
@@ -53,12 +55,12 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 
 - Abra um item e feche com Esc: o foco volta para a linha que o abriu.
 - Com o painel aberto, ↑ ↓ na lista: o painel acompanha o item escolhido.
-- «Concluir» e depois «Desfazer» dentro de 8 s: o item volta a «aberta».
+- «Concluir» e depois «Desfazer a conclusão» dentro de 8 s, ou Ctrl Z nesses 8 s: o item volta a «aberta».
 - Num item que cita um PR já mesclado: o histórico diz «lido do GitHub às …» com a hora da última leitura.
 
 ## Mover um item
 
-- Em «escolher projeto» de um item, digite parte do nome e aperte Enter: o item muda de projeto e aparece «Desfazer» por 8 s.
+- Em «escolher projeto» de um item, digite parte do nome e aperte Enter: o item muda de projeto e aparece «Desfazer o movimento» por 8 s (o botão não tem tecla).
 - Num item em dois projetos, escolha de qual ele sai e digite o nome desse mesmo projeto: a lista diz «O item já sai de …».
 - Feche a lista com Esc: o foco volta ao link «escolher projeto».
 
@@ -107,7 +109,8 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 Cada uma diz o que acontece hoje e a alternativa. Nenhuma foi mudada sem você.
 
 - **Cancelar e o processo do modelo.** Hoje: o pedido de cancelar só é visto enquanto o ibid espera a resposta do modelo; um processo neto que o modelo solte com `setsid` escapa; cancelar e fechar a janela no mesmo instante pode deixar o modelo rodando por um instante. Alternativa: um vigia de processos e uma espera maior ao fechar.
-- **Ctrl Z depois de mover.** Hoje: Ctrl Z com o campo vazio desfaz a nota inteira, não só o movimento. Alternativa: o Ctrl Z desfaz o último movimento primeiro.
+- **Ctrl Z depois de mover.** Hoje: Ctrl Z com o campo vazio desfaz a nota inteira, não só o movimento; o «Desfazer o movimento» de 8 s é só botão. Alternativa: o Ctrl Z desfaz o último movimento primeiro.
+- **Ctrl Z depois de concluir.** Hoje: nos 8 s depois de «Concluir», Ctrl Z faz o mesmo que «Desfazer a conclusão»; depois de mover não há tecla. Alternativa: nenhuma tecla em nenhum dos dois (como o board mostra), ou a tecla nos dois.
 - **Ctrl K com a lista de mover aberta.** Hoje: não faz nada. Alternativa: fecha a lista e abre a busca.
 - **Nomes de projeto com e sem acento.** Hoje: «ação» e «acao» são dois projetos diferentes. Alternativa: tratar como o mesmo nome (muda a regra do banco).
 - **Um repositório em dois projetos.** Hoje: pode; a lista diz «já ligado a notas e api». Alternativa: um repositório só pode estar ligado a um projeto.
@@ -127,3 +130,12 @@ Cada uma diz o que acontece hoje e a alternativa. Nenhuma foi mudada sem você.
 - **Notas sem marca que não foram organizadas.** Hoje: uma nota sem `#projeto` que falhou não aparece em nenhuma página de projeto, e a página «Notas sem projeto» mostra só as notas marcadas com `#inbox`. Alternativa: mostrar essas notas em «Notas sem projeto».
 - **Velocidade com 10 000 itens.** Hoje: a busca e a página de projeto levam de 126 a 455 ms num banco de 10 000 itens (medido sem otimização). Alternativa: índices novos no banco.
 - **Rascunho na página do projeto.** Hoje: o texto escrito na página de um projeto segue para a página de outro e é enviado com a marca deste outro (o campo é um só; o texto de ajuda com o nome do projeto some enquanto há texto). Alternativa: um rascunho por página.
+- **Tipo do ícone do projeto.** Hoje: o ícone (repositório ou pasta) segue os repositórios ligados agora, não a origem do projeto: ligar ou desligar troca o ícone. Alternativa: guardar o tipo no projeto.
+- **Cor numa fusão de projetos.** Hoje: o projeto que fica mantém a própria cor; só um que nunca teve cor recebe a do projeto absorvido. Alternativa: a cor do absorvido ganha.
+- **A paleta de 8 cores.** Hoje: são 8 cores fixas para o ícone do projeto. Alternativa: mais cores, ou uma escolha livre.
+- **«Desfazer o movimento».** Hoje: o botão de 8 s diz «Desfazer o movimento»; o board diz só «Desfazer». Alternativa: voltar ao texto do board.
+- **Lista de projetos sem limite.** Hoje: a barra lateral e a lista de mover mostram todos os projetos, sem limite nem busca própria na barra. Alternativa: limitar e rolar, ou agrupar.
+- **Largura de «Copiar», «Copiado» e «Não copiado».** Hoje: o botão de copiar muda de largura (64 px, 67,5 px) quando o texto troca para «Não copiado»; reservar a largura maior escondia a versão do `gh` no rodapé da barra. Alternativa: um botão só com ícone, que pede uma peça nova no guia.
+- **Ajustes demora a abrir.** Hoje: a leitura dos ajustes espera atrás da leitura inicial das notas e pode demorar na máquina do dono; não foi investigado. Alternativa: medir e dar à leitura dos ajustes uma fila própria.
+- **Orientação padrão em português.** Hoje: o texto padrão das orientações (`crates/core/src/prompt.rs`) usa «estrutura» e «afirmações» e fica em português mesmo com a janela em inglês. Alternativa: escrever o texto em inglês também e usar «organizar» e «item».
+- **O que o Plano 4 não fez (lista da Tarefa 13).** Hoje: (1) o clique do mouse num link de seção deixa um anel de foco, porque o Rune não separa foco do mouse e do teclado; (2) não há testes de Page Up/Page Down na busca, no filtro da lista de mover e no campo do diálogo, porque o comportamento esperado não está definido; (3) o texto de exemplo dos campos não termina em reticências quando é cortado, porque o Rune não oferece isso; (4) a cena `novo-projeto-falhas-10` tem estados que não dá para alcançar; (5) sem conta no `gh`, a lista de repositórios em cache não mostra os erros de leitura; (6) a nota do rodapé do GitHub na barra lateral é uma região rolável com limite de altura; (7) o cabeçalho «Programa» está 8 px fora do board; (8) a data da leitura mais antiga não é recalculada por repositório; (9) ligar um repositório lê o projeto inteiro, uma vez por repositório; (10) desfazer uma nota sem nada em vigor é aceito pelo core; (11) uma sequência de dois movimentos não tem teste. Alternativa: cada item vira uma tarefa própria.

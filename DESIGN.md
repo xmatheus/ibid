@@ -113,9 +113,9 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - 2026-12-19 — Item pendente não tem ações no painel, só «Responder no chat»; o board mostra Mover e Desfazer (proposta construída, aguarda o dono).
 - 2026-12-19 — O estado «nota de origem apagada para sempre» não existe: apagar para sempre leva os itens junto (proposta construída, aguarda o dono).
 - 2026-12-19 — «abrir» na linha compacta continua abrindo o cartão; o painel do item abre pela linha do item (proposta construída, aguarda o dono).
-- 2026-12-19 — `Ctrl Z` tem um sentido só; o «Desfazer» de 8 s depois de mover ou concluir é botão sem tecla (proposta construída, aguarda o dono).
+- 2026-12-19 — `Ctrl Z` tem um sentido só; o «Desfazer» de 8 s depois de mover é botão sem tecla, e depois de concluir também aceita `Ctrl Z` (proposta construída, aguarda o dono).
 - 2026-12-19 — Só o Claude Code pode ser escolhido; opencode e cursor-agent aparecem como instalados ou não, com o motivo. Sem chamada de teste ao escolher: a primeira nota é o teste (proposta construída, aguarda o dono).
-- 2026-12-19 — Sem comandos de instalação na tela: a frase diz o nome do programa (proposta construída, aguarda o dono).
+- 2026-12-19 — Sem comandos de instalação na tela: a frase diz o nome do programa (substituída: o bloco de comando com «Copiar» mostra o comando que o dono precisa rodar).
 - 2026-12-19 — Linhas de repositório mostram só o nome (e «já é um projeto»): sem privado/arquivado/idade, sem conta, sem versão do gh (proposta construída, aguarda o dono).
 - 2026-12-19 — Ajustes › Dados mostra o arquivo e o tamanho, sem contagem de notas e imagens (proposta construída, aguarda o dono).
 - 2026-12-19 — Orientações: «Restaurar o padrão» põe o texto padrão no campo e não guarda; o verbo é «guardar»; «Guardado hoje às …» só aparece depois de guardar nesta sessão (proposta construída, aguarda o dono).
