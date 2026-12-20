@@ -165,9 +165,14 @@ fn repos_job<D: Backend>(
     turn: &Mutex<()>,
 ) {
     let (store, clock) = (deps.store(), deps.clock());
-    let Some(host) = deps.find_host(cancel) else {
-        report(Event::Repos(seq, Err(ReposError::NoGh)));
-        return;
+    // Only unlinking needs no `gh`: it is a row in ibid's database.
+    let unlink_only = matches!(&job, Job::Link { repos, .. } if repos.is_empty());
+    let host = match deps.find_host(cancel) {
+        None if !unlink_only => {
+            report(Event::Repos(seq, Err(ReposError::NoGh)));
+            return;
+        }
+        host => host,
     };
     // The new projects (or the linked one's icon) in the sidebar and what wins with the read.
     let tell = || {
@@ -179,18 +184,18 @@ fn repos_job<D: Backend>(
             report(Event::Stale(stale));
         }
     };
-    match job {
-        Job::Repos(project) => {
-            let rows = block_on(importable(store, &host, project)).map_err(|e| match e {
+    match (job, &host) {
+        (Job::Repos(project), Some(host)) => {
+            let rows = block_on(importable(store, host, project)).map_err(|e| match e {
                 ListError::Host(e, linked) => ReposError::Host(e, linked),
                 ListError::Store(_) => ReposError::Store,
             });
             report(Event::Repos(seq, rows));
         }
-        Job::Import(repos) => {
+        (Job::Import(repos), Some(host)) => {
             let (mut made, mut not_made) = (Vec::new(), Vec::new());
             for repo in repos {
-                match block_on(import_and_read(store, &host, clock, &repo)) {
+                match block_on(import_and_read(store, host, clock, &repo)) {
                     Ok((id, _)) => made.push((id, repo.name().to_owned())),
                     // Created and linked; the dialog also says the read failed.
                     Err(e @ ImportError::CreatedNotRead(id, _)) => {
@@ -209,11 +214,14 @@ fn repos_job<D: Backend>(
                 not_made,
             });
         }
-        Job::Link {
-            project,
-            repos,
-            unlink,
-        } => {
+        (
+            Job::Link {
+                project,
+                repos,
+                unlink,
+            },
+            host,
+        ) => {
             let mut not_linked = Vec::new();
             let mut done = crate::health::ProjectRead::default();
             let total = repos.len() + unlink.len();
@@ -224,8 +232,9 @@ fn repos_job<D: Backend>(
                     Err(e) => not_linked.push((repo, ImportError::Repo(e))),
                 }
             }
-            for repo in repos {
-                match block_on(link_and_read(store, &host, clock, project, &repo)) {
+            // Repositories to link always come with a `gh` (checked above).
+            for (repo, host) in repos.into_iter().filter_map(|r| Some((r, host.as_ref()?))) {
+                match block_on(link_and_read(store, host, clock, project, &repo)) {
                     // The link stays; what the read did not read is said (here and on the GitHub
                     // line).
                     Ok(r) => {

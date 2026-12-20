@@ -435,6 +435,40 @@ fn unlinking_writes_one_row_and_calls_no_gh() {
     assert!(host.fake.calls().is_empty(), "unlinking does not call gh");
 }
 
+/// Unlinking is a row in ibid's database: it works without `gh` installed.
+#[test]
+fn unlinking_works_without_gh() {
+    let store = store();
+    let api = project(&store, "api");
+    let r = repo("cooperativa-sul/api");
+    block_on(ibid_core::usecases::link_repo(
+        &*store,
+        &FixedClock::at(AT),
+        api,
+        &r,
+    ))
+    .unwrap();
+    let (worker, events) = with(store.clone(), None);
+    let seq = worker
+        .send(Job::Link {
+            project: api,
+            repos: vec![],
+            unlink: vec![r.clone()],
+        })
+        .unwrap();
+    let got = wait(&events, "Linked or Repos", |e| match e {
+        Event::Linked {
+            seq,
+            not_linked,
+            read,
+        } => Some(Ok((seq, not_linked, read.dropped))),
+        Event::Repos(_, r) => Some(Err(r)),
+        _ => None,
+    });
+    assert_eq!(got, Ok((seq, vec![], vec![r])));
+    assert_eq!(block_on(store.repos_of_project(api)).unwrap(), vec![]);
+}
+
 /// The read thread's sidebar after an import, held between its read and the window: a project
 /// created meanwhile on the quick lane is still in the last sidebar the window hears.
 #[test]
