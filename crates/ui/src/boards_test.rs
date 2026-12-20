@@ -167,7 +167,6 @@ const WALK_ONLY: &[&str] = &[
     "github-lendo",
     "github-lido",
     "github-falhou",
-    "github-renomeado",
     "sem-modelo",
     "deslogado",
     "sem-resposta",
@@ -1662,5 +1661,35 @@ fn projeto_03_the_project_icon_and_its_colour() {
             ],
             &[],
         );
+    }
+}
+
+/// The sample data agree with themselves: where the footer counts repositories read, the sidebar
+/// draws the projects they are linked to with the repository icon, not all folders.
+#[test]
+fn the_github_scenes_draw_their_linked_projects_with_the_repository_icon() {
+    for (name, linked) in [
+        (
+            "ajustes-github",
+            ["api", crate::sample::SITE, "infra"].as_slice(),
+        ),
+        ("github-renomeado", ["api", crate::sample::SITE].as_slice()),
+    ] {
+        let mut rt = scene(name, Lang::Pt, (1280.0, 800.0), false);
+        let mut from_host: Vec<String> = Vec::new();
+        rt.update(|s, _| {
+            from_host = s
+                .chat
+                .shell
+                .projects
+                .iter()
+                .filter(|r| r.from_host)
+                .map(|r| r.name.clone())
+                .collect()
+        });
+        from_host.sort();
+        let mut want: Vec<String> = linked.iter().map(|n| n.to_string()).collect();
+        want.sort();
+        assert_eq!(from_host, want, "{name}");
     }
 }

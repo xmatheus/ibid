@@ -807,16 +807,7 @@ pub fn closed_issue() -> (Chat, [MessageId; 2]) {
 pub fn colored() -> Notes {
     use ibid_core::model::ProjectColor;
     let n = board_01();
-    for (name, repo) in [("api", "cooperativa-sul/api"), (SITE, REPO)] {
-        let repo: ibid_core::host::RepoRef = repo.parse().expect("sample repository");
-        block_on(ibid_core::usecases::link_repo(
-            &*n.store,
-            &n.clock,
-            project_id(&n, name),
-            &repo,
-        ))
-        .expect("link the sample repository");
-    }
+    link(&n, &[("api", "cooperativa-sul/api"), (SITE, REPO)]);
     for (name, c) in [
         ("notas", ProjectColor::Violet),
         ("api", ProjectColor::Teal),
@@ -837,6 +828,30 @@ pub fn colored() -> Notes {
 pub const PORTAL: &str = "portal-transparencia-coopsul";
 /// The project of `projeto/01`, fourth screen: created by hand on 02/12.
 pub const RELATORIOS: &str = "relatórios trimestrais da diretoria e conselho fiscal";
+
+/// Links each `(project, repository)` pair, so the sidebar draws those projects with the repository
+/// icon.
+pub fn link(n: &Notes, pairs: &[(&str, &str)]) {
+    for (name, repo) in pairs {
+        let repo: ibid_core::host::RepoRef = repo.parse().expect("sample repository");
+        block_on(ibid_core::usecases::link_repo(
+            &*n.store,
+            &n.clock,
+            project_id(n, name),
+            &repo,
+        ))
+        .expect("link the sample repository");
+    }
+}
+
+/// The repositories the GitHub scenes read (the four of `settings_data`), linked to the projects
+/// of board 01: the site has two, api the portal, infra the council reports; notas none.
+pub const LINKED: [(&str, &str); 4] = [
+    (SITE, REPO),
+    (SITE, TOKENS),
+    ("api", "cooperativa-sul/portal-transparencia-coopsul"),
+    ("infra", "cooperativa-sul/relatorios-conselho"),
+];
 
 /// The project `name` (created just now) and its id.
 pub fn project_id(n: &Notes, name: &str) -> ibid_core::ids::EntityId {

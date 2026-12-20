@@ -464,7 +464,9 @@ fn utc(s: &str) -> chrono::DateTime<chrono::Utc> {
 #[cfg(any(test, feature = "scenes"))]
 /// Board 01 with the GitHub read in `host`, at 14:20 Brasília time.
 fn with_github(s: &mut State, host: crate::health::HostHealth) {
-    let mut chat = crate::sample::board_01().chat();
+    let notes = crate::sample::board_01();
+    crate::sample::link(&notes, &crate::sample::LINKED[..3]);
+    let mut chat = notes.chat();
     chat.shell.host = host;
     chat.shell.wall = utc("2026-12-18T17:20:00Z");
     // The cooperative's repository linked to its project: the rename commands name it.
@@ -919,7 +921,10 @@ fn with_settings(s: &mut State, chat: Chat, claude: bool) {
 #[cfg(any(test, feature = "scenes"))]
 /// Board `ajustes/01`: the settings read, with a repository that did not respond, on `section`.
 fn ajustes(s: &mut State, section: crate::screens::settings::Section) {
-    let mut chat = crate::sample::board_01().chat();
+    // The sidebar agrees with «3 de 4 repositórios lidos»: the four repositories are linked.
+    let notes = crate::sample::board_01();
+    crate::sample::link(&notes, &crate::sample::LINKED);
+    let mut chat = notes.chat();
     let wall = chat.shell.wall;
     chat.shell.host = crate::health::HostHealth::Failed {
         failed: vec![(
