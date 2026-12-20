@@ -222,6 +222,8 @@ pub mod size {
     pub const NP_LINK_DIALOG: f32 = 580.0;
     /// `.seg { height: 40px }`: the control for the two ways of «Novo projeto».
     pub const SEG: f32 = 40.0;
+    /// The page's «Por tipo» | «Por data» toggle: both labels whole in either language.
+    pub const ORDER_SEG: f32 = 176.0;
     /// The box for what failed in «Novo projeto»: scrolls past this, and the list stays in view.
     pub const FAILS: f32 = 120.0;
     /// `.popup.is-palette .filter { height: 48px }`: the search field.

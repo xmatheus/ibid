@@ -123,6 +123,9 @@ pub struct Shell {
     /// brings it back (`State::sidebar_out`). Read from the database when the window opens, saved on
     /// each change.
     pub sidebar_hidden: bool,
+    /// How project pages list their items, «Por tipo» or «Por data»: read before the first frame,
+    /// saved on each change (guarded by `layout_asked`, like the sidebar).
+    pub page_order: ibid_core::usecases::PageOrder,
     /// The request that saved the last layout choice (the sidebar or a closed group): a read asked
     /// before it does not bring the old choice back.
     pub layout_asked: Option<crate::worker::Seq>,
@@ -322,6 +325,7 @@ impl Default for Shell {
             queued: false,
             drawer: false,
             sidebar_hidden: false,
+            page_order: Default::default(),
             content_width: None,
             content_width_asked: None,
             width_drag: None,
@@ -643,7 +647,8 @@ mod tests {
         use ibid_core::project_page::PageGroup;
         use ibid_core::testing::FixedClock;
         use ibid_core::usecases::{
-            ItemOpening, save_collapsed, save_item_opening, save_sidebar_hidden,
+            ItemOpening, PageOrder, save_collapsed, save_item_opening, save_page_order,
+            save_sidebar_hidden,
         };
         let tmp = tempfile::tempdir().unwrap();
         let db = tmp.path().join("notas de migração.db");
@@ -656,6 +661,9 @@ mod tests {
                     .await
                     .unwrap();
                 save_item_opening(&store, &clock, ItemOpening::Page)
+                    .await
+                    .unwrap();
+                save_page_order(&store, &clock, PageOrder::ByDate)
                     .await
                     .unwrap();
             });
@@ -674,5 +682,6 @@ mod tests {
         assert!(shell.sidebar_hidden, "the sidebar starts hidden");
         assert!(shell.collapsed.contains(&PageGroup::Host));
         assert_eq!(shell.item_opening, ItemOpening::Page);
+        assert_eq!(shell.page_order, PageOrder::ByDate);
     }
 }

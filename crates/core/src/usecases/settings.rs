@@ -48,6 +48,36 @@ pub async fn save_item_opening<S: Store, C: Clock>(
         .await
 }
 
+const PAGE_ORDER: &str = "page_order";
+
+/// How a project page lists its items: in groups by kind, or newest first under day heads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PageOrder {
+    #[default]
+    ByKind,
+    ByDate,
+}
+
+/// How project pages list items; never chosen (or a value this version does not know): by kind.
+pub async fn page_order<S: Store>(store: &S) -> Result<PageOrder, StoreError> {
+    Ok(match store.setting(PAGE_ORDER).await?.as_deref() {
+        Some("date") => PageOrder::ByDate,
+        _ => PageOrder::ByKind,
+    })
+}
+
+pub async fn save_page_order<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    view: PageOrder,
+) -> Result<(), StoreError> {
+    let stored = match view {
+        PageOrder::ByKind => "kind",
+        PageOrder::ByDate => "date",
+    };
+    store.set_setting(PAGE_ORDER, stored, clock.now()).await
+}
+
 /// The setting that says the person hid the sidebar of the wide window.
 const SIDEBAR_HIDDEN: &str = "sidebar_hidden";
 

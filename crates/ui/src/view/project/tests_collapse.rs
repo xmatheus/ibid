@@ -14,9 +14,9 @@ use rune::{Key, Mods, Runtime};
 
 use crate::app::SIZE;
 use crate::scenes::SCENES;
-use crate::screens::project::{ProjectScreen, RowKey, listed};
+use crate::screens::project::{ProjectScreen, RowKey, listed, rows};
 use crate::state::{Chat, Screen, State};
-use crate::testing::{TestBackend, chat_state, click, el, press, rt_sized, settle};
+use crate::testing::{TestBackend, chat_state, click, el, press, rt_sized, settle, text_of};
 use crate::worker::{Job, Seq, Worker};
 
 const DECISION: PageGroup = PageGroup::Kind(ClaimKind::Decision);
@@ -284,4 +284,56 @@ fn a_closed_group_is_remembered_across_a_restart() {
         "still closed after a restart"
     );
     assert_eq!(el(&rt, "section-decision-head-toggle").expanded, Some(true));
+}
+
+/// «Por data»: the toggle at the end of the status line lists every item newest first under day
+/// heads, each row with its kind; «N inativos» opens what no longer holds; the choice is saved for
+/// every project.
+#[test]
+fn by_date_lists_newest_first_under_day_heads_and_the_choice_is_saved() {
+    let (mut rt, jobs) = scene("projeto");
+    assert!(rt.find("page-by-date").is_none(), "by kind at first");
+    click(&mut rt, "page-order-date");
+    rest(&mut rt);
+    assert!(
+        jobs.try_iter()
+            .any(|(_, j)| j == Job::SavePageOrder(ibid_core::usecases::PageOrder::ByDate)),
+        "remembered"
+    );
+    assert_eq!(
+        rt.state.chat.shell.page_order,
+        ibid_core::usecases::PageOrder::ByDate
+    );
+    assert!(rt.find("section-decision").is_none(), "no groups by kind");
+    let heads: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("page-day-")))
+        .map(|e| e.text.unwrap_or_default())
+        .collect();
+    assert_eq!(heads.first().map(String::as_str), Some("Hoje"), "{heads:?}");
+    let first = crate::screens::project::dated(page(&rt).page.as_ref().unwrap())[0]
+        .claim
+        .id;
+    let key = RowKey::Item(first).key();
+    assert!(
+        rt.find(&format!("{key}-kind")).is_some(),
+        "the kind as a tag"
+    );
+    assert!(
+        rt.find("section-host").is_some(),
+        "the issues and PRs stay below"
+    );
+    assert_eq!(text_of(&rt, "page-inactive-title"), "15 inativos");
+    let before = rows(page(&rt)).len();
+    rt.update(|_, tx| tx.scroll_into_view("page-inactive"));
+    rest(&mut rt);
+    click(&mut rt, "page-inactive");
+    rest(&mut rt);
+    assert_eq!(rows(page(&rt)).len(), before + 15);
+    rt.update(|_, tx| tx.scroll_into_view("page-order"));
+    rest(&mut rt);
+    click(&mut rt, "page-order-kind");
+    rest(&mut rt);
+    assert!(rt.find("section-decision").is_some());
 }

@@ -116,7 +116,11 @@ fn board_projeto_issue_menu() {
 /// note and the dialog, inside the window, at both sizes.
 #[test]
 fn board_projeto_head_menus_rename_and_delete() {
-    let cases: [(&str, &[&str]); 4] = [
+    let cases: [(&str, &[&str]); 5] = [
+        (
+            "projeto-por-data",
+            &["page-order", "page-order-kind", "page-order-date"],
+        ),
         (
             "projeto-menu",
             &[

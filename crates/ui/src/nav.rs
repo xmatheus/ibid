@@ -75,6 +75,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         // A page opens with the groups the person keeps closed on every project.
         Dest::Inbox => Screen::Project(Box::new(ProjectScreen {
             collapsed: c.shell.collapsed.clone(),
+            order: c.shell.page_order,
             ..ProjectScreen::new(None, String::new())
         })),
         Dest::Project(id) => {
@@ -87,6 +88,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
                 .unwrap_or_default();
             Screen::Project(Box::new(ProjectScreen {
                 collapsed: c.shell.collapsed.clone(),
+                order: c.shell.page_order,
                 ..ProjectScreen::new(Some(id), name)
             }))
         }

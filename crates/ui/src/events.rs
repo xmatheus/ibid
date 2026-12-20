@@ -416,6 +416,7 @@ fn change(c: &mut Chat, tx: &mut Tx, ev: Event) {
             {
                 c.shell.collapsed = fresh.shell.collapsed;
                 c.shell.sidebar_hidden = fresh.shell.sidebar_hidden;
+                c.shell.page_order = fresh.shell.page_order;
             }
             c.stream.cards = fresh.stream.cards;
             c.stream.more_above = fresh.stream.more_above;

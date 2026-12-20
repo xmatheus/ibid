@@ -2,8 +2,8 @@
 
 use rune::tok::TextStyle;
 use rune::{
-    El, IntoPressHandler, LoopSpec, PillStyle, Pixels, Span, SurfaceFit, TextDecoration, Tx, col,
-    el, icon, rich, row, text,
+    El, FocusGroupAxis, IntoPressHandler, LoopSpec, PillStyle, Pixels, Span, SurfaceFit,
+    TextDecoration, Tx, col, el, icon, rich, row, text,
 };
 
 pub(crate) use super::button::{Button, Kind, Size};
@@ -623,6 +623,63 @@ pub fn skeleton_row(t: &Theme, key: &str, (name, why): (f32, f32)) -> El {
         .child(bar(name))
         .child(el().grow(1.0))
         .children((why > 0.0).then(|| bar(why)))
+}
+
+/// One choice of a `.seg` toggle: its label, filled when it is the chosen one.
+pub(crate) fn seg_option(t: &Theme, key: &str, label: &str, on: bool) -> El {
+    let o = row()
+        .key(key)
+        .role("radio")
+        .label(label)
+        .checked(on)
+        .focusable(true)
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .px(space::S8)
+        .center()
+        .radius(radius::SM)
+        .focus_ring(size::FOCUS_RING, 0.0, t.focus)
+        .child(
+            text(label)
+                .font(type_::SMALL)
+                .color(if on { t.text } else { t.text_muted })
+                .truncate()
+                .help_when_truncated(label),
+        );
+    if on {
+        o.fill(t.surface).border(size::STROKE, t.border)
+    } else {
+        o.hover_fill(t.tint_hover)
+    }
+}
+
+/// `.seg`: choices side by side, one Tab stop (on `active`); ← → choose and apply at once (Rune
+/// presses a radio when the arrows move onto it). `h`: the toggle's height.
+pub(crate) fn segmented(
+    t: &Theme,
+    key: &str,
+    label: &str,
+    active: &str,
+    h: f32,
+    opts: Vec<El>,
+) -> El {
+    row()
+        .key(key)
+        .role("radiogroup")
+        .label(label)
+        .min_w(0.0)
+        .shrink()
+        .h(h)
+        .padding(space::S4)
+        .gap(space::S4)
+        .fill(t.fill_1)
+        .radius(radius::MD)
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Horizontal)
+        .focus_group_wrap(false)
+        .focus_group_active(active)
+        .children(opts)
 }
 
 /// `.repo-chip` (board `projeto/cabecalho`): a linked repository as a button that opens its menu:

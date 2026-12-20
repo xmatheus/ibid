@@ -93,6 +93,7 @@ mod tests {
                 "projeto",
                 "projeto-issues",
                 "projeto-issue-menu",
+                "projeto-por-data",
                 "projeto-menu",
                 "projeto-repo-menu",
                 "projeto-renomear",

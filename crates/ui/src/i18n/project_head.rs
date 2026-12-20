@@ -22,9 +22,21 @@ strings! {
     deleted_project_kind: "Projeto", "Project";
     rename_and_restore: "Renomear e restaurar", "Rename and restore";
     project_restored: "Projeto restaurado.", "Project restored.";
+    page_order: "Ordem dos itens", "Item order";
+    by_kind: "Por tipo", "By kind";
+    by_date: "Por data", "By date";
 }
 
 impl T {
+    /// «Por data»: the closed list of what no longer holds.
+    pub fn inactive_n(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "1 inativo".into(),
+            (Lang::Pt, n) => format!("{n} inativos"),
+            (Lang::En, n) => format!("{n} inactive"),
+        }
+    }
+
     /// Why a new name cannot be, under the name's field.
     pub fn rename_problem(&self, e: &NameError, name: &str) -> String {
         let hash = name.starts_with(['#', '@']);

@@ -8,6 +8,7 @@ use crate::usecases::{
     GuidanceError, collapsed_groups, guidance, model, provider, reset_guidance, save_collapsed,
     save_guidance, save_model, save_provider, save_sidebar_hidden, sidebar_hidden,
 };
+use crate::usecases::{PageOrder, page_order, save_page_order};
 
 #[test]
 fn unset_settings_read_none() {
@@ -100,6 +101,17 @@ fn the_sidebar_starts_shown_and_the_last_choice_wins() {
     clock.advance(60);
     block_on(save_sidebar_hidden(&store, &clock, false)).unwrap();
     assert_eq!(block_on(sidebar_hidden(&store)), Ok(false));
+}
+
+#[test]
+fn the_project_page_starts_by_kind_and_the_last_choice_wins() {
+    let (store, clock) = setup();
+    assert_eq!(block_on(page_order(&store)), Ok(PageOrder::ByKind));
+    block_on(save_page_order(&store, &clock, PageOrder::ByDate)).unwrap();
+    assert_eq!(block_on(page_order(&store)), Ok(PageOrder::ByDate));
+    clock.advance(60);
+    block_on(save_page_order(&store, &clock, PageOrder::ByKind)).unwrap();
+    assert_eq!(block_on(page_order(&store)), Ok(PageOrder::ByKind));
 }
 
 /// The settings keys only appear in `settings.rs`, outside tests, across the whole workspace.

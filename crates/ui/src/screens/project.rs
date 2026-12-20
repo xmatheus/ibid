@@ -9,7 +9,7 @@ use ibid_core::host::ItemRef;
 use ibid_core::ids::{ClaimId, EntityId, MessageId};
 use ibid_core::model::ClaimKind;
 use ibid_core::project_page::{PageGroup, ProjectPage, SECTION_FIRST, SECTION_STEP, Section};
-use ibid_core::usecases::valid_name;
+use ibid_core::usecases::{PageOrder, valid_name};
 use rune::{Key, KeyEvent, Tx};
 
 use crate::compose_text::note_text;
@@ -82,6 +82,11 @@ pub struct ProjectScreen {
     pub host_menu: Option<ItemRef>,
     /// «2 fecharam nesta semana» open.
     pub closed_open: bool,
+    /// How the page lists its items: the person's choice (`Shell::page_order`) when the page
+    /// opened, and what the person chose on it since.
+    pub order: PageOrder,
+    /// «Por data»: «N inativos» open (what no longer holds, below the dated rows).
+    pub inactive_open: bool,
     /// The groups closed on this page: the person's choice for every project
     /// (`Shell::collapsed`) when the page opened, and what the person changed on it since.
     pub collapsed: HashSet<PageGroup>,
@@ -113,6 +118,8 @@ impl ProjectScreen {
             host_open: None,
             host_menu: None,
             closed_open: false,
+            inactive_open: false,
+            order: PageOrder::ByKind,
             collapsed: HashSet::new(),
             reveal: None,
             keys_act: true,
@@ -184,6 +191,37 @@ pub fn past(s: &Section) -> impl Iterator<Item = &CardLine> {
     s.replaced.iter().chain(&s.concluded).chain(&s.undone)
 }
 
+/// «Por data»: every item the sections list, newest first (a tie keeps the sections' order).
+pub fn dated(page: &ProjectPage) -> Vec<&CardLine> {
+    let mut v: Vec<&CardLine> = page.sections.iter().flat_map(|s| s.listed()).collect();
+    v.sort_by_key(|l| std::cmp::Reverse(l.claim.created_at));
+    v
+}
+
+/// «Por data»: what no longer holds in any section (replaced, completed, undone), newest first.
+pub fn inactive(page: &ProjectPage) -> Vec<&CardLine> {
+    let mut v: Vec<&CardLine> = page.sections.iter().flat_map(past).collect();
+    v.sort_by_key(|l| std::cmp::Reverse(l.claim.created_at));
+    v
+}
+
+/// «Por tipo» or «Por data» on the open page, remembered for every project.
+pub fn choose_order(s: &mut State, order: PageOrder) {
+    let Screen::Project(p) = &mut s.screen else {
+        return;
+    };
+    if p.order == order {
+        return;
+    }
+    p.order = order;
+    s.chat.shell.page_order = order;
+    if let Some(w) = &s.worker
+        && let Ok(seq) = w.send(Job::SavePageOrder(order))
+    {
+        s.chat.shell.layout_asked = Some(seq);
+    }
+}
+
 /// How many rows «Mostrar mais» adds, with `hidden` hidden: all up to 50, otherwise 50.
 pub fn more_step(hidden: usize) -> usize {
     hidden.min(SECTION_STEP)
@@ -199,7 +237,17 @@ pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
     if !page.unorganized.is_empty() {
         out.push(RowKey::Unorganized);
     }
-    for s in page.sections.iter().filter(|s| drawn(s)) {
+    if p.order == PageOrder::ByDate {
+        out.extend(dated(page).iter().map(|l| RowKey::Item(l.claim.id)));
+        if p.inactive_open {
+            out.extend(inactive(page).iter().map(|l| RowKey::Item(l.claim.id)));
+        }
+    }
+    for s in page
+        .sections
+        .iter()
+        .filter(|s| p.order == PageOrder::ByKind && drawn(s))
+    {
         let g = PageGroup::Kind(s.kind);
         out.push(RowKey::Head(g));
         if p.collapsed.contains(&g) {
@@ -582,6 +630,39 @@ mod tests {
             "PR #43 came in after the task that cites it"
         );
         assert_eq!(page.repos.len(), 2);
+    }
+
+    #[test]
+    fn by_date_the_rows_are_every_item_newest_first_then_the_inactive_ones_when_open() {
+        let mut p = board();
+        p.order = ibid_core::usecases::PageOrder::ByDate;
+        let r = rows(&p);
+        assert_eq!(r[0], RowKey::Unorganized);
+        // 37 listed items (no heads, no «Mostrar mais»), then the six issues and PRs after the
+        // host head.
+        assert_eq!(r.len(), 1 + 37 + 1 + 6);
+        let page = p.page.as_ref().unwrap();
+        let at = |k: &RowKey| match k {
+            RowKey::Item(id) => {
+                page.sections
+                    .iter()
+                    .flat_map(|s| s.listed())
+                    .find(|l| l.claim.id == *id)
+                    .unwrap()
+                    .claim
+                    .created_at
+            }
+            other => panic!("not an item: {other:?}"),
+        };
+        let dates: Vec<_> = r[1..38].iter().map(at).collect();
+        assert!(dates.windows(2).all(|w| w[0] >= w[1]), "newest first");
+        assert_eq!(r[38], RowKey::Head(PageGroup::Host));
+        p.inactive_open = true;
+        assert_eq!(
+            rows(&p).len(),
+            r.len() + 3 + 9 + 1 + 2,
+            "replaced, completed, undone"
+        );
     }
 
     #[test]

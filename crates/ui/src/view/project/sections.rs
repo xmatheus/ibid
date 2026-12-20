@@ -141,6 +141,7 @@ pub(super) fn page_row(
         today: s.chat.shell.now.with_timezone(&tz).date_naive(),
         tz,
         asks,
+        kind: p.order == ibid_core::usecases::PageOrder::ByDate,
     };
     let label = line.claim.text.clone();
     focusable(item_row(t, tr, &key, line, look), at, label)
@@ -294,4 +295,75 @@ pub(super) fn section(
             .children(past(sec).map(|l| row_of(l, true)));
     }
     Some(group)
+}
+
+/// «Por data»: every item the sections list, newest first, under a head per day («Hoje»,
+/// «Ontem», «18/12»), each row starting with its kind; below, «N inativos», closed, with what no
+/// longer holds.
+pub(super) fn by_date(
+    s: &State,
+    p: &ProjectScreen,
+    page: &ProjectPage,
+    t: &Theme,
+    tr: &T,
+    active: Option<&RowKey>,
+) -> El {
+    let tz = s.chat.shell.tz;
+    let today = s.chat.shell.now.with_timezone(&tz).date_naive();
+    let row_of = |line: &ibid_core::card::CardLine, past: bool| {
+        let off = active != Some(&RowKey::Item(line.claim.id));
+        outside_tab(off, || page_row(s, p, page, line, past, t, tr))
+    };
+    let mut out = col().key("page-by-date");
+    let mut day = None;
+    for line in crate::screens::project::dated(page) {
+        let d = line.claim.created_at.with_timezone(&tz).date_naive();
+        if day != Some(d) {
+            day = Some(d);
+            let said = match (today - d).num_days() {
+                0 => tr.today().to_owned(),
+                1 => tr.yesterday().to_owned(),
+                _ => tr.date(d, today),
+            };
+            out = out.child(
+                text(said)
+                    .key(format!("page-day-{d}"))
+                    .role("heading")
+                    .font(strong(type_::SMALL))
+                    .color(t.text)
+                    .mt(space::S24)
+                    .mb(space::S4)
+                    .pb(space::S4)
+                    .w_full()
+                    .border_sides([0.0, 0.0, size::STROKE, 0.0], t.divider),
+            );
+        }
+        out = out.child(row_of(line, false));
+    }
+    let gone = crate::screens::project::inactive(page);
+    if gone.is_empty() {
+        return out;
+    }
+    let open = p.inactive_open;
+    let label = tr.inactive_n(gone.len());
+    let toggle = disclosure(
+        t,
+        "page-inactive",
+        label.clone(),
+        open,
+        vec![
+            text(label)
+                .key("page-inactive-title")
+                .font(type_::SMALL)
+                .color(t.text_muted),
+        ],
+    )
+    .focus_ring(size::FOCUS_RING, 0.0, t.focus)
+    .hover_fill(t.tint_hover)
+    .on_press(|s: &mut State| with_page(s, |p| p.inactive_open = !p.inactive_open));
+    out = out.child(row().mt(space::S24).child(aside(toggle)));
+    if open {
+        out = out.children(gone.into_iter().map(|l| row_of(l, true)));
+    }
+    out
 }

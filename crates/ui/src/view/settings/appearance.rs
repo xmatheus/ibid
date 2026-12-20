@@ -4,14 +4,14 @@
 //! how to change it and «Restaurar o padrão», disabled at the default.
 
 use ibid_core::usecases::ItemOpening;
-use rune::{El, FocusGroupAxis, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 
-use super::super::parts::{Button, error_row};
+use super::super::parts::{Button, error_row, seg_option, segmented};
 use super::section;
 use crate::i18n::T;
 use crate::screens::settings::choose_item_opening;
 use crate::state::State;
-use crate::theme::{Theme, radius, size, space, type_};
+use crate::theme::{Theme, size, space, type_};
 use crate::worker::Setting;
 
 /// The key of a choice in the toggle.
@@ -25,56 +25,22 @@ pub(crate) fn opening_key(how: ItemOpening) -> &'static str {
 pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
     let now = s.chat.shell.item_opening;
     let opts = [ItemOpening::Beside, ItemOpening::Page].map(|how| {
-        let on = how == now;
         let label = match how {
             ItemOpening::Beside => tr.opening_beside(),
             ItemOpening::Page => tr.opening_page(),
         };
-        let o = row()
-            .key(opening_key(how))
-            .role("radio")
-            .label(label)
-            .checked(on)
-            .focusable(true)
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .px(space::S8)
-            .center()
-            .radius(radius::SM)
-            .focus_ring(size::FOCUS_RING, 0.0, t.focus)
-            .child(
-                text(label)
-                    .font(type_::SMALL)
-                    .color(if on { t.text } else { t.text_muted })
-                    .truncate()
-                    .help_when_truncated(label),
-            );
-        let o = if on {
-            o.fill(t.surface).border(size::STROKE, t.border)
-        } else {
-            o.hover_fill(t.tint_hover)
-        };
-        o.on_press(move |s: &mut State, tx: &mut Tx| choose_item_opening(s, tx, how))
+        seg_option(t, opening_key(how), label, how == now)
+            .on_press(move |s: &mut State, tx: &mut Tx| choose_item_opening(s, tx, how))
     });
-    let seg = row()
-        .key("settings-opening-seg")
-        .role("radiogroup")
-        .label(tr.item_opening_label())
-        .w(size::TOGGLE)
-        .min_w(0.0)
-        .shrink()
-        .h(size::SEG)
-        .padding(space::S4)
-        .gap(space::S4)
-        .fill(t.fill_1)
-        .radius(radius::MD)
-        .focus_group()
-        .focus_group_axis(FocusGroupAxis::Horizontal)
-        .focus_group_wrap(false)
-        // Rune presses a radio when the arrows move onto it: no move handler needed.
-        .focus_group_active(opening_key(now))
-        .children(opts);
+    let seg = segmented(
+        t,
+        "settings-opening-seg",
+        tr.item_opening_label(),
+        opening_key(now),
+        size::SEG,
+        opts.into(),
+    )
+    .w(size::TOGGLE);
     let under = if s.settings.failed == Some(Setting::ItemOpening) {
         error_row(
             t,

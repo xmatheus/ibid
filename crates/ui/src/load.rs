@@ -35,6 +35,7 @@ pub fn load_chat<S: Store + Repos>(
         let item_opening = ibid_core::usecases::item_opening(store).await?;
         let collapsed = collapsed_groups(store).await?.into_iter().collect();
         let sidebar_hidden = sidebar_hidden(store).await?;
+        let page_order = ibid_core::usecases::page_order(store).await?;
         let content_width = ibid_core::usecases::content_width(store)
             .await?
             .map(|w| w as f32);
@@ -50,6 +51,7 @@ pub fn load_chat<S: Store + Repos>(
                 loaded: true,
                 collapsed,
                 sidebar_hidden,
+                page_order,
                 content_width,
                 ..Default::default()
             },
@@ -68,6 +70,9 @@ pub fn load_chat<S: Store + Repos>(
 pub fn layout<S: Store>(shell: &mut Shell, store: &S) {
     block_on(async {
         shell.sidebar_hidden = sidebar_hidden(store).await.unwrap_or_default();
+        shell.page_order = ibid_core::usecases::page_order(store)
+            .await
+            .unwrap_or_default();
         shell.collapsed = collapsed_groups(store)
             .await
             .unwrap_or_default()

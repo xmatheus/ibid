@@ -276,6 +276,10 @@ impl<D: Backend> Quick<'_, D> {
             Job::SaveSidebarHidden(hidden) => {
                 block_on(save_sidebar_hidden(store, clock, hidden)).map_err(JobError::Store)
             }
+            Job::SavePageOrder(order) => {
+                block_on(ibid_core::usecases::save_page_order(store, clock, order))
+                    .map_err(JobError::Store)
+            }
             Job::SaveContentWidth(width) => {
                 block_on(ibid_core::usecases::save_content_width(store, clock, width))
                     .map_err(JobError::Store)

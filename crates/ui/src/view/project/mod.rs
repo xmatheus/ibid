@@ -122,8 +122,12 @@ fn list(
         let off = active.as_ref() != Some(&RowKey::Unorganized);
         list = list.child(outside_tab(off, || unorganized(p, page, t, tr)));
     }
-    for sec in &page.sections {
-        list = list.children(sections::section(s, p, page, sec, t, tr, active.as_ref()));
+    if p.order == ibid_core::usecases::PageOrder::ByDate {
+        list = list.child(sections::by_date(s, p, page, t, tr, active.as_ref()));
+    } else {
+        for sec in &page.sections {
+            list = list.children(sections::section(s, p, page, sec, t, tr, active.as_ref()));
+        }
     }
     list.children(host::section(s, p, page, t, tr, active.as_ref()))
 }

@@ -97,6 +97,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-issue-menu", projeto_issue_menu),
     #[cfg(any(test, feature = "scenes"))]
+    ("projeto-por-data", projeto_por_data),
+    #[cfg(any(test, feature = "scenes"))]
     ("projeto-menu", projeto_menu),
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-repo-menu", projeto_repo_menu),
@@ -407,6 +409,16 @@ fn projeto_issue_menu(s: &mut State) {
     let p = page_mut(s);
     p.selected = Some(crate::screens::project::RowKey::Host(at.clone()));
     p.host_menu = Some(at);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The page «Por data»: newest first under day heads, each row with its kind.
+fn projeto_por_data(s: &mut State) {
+    projeto(s);
+    s.chat.shell.page_order = ibid_core::usecases::PageOrder::ByDate;
+    let p = page_mut(s);
+    p.order = ibid_core::usecases::PageOrder::ByDate;
+    p.selected = None;
 }
 
 #[cfg(any(test, feature = "scenes"))]

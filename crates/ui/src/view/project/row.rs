@@ -28,6 +28,8 @@ pub(crate) struct RowLook {
     /// A pending one may say it waits for the answer to a question (it is still open, as
     /// far as the window knows).
     pub asks: bool,
+    /// «Por data»: the row starts with its kind as a tag (the groups by kind already say it).
+    pub kind: bool,
 }
 
 impl RowLook {
@@ -98,14 +100,28 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
     } else {
         tr.date(look.day(c), look.today)
     };
-    let head = row().items_start().gap(space::S8).child(words).child(
-        text(meta)
-            .key(part("meta"))
-            .font(type_::ITEM_META)
-            .color(t.text_muted)
-            .max_w_frac(size::ITEM_META)
-            .truncate(),
-    );
+    let kind = look.kind.then(|| {
+        tag(
+            t,
+            Tag::Neutral,
+            &part("kind"),
+            crate::i18n::kind_name(tr.0, c.kind).to_owned(),
+        )
+        .mt((type_::BODY.line_height - type_::TAG.line_height) / 2.0)
+    });
+    let head = row()
+        .items_start()
+        .gap(space::S8)
+        .children(kind)
+        .child(words)
+        .child(
+            text(meta)
+                .key(part("meta"))
+                .font(type_::ITEM_META)
+                .color(t.text_muted)
+                .max_w_frac(size::ITEM_META)
+                .truncate(),
+        );
     let mut item = col()
         .key(key)
         .min_h(size::ROW)

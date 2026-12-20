@@ -6,6 +6,7 @@
 
 use ibid_core::host::RepoRef;
 use ibid_core::project_page::ProjectPage;
+use ibid_core::usecases::PageOrder;
 use rune::{Align, El, Side, Tx, col, icon, row, text, text_input};
 
 use super::host;
@@ -18,7 +19,7 @@ use crate::state::{Screen, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 use crate::view::parts::{
     Button, FieldLook, Kind, Size, field_box, icon_button, kbd, key_hints, link, repo_chip, scrim,
-    strong,
+    seg_option, segmented, strong,
 };
 
 pub(super) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
@@ -450,8 +451,9 @@ fn status(s: &State, page: &ProjectPage, inbox: bool, t: &Theme, tr: &T) -> El {
                 .font(type_::SMALL)
                 .color(t.text_muted),
         );
+    let order = order_seg(s, t, tr);
     if inbox || page.repos.is_empty() {
-        return line;
+        return line.child(order);
     }
     if issues + prs > 0 {
         line = line.child(dot(0)).child(
@@ -480,6 +482,42 @@ fn status(s: &State, page: &ProjectPage, inbox: bool, t: &Theme, tr: &T) -> El {
                 .on_press(host::read)
                 .el(t),
         )
+        .child(order)
+}
+
+fn order_key(o: PageOrder) -> &'static str {
+    match o {
+        PageOrder::ByKind => "page-order-kind",
+        PageOrder::ByDate => "page-order-date",
+    }
+}
+
+/// «Por tipo» | «Por data», at the end of the status line: the same `.seg` as Configurações ›
+/// Aparência, in the height of a small control.
+fn order_seg(s: &State, t: &Theme, tr: &T) -> El {
+    let now = match &s.screen {
+        Screen::Project(p) => p.order,
+        _ => PageOrder::ByKind,
+    };
+    let opts = [PageOrder::ByKind, PageOrder::ByDate].map(|o| {
+        let label = match o {
+            PageOrder::ByKind => tr.by_kind(),
+            PageOrder::ByDate => tr.by_date(),
+        };
+        seg_option(t, order_key(o), label, o == now)
+            .on_press(move |s: &mut State| crate::screens::project::choose_order(s, o))
+    });
+    row().grow(1.0).justify_end().child(
+        segmented(
+            t,
+            "page-order",
+            tr.page_order(),
+            order_key(now),
+            size::CONTROL,
+            opts.into(),
+        )
+        .w(size::ORDER_SEG),
+    )
 }
 
 /// «Excluir projeto»: the dialog over the window, with the focus on «Cancelar»; only its red button

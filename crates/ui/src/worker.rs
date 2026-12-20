@@ -108,6 +108,8 @@ pub enum Job {
     SaveCollapsed(PageGroup, bool),
     /// Remembers that the person hid the sidebar of the wide window (`true`) or showed it.
     SaveSidebarHidden(bool),
+    /// Remembers how project pages list their items (by kind or by date).
+    SavePageOrder(ibid_core::usecases::PageOrder),
     /// Remembers the content column's width (`None`: back to the default).
     SaveContentWidth(Option<u32>),
     /// «Cancelar»: cuts the model call if this is the note being structured. Done by the handle
@@ -230,6 +232,7 @@ impl Job {
                 // The window already shows the choice.
                 | Job::SaveCollapsed(..)
                 | Job::SaveSidebarHidden(_)
+                | Job::SavePageOrder(_)
                 | Job::SaveContentWidth(_)
         )
     }
