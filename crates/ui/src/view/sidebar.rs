@@ -493,6 +493,15 @@ mod tests {
     use crate::state::Screen;
     use crate::testing::{chat_rt, click, el, text_of};
 
+    /// C19: the search control is a control, not a field's placeholder: muted text, readable.
+    #[test]
+    fn the_search_control_uses_the_muted_text_not_the_placeholder_color() {
+        let rt = chat_rt(board_01().chat());
+        let t = crate::theme::theme(false);
+        let label = el(&rt, "find-control-label");
+        assert_eq!(label.text_color.map(|c| c.hex()), Some(t.text_muted.hex()));
+    }
+
     /// C15: no projects, no «abertas» column head.
     #[test]
     fn the_open_column_head_only_shows_with_projects() {

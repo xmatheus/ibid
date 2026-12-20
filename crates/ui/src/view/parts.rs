@@ -504,11 +504,12 @@ pub(crate) fn find_control(t: &Theme, tr: &crate::i18n::T, key: &str) -> El {
         .fill(t.surface)
         .border(size::STROKE, t.border)
         .hover_border(t.border_hover)
-        .child(icon(&icons::SEARCH, size::ICON).color(t.text_placeholder))
+        .child(icon(&icons::SEARCH, size::ICON).color(t.text_muted))
         .child(
             text(tr.find_control())
+                .key(format!("{key}-label"))
                 .font(type_::SMALL)
-                .color(t.text_placeholder)
+                .color(t.text_muted)
                 .grow(1.0)
                 .min_w(0.0),
         )
