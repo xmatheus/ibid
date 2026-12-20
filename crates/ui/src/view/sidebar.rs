@@ -26,6 +26,7 @@ fn nav_item(
     label: String,
     count: Option<usize>,
     (to, selected, drawer): (Dest, bool, bool),
+    tr: &T,
 ) -> El {
     let ink = if selected { t.text } else { t.text_muted };
     let mut item = row()
@@ -56,20 +57,25 @@ fn nav_item(
             .truncate(),
     );
     // `.count` empty when there are no open ones, as on the board.
+    // No column head: the count says what it counts in its tooltip and to the screen reader.
     if let Some(count) = count {
         let shown = if count > 0 {
             count.to_string()
         } else {
             String::new()
         };
-        item = item.child(
-            text(shown)
-                .key(format!("{key}-count"))
-                .font(type_::KBD)
-                .color(t.text_muted)
-                .w(size::COUNT)
-                .align(rune::Align::End),
-        );
+        let n = text(shown)
+            .key(format!("{key}-count"))
+            .font(type_::KBD)
+            .color(t.text_muted)
+            .w(size::COUNT)
+            .align(rune::Align::End);
+        item = item.child(if count > 0 {
+            let says = tr.open_in_project(count);
+            n.label(says.clone()).help(says)
+        } else {
+            n
+        });
     }
     let item =
         nav_link(t, item, selected).on_press(move |s: &mut State, tx: &mut Tx| go(s, tx, to));
@@ -211,12 +217,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         .pt(space::S16)
         .px(space::S8)
         .pb(space::S4)
-        .child(nav_group(t, tr.projects(), true).key("projects-head-title"))
-        // The count column has nothing under it without a project.
-        .children(
-            (!chat.shell.projects.is_empty())
-                .then(|| nav_group(t, tr.open_count(), false).key("projects-head-open")),
-        );
+        .child(nav_group(t, tr.projects(), true).key("projects-head-title"));
     let projects = col()
         .key("projects")
         .grow(1.0)
@@ -239,6 +240,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
                 p.name.clone(),
                 Some(p.open),
                 (Dest::Project(id), selected, drawer),
+                tr,
             )
             .on_secondary_press(move |s: &mut State, _, _: &mut Tx| {
                 color::open(s, id, color::ColorFrom::Row);
@@ -252,6 +254,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
             tr.new_project().into(),
             None,
             (Dest::NewProject, false, drawer),
+            tr,
         ));
     let nav_chat = nav_item(
         t,
@@ -260,6 +263,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         tr.chat().into(),
         None,
         (Dest::Chat, on_chat, drawer),
+        tr,
     );
     let side = col()
         .key("sidebar")
@@ -284,6 +288,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
             tr.inbox().into(),
             Some(chat.shell.inbox_open),
             (Dest::Inbox, on_inbox, drawer),
+            tr,
         ))
         .child(head)
         .child(projects)
@@ -296,6 +301,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
             tr.settings().into(),
             None,
             (Dest::Settings, on_settings, drawer),
+            tr,
         ))
 }
 
@@ -539,16 +545,40 @@ mod tests {
         assert_eq!(label.text_color.map(|c| c.hex()), Some(t.text_muted.hex()));
     }
 
-    /// C15: no projects, no «abertas» column head.
+    /// The count column has no head: each count says what it counts in its tooltip and its
+    /// accessible label, the inbox's too.
     #[test]
-    fn the_open_column_head_only_shows_with_projects() {
-        let with = chat_rt(board_01().chat());
-        assert_eq!(text_of(&with, "projects-head-open"), "abertas");
-        let mut chat = board_01().chat();
-        chat.shell.projects.clear();
-        let without = chat_rt(chat);
-        assert!(without.find("projects-head-title").is_some());
-        assert!(without.find("projects-head-open").is_none());
+    fn each_open_count_says_what_it_counts() {
+        let chat = board_01().chat();
+        let rows: Vec<_> = chat.shell.projects.iter().map(|p| (p.id, p.open)).collect();
+        let inbox = chat.shell.inbox_open;
+        let rt = chat_rt(chat);
+        assert!(rt.find("projects-head-title").is_some());
+        assert!(rt.find("projects-head-open").is_none(), "no column head");
+        let says = |key: &str| {
+            let e = el(&rt, key);
+            (e.label, e.help)
+        };
+        let sentence = |n: usize| match n {
+            1 => "1 tarefa ou dúvida aberta".to_owned(),
+            n => format!("{n} tarefas ou dúvidas abertas"),
+        };
+        assert!(inbox > 0);
+        assert_eq!(
+            says("nav-inbox-count"),
+            (Some(sentence(inbox)), Some(sentence(inbox)))
+        );
+        let mut counted = 0;
+        for (id, open) in rows {
+            let key = format!("project-{}-count", id.0);
+            if open > 0 {
+                counted += 1;
+                assert_eq!(says(&key), (Some(sentence(open)), Some(sentence(open))));
+            } else {
+                assert_eq!(says(&key), (None, None), "an empty count says nothing");
+            }
+        }
+        assert!(counted > 0, "the board has projects with open items");
     }
 
     #[test]

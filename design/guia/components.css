@@ -152,7 +152,7 @@
 .find .grow { flex: 1 }
 /* group header with the label of the numbers column */
 .nav-head { display: flex; justify-content: space-between; align-items: baseline }
-.nav-head .nav-group:last-child { text-transform: none; letter-spacing: 0 }
+/* No column head over the counts: each count names what it counts in its tooltip (title). */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
 .stream { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 var(--space-4);
           -webkit-mask-image: linear-gradient(transparent, #000 var(--space-6)); mask-image: linear-gradient(transparent, #000 var(--space-6)) }

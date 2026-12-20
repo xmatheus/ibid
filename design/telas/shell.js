@@ -4,11 +4,11 @@ const SIDEBAR = `<aside class="sidebar">
     <div class="find"><svg class="ic" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><span class="grow">Buscar ou ir para</span><span class="kbd">Ctrl K</span></div>
     <div class="gap"></div>
     <div class="nav-item is-selected"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span class="label">Chat</span></div>
-    <div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 9.5 4.5 3.5h7l2 6v3h-11zM2.5 9.5H6l.5 1.5h3l.5-1.5h3.5"/></svg><span class="label">Notas sem projeto</span><span class="count">2</span></div>
-    <div class="nav-head"><div class="nav-group">Projetos</div><div class="nav-group">abertas</div></div>
-    <!--p--><div class="nav-item"><span class="label">notas</span><span class="count">3</span></div>
-    <div class="nav-item"><span class="label">api</span><span class="count">1</span></div>
-    <div class="nav-item"><span class="label">site-institucional-da-cooperativa-2027</span><span class="count">12</span></div>
+    <div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M2.5 9.5 4.5 3.5h7l2 6v3h-11zM2.5 9.5H6l.5 1.5h3l.5-1.5h3.5"/></svg><span class="label">Notas sem projeto</span><span class="count" title="2 tarefas ou dúvidas abertas">2</span></div>
+    <div class="nav-head"><div class="nav-group">Projetos</div></div>
+    <!--p--><div class="nav-item"><span class="label">notas</span><span class="count" title="3 tarefas ou dúvidas abertas">3</span></div>
+    <div class="nav-item"><span class="label">api</span><span class="count" title="1 tarefa ou dúvida aberta">1</span></div>
+    <div class="nav-item"><span class="label">site-institucional-da-cooperativa-2027</span><span class="count" title="12 tarefas ou dúvidas abertas">12</span></div>
     <div class="nav-item"><span class="label">infra</span><span class="count"></span></div>
     <!--/p--><div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg><span class="label">Novo projeto</span></div>
     <div class="grow"></div>
@@ -16,7 +16,7 @@ const SIDEBAR = `<aside class="sidebar">
     <div class="status"><span class="spin"></span>Lendo issues e PRs do GitHub</div>
     <div class="nav-item"><svg class="ic" viewBox="0 0 16 16"><path d="M6.50 3.65 L6.54 1.67 L9.46 1.67 L9.50 3.65 L11.02 4.53 L12.75 3.57 L14.22 6.10 L12.52 7.12 L12.52 8.88 L14.22 9.90 L12.75 12.43 L11.02 11.47 L9.50 12.35 L9.46 14.33 L6.54 14.33 L6.50 12.35 L4.98 11.47 L3.25 12.43 L1.78 9.90 L3.48 8.88 L3.48 7.12 L1.78 6.10 L3.25 3.57 L4.98 4.53z"/><circle cx="8" cy="8" r="1.75"/></svg><span class="label">Ajustes</span></div>
   </aside>`;
-const EN = [["Buscar ou ir para","Search or go to"],["Notas sem projeto","Notes without a project"],["Projetos","Projects"],["abertas","open"],["Novo projeto","New project"],["Lendo issues e PRs do GitHub","Reading GitHub issues and PRs"],["Ajustes","Settings"]];
+const EN = [["Buscar ou ir para","Search or go to"],["Notas sem projeto","Notes without a project"],["Projetos","Projects"],["Novo projeto","New project"],["Lendo issues e PRs do GitHub","Reading GitHub issues and PRs"],["Ajustes","Settings"]];
 const CLIP = '<svg class="ic" viewBox="0 0 16 16"><path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5L9 2.5a2.1 2.1 0 0 1 3 3L6.5 11A1 1 0 0 1 5 9.5L9.500 5"/></svg>';
 const composer = (en, idle) => `<div class="composer${idle ? '' : ' is-focus'}"><div class="input">${idle ? '' : '<span class="caret"></span>'}<span class="ph">${en ? 'Write a note' : 'Escreva uma nota'}</span></div>
   <div class="bar"><span class="btn sm plain">${CLIP}${en ? 'Attach' : 'Anexar'}</span>
@@ -36,7 +36,7 @@ const SOLO = location.hash.match(/^#solo=(.+)/);
 if (SOLO) { document.body.classList.add('solo'); document.querySelector(`.frame[data-id="${SOLO[1]}"]`)?.classList.add('x-solo') }
 for (const e of document.querySelectorAll('[data-sidebar]')) {
   let h = SIDEBAR; const d = e.dataset;
-  if (d.projects === 'none') h = h.replace(/<!--p-->[^]*<!--\/p-->/, '').replace('<span class="count">2</span>', '<span class="count"></span>');
+  if (d.projects === 'none') h = h.replace(/<!--p-->[^]*<!--\/p-->/, '').replace('<span class="count" title="2 tarefas ou dúvidas abertas">2</span>', '<span class="count"></span>');
   if (d.foot !== undefined) h = h.replace(/<div class="status">[^]*?<\/div>/, d.foot ? `<div class="status">${d.foot}</div>` : '');
   if (d.sidebar === 'en') for (const [a, b] of EN) h = h.replaceAll(a, b);
   e.outerHTML = h;

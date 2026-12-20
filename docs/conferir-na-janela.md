@@ -43,6 +43,7 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 - Com o foco numa linha de projeto, aperte Shift F10 (ou a tecla Menu): abre a escolha de cor; Esc fecha e o foco volta para a linha.
 - Clique com o botão direito numa linha de projeto: abre a mesma escolha de cor.
 - Ligue e desligue um repositório de um projeto: o ícone troca entre livro e pasta na hora.
+- Pare o mouse sobre o número à direita de um projeto (e de «Notas sem projeto»): a dica diz o que ele conta, por exemplo «3 tarefas ou dúvidas abertas»; acima da lista não há mais o «abertas».
 - Deixe o ibid aberto por umas horas: «Hoje» e «Ontem» trocam na virada do dia; o rodapé lê o GitHub de novo a cada 15 minutos.
 
 ## Página do projeto

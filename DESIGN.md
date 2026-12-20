@@ -140,6 +140,7 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - 2026-12-20 — Abrir um item «Ao lado» (o padrão, o painel) ou «Em página» é uma escolha em Ajustes › Aparência; o painel ganha «Abrir em página» (só desta vez) e a página, «Mostrar ao lado». Em página, o item ocupa a coluna do conteúdo no lugar da página de origem, que fica montada e escondida para voltar como estava; o campo de escrever continua embaixo, como na página de origem (os Ajustes, que não têm campo, continuam sem) — pedido do dono.
 - 2026-12-19 — «Notas sem projeto» e «Notes without a project» são nomes reservados: nenhum projeto pode ter esses nomes, como já não podia ter «inbox» (decisão do controlador, a rever).
 - 2026-12-20 — A miniatura de uma imagem enviada abre a imagem inteira dentro do app, por cima da janela (nome «Abrir a imagem 2 de 3»); a barra de cima tem «2 de 3», anterior, próxima e «Fechar»; ← → andam pelas imagens da nota e voltam ao começo no fim; Esc, o clique fora e «Fechar» fecham e o foco volta à miniatura; a imagem nunca passa do tamanho que tem (sem zoom, sem arrastar, sem salvar) — pedido do dono do projeto.
+- 2026-12-19 — A coluna de números da barra lateral perdeu o título «abertas»; cada número diz o que conta na dica e para o leitor de tela: «3 tarefas ou dúvidas abertas» (é o que o número conta: tarefas e dúvidas em vigor) — pedido do dono do projeto.
 
 ## Open questions
 

@@ -386,6 +386,16 @@ impl T {
         }
     }
 
+    /// A sidebar count's tooltip and label: the tasks and questions in force that it counts.
+    pub fn open_in_project(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "1 tarefa ou dúvida aberta".into(),
+            (Lang::Pt, n) => format!("{n} tarefas ou dúvidas abertas"),
+            (Lang::En, 1) => "1 open task or question".into(),
+            (Lang::En, n) => format!("{n} open tasks or questions"),
+        }
+    }
+
     /// "Desfeita às 14h06" / "Undone at 14:06".
     pub fn undone_at(&self, t: NaiveTime) -> String {
         match self.0 {
@@ -1113,7 +1123,6 @@ strings! {
     chat: "Chat", "Chat";
     inbox: "Notas sem projeto", "Notes without a project";
     projects: "Projetos", "Projects";
-    open_count: "abertas", "open";
     sidebar: "Barra lateral", "Sidebar";
     open_sidebar: "Abrir a barra lateral", "Open the sidebar";
     open_sidebar_unread: "Abrir a barra lateral: issues e PRs não lidos", "Open the sidebar: issues and PRs not read";
@@ -1733,6 +1742,8 @@ mod tests {
         add("in_projects", &|t| t.in_projects("notas"));
         add("folder_not_opened", &|t| t.folder_not_opened("/tmp/ação"));
         add("open_items", &|t| t.open_items(3));
+        add("open_in_project", &|t| t.open_in_project(1));
+        add("open_in_project", &|t| t.open_in_project(3));
         add("with_note", &|t| t.with_note("Mais ações", "às 14h32"));
         add("with_item", &|t| t.with_item("Mover", "Rever a migração"));
         add("host_more_not_read", &|t| t.host_more_not_read(2));
