@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>12 · chat · imagem aberta</title>
+<link rel="stylesheet" href="../../guia/tokens.css">
+<link rel="stylesheet" href="../../guia/components.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600&family=Atkinson+Hyperlegible+Mono:wght@400;600&display=block">
+<link rel="stylesheet" href="../board.css">
+<div class="note"><b>12 · chat · imagem aberta.</b> A miniatura de uma imagem enviada é um botão («Abrir a imagem 2 de 3»). Ele abre o visualizador por cima da janela, com o fundo escurecido: a barra de cima (contador «2 de 3», anterior, próxima, «Fechar») e, embaixo dela, a imagem inteira, dentro da janela com 24 px de margem e nunca maior que ela mesma, com a proporção mantida. Com uma imagem só, não há contador nem setas. ← → andam pelas imagens da nota e voltam ao começo no fim; Esc, um clique fora da imagem ou «Fechar» fecham, e o foco volta à miniatura. Arquivo que não abre: a frase «Não foi possível abrir esta imagem.» e «Fechar». Sem zoom, sem arrastar, sem salvar.</div>
+<!-- Screen 1: three images, the second open. The image is drawn as a flat block; in the app it is the real picture. -->
+<template data-screen><div class="app ibid"><aside data-sidebar></aside><main class="main"><div class="stream"><div class="col"><div class="day">Hoje · 19/12</div><div class="msg"><div class="time">13h52</div><div class="body"><div class="text">prints do erro do deploy na Fly <span class="chip">#notas</span></div><div class="attach"><div class="thumb"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m2.5 11 3.5-3.5 3 3 2-2 2.5 2.5"/></svg></div><div class="thumb is-focus"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m2.5 11 3.5-3.5 3 3 2-2 2.5 2.5"/></svg></div><div class="thumb"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m2.5 11 3.5-3.5 3 3 2-2 2.5 2.5"/></svg></div></div></div></div></div></div></main>
+<div class="scrim" style="flex-direction:column;gap:var(--space-2)">
+  <div role="dialog" aria-label="Imagem" style="display:flex;flex-direction:column;gap:var(--space-2);align-items:stretch">
+    <div style="display:flex;justify-content:flex-end"><div style="display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1);background:var(--color-surface);border:var(--stroke) solid var(--color-border);border-radius:var(--radius-lg)"><span style="padding:0 var(--space-2);font-size:var(--text-small);color:var(--color-text-muted)">2 de 3</span><span class="btn sm plain" aria-label="Imagem anterior"><svg class="ic" viewBox="0 0 16 16"><path d="m9.5 4.5-3.5 3.5 3.5 3.5"/></svg></span><span class="btn sm plain" aria-label="Próxima imagem"><svg class="ic" viewBox="0 0 16 16"><path d="m6.5 4.5 3.5 3.5-3.5 3.5"/></svg></span><span class="btn sm plain is-focus" aria-label="Fechar"><svg class="ic" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></span></div></div>
+    <div style="width:540px;height:400px;border-radius:var(--radius-md);background:var(--color-fill-2)"></div>
+  </div>
+</div></div></template>
+<!-- Screen 2: one image, no counter and no arrows. -->
+<template data-screen><div class="app ibid"><aside data-sidebar></aside><main class="main"><div class="stream"><div class="col"><div class="day">Hoje · 19/12</div><div class="msg"><div class="time">13h52</div><div class="body"><div class="text">print do erro do deploy na Fly <span class="chip">#notas</span></div><div class="attach"><div class="thumb is-focus"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m2.5 11 3.5-3.5 3 3 2-2 2.5 2.5"/></svg></div></div></div></div></div></div></main>
+<div class="scrim">
+  <div role="dialog" aria-label="Imagem" style="display:flex;flex-direction:column;gap:var(--space-2);align-items:stretch">
+    <div style="display:flex;justify-content:flex-end"><div style="display:flex;align-items:center;gap:var(--space-1);padding:var(--space-1);background:var(--color-surface);border:var(--stroke) solid var(--color-border);border-radius:var(--radius-lg)"><span class="btn sm plain is-focus" aria-label="Fechar"><svg class="ic" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></span></div></div>
+    <div style="width:720px;height:450px;border-radius:var(--radius-md);background:var(--color-fill-2)"></div>
+  </div>
+</div></div></template>
+<!-- Screen 3: the file could not be read. -->
+<template data-screen><div class="app ibid"><aside data-sidebar></aside><main class="main"><div class="stream"><div class="col"><div class="day">Hoje · 19/12</div><div class="msg"><div class="time">13h52</div><div class="body"><div class="text">print do erro do deploy na Fly <span class="chip">#notas</span></div><div class="attach"><div class="thumb is-focus"><svg class="ic" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m2.5 11 3.5-3.5 3 3 2-2 2.5 2.5"/></svg></div></div></div></div></div></div></main>
+<div class="scrim"><div class="dialog" role="dialog" aria-label="Imagem" style="display:flex;flex-direction:column;align-items:center;gap:var(--space-3);width:auto"><p style="color:var(--color-text);font-size:var(--text-body)">Não foi possível abrir esta imagem.</p><span class="btn bordered is-focus">Fechar</span></div></div></div></template>
+<script src="../shell.js"></script>
+</html>

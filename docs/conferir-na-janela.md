@@ -20,6 +20,7 @@ Na primeira abertura, sem modelo escolhido, a janela procura os programas instal
 
 - Digite `ação, não, é, ç` com teclas mortas, no campo e em «Responder com texto»: as letras saem acentuadas, sem `~a` solto nem letra repetida.
 - Cole um print com Ctrl V: a miniatura aparece no campo; ao enviar, a nota mostra a imagem.
+- Clique na miniatura de uma imagem enviada (ou Tab até ela e Enter ou Espaço): a imagem abre inteira por cima da janela, com «Fechar» no alto à direita. Com mais de uma imagem na nota, aparecem «2 de 3» e as setas «Imagem anterior» e «Próxima imagem»; ← → andam pelas imagens e, na última, voltam à primeira. Esc, um clique fora da imagem ou «Fechar» fecham, e o foco volta à miniatura. Reduza a janela a 720 × 480: a imagem encolhe para caber e nunca fica maior que ela mesma. Com o painel de um item aberto, abra a imagem: o painel fica como estava, e o primeiro Esc fecha só a imagem.
 - Arraste um PNG e depois um PDF para a janela: o campo diz «Solte para anexar à nota»; o PNG entra; o PDF fica de fora com «Não anexado» e o motivo.
 - Clique em «Anexar»: abre o seletor do sistema; Cancelar no seletor não muda nada.
 - Envie uma nota e não mexa em nada: «Organizando» vira o resultado sozinho.

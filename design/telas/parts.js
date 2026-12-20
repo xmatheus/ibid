@@ -20,6 +20,7 @@ const IC = {
   x: '<path d="M4 4l8 8M12 4l-8 8"/>',
   down: '<path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>',
   right: '<path d="m6.5 4.5 3.5 3.5-3.5 3.5"/>',
+  left: '<path d="m9.5 4.5-3.5 3.5 3.5 3.5"/>',
   out: '<path d="M6.5 3.5h-3v9h9v-3M9 2.5h4.5V7M13.5 2.5 8 8"/>',
   panel: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 3v10"/>',
   // «Abrir em página» / «Mostrar ao lado» of the item panel (EXPAND and COLLAPSE in icons.rs)
