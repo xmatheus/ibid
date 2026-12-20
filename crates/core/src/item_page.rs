@@ -17,8 +17,10 @@ pub enum Who {
         provider: String,
         model: String,
     },
-    /// The GitHub read.
-    HostRead,
+    /// The GitHub read, and when its repository was last read (`None`: no read recorded).
+    HostRead {
+        read_at: Option<DateTime<Utc>>,
+    },
 }
 
 impl From<&Author> for Who {
@@ -117,6 +119,8 @@ pub(crate) struct HistoryParts {
     pub entities: Vec<Entity>,
     /// Cache issues and PRs the item mentions.
     pub cited: Vec<HostItem>,
+    /// The last read of each cited item's repository.
+    pub read: Vec<(crate::host::RepoRef, DateTime<Utc>)>,
 }
 
 /// Changing project is superseding with a copy by the person, with the same kind and text.
@@ -163,7 +167,13 @@ pub(crate) fn history(claim: &Claim, parts: &HistoryParts) -> Vec<HistoryStep> {
             out.push(HistoryStep {
                 at,
                 what: Step::HostClosed(i.clone()),
-                who: Who::HostRead,
+                who: Who::HostRead {
+                    read_at: parts
+                        .read
+                        .iter()
+                        .find(|(r, _)| *r == i.at.repo)
+                        .map(|(_, at)| *at),
+                },
             });
         }
     }
@@ -434,6 +444,7 @@ mod tests {
             retractions: vec![],
             entities: vec![],
             cited: vec![],
+            read: vec![],
         }
     }
 
@@ -1003,7 +1014,14 @@ mod tests {
         let mut p = parts(&m);
         p.cited = vec![pr.clone(), before];
         let got = steps(&history(&c, &p));
-        assert_eq!(got[0], (merged, Step::HostClosed(pr), Who::HostRead));
+        assert_eq!(
+            got[0],
+            (
+                merged,
+                Step::HostClosed(pr),
+                Who::HostRead { read_at: None }
+            )
+        );
         assert_eq!(got.len(), 3);
     }
 }

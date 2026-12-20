@@ -6,6 +6,17 @@ use std::collections::HashMap;
 /// Reserved project; the UI shows "Notas sem projeto".
 pub const INBOX_NAME: &str = "inbox";
 
+/// The names the window and the command line show for the reserved project, folded: a project
+/// created with one of them would sit beside «Notas sem projeto» with the same label.
+const INBOX_SHOWN_AS: [&str; 2] = ["notas sem projeto", "notes without a project"];
+
+/// `name` is the reserved project's: its stored name or one of the names it is shown as (ignoring
+/// case, accents and surrounding spaces).
+pub fn reserved_project_name(name: &str) -> bool {
+    let name = crate::fold::fold(name.trim());
+    name == INBOX_NAME || INBOX_SHOWN_AS.contains(&name.as_str())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ClaimKind {

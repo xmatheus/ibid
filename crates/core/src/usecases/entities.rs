@@ -1,8 +1,7 @@
 //! Projects created by the user and entity merging.
 
-use crate::fold::fold;
 use crate::ids::EntityId;
-use crate::model::{Entity, EntityKind, INBOX_NAME, ProjectColor};
+use crate::model::{Entity, EntityKind, INBOX_NAME, ProjectColor, reserved_project_name};
 use crate::ports::{Clock, Store, StoreError};
 
 /// The reserved project («Notas sem projeto»), new and not yet stored. Born on demand: when a note
@@ -18,7 +17,7 @@ pub(crate) fn new_inbox(now: chrono::DateTime<chrono::Utc>) -> Entity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NameError {
     Empty,
-    /// "inbox".
+    /// "inbox", or a name «Notas sem projeto» is shown as.
     Reserved,
     Taken,
     /// Starts with `#` or `@`, or has quotes or a line break: the name would not fit inside a
@@ -62,7 +61,7 @@ pub fn project_name_problem(name: &str, taken: &[&str]) -> Option<NameError> {
         Some(NameError::Empty)
     } else if !valid_name(name) {
         Some(NameError::Invalid)
-    } else if fold(name) == INBOX_NAME {
+    } else if reserved_project_name(name) {
         Some(NameError::Reserved)
     } else if taken
         .iter()

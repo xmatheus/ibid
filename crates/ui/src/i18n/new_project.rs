@@ -54,6 +54,7 @@ strings! {
         "A project with the same name already exists.";
     linked_unread: "Ligado, ainda não lido", "Linked, not read yet";
     db_no_answer: "O banco de notas não respondeu.", "The notes database did not respond.";
+    only_linked_shown: "Só os repositórios já ligados a este projeto aparecem; desmarcar um o desliga sem o GitHub.", "Only the repositories already linked to this project are shown; unmarking one unlinks it without GitHub.";
 }
 
 impl T {
@@ -282,7 +283,7 @@ impl T {
             (Lang::Pt, ImportError::Repo(RepoError::NotAProject)) => {
                 "o projeto não existe mais".into()
             }
-            (Lang::Pt, ImportError::Repo(RepoError::Store(_))) => {
+            (Lang::Pt, ImportError::Repo(RepoError::Store(_)) | ImportError::LinkedNotRead(_)) => {
                 "o banco de notas não respondeu".into()
             }
             (Lang::En, ImportError::NameTaken | ImportError::Repo(RepoError::NameTaken)) => {
@@ -291,7 +292,7 @@ impl T {
             (Lang::En, ImportError::Repo(RepoError::NotAProject)) => {
                 "the project no longer exists".into()
             }
-            (Lang::En, ImportError::Repo(RepoError::Store(_))) => {
+            (Lang::En, ImportError::Repo(RepoError::Store(_)) | ImportError::LinkedNotRead(_)) => {
                 "the notes database did not respond".into()
             }
         }
@@ -410,7 +411,9 @@ impl T {
             ImportError::Read(e) => self.host_sentence(self.these_repos(n), e),
             // Linking to a project deleted between opening the dialog and linking.
             ImportError::Repo(RepoError::NotAProject) => self.project_gone().into(),
-            ImportError::Repo(RepoError::Store(_)) => self.db_no_answer().into(),
+            ImportError::Repo(RepoError::Store(_)) | ImportError::LinkedNotRead(_) => {
+                self.db_no_answer().into()
+            }
         }
     }
 

@@ -73,8 +73,9 @@ pub struct ProjectRead {
     /// Unlinked now.
     pub dropped: Vec<RepoRef>,
     pub failed: Vec<(RepoRef, HostError)>,
-    /// How many repositories are linked, across all projects, after linking.
-    pub of: usize,
+    /// How many repositories are linked, across all projects, after linking; `None`: the
+    /// database did not say, and the footer stays as it is.
+    pub of: Option<usize>,
     /// The last read of the ones that failed (the oldest; if any was never read: `None`).
     pub last: Option<DateTime<Utc>>,
 }
@@ -83,15 +84,16 @@ impl HostHealth {
     /// The footer after linking: the project's repositories leave it and come in as this read saw
     /// them; the others stay. `None`: stays as it is.
     pub fn with_project(&self, p: &ProjectRead, now: DateTime<Utc>) -> Option<HostHealth> {
+        let of = p.of?;
         let failed_now = || HostHealth::Failed {
             failed: p.failed.clone(),
-            of: p.of,
+            of,
             last: p.last,
         };
         match self {
             // A read of all in progress (or without `gh`, or the ibid broke): it decides.
             HostHealth::Reading | HostHealth::NoGh | HostHealth::NotRead => None,
-            _ if p.of == 0 => Some(HostHealth::NoRepos),
+            _ if of == 0 => Some(HostHealth::NoRepos),
             HostHealth::Failed { failed, last, .. } => {
                 let touched = |r: &RepoRef| {
                     p.read.contains(r)
@@ -115,7 +117,7 @@ impl HostHealth {
                 kept.extend(p.failed.iter().cloned());
                 Some(HostHealth::Failed {
                     failed: kept,
-                    of: p.of,
+                    of,
                     last,
                 })
             }
@@ -351,7 +353,7 @@ mod tests {
             read: vec![r("cooperativa-sul/site-novo")],
             dropped: vec![r("cooperativa-sul/site")],
             failed: vec![],
-            of: 5,
+            of: Some(5),
             last: None,
         };
         assert_eq!(
@@ -379,7 +381,7 @@ mod tests {
             read: vec![],
             dropped: vec![],
             failed: vec![other.clone()],
-            of: 6,
+            of: Some(6),
             last: None,
         };
         assert_eq!(
@@ -393,10 +395,16 @@ mod tests {
         // Read and nothing failed: stays as it was; the last one unlinked: none linked.
         assert_eq!(fresh.with_project(&read, now), None);
         let none = ProjectRead {
-            of: 0,
+            of: Some(0),
             ..read.clone()
         };
         assert_eq!(only.with_project(&none, now), Some(HostHealth::NoRepos));
+        // The database did not say how many are linked: the footer stays, never «nenhum ligado».
+        let unknown = ProjectRead {
+            of: None,
+            ..read.clone()
+        };
+        assert_eq!(only.with_project(&unknown, now), None);
         assert_eq!(HostHealth::Reading.with_project(&bad, now), None);
     }
 

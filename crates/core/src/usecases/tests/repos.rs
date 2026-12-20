@@ -557,7 +557,10 @@ fn importable_says_why_each_row_is_taken() {
     let down = FakeHost::new().unavailable();
     assert_eq!(
         block_on(importable(&store, &down, None)),
-        Err(crate::usecases::ListError::Host(HostError::Unavailable))
+        Err(crate::usecases::ListError::Host(
+            HostError::Unavailable,
+            vec![]
+        ))
     );
 }
 
@@ -715,4 +718,93 @@ fn unlinking_keeps_the_cache_and_linking_again_shows_it_at_once() {
     // Linked again, with no read at all: what was already read comes back.
     link(&store, &clock, notas, "acme/site");
     assert_eq!(items(&store), 1);
+}
+
+/// GitHub did not list the repositories: the ones already linked to the request's project still
+/// come, so they can be unlinked without GitHub answering.
+#[test]
+fn importable_without_github_still_returns_the_projects_linked_repositories() {
+    use crate::usecases::{ListError, RepoRow, Taken, importable};
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site");
+    link(&store, &clock, notas, "acme/agua-viva");
+    let down = FakeHost::new().unavailable();
+    let here = |r: &str| RepoRow {
+        repo: repo(r),
+        taken: Some(Taken::Here),
+        gone: false,
+    };
+    let Err(ListError::Host(e, rows)) = block_on(importable(&store, &down, Some(notas))) else {
+        panic!("expected a host error");
+    };
+    assert_eq!(e, HostError::Unavailable);
+    let mut rows = rows;
+    rows.sort_by_key(|r| r.repo.to_string());
+    assert_eq!(rows, [here("acme/agua-viva"), here("acme/site")]);
+    // Creating projects: nothing to unlink, so no rows.
+    assert_eq!(
+        block_on(importable(&store, &down, None)),
+        Err(ListError::Host(HostError::Unavailable, vec![]))
+    );
+}
+
+/// The link row is written and then the database fails during the read: the answer says the link
+/// is done and the read is not, never «not linked».
+#[test]
+fn link_and_read_says_linked_when_only_the_read_fails_in_the_database() {
+    use crate::usecases::{ImportError, link_and_read};
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    let failing = SpyStore::over(store);
+    failing
+        .host_writes_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let host = FakeHost::new().with_items(vec![open("acme/site#12")]);
+    assert_eq!(
+        block_on(link_and_read(
+            &failing,
+            &host,
+            &clock,
+            notas,
+            &repo("acme/site")
+        )),
+        Err(ImportError::LinkedNotRead(StoreError::Backend(
+            "down".into()
+        )))
+    );
+    assert_eq!(
+        block_on(failing.repos_of_project(notas)),
+        Ok(vec![repo("acme/site")])
+    );
+}
+
+/// A repository linked to the project but missing from GitHub's list (renamed, moved or deleted)
+/// comes last, marked `gone`, only when linking to that project; creating projects never shows it.
+#[test]
+fn a_linked_repository_outside_githubs_list_is_gone_only_in_link_mode() {
+    use crate::usecases::{RepoRow, Taken, importable};
+    let (store, clock) = setup();
+    let notas = notas(&store);
+    link(&store, &clock, notas, "acme/site-antigo");
+    let host = FakeHost::new().with_repos(vec![repo("acme/agua-viva")]);
+    let rows = block_on(importable(&store, &host, Some(notas))).unwrap();
+    assert_eq!(
+        rows,
+        [
+            RepoRow {
+                repo: repo("acme/agua-viva"),
+                taken: None,
+                gone: false,
+            },
+            RepoRow {
+                repo: repo("acme/site-antigo"),
+                taken: Some(Taken::Here),
+                gone: true,
+            },
+        ]
+    );
+    let rows = block_on(importable(&store, &host, None)).unwrap();
+    assert!(rows.iter().all(|r| !r.gone), "{rows:?}");
+    assert_eq!(rows.len(), 1);
 }

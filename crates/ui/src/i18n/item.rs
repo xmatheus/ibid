@@ -52,6 +52,17 @@ impl T {
         }
     }
 
+    /// «lido do GitHub às 14h02» (today) / «lido do GitHub em 16/12»: when the repository was read.
+    pub fn who_host_at(&self, at: NaiveDateTime, today: NaiveDate) -> String {
+        let (time, date) = (self.time(at.time()), self.date(at.date(), today));
+        match (self.0, at.date() == today) {
+            (Lang::Pt, true) => format!("lido do GitHub às {time}"),
+            (Lang::Pt, false) => format!("lido do GitHub em {date}"),
+            (Lang::En, true) => format!("read from GitHub at {time}"),
+            (Lang::En, false) => format!("read from GitHub on {date}"),
+        }
+    }
+
     /// «era até 16/12» / «was due Dec 16»: the due date of an item that no longer counts.
     pub fn was_due(&self, d: NaiveDate, today: NaiveDate) -> String {
         let date = self.date(d, today);

@@ -1813,6 +1813,10 @@ mod tests {
             add("steps_n", &|t| t.steps_n(8));
             add("was_due", &|t| t.was_due(d, today));
             add("sent_on", &|t| t.sent_on(at, today));
+            add("who_host_at", &|t| t.who_host_at(at, today));
+            add("who_host_at", &|t| {
+                t.who_host_at(today.and_hms_opt(14, 2, 0).unwrap(), today)
+            });
             add("waits_answer", &|t| t.waits_answer("muda para onde?"));
             add("step_asked", &|t| t.step_asked("muda para onde?"));
             add("step_answered", &|t| t.step_answered("só em api"));

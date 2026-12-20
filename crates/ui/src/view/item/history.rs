@@ -70,11 +70,14 @@ pub(super) fn whats(tr: &T, kind: ClaimKind, steps: &[Step], notes: &[Message]) 
     out
 }
 
-fn who(tr: &T, w: &Who) -> String {
+fn who(tr: &T, w: &Who, days: &Days) -> String {
     match w {
         Who::Person => tr.who_you().into(),
         Who::Model { provider, model } => tr.via(provider, model),
-        Who::HostRead => tr.who_host().into(),
+        Who::HostRead { read_at: None } => tr.who_host().into(),
+        Who::HostRead { read_at: Some(at) } => {
+            tr.who_host_at(at.with_timezone(&days.tz).naive_local(), days.today)
+        }
     }
 }
 
@@ -142,7 +145,7 @@ pub(super) fn view(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
                                     .wrap_anywhere(),
                             )
                             .child(
-                                text(who(tr, &st.who))
+                                text(who(tr, &st.who, &days))
                                     .key(k("who"))
                                     .font(type_::SMALL)
                                     .color(t.text_muted)

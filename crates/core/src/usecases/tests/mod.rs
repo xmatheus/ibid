@@ -111,6 +111,11 @@ struct SpyStore {
     lose_blobs: bool,
     /// Turn on to simulate a crash in any `set_message_state`.
     state_writes_fail: std::sync::atomic::AtomicBool,
+    /// Turn on so that the next lookup of «Notas sem projeto» misses it: another writer created it
+    /// between the check and the add.
+    hide_inbox_once: std::sync::atomic::AtomicBool,
+    /// Turn on to fail every write to the issue and PR cache.
+    host_writes_fail: std::sync::atomic::AtomicBool,
 }
 
 impl SpyStore {
@@ -122,6 +127,8 @@ impl SpyStore {
             sneak_in: Default::default(),
             lose_blobs: false,
             state_writes_fail: Default::default(),
+            hide_inbox_once: Default::default(),
+            host_writes_fail: Default::default(),
         }
     }
 
@@ -152,6 +159,12 @@ impl Repos for SpyStore {
         self.inner.linked_repos().await
     }
     async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError> {
+        if self
+            .host_writes_fail
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(StoreError::Backend("down".into()));
+        }
         self.inner.put_host_items(items).await
     }
     async fn host_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, StoreError> {
@@ -243,6 +256,13 @@ impl Store for SpyStore {
         kind: EntityKind,
         name: &str,
     ) -> Result<Option<Entity>, StoreError> {
+        if name == INBOX_NAME
+            && self
+                .hide_inbox_once
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Ok(None);
+        }
         self.inner.entity_by_name(kind, name).await
     }
     async fn entities(&self, kind: EntityKind) -> Result<Vec<Entity>, StoreError> {

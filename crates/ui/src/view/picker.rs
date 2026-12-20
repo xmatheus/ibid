@@ -306,25 +306,26 @@ pub(crate) fn not_moved<'a>(chat: &Chat, job: &Job, e: &JobError, tr: &'a T) -> 
     let Job::Move { claim, from, to } = job else {
         return (tr.not_done(), tr.internal_error().into());
     };
+    // The sidebar's name first: a card keeps a merged project's old name beside the survivor's id.
     let still = || {
         let name = chat
-            .stream
-            .cards
+            .shell
+            .projects
             .iter()
-            .flat_map(|c| c.lines.iter())
-            .find(|l| l.claim.id == *claim)
-            .and_then(|l| {
-                l.project_ids
-                    .iter()
-                    .position(|p| p == from)
-                    .map(|i| l.projects[i].clone())
-            })
+            .find(|p| p.id == *from)
+            .map(|p| p.name.clone())
             .or_else(|| {
-                chat.shell
-                    .projects
+                chat.stream
+                    .cards
                     .iter()
-                    .find(|p| p.id == *from)
-                    .map(|p| p.name.clone())
+                    .flat_map(|c| c.lines.iter())
+                    .find(|l| l.claim.id == *claim)
+                    .and_then(|l| {
+                        l.project_ids
+                            .iter()
+                            .position(|p| p == from)
+                            .map(|i| l.projects[i].clone())
+                    })
             })
             .unwrap_or_default();
         tr.still_in(shown(tr, &name))
@@ -907,6 +908,28 @@ mod tests {
         let rt = chat_rt(chat);
         let k = |p: &str| format!("{p}-{}", card.message.id.0);
         assert_eq!(text_of(&rt, &k("card-error")), "Não movido");
+        assert_eq!(text_of(&rt, &k("card-error-why")), "o item continua em api");
+    }
+
+    /// The card still carries a merged project's old name; the sentence names the project the
+    /// item is in now, by its id.
+    #[test]
+    fn a_failed_move_names_the_surviving_project_not_a_merged_ones_old_name() {
+        let notes = board_09();
+        let mut chat = notes.chat();
+        let mut card = chat.stream.cards[0].clone();
+        card.lines[0].projects[1] = "api antiga".into();
+        chat.stream.cards[0] = card.clone();
+        let line = &card.lines[0];
+        let e = JobError::Move(MoveError::Store(StoreError::Backend("ocupado".into())));
+        let job = Job::Move {
+            claim: line.claim.id,
+            from: line.project_ids[1],
+            to: MoveTo::Inbox,
+        };
+        chat.stream.card_errors.insert(card.message.id, (job, e));
+        let rt = chat_rt(chat);
+        let k = |p: &str| format!("{p}-{}", card.message.id.0);
         assert_eq!(text_of(&rt, &k("card-error-why")), "o item continua em api");
     }
 

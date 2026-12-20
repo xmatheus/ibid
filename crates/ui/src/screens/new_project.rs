@@ -85,6 +85,9 @@ pub struct NewProject {
     pub unread: Vec<(RepoRef, HostError)>,
     /// Who had focus on open: focus returns to it on close.
     pub back_to: Option<String>,
+    /// In «Ligar repositórios», GitHub did not list: the list holds only the linked ones, and
+    /// this says why and when.
+    pub list_failed: Option<(HostError, DateTime<Utc>)>,
 }
 
 impl NewProject {
@@ -107,6 +110,7 @@ impl NewProject {
             broke: false,
             unread: Vec::new(),
             back_to,
+            list_failed: None,
         }
     }
 
@@ -258,6 +262,7 @@ pub fn ask(s: &mut State) {
     }
     if let Ok(seq) = w.send(Job::Repos(n.linking())) {
         n.repos = Some(Repos::Asking(seq));
+        n.list_failed = None;
         s.new_project_asks.insert(seq);
     }
 }
@@ -425,8 +430,13 @@ pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, Repo
     n.repos = Some(match r {
         Ok(rows) => Repos::Listed(rows),
         Err(ReposError::NoGh) => Repos::NoGh,
-        Err(ReposError::Host(HostError::Unavailable)) => Repos::NoAccount,
-        Err(ReposError::Host(why)) => Repos::Failed { why, at: wall },
+        // The linked ones came beside the error: they can be unlinked without GitHub.
+        Err(ReposError::Host(why, linked)) if !linked.is_empty() && n.linking().is_some() => {
+            n.list_failed = Some((why, wall));
+            Repos::Listed(linked)
+        }
+        Err(ReposError::Host(HostError::Unavailable, _)) => Repos::NoAccount,
+        Err(ReposError::Host(why, _)) => Repos::Failed { why, at: wall },
         Err(ReposError::Store) => Repos::Store,
     });
     if let Some(Repos::Listed(rows)) = &n.repos {
@@ -550,7 +560,13 @@ pub fn linked(
     };
     n.creating = None;
     let (link, unlink) = n.changes();
-    let bad: Vec<RepoRef> = not_linked.iter().map(|(r, _)| r.clone()).collect();
+    // Linked and not read: the link is done, so it is not among the failed ones.
+    let bad: Vec<RepoRef> = not_linked
+        .iter()
+        .filter(|(_, e)| !matches!(e, ImportError::LinkedNotRead(_)))
+        .map(|(r, _)| r.clone())
+        .collect();
+    let unread_n = unread.len() + not_linked.len() - bad.len();
     let count =
         |v: &[RepoRef], failed: bool| v.iter().filter(|r| bad.contains(r) == failed).count();
     tx.announce(
@@ -561,7 +577,7 @@ pub fn linked(
                 count(&link, true),
                 count(&unlink, true),
             ],
-            unread.len(),
+            unread_n,
         ),
         rune::LiveRegion::Polite,
     );

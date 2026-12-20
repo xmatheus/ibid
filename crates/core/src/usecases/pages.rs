@@ -139,8 +139,12 @@ pub async fn inbox_or_new<S: Store, C: Clock>(
         return Ok(id);
     }
     let inbox = super::entities::new_inbox(clock.now());
-    store.add_entity(&inbox).await?;
-    Ok(inbox.id)
+    match store.add_entity(&inbox).await {
+        Ok(()) => Ok(inbox.id),
+        // Another writer created it between the check and the add: that one is the inbox.
+        Err(StoreError::Conflict) => inbox_id(store).await?.ok_or(StoreError::Conflict),
+        Err(e) => Err(e),
+    }
 }
 
 /// The item panel; None if there is no item with that id.
@@ -214,6 +218,14 @@ pub async fn item_page<S: Store + Repos>(
             notes.push(store.message(r.message).await?);
         }
     }
+    let mut read = Vec::new();
+    for i in &cites {
+        if !read.iter().any(|(r, _)| *r == i.at.repo)
+            && let Some(at) = store.last_read(&i.at.repo).await?
+        {
+            read.push((i.at.repo.clone(), at));
+        }
+    }
     let parts = HistoryParts {
         origin: origin.clone(),
         questions,
@@ -222,6 +234,7 @@ pub async fn item_page<S: Store + Repos>(
         retractions: store.retractions().await?,
         entities,
         cited: cites.clone(),
+        read,
     };
     let mut allowed = Vec::new();
     // Each action only appears if the use case it calls would accept it now (the instant does not

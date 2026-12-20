@@ -1,9 +1,8 @@
 //! Repositories linked to projects and reading of GitHub issues and PRs (read-only).
 
-use crate::fold::fold;
 use crate::host::{HostItem, HostState, RepoRef};
 use crate::ids::EntityId;
-use crate::model::{EntityKind, INBOX_NAME};
+use crate::model::{EntityKind, reserved_project_name};
 use crate::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use crate::usecases::{NameError, create_project};
 
@@ -173,7 +172,9 @@ pub enum Taken {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListError {
-    Host(HostError),
+    /// GitHub did not list; beside the error, the request's project's linked repositories (as
+    /// `Taken::Here` rows), so they can still be unlinked.
+    Host(HostError, Vec<RepoRow>),
     Store(StoreError),
 }
 
@@ -184,12 +185,25 @@ pub async fn importable<S: Store + Repos, H: CodeHost>(
     host: &H,
     project: Option<EntityId>,
 ) -> Result<Vec<RepoRow>, ListError> {
-    let repos = host.repos().await.map_err(ListError::Host)?;
-    let linked = store.linked_repos().await.map_err(ListError::Store)?;
     let here = match project {
         Some(p) => store.repos_of_project(p).await.map_err(ListError::Store)?,
         None => Vec::new(),
     };
+    let repos = match host.repos().await {
+        Ok(repos) => repos,
+        Err(e) => {
+            let rows = here
+                .into_iter()
+                .map(|repo| RepoRow {
+                    repo,
+                    taken: Some(Taken::Here),
+                    gone: false,
+                })
+                .collect();
+            return Err(ListError::Host(e, rows));
+        }
+    };
+    let linked = store.linked_repos().await.map_err(ListError::Store)?;
     // Which project each linked repository is linked to (following merges).
     let mut owner: Vec<(RepoRef, EntityId, String, Vec<String>)> = Vec::new();
     if !linked.is_empty() {
@@ -225,7 +239,7 @@ pub async fn importable<S: Store + Repos, H: CodeHost>(
                 name: name.clone(),
                 also: also.clone(),
             })
-        } else if fold(repo.name()) == INBOX_NAME {
+        } else if reserved_project_name(repo.name()) {
             Some(Taken::Reserved)
         } else {
             store
@@ -258,6 +272,8 @@ pub enum ImportError {
     /// The first read failed: nothing was created.
     Read(HostError),
     Repo(RepoError),
+    /// Linked (the link stays), but the database failed while reading it into the cache.
+    LinkedNotRead(StoreError),
 }
 
 /// Creates a project from the repository and reads it, in the CLI's order: the name is free → one
@@ -284,7 +300,7 @@ pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
 }
 
 /// Links the repository to the project (linking one already linked writes nothing) and reads the
-/// project's repositories.
+/// project's repositories. A database error after the link is `LinkedNotRead`: the link is done.
 pub async fn link_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
     host: &H,
@@ -297,12 +313,12 @@ pub async fn link_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
         .map_err(ImportError::Repo)?;
     read_host(store, host, clock, Some(project))
         .await
-        .map_err(|e| ImportError::Repo(RepoError::Store(e)))
+        .map_err(ImportError::LinkedNotRead)
 }
 
 /// A project already has the repository's name, or the name is the reserved one.
 async fn name_taken<S: Store>(store: &S, repo: &RepoRef) -> Result<bool, StoreError> {
-    Ok(fold(repo.name()) == INBOX_NAME
+    Ok(reserved_project_name(repo.name())
         || store
             .entity_by_name(EntityKind::Project, repo.name())
             .await?

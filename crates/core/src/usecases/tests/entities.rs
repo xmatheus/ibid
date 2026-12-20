@@ -219,3 +219,48 @@ fn notas_sem_projeto_has_no_colour() {
     );
     assert!(block_on(store.project_colors()).unwrap().is_empty());
 }
+
+/// «Notas sem projeto» is what the window and the command line call the reserved project, in both
+/// languages: creating a project with that name would put two rows with the same label in the
+/// sidebar.
+#[test]
+fn the_shown_names_of_notas_sem_projeto_are_reserved() {
+    use crate::usecases::project_name_problem;
+    let (store, clock) = setup();
+    for name in [
+        "Notas sem projeto",
+        " notas sem projeto ",
+        "NOTAS SEM PROJETO",
+        "Notes without a project",
+        "notes WITHOUT a project",
+    ] {
+        assert_eq!(
+            project_name_problem(name, &[]),
+            Some(NameError::Reserved),
+            "{name}"
+        );
+        assert_eq!(
+            block_on(create_project(&store, &clock, name)),
+            Err(NameError::Reserved),
+            "{name}"
+        );
+    }
+    assert_eq!(project_name_problem("Notas sem projeto 2", &[]), None);
+}
+
+/// Two windows (or the window and the command line) both find no «Notas sem projeto» and both add
+/// it: the second gets the one the first created, not a store error.
+#[test]
+fn inbox_or_new_returns_the_inbox_another_writer_just_created() {
+    let (store, clock) = setup();
+    let first = block_on(crate::usecases::inbox_or_new(&store, &clock)).unwrap();
+    let racing = SpyStore::over(store);
+    racing
+        .hide_inbox_once
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    clock.advance(1);
+    assert_eq!(
+        block_on(crate::usecases::inbox_or_new(&racing, &clock)),
+        Ok(first)
+    );
+}

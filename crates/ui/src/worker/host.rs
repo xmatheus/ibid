@@ -170,7 +170,7 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
     match job {
         Job::Repos(project) => {
             let rows = block_on(importable(store, &host, project)).map_err(|e| match e {
-                ListError::Host(e) => ReposError::Host(e),
+                ListError::Host(e, linked) => ReposError::Host(e, linked),
                 ListError::Store(_) => ReposError::Store,
             });
             report(Event::Repos(seq, rows));
@@ -221,7 +221,7 @@ fn repos_job<D: Backend>(deps: &D, report: &Report, seq: Seq, job: Job, cancel: 
             if not_linked.len() < total {
                 tell();
             }
-            done.of = block_on(store.linked_repos()).map_or(0, |l| l.len());
+            done.of = block_on(store.linked_repos()).ok().map(|l| l.len());
             if !done.failed.is_empty() {
                 let failed: Vec<RepoRef> = done.failed.iter().map(|(r, _)| r.clone()).collect();
                 done.last = block_on(oldest_read(store, &failed)).ok().flatten();

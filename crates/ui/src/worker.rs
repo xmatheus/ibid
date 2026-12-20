@@ -300,7 +300,9 @@ pub enum Event {
 pub enum ReposError {
     /// Without the `gh` program.
     NoGh,
-    Host(HostError),
+    /// GitHub did not list; the rows are the request's project's linked repositories, which can
+    /// still be unlinked.
+    Host(HostError, Vec<RepoRow>),
     Store,
 }
 

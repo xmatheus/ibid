@@ -1191,6 +1191,8 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                     return Ok(1);
                 }
                 Err(ImportError::Repo(e)) => return Err(repo_err(e)),
+                // Only `link_and_read` gives it.
+                Err(ImportError::LinkedNotRead(e)) => return Err(store_err(e)),
             };
             say!("{}", messages::imported(repo.name(), &repo));
             let asked = messages::Asked::Link {
@@ -1222,15 +1224,19 @@ async fn github(s: &SqliteStore, action: Option<GithubAction>) -> Res<u8> {
                 say!("{said}");
                 return Err(messages::NO_GH.to_owned());
             };
-            let report = usecases::link_and_read(s, &gh, &SystemClock, id, &repo)
-                .await
-                .map_err(|e| match e {
-                    ImportError::Repo(e) => repo_err(e),
-                    // Linking to an existing project neither reads first nor checks the name.
-                    ImportError::NameTaken | ImportError::Read(_) => {
-                        store_err(StoreError::NotFound)
-                    }
-                })?;
+            let report = match usecases::link_and_read(s, &gh, &SystemClock, id, &repo).await {
+                Ok(report) => report,
+                Err(ImportError::Repo(e)) => return Err(repo_err(e)),
+                // The link is done; only the read failed in the database.
+                Err(ImportError::LinkedNotRead(e)) => {
+                    say!("{said}");
+                    return Err(store_err(e));
+                }
+                // Linking to an existing project neither reads first nor checks the name.
+                Err(ImportError::NameTaken | ImportError::Read(_)) => {
+                    return Err(store_err(StoreError::NotFound));
+                }
+            };
             say!("{said}");
             let asked = messages::Asked::Link {
                 project: &name,

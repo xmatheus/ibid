@@ -567,7 +567,7 @@ fn the_list_without_an_account_says_how_to_log_in_and_looks_again() {
     let seq = repos_seq(&inbox);
     tell(
         &mut rt,
-        Event::Repos(seq, Err(ReposError::Host(HostError::Unavailable))),
+        Event::Repos(seq, Err(ReposError::Host(HostError::Unavailable, vec![]))),
     );
     assert_eq!(
         text_of(&rt, "np-state-text"),
@@ -589,7 +589,7 @@ fn a_failed_list_says_why_and_when_and_tries_again_when_it_helps() {
     let seq = repos_seq(&inbox);
     tell(
         &mut rt,
-        Event::Repos(seq, Err(ReposError::Host(HostError::Offline))),
+        Event::Repos(seq, Err(ReposError::Host(HostError::Offline, vec![]))),
     );
     assert_eq!(
         text_of(&rt, "np-state-text"),
@@ -601,7 +601,7 @@ fn a_failed_list_says_why_and_when_and_tries_again_when_it_helps() {
     let seq = repos_seq(&inbox);
     tell(
         &mut rt,
-        Event::Repos(seq, Err(ReposError::Host(HostError::NotFound))),
+        Event::Repos(seq, Err(ReposError::Host(HostError::NotFound, vec![]))),
     );
     assert!(
         rt.find("np-again").is_none(),
@@ -1282,7 +1282,7 @@ fn the_live_name_check_is_the_rule_of_the_core() {
 fn read_of(failed: Vec<(RepoRef, HostError)>) -> crate::health::ProjectRead {
     crate::health::ProjectRead {
         failed,
-        of: 1,
+        of: Some(1),
         ..Default::default()
     }
 }
@@ -1642,7 +1642,7 @@ fn a_link_that_closes_the_dialog_is_announced_and_clears_the_old_footer_failure(
             not_linked: vec![],
             read: crate::health::ProjectRead {
                 dropped: vec![old],
-                of: 0,
+                of: Some(0),
                 ..Default::default()
             },
         },
@@ -1800,4 +1800,88 @@ fn while_reading_the_list_shows_waiting_rows_and_keeps_its_height() {
         rt.frame(0.016);
         assert!(rt.find("np-skel-0").is_some());
     }
+}
+
+/// GitHub did not list, but the project's linked repositories came beside the error: they show,
+/// marked, with what failed above them, and unmarking one unlinks it without GitHub.
+#[test]
+fn without_the_github_list_the_linked_repositories_can_still_be_unlinked() {
+    let (notes, id) = crate::sample::by_hand();
+    let mut p = crate::screens::project::ProjectScreen::new(Some(id), String::new());
+    p.page = Some(crate::sample::page(&notes, id));
+    p.answered = true;
+    let s = State {
+        screen: Screen::Project(Box::new(p)),
+        ..crate::testing::chat_state(notes.chat())
+    };
+    let mut rt = rt_sized(s, crate::app::SIZE, false);
+    let (worker, inbox) = Worker::idle();
+    rt.update(|s, _| s.worker = Some(worker));
+    click(&mut rt, "page-link-repo");
+    let seq = repos_seq(&inbox);
+    let linked = repo_rows(None)
+        .into_iter()
+        .take(2)
+        .map(|mut r| {
+            r.taken = Some(ibid_core::usecases::Taken::Here);
+            r
+        })
+        .collect::<Vec<_>>();
+    tell(
+        &mut rt,
+        Event::Repos(
+            seq,
+            Err(ReposError::Host(HostError::Offline, linked.clone())),
+        ),
+    );
+    assert_eq!(text_of(&rt, "np-list-failed"), "Não lido");
+    assert_eq!(
+        text_of(&rt, "np-list-failed-why"),
+        "Só os repositórios já ligados a este projeto aparecem; desmarcar um o desliga sem o GitHub."
+    );
+    assert!(row_is_on(&rt, 0) && row_is_on(&rt, 1));
+    click(&mut rt, "np-row-1");
+    press(&mut rt, Key::Enter, CTRL);
+    let (_, job) = asked(&inbox).pop().unwrap();
+    assert!(
+        matches!(&job, Job::Link { project, repos, unlink }
+            if *project == id && repos.is_empty() && *unlink == [linked[1].repo.clone()]),
+        "{job:?}"
+    );
+}
+
+/// Linked, and then the database failed during the read: the dialog says «Ligado, ainda não lido»,
+/// never «Não ligado», and the row stays linked.
+#[test]
+fn a_link_whose_read_failed_in_the_database_says_linked_not_read() {
+    let (mut rt, inbox, _id, rows) = link_mode();
+    click(&mut rt, "np-row-4");
+    press(&mut rt, Key::Enter, CTRL);
+    let (seq, _) = asked(&inbox).pop().unwrap();
+    rt.take_announcements();
+    tell(
+        &mut rt,
+        Event::Linked {
+            seq,
+            not_linked: vec![(
+                rows[4].repo.clone(),
+                ImportError::LinkedNotRead(ibid_core::ports::StoreError::Backend("ocupado".into())),
+            )],
+            read: read_of(vec![]),
+        },
+    );
+    assert_eq!(text_of(&rt, "np-fail-0"), "Ligado, ainda não lido");
+    assert_eq!(
+        text_of(&rt, "np-fail-0-why"),
+        "O banco de notas não respondeu."
+    );
+    assert!(row_is_on(&rt, 4));
+    assert_eq!(text_of(&rt, "np-row-4-meta"), "já ligado");
+    let heard = rt.take_announcements();
+    assert!(
+        heard
+            .iter()
+            .any(|(t, _)| t.contains("1 repositório ligado")),
+        "{heard:?}"
+    );
 }

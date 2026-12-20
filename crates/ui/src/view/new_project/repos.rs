@@ -238,11 +238,43 @@ fn failures(s: &State, n: &NewProject, t: &Theme, tr: &T) -> Option<El> {
             .children(command_copies(t, tr, copied, &format!("{key}-cmd"), &why))
     };
     let mut blocks: Vec<El> = Vec::new();
+    if let Some((why, _)) = &n.list_failed {
+        blocks.push(
+            col()
+                .w_full()
+                .min_w(0.0)
+                .gap(space::S4)
+                .child(error_row(
+                    t,
+                    "np-list-failed",
+                    tr.list_not_read(),
+                    text(tr.host_reason(why))
+                        .key("np-list-failed-reason")
+                        .font(type_::SMALL)
+                        .color(t.text)
+                        .truncate(),
+                    retry_helps(why).then(|| {
+                        Button::new("np-again", tr.try_again())
+                            .on_press(|s: &mut State| new_project::ask(s))
+                            .el(t)
+                    }),
+                ))
+                .child(
+                    text(tr.only_linked_shown())
+                        .key("np-list-failed-why")
+                        .font(type_::SMALL)
+                        .color(t.text_muted)
+                        .wrap(),
+                ),
+        );
+    }
     for (g, ((e, unlinking), repos)) in groups.iter().enumerate() {
-        let tag = match (&n.purpose, unlinking) {
-            (Purpose::Create, _) => tr.not_created_n(repos.len()),
-            (Purpose::Link { .. }, false) => tr.not_linked_n(repos.len()),
-            (Purpose::Link { .. }, true) => tr.not_unlinked_n(repos.len()),
+        let tag = match (&n.purpose, unlinking, e) {
+            // The link is done; only the read failed.
+            (_, _, ImportError::LinkedNotRead(_)) => tr.linked_unread().into(),
+            (Purpose::Create, ..) => tr.not_created_n(repos.len()),
+            (Purpose::Link { .. }, false, _) => tr.not_linked_n(repos.len()),
+            (Purpose::Link { .. }, true, _) => tr.not_unlinked_n(repos.len()),
         };
         blocks.push(block(
             format!("np-fail-{g}"),

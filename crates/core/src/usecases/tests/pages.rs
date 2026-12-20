@@ -662,3 +662,24 @@ fn recently_closed_counts_from_now_not_from_the_reading() {
     let p = block_on(project_page(&store, site, now)).unwrap().unwrap();
     assert_eq!(p.recently_closed, vec![], "closed 25 days ago");
 }
+
+/// The step «PR #43 mesclado» says when GitHub was read: the repository's last read.
+#[test]
+fn the_github_step_of_the_history_carries_the_read_instant() {
+    use crate::item_page::{Step, Who};
+    let (store, clock, _, ga) = board();
+    let page = block_on(item_page(&store, ga)).unwrap().unwrap();
+    let read_repo = clock.now() - chrono::Duration::seconds(60);
+    let host: Vec<&Who> = page
+        .steps
+        .iter()
+        .filter(|s| matches!(s.what, Step::HostClosed(_)))
+        .map(|s| &s.who)
+        .collect();
+    assert_eq!(
+        host,
+        [&Who::HostRead {
+            read_at: Some(read_repo)
+        }]
+    );
+}

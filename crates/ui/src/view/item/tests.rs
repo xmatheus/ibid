@@ -120,6 +120,15 @@ fn board_item_01_on_the_project_page() {
     assert_eq!(panel.role, "complementary");
     // No primary button: only the three bordered ones, in the core's order.
     assert_eq!(actions(&rt), ["Concluir", "Mover", "Desfazer"]);
+    // The GitHub step says when the repository was read.
+    let host: Vec<String> = (0..8)
+        .filter_map(|i| {
+            rt.find(&format!("item-step-{i}-who"))
+                .map(|_| text_of(&rt, &format!("item-step-{i}-who")))
+        })
+        .filter(|w| w.contains("GitHub"))
+        .collect();
+    assert_eq!(host, ["lido do GitHub às 13h08"]);
 }
 
 #[test]
