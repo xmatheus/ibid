@@ -317,8 +317,9 @@ pub(crate) fn error_parts<'a>(tr: &'a T, e: &SendError) -> (&'a str, &'a str) {
     }
 }
 
-/// In place of the hint, what was not stored and why (like "Não anexado" of board 07).
-fn error(t: &Theme, tr: &T, e: &SendError) -> El {
+/// In place of the hint, what was not stored and why (like "Não anexado" of board 07); on the
+/// settings screen, which has no field, the shell draws it at the foot of the page.
+pub(crate) fn error(t: &Theme, tr: &T, e: &SendError) -> El {
     let (what, why) = error_parts(tr, e);
     error_row(
         t,

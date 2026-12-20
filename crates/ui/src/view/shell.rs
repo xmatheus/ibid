@@ -68,6 +68,21 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                 .flatten(),
         )
         .child(main)
+        // Settings have no field to carry a refusal (a project colour chosen from the sidebar):
+        // the same failure piece, at the foot of the page.
+        .children(
+            chat.composer
+                .send_error
+                .as_ref()
+                .filter(|_| settings)
+                .map(|e| {
+                    col()
+                        .key("settings-send-error")
+                        .px(space::S24)
+                        .py(space::S8)
+                        .child(composer::error(t, tr, e))
+                }),
+        )
         .children((!settings).then(|| {
             col()
                 .items_center()

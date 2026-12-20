@@ -143,6 +143,12 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
         s.colors.saved.insert(project, c);
         tx.announce(tr.color_said(&row.name, c), LiveRegion::Polite);
     }
+    // A saved colour clears the refusal of another request, like any other finished request
+    // (not «Não guardada»: the note is still in the field).
+    s.chat
+        .composer
+        .send_error
+        .take_if(|e| *e != crate::state::SendError::Note);
     true
 }
 

@@ -276,6 +276,40 @@ fn a_refused_colour_keeps_the_old_one_and_says_so() {
     );
 }
 
+/// C21: on the settings screen (no writing field) a refused colour is still on screen, and the
+/// next colour that is saved takes it away.
+#[test]
+fn a_refused_colour_is_drawn_on_the_settings_screen_until_the_next_one_is_saved() {
+    let n = colored();
+    let (slow, release) = SlowSearch::new(n.shared());
+    drop(release);
+    slow.fail_writes
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let backend = TestBackend::new(slow, FixedClock::at("2026-12-18T14:02:00Z"), None);
+    let mut rt = crate::testing::started(worker_rt(n.chat(), backend));
+    let api = id_of(&rt, "api");
+    rt.update(|s, tx| crate::nav::go(s, tx, crate::nav::Dest::Settings));
+    rt.frame(0.016);
+    assert!(rt.find("composer").is_none(), "settings have no field");
+    rt.update(move |s, _| {
+        color::open(s, api, ColorFrom::Row);
+        color::choose(s, ProjectColor::Plum);
+    });
+    settle(&mut rt, "the refusal", |rt| rt.state.colors.asks.is_empty());
+    assert_eq!(text_of(&rt, "send-error-tag"), "Não feito");
+    assert_eq!(
+        text_of(&rt, "send-error-why"),
+        "o banco de notas não respondeu"
+    );
+    // The next colour is saved (its reply arrives).
+    rt.update(move |s, tx| {
+        s.colors.asks.insert(88, (api, ProjectColor::Plum));
+        crate::events::apply(s, tx, Event::Done(88));
+    });
+    rt.frame(0.016);
+    assert!(rt.find("send-error-tag").is_none(), "saved: the sentence leaves");
+}
+
 #[test]
 fn a_reply_for_a_project_no_longer_listed_is_dropped() {
     let mut rt = scene("cores-barra", Lang::Pt, SIZE, false);
