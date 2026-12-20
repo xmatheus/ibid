@@ -41,6 +41,8 @@ fn main() {
     let image: &[u8] = include_bytes!("../../../docs/img/chat.png");
     // A fourth argument continues a file already seeded: the note number to start from.
     let from = args.get(4).map_or(0, |a| a.parse::<usize>().unwrap());
+    // The clock goes on from where the earlier run left it: each note is 10 minutes after the last.
+    clock.advance(600 * from as i64);
     if from == 0 {
         let mut first = None;
         for p in 0..projects {
