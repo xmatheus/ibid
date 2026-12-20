@@ -385,21 +385,21 @@ pub fn db_dir(dir: &str) -> String {
     )
 }
 pub const NO_DATA_DIR: &str =
-    "Não sei onde guardar o banco neste computador. Defina IBID_DB com o caminho de um arquivo.";
+    "Não sei onde salvar o banco neste computador. Defina IBID_DB com o caminho de um arquivo.";
 pub const WRITE_FAILED: &str = "Não consegui escrever a saída.";
 pub const NO_TEXT_IMAGE: &str = "(só imagem)";
 pub fn image_only(n: usize) -> &'static str {
     if n == 1 {
-        "A nota e a imagem foram guardadas. O modelo ainda não lê imagens, então nada foi organizado."
+        "A nota e a imagem foram salvas. O modelo ainda não lê imagens, então nada foi organizado."
     } else {
-        "A nota e as imagens foram guardadas. O modelo ainda não lê imagens, então nada foi organizado."
+        "A nota e as imagens foram salvas. O modelo ainda não lê imagens, então nada foi organizado."
     }
 }
 pub fn image_not_read(n: usize) -> &'static str {
     if n == 1 {
-        "A imagem foi guardada com a nota, mas não foi lida: o modelo ainda não lê imagens."
+        "A imagem foi salva com a nota, mas não foi lida: o modelo ainda não lê imagens."
     } else {
-        "As imagens foram guardadas com a nota, mas não foram lidas: o modelo ainda não lê imagens."
+        "As imagens foram salvas com a nota, mas não foram lidas: o modelo ainda não lê imagens."
     }
 }
 pub fn zero_items(code: &str) -> String {

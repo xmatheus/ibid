@@ -733,7 +733,7 @@ fn a_good_image_is_attached_and_purge_removes_it() {
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(
         o.stdout.contains(
-            "A imagem foi guardada com a nota, mas não foi lida: o modelo ainda não lê imagens."
+            "A imagem foi salva com a nota, mas não foi lida: o modelo ainda não lê imagens."
         ),
         "{}",
         o.stdout
@@ -1031,7 +1031,7 @@ fn a_note_with_only_an_image_is_allowed() {
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(
         o.stdout.contains(
-            "A nota e a imagem foram guardadas. O modelo ainda não lê imagens, então nada foi organizado."
+            "A nota e a imagem foram salvas. O modelo ainda não lê imagens, então nada foi organizado."
         ),
         "{}",
         o.stdout
