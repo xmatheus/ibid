@@ -385,14 +385,29 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
 fn deleted_row(t: &Theme, tr: &T, s: &State, drawer: bool) -> El {
     let n = s.chat.shell.deleted;
     let on = matches!(s.screen, Screen::Deleted(_));
+    // The count is its own (the rows' one counts open items): empty at 0, saying what it counts.
+    let count = text(if n > 0 { n.to_string() } else { String::new() })
+        .key("nav-deleted-count")
+        .font(type_::KBD)
+        .color(t.text_muted)
+        .w(size::COUNT)
+        .align(rune::Align::End);
+    let count = if n > 0 {
+        let says = tr.deleted_count(n);
+        count.label(says.clone()).help(says)
+    } else {
+        count
+    };
     nav_item(
         t,
         "nav-deleted",
         Some(NavIcon::Plain(&icons::BIN)),
         tr.deleted_place().into(),
-        Some(n),
+        None,
         (Dest::Deleted, on, drawer),
+        tr,
     )
+    .child(count)
     .mt(space::S8)
 }
 
