@@ -268,11 +268,12 @@ fn claude_text_tolerates_bom_and_keeps_fence_for_the_parser() {
 fn complete_sends_prompt_on_stdin_and_exact_args() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
-    let envelope = fixture("claude-envelope-synthetic-ok.json");
-    let p = fake(
-        dir.path(),
-        &format!("pwd > '{{D}}/pwd'; printf '%s' '{envelope}'"),
-    );
+    fs::write(
+        dir.path().join("envelope"),
+        fixture("claude-envelope-synthetic-ok.json"),
+    )
+    .unwrap();
+    let p = fake(dir.path(), "pwd > '{D}/pwd'; cat '{D}/envelope'");
     let prompt = "ação — não é só isso\nmigração";
     let out = pollster::block_on(structurer(&p).complete(prompt, &[])).unwrap();
     assert!(out.contains("migração"));
@@ -439,11 +440,13 @@ fn grandchild_holding_the_pipe_cannot_block_past_the_timeout() {
 fn nonzero_exit_prefers_the_error_envelope_on_stdout() {
     let _g = lock();
     let dir = tempfile::tempdir().unwrap();
-    let envelope = fixture("claude-envelope-synthetic-error.json");
-    let p = fake(
-        dir.path(),
-        &format!("printf '%s' '{envelope}'; echo ruído >&2; exit 1"),
-    );
+    // From a file: the envelope's text has an apostrophe, which would end a quoted shell string.
+    fs::write(
+        dir.path().join("envelope"),
+        fixture("claude-envelope-synthetic-error.json"),
+    )
+    .unwrap();
+    let p = fake(dir.path(), "cat '{D}/envelope'; echo ruído >&2; exit 1");
     let r = pollster::block_on(structurer(&p).complete("x", &[]));
     assert!(matches!(r, Err(StructurerError::Failed(m)) if m.contains("selected model")));
 }
