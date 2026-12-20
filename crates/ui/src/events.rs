@@ -654,6 +654,8 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         JobError::Person(n) => Some(SendError::Person(n)),
         JobError::Older => {
             c.stream.loading_older = false;
+            // «Ver no chat» does not wait for a page that will not come.
+            c.stream.seeking = None;
             return;
         }
         JobError::Undo(_) | JobError::Store(_) => Some(SendError::Store),
@@ -900,6 +902,23 @@ mod tests {
                     Assertive
                 )]
             );
+        }
+
+        /// «Ver no chat» waiting for older notes whose read failed: it stops waiting, so a later
+        /// page of older notes does not jump the view to it.
+        #[test]
+        fn a_failed_read_of_older_notes_ends_the_seek() {
+            let mut chat = Chat::default();
+            chat.stream.seeking = Some(ibid_core::ids::MessageId::new(
+                chrono::DateTime::parse_from_rfc3339("2026-12-18T14:02:00Z")
+                    .unwrap()
+                    .to_utc(),
+            ));
+            chat.stream.loading_older = true;
+            let mut rt = chat_rt(chat);
+            tell(&mut rt, Event::Failed(Some(90), JobError::Older));
+            assert!(!chat_of(&rt).stream.loading_older);
+            assert_eq!(chat_of(&rt).stream.seeking, None);
         }
 
         /// «Não guardada» only goes away by writing or sending; the error of whoever structures
