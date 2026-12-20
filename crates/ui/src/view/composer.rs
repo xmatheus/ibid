@@ -307,6 +307,8 @@ pub(crate) fn error_parts<'a>(tr: &'a T, e: &SendError) -> (&'a str, &'a str) {
         NameError::Reserved => tr.name_reserved(),
         NameError::Taken => taken,
         NameError::Invalid => tr.name_invalid(),
+        // Creating never meets an excluded project.
+        NameError::Excluded => tr.project_in_deleted(),
         NameError::Store(_) => tr.create_no_answer(),
     };
     match e {

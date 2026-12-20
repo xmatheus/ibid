@@ -74,6 +74,8 @@ pub struct ProjectScreen {
     pub selected: Option<RowKey>,
     /// How many rows each section shows beyond the `SECTION_FIRST`.
     pub shown: HashMap<ClaimKind, usize>,
+    /// «Por data»: how many rows show beyond the first `SECTION_STEP`.
+    pub dated_shown: usize,
     /// The sections with what no longer holds open.
     pub past_open: HashSet<ClaimKind>,
     /// The open issue or PR with the items that cite it underneath.
@@ -114,6 +116,7 @@ impl ProjectScreen {
             sent_here: None,
             selected: None,
             shown: HashMap::new(),
+            dated_shown: 0,
             past_open: HashSet::new(),
             host_open: None,
             host_menu: None,
@@ -125,6 +128,11 @@ impl ProjectScreen {
             keys_act: true,
             head: Default::default(),
         }
+    }
+
+    /// «Por data»: how many of the `total` rows are showing.
+    pub fn visible_dated(&self, total: usize) -> usize {
+        (SECTION_STEP + self.dated_shown).min(total)
     }
 
     /// How many rows of section `kind`, out of `total`, are showing.
@@ -238,7 +246,9 @@ pub fn rows(p: &ProjectScreen) -> Vec<RowKey> {
         out.push(RowKey::Unorganized);
     }
     if p.order == PageOrder::ByDate {
-        out.extend(dated(page).iter().map(|l| RowKey::Item(l.claim.id)));
+        let d = dated(page);
+        let n = p.visible_dated(d.len());
+        out.extend(d[..n].iter().map(|l| RowKey::Item(l.claim.id)));
         if p.inactive_open {
             out.extend(inactive(page).iter().map(|l| RowKey::Item(l.claim.id)));
         }
@@ -343,6 +353,9 @@ pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
     let Some(page) = &p.page else {
         return;
     };
+    if let Some(i) = dated(page).iter().position(|l| l.claim.id == id) {
+        p.dated_shown = p.dated_shown.max((i + 1).saturating_sub(SECTION_STEP));
+    }
     for s in &page.sections {
         let found = listed(s).iter().any(|l| l.claim.id == id) || past(s).any(|l| l.claim.id == id);
         if found {

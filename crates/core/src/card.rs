@@ -1,6 +1,6 @@
 //! The message card: what a note became once structured, as pure data.
 
-use crate::ids::{ClaimId, EntityId};
+use crate::ids::{ClaimId, EntityId, RetractionId};
 use crate::model::{Claim, Entity, EntityKind, Message, MessageState, Question, Relation};
 use crate::model::{RelationKind, Retraction, RetractionTarget};
 use crate::ports::{AskedQuestion, Resolution};
@@ -31,6 +31,9 @@ pub struct Card {
     pub holds_again: Vec<Claim>,
     /// The person discarded a question of this message.
     pub dismissed: bool,
+    /// Some of its items are out of force only because their project is in «Excluídos»: they do
+    /// not make the note undone, and come back with the project.
+    pub left_with_project: bool,
 }
 
 /// Retracted because it was waiting on an already resolved question (answered or discarded): it
@@ -95,6 +98,8 @@ pub struct CardParts {
     pub questions: Vec<AskedQuestion>,
     /// Projects merged into another: (the merged one, the survivor).
     pub survivors: Vec<(EntityId, EntityId)>,
+    /// Retractions written by a project exclusion still in force (`held_by_exclusions`).
+    pub held: std::collections::HashSet<RetractionId>,
 }
 
 /// One row for each item of `parts.claims`, in the same order, retracted ones too: the state of
@@ -209,7 +214,17 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
         .iter()
         .filter(|c| !left_with_its_question(c, st[&c.id] == Standing::Retracted, &parts.questions))
         .collect();
-    let undone = !own.is_empty() && own.iter().all(|c| st[&c.id] == Standing::Retracted);
+    let active = active_retractions(&parts.retractions);
+    let held = |c: &Claim| {
+        active
+            .iter()
+            .any(|r| r.target == RetractionTarget::Claim(c.id) && parts.held.contains(&r.id))
+    };
+    let left_with_project = own.iter().any(|c| held(c));
+    // An item that left with its project is not undone: the note is undone only by the person.
+    let undone = !own.is_empty()
+        && !left_with_project
+        && own.iter().all(|c| st[&c.id] == Standing::Retracted);
     let dismissed = parts
         .questions
         .iter()
@@ -245,6 +260,7 @@ pub fn card(message: Message, state: MessageState, parts: CardParts) -> Card {
         undone_lines,
         holds_again: Vec::new(),
         dismissed,
+        left_with_project,
     }
 }
 

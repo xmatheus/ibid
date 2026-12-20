@@ -161,6 +161,37 @@ fn a_project_with_300_open_tasks_builds_few_rows() {
 }
 
 #[test]
+fn by_date_pages_like_by_kind() {
+    let (notes, id) = crate::sample::project_300();
+    let mut p = ProjectScreen::new(Some(id), crate::sample::SITE.into());
+    p.page = Some(crate::sample::page(&notes, id));
+    p.answered = true;
+    p.order = ibid_core::usecases::PageOrder::ByDate;
+    let s = State {
+        screen: Screen::Project(Box::new(p)),
+        ..chat_state(notes.chat())
+    };
+    let mut rt = rt_sized(s, SIZE, false);
+    let total = crate::screens::project::dated(page(&rt).page.as_ref().unwrap()).len();
+    assert!(total > 100, "{total}");
+    assert_eq!(item_rows(&rt), 50);
+    assert_eq!(text_of(&rt, "page-by-date-more"), "Mostrar mais 50 itens");
+    click_seen(&mut rt, "page-by-date-more");
+    assert_eq!(item_rows(&rt), 100);
+    let walked = rows(page(&rt))
+        .into_iter()
+        .filter(|r| matches!(r, RowKey::Item(_)))
+        .count();
+    assert_eq!(walked, 100, "↑ ↓ walk only the rows in view");
+    while rt.find("page-by-date-more").is_some() {
+        click_seen(&mut rt, "page-by-date-more");
+    }
+    assert_eq!(item_rows(&rt), total);
+    click_seen(&mut rt, "page-by-date-less");
+    assert_eq!(item_rows(&rt), 50);
+}
+
+#[test]
 fn past_rows_open_under_the_ones_in_effect_and_say_why() {
     let (mut rt, _) = scene("projeto", SIZE);
     click(&mut rt, "section-decision-replaced");

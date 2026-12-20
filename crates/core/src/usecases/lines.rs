@@ -35,15 +35,28 @@ pub(super) async fn parts_of<S: Store>(
             entities.extend(store.entity(*id).await?);
         }
     }
-    // The name of a merged project leads to what remains (as in `move_claim`).
+    // The name of a merged project leads to what remains (as in `move_claim`); nobody answers for
+    // an excluded one, which the item stops showing while it is excluded.
     let mut survivors = Vec::new();
+    let mut hidden: HashSet<_> = store
+        .excluded_projects()
+        .await?
+        .into_iter()
+        .map(|(e, _)| e.id)
+        .collect();
     for e in entities.iter().filter(|e| e.kind == EntityKind::Project) {
-        if let Some(alive) = store.entity_by_name(EntityKind::Project, &e.name).await?
-            && alive.id != e.id
-        {
-            survivors.push((e.id, alive.id));
+        if hidden.contains(&e.id) {
+            continue;
+        }
+        match store.entity_by_name(EntityKind::Project, &e.name).await? {
+            Some(alive) if alive.id != e.id => survivors.push((e.id, alive.id)),
+            Some(_) => {}
+            None => {
+                hidden.insert(e.id);
+            }
         }
     }
+    entities.retain(|e| !hidden.contains(&e.id));
     let mut targets: Vec<Claim> = Vec::new();
     let mut wanted = HashSet::new();
     for r in relations.iter().filter(|r| ids.contains(&r.from)) {
@@ -69,5 +82,6 @@ pub(super) async fn parts_of<S: Store>(
         sources,
         questions: Vec::new(),
         survivors,
+        held: HashSet::new(),
     })
 }

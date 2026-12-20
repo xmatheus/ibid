@@ -285,6 +285,9 @@ impl T {
             (Lang::Pt, ImportError::Repo(RepoError::NotAProject)) => {
                 "o projeto não existe mais".into()
             }
+            (Lang::Pt, ImportError::Repo(RepoError::Excluded)) => {
+                "o projeto está em Excluídos".into()
+            }
             (
                 Lang::Pt,
                 ImportError::Repo(RepoError::Store(_))
@@ -296,6 +299,9 @@ impl T {
             }
             (Lang::En, ImportError::Repo(RepoError::NotAProject)) => {
                 "the project no longer exists".into()
+            }
+            (Lang::En, ImportError::Repo(RepoError::Excluded)) => {
+                "the project is in Deleted".into()
             }
             (
                 Lang::En,
@@ -424,6 +430,7 @@ impl T {
             | ImportError::LinkedNotRead(_)
             | ImportError::CreatedNotRead(..) => self.db_no_answer().into(),
             ImportError::Repo(RepoError::Inbox) => self.inbox_no_repos().into(),
+            ImportError::Repo(RepoError::Excluded) => self.project_in_deleted().into(),
         }
     }
 

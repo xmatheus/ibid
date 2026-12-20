@@ -13,6 +13,7 @@ strings! {
     inbox_clear_hint: "Para uma nota ir direto, escreva #projeto nela.", "To send a note straight there, write #project in it.";
     inbox_clear_tag: "#projeto", "#project";
     project_gone: "Este projeto não existe mais.", "This project no longer exists.";
+    project_in_deleted: "Este projeto está em Excluídos. Restaure o projeto antes.", "This project is in Deleted. Restore it first.";
     stream_label: "Notas", "Notes";
     host_title: "Issues e PRs abertos", "Open issues and PRs";
     issue_menu_cite: "Citar numa nota", "Mention in a note";
@@ -233,6 +234,16 @@ impl T {
 
     /// "37 itens" / "1 item": the ones the page lists, or the ones in effect that cite the issue or
     /// PR.
+    /// «Por data»: «Mostrar mais 50 itens» / "Show 50 more items".
+    pub fn show_more_items(&self, n: usize) -> String {
+        match (self.0, n) {
+            (Lang::Pt, 1) => "Mostrar mais 1 item".into(),
+            (Lang::Pt, n) => format!("Mostrar mais {n} itens"),
+            (Lang::En, 1) => "Show 1 more item".into(),
+            (Lang::En, n) => format!("Show {n} more items"),
+        }
+    }
+
     pub fn items_n(&self, n: usize) -> String {
         match (self.0, n) {
             (_, 1) => "1 item".into(),

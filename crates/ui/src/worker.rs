@@ -24,8 +24,8 @@ use ibid_core::palette::{Found, PaletteQuery};
 use ibid_core::ports::{Cancel, Clock, CodeHost, HostError, Repos, Store, StoreError, Structurer};
 use ibid_core::project_page::{PageGroup, ProjectPage};
 use ibid_core::usecases::{
-    EditError, ImportError, ItemError, MoveError, NameError, ProjectTrashError, PurgePreview,
-    RepoRow, SidebarRow, UndoError,
+    ColorError, EditError, ImportError, ItemError, MoveError, NameError, ProjectTrashError,
+    PurgePreview, RepoRow, SidebarRow, UndoError,
 };
 use ibid_providers::Installed;
 
@@ -167,6 +167,8 @@ pub enum Job {
     DeleteProject(EntityId),
     /// «Restaurar» (or «Desfazer») of an excluded project (`Done` or `Failed`).
     RestoreProject(EntityId),
+    /// «Renomear e restaurar» in «Excluídos» (`Done` or `Failed` with `JobError::ProjectTrash`).
+    RenameAndRestoreProject(EntityId, String),
 }
 
 /// Where «Mover» takes the item.
@@ -387,6 +389,8 @@ pub enum JobError {
     Edit(EditError),
     /// The project was not excluded or restored.
     ProjectTrash(ProjectTrashError),
+    /// The icon's colour was not changed, for a reason other than the database (that is `Store`).
+    Color(ColorError),
 }
 
 /// How many recent messages `RetryStalled` looks at.

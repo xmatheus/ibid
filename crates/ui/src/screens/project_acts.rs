@@ -19,7 +19,7 @@ pub const STRIP_UNDO: &str = "project-strip-undo";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
     Rename(EntityId),
-    /// Renamed in «Excluídos» because its name was taken: restored right after.
+    /// Renamed in «Excluídos» because its name was taken, and restored.
     RenameThenRestore(EntityId),
     Delete {
         project: EntityId,
@@ -74,7 +74,7 @@ pub fn rename_and_restore(s: &mut State, project: EntityId, name: String) {
     s.projects.refused.remove(&project);
     send(
         s,
-        Job::RenameProject(project, name),
+        Job::RenameAndRestoreProject(project, name),
         Ask::RenameThenRestore(project),
     );
 }
@@ -95,13 +95,24 @@ pub fn restore(s: &mut State, project: EntityId) {
     send(s, Job::RestoreProject(project), Ask::Restore(project));
 }
 
-/// The strip's «Desfazer» (or `Ctrl Z` in its 8 s).
+/// The strip's «Desfazer» (or `Ctrl Z` in its 8 s); nothing while a restore of the project (from
+/// «Excluídos») is on its way.
 pub fn undo_strip(s: &mut State) {
-    let Some(g) = s.projects.gone.as_mut().filter(|g| !g.undoing) else {
+    let Some(project) = s
+        .projects
+        .gone
+        .as_ref()
+        .filter(|g| !g.undoing)
+        .map(|g| g.project)
+    else {
         return;
     };
-    g.undoing = true;
-    let project = g.project;
+    if busy(s, project) {
+        return;
+    }
+    if let Some(g) = s.projects.gone.as_mut() {
+        g.undoing = true;
+    }
     send(s, Job::RestoreProject(project), Ask::Restore(project));
 }
 
@@ -131,9 +142,6 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
     let tr = T(s.lang);
     match ask {
         Ask::Rename(p) => crate::screens::project_head::renamed(s, tx, p),
-        Ask::RenameThenRestore(p) => {
-            send(s, Job::RestoreProject(p), Ask::Restore(p));
-        }
         Ask::Delete { project, name } => {
             s.projects.gone = Some(Gone {
                 project,
@@ -141,10 +149,13 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
                 until: tx.clock() + UNDO_FOR,
                 undoing: false,
             });
-            crate::nav::go(s, tx, crate::nav::Dest::Chat);
+            // Only from its own page: whoever went elsewhere meanwhile stays there.
+            if matches!(&s.screen, crate::state::Screen::Project(p) if p.id == Some(project)) {
+                crate::nav::go(s, tx, crate::nav::Dest::Chat);
+            }
             tx.announce(tr.project_deleted(&name), LiveRegion::Polite);
         }
-        Ask::Restore(p) => {
+        Ask::Restore(p) | Ask::RenameThenRestore(p) => {
             if s.projects.gone.as_ref().is_some_and(|g| g.project == p) {
                 s.projects.gone = None;
             }
@@ -172,21 +183,112 @@ pub fn failed(s: &mut State, tx: &mut Tx, seq: Seq, e: &JobError) -> bool {
     true
 }
 
-/// The restore of `project` was refused because another project has its name now.
+/// The restore of `project` was refused because another project has one of its names now, or the
+/// new name typed for it was refused: the row keeps the field for a new name.
 pub fn name_taken(s: &State, project: EntityId) -> bool {
     matches!(
         s.projects.refused.get(&project),
-        Some(
-            JobError::ProjectTrash(ProjectTrashError::Taken) | JobError::Project(NameError::Taken)
-        )
+        Some(JobError::ProjectTrash(
+            ProjectTrashError::Taken | ProjectTrashError::Name(_)
+        ))
     )
 }
 
-/// `Ctrl Z` while the strip after excluding a project shows: «Desfazer».
-pub fn on_key(s: &mut State, ev: &rune::KeyEvent) -> bool {
-    if ev.is_command('z') && !ev.mods.shift && !ev.mods.alt && s.projects.gone.is_some() {
+/// Why the new name typed in «Excluídos» for `project` was refused, if it was.
+pub fn new_name_refused(s: &State, project: EntityId) -> Option<&NameError> {
+    match s.projects.refused.get(&project) {
+        Some(JobError::ProjectTrash(ProjectTrashError::Name(e))) => Some(e),
+        _ => None,
+    }
+}
+
+/// `Ctrl Z` while the strip after excluding a project shows: «Desfazer». A text field with the focus
+/// keeps the key for its own text, as with the chat's undo: only the composer with nothing written
+/// lets it through.
+pub fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &Tx) -> bool {
+    let field = tx.text_focused()
+        && (tx.focused() != Some("field") || crate::view::actions::writing(&s.chat));
+    if ev.is_command('z') && !ev.mods.shift && !ev.mods.alt && s.projects.gone.is_some() && !field {
         undo_strip(s);
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Key, Runtime};
+
+    use super::*;
+    use crate::state::Screen;
+    use crate::testing::{CTRL, chat_state, click, press, rt_sized, typ};
+    use crate::worker::Worker;
+
+    /// The chat, with an idle worker and the strip of «api» showing.
+    fn with_strip() -> (
+        Runtime<State>,
+        std::sync::mpsc::Receiver<(Seq, Job)>,
+        EntityId,
+    ) {
+        let notes = crate::sample::Notes::new();
+        notes.project("api");
+        let api = crate::sample::project_id(&notes, "api");
+        let mut rt = rt_sized(chat_state(notes.chat()), crate::app::SIZE, false);
+        let (worker, inbox) = Worker::idle();
+        rt.update(move |s, _| {
+            s.worker = Some(worker);
+            s.projects.gone = Some(Gone {
+                project: api,
+                name: "api".into(),
+                until: 1e9,
+                undoing: false,
+            });
+        });
+        rt.frame(0.016);
+        (rt, inbox, api)
+    }
+
+    fn restores(inbox: &std::sync::mpsc::Receiver<(Seq, Job)>) -> usize {
+        inbox
+            .try_iter()
+            .filter(|(_, j)| matches!(j, Job::RestoreProject(_)))
+            .count()
+    }
+
+    #[test]
+    fn ctrl_z_in_a_text_field_undoes_the_text_not_the_exclusion() {
+        let (mut rt, inbox, _) = with_strip();
+        click(&mut rt, "field");
+        typ(&mut rt, "ação");
+        press(&mut rt, Key::Command('z'), CTRL);
+        assert_eq!(restores(&inbox), 0, "the field keeps the key");
+        assert!(rt.state.projects.gone.is_some());
+    }
+
+    #[test]
+    fn the_strip_undo_waits_for_a_restore_already_on_its_way() {
+        let (mut rt, inbox, api) = with_strip();
+        rt.update(move |s, _| {
+            restore(s, api);
+            undo_strip(s);
+        });
+        assert_eq!(restores(&inbox), 1, "one restore, from «Excluídos»");
+    }
+
+    #[test]
+    fn an_exclusion_that_finishes_elsewhere_leaves_the_person_there() {
+        let (mut rt, _inbox, api) = with_strip();
+        rt.update(move |s, tx| {
+            s.projects.gone = None;
+            delete(s, api, "api".into());
+            crate::nav::go(s, tx, crate::nav::Dest::Deleted);
+            let seq = *s.projects.asks.keys().next().unwrap();
+            done(s, tx, seq);
+        });
+        assert!(matches!(rt.state.screen, Screen::Deleted(_)));
+        assert!(
+            rt.state.projects.gone.is_some(),
+            "the strip still offers «Desfazer»"
+        );
+    }
 }

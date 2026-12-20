@@ -236,7 +236,7 @@ fn notas_sem_projeto_has_no_colour() {
             inbox,
             crate::model::ProjectColor::Plum,
         )),
-        Err(StoreError::NotFound)
+        Err(crate::usecases::ColorError::Store(StoreError::NotFound))
     );
     assert!(block_on(store.project_colors()).unwrap().is_empty());
 }

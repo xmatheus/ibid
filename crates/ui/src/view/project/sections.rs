@@ -2,7 +2,7 @@
 //! what is no longer valid; the first rows, «Mostrar mais» / «Mostrar menos» and, open, «Não valem
 //! mais».
 
-use ibid_core::project_page::{PageGroup, ProjectPage, SECTION_FIRST, Section};
+use ibid_core::project_page::{PageGroup, ProjectPage, SECTION_FIRST, SECTION_STEP, Section};
 use ibid_core::state::Standing;
 use rune::{El, Tx, col, row, text};
 
@@ -316,7 +316,9 @@ pub(super) fn by_date(
     };
     let mut out = col().key("page-by-date");
     let mut day = None;
-    for line in crate::screens::project::dated(page) {
+    let all = crate::screens::project::dated(page);
+    let shown = p.visible_dated(all.len());
+    for &line in &all[..shown] {
         let d = line.claim.created_at.with_timezone(&tz).date_naive();
         if day != Some(d) {
             day = Some(d);
@@ -339,6 +341,37 @@ pub(super) fn by_date(
             );
         }
         out = out.child(row_of(line, false));
+    }
+    // As «Por tipo»: 50 more at a time, then «Mostrar menos»; the focus goes along.
+    let hidden = all.len() - shown;
+    let (more_key, less_key) = (
+        "page-by-date-more".to_owned(),
+        "page-by-date-less".to_owned(),
+    );
+    if hidden > 0 {
+        let add = more_step(hidden);
+        let to = if add == hidden {
+            less_key
+        } else {
+            more_key.clone()
+        };
+        out = out.child(row().min_h(size::ROW).items_center().child(aside(
+            link(t, &more_key, tr.show_more_items(add), false).on_press(
+                move |s: &mut State, tx: &mut Tx| {
+                    with_page(s, |p| p.dated_shown += add);
+                    swap_focus(tx, &more_key, to.clone());
+                },
+            ),
+        )));
+    } else if all.len() > SECTION_STEP {
+        out = out.child(row().min_h(size::ROW).items_center().child(aside(
+            link(t, &less_key, tr.show_less().into(), false).on_press(
+                move |s: &mut State, tx: &mut Tx| {
+                    with_page(s, |p| p.dated_shown = 0);
+                    swap_focus(tx, &less_key, more_key.clone());
+                },
+            ),
+        )));
     }
     let gone = crate::screens::project::inactive(page);
     if gone.is_empty() {

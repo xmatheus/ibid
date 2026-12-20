@@ -212,6 +212,11 @@ pub(crate) async fn restore_plan<S: Store>(
         .copied()
         .filter(|r| r.target == RetractionTarget::Claim(id))
         .collect();
+    // Out of force because its project is in «Excluídos»: it comes back with the project.
+    let held = super::project_trash::held_by_exclusions(store).await?;
+    if on_claim.iter().any(|r| held.contains(&r.id)) {
+        return Err(ItemError::NothingToUndo);
+    }
     let when: HashSet<DateTime<Utc>> = on_claim.iter().map(|r| r.at).collect();
     let mut restored = on_claim;
     // Deleted together with its copy (`delete_item`): the items it is a copy of come back too.

@@ -315,9 +315,13 @@ fn project_row(s: &State, dp: &DeletedProject, key: &str, selected: bool, t: &Th
                 crate::state::Screen::Deleted(p) => Some(p.new_names.entry(id).or_default()),
                 _ => None,
             });
+        let why = match project_acts::new_name_refused(s, id) {
+            Some(e) => tr.rename_problem(e, edit.text.trim()),
+            None => tr.restore_taken(&dp.project.name),
+        };
         line = line
             .child(
-                text(tr.restore_taken(&dp.project.name))
+                text(why)
                     .key(part("taken"))
                     .font(type_::SMALL)
                     .color(t.danger_text)

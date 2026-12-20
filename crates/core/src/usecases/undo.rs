@@ -1,5 +1,6 @@
 //! Undo and redo what a message produced.
 
+use super::project_trash::held_by_exclusions;
 use super::{restore_conflict, standings};
 use crate::ids::{ClaimId, MessageId, QuestionId, RetractionId};
 use crate::model::{Author, Claim, Relation, Retraction, RetractionTarget};
@@ -124,9 +125,11 @@ pub(crate) async fn redo_plan<S: Store>(
         RetractionTarget::Relation(r) => g.relations.iter().any(|x| x.id == r && x.message == id),
         RetractionTarget::Retraction(_) => false,
     };
+    // What a project exclusion in force retracted comes back only with the project.
+    let held = held_by_exclusions(store).await?;
     let active: Vec<&Retraction> = active_retractions(&g.retractions)
         .into_iter()
-        .filter(|r| undone(r.target))
+        .filter(|r| undone(r.target) && !held.contains(&r.id))
         .collect();
     // Redo undoes the last act: the item retractions written at the most recent instant (each act
     // writes its own with a single `clock.now()`). An item undone earlier, by another act

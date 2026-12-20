@@ -37,7 +37,7 @@ pub(crate) fn undo_target(chat: &Chat) -> Option<&Card> {
 
 /// The person is writing: text or undo history in the field, images attached or being
 /// read, or the draft of an answer in any card.
-fn writing(c: &Chat) -> bool {
+pub(crate) fn writing(c: &Chat) -> bool {
     !c.composer.field.text.is_empty()
         || c.composer.field.history_len() != (0, 0)
         || !c.composer.attached.is_empty()

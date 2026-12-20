@@ -67,6 +67,7 @@ mod item;
 mod move_claim;
 mod pages;
 mod palette;
+mod project_trash;
 mod question;
 mod repos;
 mod search;

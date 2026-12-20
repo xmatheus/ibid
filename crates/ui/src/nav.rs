@@ -273,7 +273,7 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // excluding a project.
     if s.palette.is_none()
         && (crate::screens::project_head::on_key(s, ev, tx)
-            || crate::screens::project_acts::on_key(s, ev))
+            || crate::screens::project_acts::on_key(s, ev, tx))
     {
         return true;
     }

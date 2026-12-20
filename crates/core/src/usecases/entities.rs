@@ -23,6 +23,8 @@ pub enum NameError {
     /// Starts with `#` or `@`, or has quotes or a line break: the name would not fit inside a
     /// `#"…"` tag.
     Invalid,
+    /// The project is in «Excluídos»: restore it first («Renomear e restaurar» renames it there).
+    Excluded,
     Store(StoreError),
 }
 
@@ -39,6 +41,8 @@ pub enum MergeError {
     AlreadyMerged,
     /// One of the two is «Notas sem projeto»: the survivor would be the reserved project.
     Inbox,
+    /// One of the two is in «Excluídos».
+    Excluded,
     Store(StoreError),
 }
 
@@ -91,8 +95,22 @@ pub async fn create_project<S: Store, C: Clock>(
 
 /// Renames a project, with the rules of a new name (`project_name_problem`): one row on the project,
 /// the last wins; old notes keep pointing at it by id. «Notas sem projeto» is `Reserved`; a name
-/// another project answers to is `Taken`. The name in force, unchanged, writes nothing.
+/// another project answers to is `Taken`; one in «Excluídos» is `Excluded`. The name in force,
+/// unchanged, writes nothing.
 pub async fn rename_project<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    project: EntityId,
+    name: &str,
+) -> Result<(), NameError> {
+    if is_excluded(store, project).await? {
+        return Err(NameError::Excluded);
+    }
+    rename_any(store, clock, project, name).await
+}
+
+/// `rename_project` without the refusal of an excluded project: «Renomear e restaurar» renames one.
+pub(crate) async fn rename_any<S: Store, C: Clock>(
     store: &S,
     clock: &C,
     project: EntityId,
@@ -164,6 +182,9 @@ pub async fn merge<S: Store, C: Clock>(
     if from_entity.is_inbox() || into_entity.is_inbox() {
         return Err(MergeError::Inbox);
     }
+    if is_excluded(store, from).await? || is_excluded(store, into).await? {
+        return Err(MergeError::Excluded);
+    }
     // `entities` hides the merged ones.
     let live = store.entities(from_entity.kind).await?;
     if [from, into]
@@ -176,6 +197,36 @@ pub async fn merge<S: Store, C: Clock>(
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ColorError {
+    /// The project is in «Excluídos».
+    Excluded,
+    Store(StoreError),
+}
+
+impl From<StoreError> for ColorError {
+    fn from(e: StoreError) -> Self {
+        ColorError::Store(e)
+    }
+}
+
+/// Whether `project` (or the project it was merged into) is in «Excluídos».
+pub(crate) async fn is_excluded<S: Store>(
+    store: &S,
+    project: EntityId,
+) -> Result<bool, StoreError> {
+    let Some(e) = store.entity(project).await? else {
+        return Ok(false);
+    };
+    if e.kind != EntityKind::Project {
+        return Ok(false);
+    }
+    let excluded = store.excluded_projects().await?;
+    // A merged id answers through its own name for its survivor, unless the survivor is excluded.
+    Ok(excluded.iter().any(|(x, _)| x.id == project)
+        || (!excluded.is_empty() && store.entity_by_name(e.kind, &e.name).await?.is_none()))
+}
+
 /// The colour of the project's icon. NotFound if it is not a project, or is «Notas sem projeto»,
 /// which has no colour. Choosing the colour in force writes nothing.
 pub async fn set_project_color<S: Store, C: Clock>(
@@ -183,12 +234,15 @@ pub async fn set_project_color<S: Store, C: Clock>(
     clock: &C,
     project: EntityId,
     color: ProjectColor,
-) -> Result<(), StoreError> {
+) -> Result<(), ColorError> {
     let inbox = store
         .entity_by_name(EntityKind::Project, INBOX_NAME)
         .await?;
     if inbox.is_some_and(|e| e.id == project) {
-        return Err(StoreError::NotFound);
+        return Err(StoreError::NotFound.into());
     }
-    store.set_project_color(project, color, clock.now()).await
+    if is_excluded(store, project).await? {
+        return Err(ColorError::Excluded);
+    }
+    Ok(store.set_project_color(project, color, clock.now()).await?)
 }

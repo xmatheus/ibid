@@ -1229,6 +1229,7 @@ fn repo_err(e: RepoError) -> String {
     match e {
         RepoError::Store(e) => store_err(e),
         RepoError::Inbox => messages::INBOX_NO_REPOS.into(),
+        RepoError::Excluded => messages::EXCLUDED_PROJECT.into(),
         // The project vanished between the lookup by name and the write.
         RepoError::NotAProject | RepoError::NameTaken => store_err(StoreError::NotFound),
     }

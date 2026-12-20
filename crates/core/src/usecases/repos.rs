@@ -18,6 +18,8 @@ pub enum RepoError {
     NameTaken,
     /// «Notas sem projeto» has no repositories.
     Inbox,
+    /// The project is in «Excluídos».
+    Excluded,
     Store(StoreError),
 }
 
@@ -49,6 +51,9 @@ pub async fn link_repo<S: Store + Repos, C: Clock>(
     if store.entity(project).await?.is_some_and(|e| e.is_inbox()) {
         return Err(RepoError::Inbox);
     }
+    if super::entities::is_excluded(store, project).await? {
+        return Err(RepoError::Excluded);
+    }
     Ok(store
         .set_repo_link(project, repo, true, clock.now())
         .await?)
@@ -77,10 +82,12 @@ pub async fn import_repo<S: Store + Repos, C: Clock>(
         .await
         .map_err(|e| match e {
             NameError::Store(e) => RepoError::Store(e),
-            // A RepoRef never has an empty name; "inbox" is reserved.
-            NameError::Empty | NameError::Reserved | NameError::Taken | NameError::Invalid => {
-                RepoError::NameTaken
-            }
+            // A RepoRef never has an empty name; "inbox" is reserved; a new project is never excluded.
+            NameError::Empty
+            | NameError::Reserved
+            | NameError::Taken
+            | NameError::Invalid
+            | NameError::Excluded => RepoError::NameTaken,
         })?;
     link_repo(store, clock, id, repo).await?;
     Ok(id)

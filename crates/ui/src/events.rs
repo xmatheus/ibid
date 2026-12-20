@@ -711,6 +711,8 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
             return;
         }
         JobError::Undo(_) | JobError::Store(_) => Some(SendError::Store),
+        // Only a stale popup asks to colour an excluded project: the popup goes with its row.
+        JobError::Color(_) => return,
         JobError::Panicked => Some(SendError::Internal),
         // Said in settings or in the model menu (`apply`), never in the field.
         JobError::Setting(_) => return,

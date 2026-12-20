@@ -1252,6 +1252,7 @@ strings! {
     not_purged: "Não apagada", "Not deleted permanently";
     purge_no_answer: "o banco de notas não respondeu. A nota continua.", "the notes database did not respond. The note stays.";
     saved_no_items: "Salva sem itens", "Saved with no items";
+    items_in_deleted_project: "Itens num projeto excluído", "Items in a deleted project";
     jump_latest: "Ir para a última", "Jump to latest";
     // GitHub (the ibid only reads) and the banners of the whole app
     host_reading: "Lendo issues e PRs do GitHub", "Reading GitHub issues and PRs";
@@ -1919,6 +1920,8 @@ mod tests {
                 add("show_more_of", &|t| t.show_more_of(6, k));
                 add("show_more_of", &|t| t.show_more_of(1, k));
             }
+            add("show_more_items", &|t| t.show_more_items(50));
+            add("show_more_items", &|t| t.show_more_items(1));
             add("replaces_from", &|t| {
                 t.replaces_from("Lançamento em fevereiro", "02/12")
             });
@@ -2118,6 +2121,7 @@ mod tests {
                     ImportError::NameTaken,
                     ImportError::Repo(RepoError::NotAProject),
                     ImportError::Repo(RepoError::Inbox),
+                    ImportError::Repo(RepoError::Excluded),
                     ImportError::CreatedNotRead(
                         ibid_core::ids::EntityId::new(chrono::DateTime::UNIX_EPOCH),
                         ibid_core::ports::StoreError::NotFound,

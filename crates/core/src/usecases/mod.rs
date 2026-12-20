@@ -31,7 +31,7 @@ pub use delete::purge;
 pub use deleted::deleted;
 pub use edit_claim::{EditError, edit_claim};
 pub use entities::{
-    MergeError, NameError, create_person, create_project, merge, project_name_problem,
+    ColorError, MergeError, NameError, create_person, create_project, merge, project_name_problem,
     rename_project, set_project_color, valid_name,
 };
 pub use item::{
@@ -41,7 +41,9 @@ pub(crate) use item::{conclude_plan, reopen_plan, restore_plan, retract_plan, un
 pub use lines::item_lines;
 pub use move_claim::{MoveError, move_claim};
 pub use pages::{find, inbox_id, inbox_or_new, item_page, project_page};
-pub use project_trash::{ProjectTrashError, delete_project, restore_project};
+pub use project_trash::{
+    ProjectTrashError, delete_project, rename_and_restore_project, restore_project,
+};
 pub use question::{answer, dismiss};
 pub use repos::{
     ImportError, ListError, ReadReport, RepoError, RepoRow, Taken, import_and_read, import_repo,

@@ -301,9 +301,11 @@ pub fn name(e: &NameError, given: &str) -> String {
         NameError::Invalid => {
             "O nome não pode começar com # nem com @, nem ter aspas ou quebra de linha.".into()
         }
+        NameError::Excluded => EXCLUDED_PROJECT.into(),
         NameError::Store(e) => store(e),
     }
 }
+pub const EXCLUDED_PROJECT: &str = "Esse projeto está em Excluídos. Restaure o projeto na janela do ibid antes de mudar algo nele.";
 pub fn reserved_name(given: &str) -> String {
     format!("O nome «{given}» é reservado para as notas sem projeto. Escolha outro nome.")
 }

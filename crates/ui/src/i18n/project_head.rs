@@ -51,6 +51,7 @@ impl T {
             }
             (Lang::Pt, NameError::Empty) => "Escreva um nome.".into(),
             (Lang::Pt, NameError::Store(_)) => "O banco de notas não respondeu.".into(),
+            (_, NameError::Excluded) => self.project_in_deleted().into(),
             (Lang::En, NameError::Taken) => format!("A project called {name} already exists."),
             (Lang::En, NameError::Reserved) => "Notes without a project is a reserved name.".into(),
             (Lang::En, NameError::Invalid) if hash => "The name cannot start with # or @.".into(),

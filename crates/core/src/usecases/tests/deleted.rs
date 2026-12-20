@@ -193,14 +193,13 @@ fn restoring_a_project_whose_name_was_taken_says_so() {
         Err(ProjectTrashError::Taken)
     );
     // Renamed, it comes back with its item.
-    block_on(crate::usecases::rename_project(
+    block_on(crate::usecases::rename_and_restore_project(
         &store,
         &clock,
         n,
         "notas antigas",
     ))
     .unwrap();
-    block_on(restore_project(&store, &clock, n)).unwrap();
     assert_eq!(current_of_notas(&store), Vec::<String>::new());
     let back = block_on(store.entity_by_name(EntityKind::Project, "notas antigas"))
         .unwrap()

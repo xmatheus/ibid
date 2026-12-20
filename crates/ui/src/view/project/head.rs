@@ -523,8 +523,14 @@ fn order_seg(s: &State, t: &Theme, tr: &T) -> El {
 /// excludes.
 pub(crate) fn dialog(p: &ProjectScreen, d: &ph::Deleting, t: &Theme, tr: &T) -> El {
     let page = p.page.as_ref();
+    // An item that also belongs to another project stays there: it does not go with this one.
+    let only_here =
+        |l: &&ibid_core::card::CardLine| l.project_ids.iter().all(|id| Some(*id) == p.id);
     let items: usize = page.map_or(0, |page| {
-        page.sections.iter().map(|s| s.current.len()).sum()
+        page.sections
+            .iter()
+            .map(|s| s.current.iter().filter(only_here).count())
+            .sum()
     });
     let github = page.is_some_and(|page| !page.repos.is_empty());
     let title = tr.delete_project_title(p.stored_name());

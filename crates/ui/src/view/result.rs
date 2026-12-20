@@ -405,6 +405,8 @@ pub(crate) fn what_saved(card: &Card, tr: &T) -> String {
             tr.meta_sep(),
             tr.question_dismissed()
         ),
+        // Its items left with their project («Excluídos»): they come back with it.
+        [] if card.left_with_project => tr.items_in_deleted_project().to_owned(),
         [] => tr.saved_no_items().to_owned(),
         [one] => match one.concludes.first() {
             Some(done) => tr.concluded(done.kind),
@@ -521,6 +523,33 @@ mod tests {
             .iter()
             .find(|c| c.message.id == id)
             .unwrap()
+    }
+
+    #[test]
+    fn a_note_whose_items_left_with_their_project_says_so_and_offers_no_restore() {
+        let notes = crate::sample::Notes::new();
+        notes.project("api");
+        let id = notes.note(
+            "no #api a água viva",
+            Some(Ok(reply(
+                &[item("fact", "Água viva no relatório", &["api"])],
+                &[],
+                None,
+            ))),
+        );
+        let api = crate::sample::project_id(&notes, "api");
+        pollster::block_on(ibid_core::usecases::delete_project(
+            notes.store(),
+            notes.clock(),
+            api,
+        ))
+        .unwrap();
+        let c = pollster::block_on(ibid_core::usecases::card_of(notes.store(), id))
+            .unwrap()
+            .unwrap();
+        assert!(!c.undone, "not undone: no «Restaurar» on it");
+        let tr = crate::i18n::T(crate::i18n::Lang::Pt);
+        assert_eq!(super::what_saved(&c, &tr), "Itens num projeto excluído");
     }
 
     fn standing_of(rt: &Runtime<State>, id: MessageId) -> Standing {
