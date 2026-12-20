@@ -1100,6 +1100,15 @@ fn primeira_abertura_nenhum(s: &mut State) {
 fn rodape_sem_rede(s: &mut State) {
     sem_rede(s);
     s.chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::Offline, None);
+    site_linked(s);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The site project draws the repository icon: `failed_read`'s repository is linked to it.
+fn site_linked(s: &mut State) {
+    for r in &mut s.chat.shell.projects {
+        r.from_host |= r.name == crate::sample::SITE;
+    }
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1108,6 +1117,7 @@ fn rodape_sem_rede(s: &mut State) {
 fn rodape_gh_quebrado(s: &mut State) {
     padrao(s);
     s.chat.shell.host = crate::sample::failed_read(ibid_core::ports::HostError::CannotRun, None);
+    site_linked(s);
 }
 
 #[cfg(any(test, feature = "scenes"))]
