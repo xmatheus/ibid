@@ -269,7 +269,7 @@ impl T {
             (Lang::En, H::Offline) => "GitHub did not respond".into(),
             (Lang::En, H::RateLimited) => "GitHub limited the reads".into(),
             (Lang::En, H::Renamed { now }) => format!("renamed to {now}"),
-            (Lang::En, H::BadResponse) => "gh's answer could not be read".into(),
+            (Lang::En, H::BadResponse) => "the response from gh could not be read".into(),
             (Lang::En, H::Cancelled) => "the read was interrupted".into(),
             (Lang::En, H::Failed(_)) => "gh ended with an error".into(),
         }

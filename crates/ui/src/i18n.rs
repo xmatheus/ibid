@@ -411,7 +411,7 @@ impl T {
             Lang::Pt => " e ",
             Lang::En => " and ",
         };
-        let q: Vec<String> = texts.iter().map(|t| format!("\"{t}\"")).collect();
+        let q: Vec<String> = texts.iter().map(|t| self.quote(t)).collect();
         match q.split_last() {
             Some((last, [])) => last.clone(),
             Some((last, rest)) => format!("{}{and}{last}", rest.join(", ")),
@@ -473,14 +473,22 @@ impl T {
             one_line
         };
         match self.0 {
-            Lang::Pt => format!(" · você respondeu \"{short}\""),
-            Lang::En => format!(" · you answered \"{short}\""),
+            Lang::Pt => format!(" · você respondeu «{short}»"),
+            Lang::En => format!(" · you answered “{short}”"),
         }
     }
 
-    /// The whole answer, quoted on the question card: "\"só até o Rafael…\"".
+    /// The whole answer, quoted on the question card: «só até o Rafael…».
     pub fn said(&self, answer: &str) -> String {
-        format!("\"{answer}\"")
+        self.quote(answer)
+    }
+
+    /// Quoted text: «x» in Portuguese, “x” in English.
+    fn quote(&self, text: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("«{text}»"),
+            Lang::En => format!("“{text}”"),
+        }
     }
 
     /// The erase dialog: what leaves the database, what becomes valid again and that it cannot be
@@ -517,18 +525,18 @@ impl T {
         match back {
             [] => {}
             [(ClaimKind::Task, text)] => out.push_str(&if pt {
-                format!(" A tarefa \"{text}\" volta a ficar aberta.")
+                format!(" A tarefa «{text}» volta a ficar aberta.")
             } else {
-                format!(" The task \"{text}\" is open again.")
+                format!(" The task “{text}” is open again.")
             }),
             [(k, text)] => {
                 let mut kind = kind_the(self.0, *k);
                 kind[..1].make_ascii_uppercase();
                 out.push_str(&if pt {
-                    format!(" {kind} anterior, \"{text}\", volta a valer.")
+                    format!(" {kind} anterior, «{text}», volta a valer.")
                 } else {
                     format!(
-                        " {} previous {}, \"{text}\", is back in effect.",
+                        " {} previous {}, “{text}”, is back in effect.",
                         &kind[..3],
                         &kind[4..]
                     )
@@ -554,30 +562,30 @@ impl T {
 
     pub fn create_project(&self, name: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Criar o projeto \"{name}\""),
-            Lang::En => format!("Create the project \"{name}\""),
+            Lang::Pt => format!("Criar o projeto «{name}»"),
+            Lang::En => format!("Create the project “{name}”"),
         }
     }
 
     pub fn create_person(&self, name: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Criar a pessoa \"{name}\""),
-            Lang::En => format!("Create the person \"{name}\""),
+            Lang::Pt => format!("Criar a pessoa «{name}»"),
+            Lang::En => format!("Create the person “{name}”"),
         }
     }
 
     /// The `#` list with nothing matching what was typed.
     pub fn no_match_hash(&self, query: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Nenhum projeto, issue ou PR com \"{query}\"."),
-            Lang::En => format!("No project, issue or PR with \"{query}\"."),
+            Lang::Pt => format!("Nenhum projeto, issue ou PR com «{query}»."),
+            Lang::En => format!("No project, issue or PR with “{query}”."),
         }
     }
 
     pub fn no_match_at(&self, query: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Nenhuma pessoa com \"{query}\"."),
-            Lang::En => format!("No person with \"{query}\"."),
+            Lang::Pt => format!("Nenhuma pessoa com «{query}»."),
+            Lang::En => format!("No person with “{query}”."),
         }
     }
 
@@ -900,8 +908,8 @@ impl T {
         let count = match (self.0, notes) {
             (Lang::Pt, 1) => "1 nota possivelmente vencida".to_owned(),
             (Lang::Pt, _) => format!("{notes} notas possivelmente vencidas"),
-            (Lang::En, 1) => "1 note possibly out of date".to_owned(),
-            (Lang::En, _) => format!("{notes} notes possibly out of date"),
+            (Lang::En, 1) => "1 note possibly outdated".to_owned(),
+            (Lang::En, _) => format!("{notes} notes possibly outdated"),
         };
         format!("{what}: {count}")
     }
@@ -912,7 +920,7 @@ impl T {
         let what = self.closed_what(item, with_repo);
         match self.0 {
             Lang::Pt => format!("{what}: possivelmente vencido"),
-            Lang::En => format!("{what}: possibly out of date"),
+            Lang::En => format!("{what}: possibly outdated"),
         }
     }
 
@@ -1199,10 +1207,10 @@ strings! {
     added_sign: "+", "+";
     // Cancel the organizing of a note (board 08)
     cancel_organizing: "Cancelar", "Cancel";
-    cancelling: "Cancelando…", "Cancelling…";
-    you_cancelled: "você cancelou", "you cancelled";
+    cancelling: "Cancelando…", "Canceling…";
+    you_cancelled: "você cancelou", "you canceled";
     organize: "Organizar", "Organize";
-    heard_cancelled: "Organização cancelada", "Organizing cancelled";
+    heard_cancelled: "Organização cancelada", "Organizing canceled";
 }
 
 #[cfg(test)]
@@ -1262,6 +1270,10 @@ mod tests {
 
     /// The same in English: GitHub is only read, nothing suggests the ibid writes there.
     const FORBIDDEN_EN: &[&str] = &["sync", "refresh", "updat", "upload", "push", "import"];
+
+    /// British spellings and the wrong word for a program's reply: English is American, and a
+    /// program gives a "response" (an "answer" is only the person's reply).
+    const BRITISH_EN: &[&str] = &["colour", "cancell", "organis", "out of date", "'s answer"];
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let vars: Vec<(String, String)> = vars
@@ -1432,7 +1444,7 @@ mod tests {
         );
         let cancelled = StructureFailure::Cancelled;
         assert_eq!(pt.failure(cancelled, Some("claude")), "você cancelou");
-        assert_eq!(en.failure(cancelled, None), "you cancelled");
+        assert_eq!(en.failure(cancelled, None), "you canceled");
     }
 
     #[test]
@@ -1460,7 +1472,7 @@ mod tests {
         );
         assert_eq!(
             en.color_said("api", ProjectColor::Indigo),
-            "api colour: indigo"
+            "api color: indigo"
         );
         assert_eq!(
             pt.change_icon_color_of("api"),
@@ -1468,10 +1480,10 @@ mod tests {
         );
         assert_eq!(
             en.change_icon_color_of("api"),
-            "Change the icon colour of api"
+            "Change the icon color of api"
         );
         assert_eq!(pt.icon_color_of("api"), "Cor do ícone de api");
-        assert_eq!(en.icon_color_of("api"), "Icon colour of api");
+        assert_eq!(en.icon_color_of("api"), "Icon color of api");
         assert_eq!(
             (pt.project_kind(true), pt.project_kind(false)),
             (
@@ -1576,20 +1588,20 @@ mod tests {
         assert_eq!(pt.open_items(3), "3 abertas");
         assert_eq!(pt.open_items(1), "1 aberta");
         assert_eq!(en.open_items(1), "1 open");
-        assert_eq!(pt.create_project("relat"), "Criar o projeto \"relat\"");
-        assert_eq!(pt.create_person("jo"), "Criar a pessoa \"jo\"");
+        assert_eq!(pt.create_project("relat"), "Criar o projeto «relat»");
+        assert_eq!(pt.create_person("jo"), "Criar a pessoa «jo»");
         assert_eq!(
             pt.no_match_hash("relat"),
-            "Nenhum projeto, issue ou PR com \"relat\"."
+            "Nenhum projeto, issue ou PR com «relat»."
         );
-        assert_eq!(en.create_project("relat"), "Create the project \"relat\"");
+        assert_eq!(en.create_project("relat"), "Create the project “relat”");
     }
 
     #[test]
     fn the_project_list_reads_as_in_board_09() {
         let (pt, en) = (T(Lang::Pt), T(Lang::En));
-        assert_eq!(pt.no_project_with("relat"), "Nenhum projeto com \"relat\".");
-        assert_eq!(en.no_project_with("relat"), "No project with \"relat\".");
+        assert_eq!(pt.no_project_with("relat"), "Nenhum projeto com «relat».");
+        assert_eq!(en.no_project_with("relat"), "No project with “relat”.");
         assert_eq!(
             pt.leaves_which(&["notas", "api"]),
             "Este item está em notas e em api. Sai de qual?"
@@ -2023,8 +2035,17 @@ mod tests {
                 assert!(!lower.contains(word), "{name}: «{pt}» uses «{word}»");
             }
             let lower = en.to_lowercase();
-            for word in FORBIDDEN_EN {
+            for word in FORBIDDEN_EN.iter().chain(BRITISH_EN) {
                 assert!(!lower.contains(word), "{name}: «{en}» uses «{word}»");
+            }
+            // One quote style: «…» in Portuguese, “…” in English (`#"…"` is the hash syntax).
+            for text in [&pt, &en] {
+                let mut parts = text.split("#\"");
+                let head = parts.next().unwrap_or_default();
+                let rest = parts.map(|p| p.split_once('"').map_or(p, |(_, after)| after));
+                for part in std::iter::once(head).chain(rest) {
+                    assert!(!part.contains('"'), "{name}: straight quote in «{text}»");
+                }
             }
             for text in [&pt, &en] {
                 assert!(!text.contains('!'), "{name}: no exclamation mark: «{text}»");

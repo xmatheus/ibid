@@ -5,9 +5,9 @@ use ibid_core::model::ProjectColor;
 use super::{Lang, T};
 
 strings! {
-    color_project_gone: "O projeto não está mais na lista; a cor do ícone não foi trocada.", "The project is no longer in the list; the icon colour was not changed.";
-    change_color: "Trocar a cor", "Change the colour";
-    color_group: "Cor", "Colour";
+    color_project_gone: "O projeto não está mais na lista; a cor do ícone não foi trocada.", "The project is no longer in the list; the icon color was not changed.";
+    change_color: "Trocar a cor", "Change the color";
+    color_group: "Cor", "Color";
     color_chosen: "escolhida", "chosen";
     hint_apply: "aplicar", "apply";
     left_right: "← →", "← →";
@@ -20,7 +20,7 @@ impl T {
     pub fn change_icon_color_of(&self, project: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Trocar a cor do ícone de {project}"),
-            Lang::En => format!("Change the icon colour of {project}"),
+            Lang::En => format!("Change the icon color of {project}"),
         }
     }
 
@@ -28,7 +28,7 @@ impl T {
     pub fn icon_color_of(&self, project: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Cor do ícone de {project}"),
-            Lang::En => format!("Icon colour of {project}"),
+            Lang::En => format!("Icon color of {project}"),
         }
     }
 
@@ -62,7 +62,7 @@ impl T {
         let name = self.color_name(c).to_lowercase();
         match self.0 {
             Lang::Pt => format!("Cor de {project}: {name}"),
-            Lang::En => format!("{project} colour: {name}"),
+            Lang::En => format!("{project} color: {name}"),
         }
     }
 

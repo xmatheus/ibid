@@ -691,8 +691,8 @@ mod tests {
         let k = link_key(&rt, id);
         click(&mut rt, &k);
         typ(&mut rt, "relat");
-        assert_eq!(text_of(&rt, "picker-note"), "Nenhum projeto com \"relat\".");
-        assert_eq!(text_of(&rt, "picker-opt-0"), "Criar o projeto \"relat\"");
+        assert_eq!(text_of(&rt, "picker-note"), "Nenhum projeto com «relat».");
+        assert_eq!(text_of(&rt, "picker-opt-0"), "Criar o projeto «relat»");
         press(&mut rt, Key::Enter, Mods::default());
         let sent = moves(&inbox);
         assert!(matches!(&sent[0].1, Job::Move { to: MoveTo::New(n), .. } if n == "relat"));
@@ -702,7 +702,7 @@ mod tests {
         rt.frame(0.016);
         assert_eq!(
             text_of(&rt, &part(&rt, "move-error-why", id)),
-            "o projeto \"relat\" foi criado; o item continua em Notas sem projeto"
+            "o projeto «relat» foi criado; o item continua em Notas sem projeto"
         );
         // The name the core refuses: the name sentences that already exist.
         let k = link_key(&rt, id);

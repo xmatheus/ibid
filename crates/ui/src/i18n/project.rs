@@ -193,24 +193,24 @@ impl T {
     /// "substitui "Lançamento em fevereiro", de 02/12" (`date` already written).
     pub fn replaces_from(&self, text: &str, date: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("substitui \"{text}\", de {date}"),
-            Lang::En => format!("replaces \"{text}\", from {date}"),
+            Lang::Pt => format!("substitui «{text}», de {date}"),
+            Lang::En => format!("replaces “{text}”, from {date}"),
         }
     }
 
     /// "por "…"" / "by "…"": the item it replaced.
     pub fn replaced_by(&self, text: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("por \"{text}\""),
-            Lang::En => format!("by \"{text}\""),
+            Lang::Pt => format!("por «{text}»"),
+            Lang::En => format!("by “{text}”"),
         }
     }
 
     /// ""orçamento da Locaweb…" ficou sem organizar" / "… was not organized".
     pub fn left_unorganized(&self, start: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("\"{start}\" ficou sem organizar"),
-            Lang::En => format!("\"{start}\" was not organized"),
+            Lang::Pt => format!("«{start}» ficou sem organizar"),
+            Lang::En => format!("“{start}” was not organized"),
         }
     }
 
@@ -415,8 +415,8 @@ mod tests {
             (
                 both(&|t| t.replaces_from("Lançamento em fevereiro", "02/12")),
                 (
-                    "substitui \"Lançamento em fevereiro\", de 02/12",
-                    "replaces \"Lançamento em fevereiro\", from 02/12",
+                    "substitui «Lançamento em fevereiro», de 02/12",
+                    "replaces “Lançamento em fevereiro”, from 02/12",
                 ),
             ),
             (both(&|t| t.pending_tag().into()), ("Pendente", "Pending")),
@@ -438,8 +438,8 @@ mod tests {
             (
                 both(&|t| t.replaced_by("Lançamento passa para março")),
                 (
-                    "por \"Lançamento passa para março\"",
-                    "by \"Lançamento passa para março\"",
+                    "por «Lançamento passa para março»",
+                    "by “Lançamento passa para março”",
                 ),
             ),
             (
@@ -465,8 +465,8 @@ mod tests {
             (
                 both(&|t| t.left_unorganized("orçamento da Locaweb chegou")),
                 (
-                    "\"orçamento da Locaweb chegou\" ficou sem organizar",
-                    "\"orçamento da Locaweb chegou\" was not organized",
+                    "«orçamento da Locaweb chegou» ficou sem organizar",
+                    "“orçamento da Locaweb chegou” was not organized",
                 ),
             ),
             (

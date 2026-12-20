@@ -1326,7 +1326,7 @@ fn board_09_the_list_over_a_result() {
             &["picker", "picker-note", "picker-opt-0"],
             &["picker-opt-1"],
         );
-        assert_eq!(text_of(&rt, "picker-note"), "Nenhum projeto com \"relat\".");
+        assert_eq!(text_of(&rt, "picker-note"), "Nenhum projeto com «relat».");
 
         let rt = scene("mover-muitos", Lang::Pt, SIZE, dark);
         board(&rt, SIZE, &["picker", "picker-filter", "picker-list"], &[]);

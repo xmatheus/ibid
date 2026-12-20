@@ -1108,9 +1108,9 @@ mod tests {
         typ(&mut rt, "#relat");
         assert_eq!(
             text_of(&rt, "popup-note"),
-            "Nenhum projeto, issue ou PR com \"relat\"."
+            "Nenhum projeto, issue ou PR com «relat»."
         );
-        assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto \"relat\"");
+        assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto «relat»");
         hit(&mut rt, Key::Enter);
         settle(&mut rt, "o projeto criado", |rt| {
             !chat_of(rt).shell.projects.is_empty() && !pills(rt).is_empty()
@@ -1161,7 +1161,7 @@ mod tests {
         settle(&mut rt, "a lista lida do banco", |rt| {
             !chat_of(rt).composer.source.projects.is_empty()
         });
-        assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto \"relat\"");
+        assert_eq!(text_of(&rt, "opt-0"), "Criar o projeto «relat»");
         // Another window created the same name while the list was open.
         block_on(ibid_core::usecases::create_project(
             &*db.store, &db.clock, "relat",

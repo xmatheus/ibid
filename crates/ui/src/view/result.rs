@@ -543,7 +543,7 @@ mod tests {
         assert_eq!(text_of(&rt, &key("undone-at", new)), "Desfeita às 14h06");
         assert_eq!(
             text_of(&rt, &key("back", new)),
-            "\"Banco: Postgres\" voltou a valer"
+            "«Banco: Postgres» voltou a valer"
         );
         assert!(el(&rt, &format!("{}-0", key("claim", new))).opacity >= 0.99);
         let diff = el(&rt, &format!("{}-0", key("diff", new)));

@@ -355,7 +355,7 @@ fn notice(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
             let q = page.waits_on.as_ref()?;
             let msg = page.origin.id;
             vec![
-                small(t, "item-notice-text", tr.waits_answer(&q.text)),
+                small(t, "item-notice-text", tr.waits_answer(&q.text)).w_full(),
                 opener(
                     "item-notice-link",
                     tr.answer_in_chat_cap().into(),

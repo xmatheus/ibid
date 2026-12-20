@@ -86,7 +86,7 @@ fn board_projeto_01_the_top() {
     // The unorganized note, without the project's own tag at the end.
     assert_eq!(
         text_of(&rt, "unorganized-says"),
-        "\"orçamento da Locaweb chegou, 3x o atual\" ficou sem organizar"
+        "«orçamento da Locaweb chegou, 3x o atual» ficou sem organizar"
     );
     // The pending decision: the question, and not «substitui» (it has not replaced anything yet).
     let pending = find_key(&rt, |k| k.ends_with("-sub-pending"));
@@ -179,7 +179,7 @@ fn past_rows_open_under_the_ones_in_effect_and_say_why() {
         "below"
     );
     assert!(text_of(&rt, &format!("{replaced}-tag")).starts_with("Substituída em "));
-    assert!(text_of(&rt, &format!("{replaced}-why")).starts_with("por \""));
+    assert!(text_of(&rt, &format!("{replaced}-why")).starts_with("por «"));
     click_seen(&mut rt, "section-task-completed");
     let whys: Vec<String> = find_key(&rt, |k| k.ends_with("-why"))
         .into_iter()
@@ -188,7 +188,7 @@ fn past_rows_open_under_the_ones_in_effect_and_say_why() {
     assert!(whys.iter().any(|w| w == "por você"), "{whys:?}");
     assert!(
         whys.iter()
-            .any(|w| w == "por \"O certificado SSL do site foi trocado\""),
+            .any(|w| w == "por «O certificado SSL do site foi trocado»"),
         "{whys:?}"
     );
     // Each label with the day it stopped being valid: by hand on 17/12, by the note on 14/12, and

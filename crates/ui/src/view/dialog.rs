@@ -239,7 +239,7 @@ mod tests {
     use crate::testing::{chat_of, click, el, key, press, settle, tab_to, text_of, with_model};
     use crate::worker::{Event, Job, JobError, Worker};
 
-    const SENTENCE: &str = "A mensagem, a imagem anexada e os 2 itens que vieram dela saem do banco. A decisão anterior, \"Banco: Postgres\", volta a valer. Não dá para desfazer.";
+    const SENTENCE: &str = "A mensagem, a imagem anexada e os 2 itens que vieram dela saem do banco. A decisão anterior, «Banco: Postgres», volta a valer. Não dá para desfazer.";
 
     #[test]
     fn the_sentence_counts_items_and_images_in_the_singular_and_the_plural() {
@@ -268,16 +268,16 @@ mod tests {
         ];
         assert_eq!(
             pt.purge_body(2, 0, &two),
-            "A mensagem e os 2 itens que vieram dela saem do banco. Voltam a valer: \"Banco: Postgres\" e \"Migrar o banco\". Não dá para desfazer."
+            "A mensagem e os 2 itens que vieram dela saem do banco. Voltam a valer: «Banco: Postgres» e «Migrar o banco». Não dá para desfazer."
         );
         let task = [(ClaimKind::Task, "Migrar o banco".to_owned())];
         assert_eq!(
             pt.purge_body(1, 0, &task),
-            "A mensagem e o item que veio dela saem do banco. A tarefa \"Migrar o banco\" volta a ficar aberta. Não dá para desfazer."
+            "A mensagem e o item que veio dela saem do banco. A tarefa «Migrar o banco» volta a ficar aberta. Não dá para desfazer."
         );
         assert_eq!(
             T(Lang::En).purge_body(2, 1, &back),
-            "The message, the attached image and the 2 items that came from it will be removed from the database. The previous decision, \"Banco: Postgres\", is back in effect. This cannot be undone."
+            "The message, the attached image and the 2 items that came from it will be removed from the database. The previous decision, “Banco: Postgres”, is back in effect. This cannot be undone."
         );
     }
 

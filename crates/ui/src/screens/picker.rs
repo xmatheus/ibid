@@ -638,7 +638,7 @@ mod tests {
                 )
                 .iter()
                 .any(|r| matches!(r, Row::Create(_))),
-                "sem «Criar o projeto \"{q}\"»"
+                "sem «Criar o projeto «{q}»»"
             );
         }
         let one = picker(&chat, "Auth por device flow");

@@ -63,7 +63,7 @@ impl T {
     pub fn items_of(&self, person: &str, total: &str) -> String {
         match self.0 {
             Lang::Pt => format!("Itens de {person}{}{total}", self.meta_sep()),
-            Lang::En => format!("Items of {person}{}{total}", self.meta_sep()),
+            Lang::En => format!("{person}'s items{}{total}", self.meta_sep()),
         }
     }
 
@@ -140,7 +140,7 @@ mod tests {
         );
         assert_eq!(
             en.items_of("Maria Fernanda", "12"),
-            "Items of Maria Fernanda · 12"
+            "Maria Fernanda's items · 12"
         );
         assert_eq!(pt.total(46, false), "46");
         assert_eq!(pt.total(200, true), "mais de 200");

@@ -30,8 +30,8 @@ impl T {
 
     pub fn no_project_with(&self, query: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Nenhum projeto com \"{query}\"."),
-            Lang::En => format!("No project with \"{query}\"."),
+            Lang::Pt => format!("Nenhum projeto com «{query}»."),
+            Lang::En => format!("No project with “{query}”."),
         }
     }
 
@@ -85,8 +85,8 @@ impl T {
     /// The «Criar o projeto» project exists, even if the item did not go to it.
     pub fn project_created(&self, name: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("o projeto \"{name}\" foi criado"),
-            Lang::En => format!("the project \"{name}\" was created"),
+            Lang::Pt => format!("o projeto «{name}» foi criado"),
+            Lang::En => format!("the project “{name}” was created"),
         }
     }
 }

@@ -312,14 +312,14 @@ mod tests {
         settle(&mut rt, "a resposta guardada", |rt| {
             state_of(rt, id) == MessageState::Waiting
         });
-        assert!(text_of(&rt, &key("said", id)).contains("\"Muda só em api\""));
+        assert!(text_of(&rt, &key("said", id)).contains("«Muda só em api»"));
         model.send(decision_in_api()).unwrap();
         settle(&mut rt, "organizada", |rt| {
             state_of(rt, id) == MessageState::Structured
         });
         assert_eq!(
             text_of(&rt, &key("summary", id)),
-            "Guardada como decisão em api · você respondeu \"Muda só em api\""
+            "Guardada como decisão em api · você respondeu «Muda só em api»"
         );
         assert!(rt.find(&key("ask", id)).is_none());
     }
@@ -396,7 +396,7 @@ mod tests {
         });
         assert!(
             text_of(&rt, &key("summary", id))
-                .ends_with("você respondeu \"só até o Rafael terminar…\""),
+                .ends_with("você respondeu «só até o Rafael terminar…»"),
             "{}",
             text_of(&rt, &key("summary", id))
         );
@@ -421,7 +421,7 @@ mod tests {
             state_of(&rt, id),
             MessageState::Unstructured(StructureFailure::Timeout)
         );
-        assert!(text_of(&rt, &key("said", id)).contains("\"Muda nos dois\""));
+        assert!(text_of(&rt, &key("said", id)).contains("«Muda nos dois»"));
         assert_eq!(text_of(&rt, &key("failed", id)), "Não organizada");
         assert!(rt.find(&key("retry", id)).is_some());
     }

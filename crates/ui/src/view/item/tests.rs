@@ -272,7 +272,7 @@ fn a_pending_item_says_what_it_waits_for_and_has_no_action() {
     assert_eq!(text_of(&rt, "item-state"), "Pendente");
     assert_eq!(
         text_of(&rt, "item-notice-text"),
-        "Espera sua resposta: \"O prazo de 15/01 deixa de valer?\""
+        "Espera sua resposta: «O prazo de 15/01 deixa de valer?»"
     );
     assert_eq!(text_of(&rt, "item-notice-link"), "Responder no chat");
     assert!(rt.find("item-foot").is_none(), "no action");

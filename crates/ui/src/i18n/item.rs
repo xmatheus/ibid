@@ -207,8 +207,8 @@ impl T {
     /// «Espera sua resposta: "…"».
     pub fn waits_answer(&self, question: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Espera sua resposta: \"{question}\""),
-            Lang::En => format!("Waiting for your answer: \"{question}\""),
+            Lang::Pt => format!("Espera sua resposta: «{question}»"),
+            Lang::En => format!("Waiting for your answer: “{question}”"),
         }
     }
 
@@ -228,32 +228,32 @@ impl T {
     /// «Pergunta feita: "…"».
     pub fn step_asked(&self, q: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Pergunta feita: \"{q}\""),
-            Lang::En => format!("Question asked: \"{q}\""),
+            Lang::Pt => format!("Pergunta feita: «{q}»"),
+            Lang::En => format!("Question asked: “{q}”"),
         }
     }
 
     /// «Você respondeu "…"».
     pub fn step_answered(&self, a: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Você respondeu \"{a}\""),
-            Lang::En => format!("You answered \"{a}\""),
+            Lang::Pt => format!("Você respondeu «{a}»"),
+            Lang::En => format!("You answered “{a}”"),
         }
     }
 
     /// «Substituiu "…"».
     pub fn step_replaced(&self, text: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Substituiu \"{text}\""),
-            Lang::En => format!("Replaced \"{text}\""),
+            Lang::Pt => format!("Substituiu «{text}»"),
+            Lang::En => format!("Replaced “{text}”"),
         }
     }
 
     /// «Substituída por "…"» (substituído, in a fact).
     pub fn step_replaced_by(&self, k: ClaimKind, text: &str) -> String {
         match self.0 {
-            Lang::Pt => format!("Substituíd{} por \"{text}\"", g(k)),
-            Lang::En => format!("Replaced by \"{text}\""),
+            Lang::Pt => format!("Substituíd{} por «{text}»", g(k)),
+            Lang::En => format!("Replaced by “{text}”"),
         }
     }
 
@@ -261,8 +261,8 @@ impl T {
     pub fn step_completed(&self, by_note: Option<&str>) -> String {
         match by_note {
             Some(text) => match self.0 {
-                Lang::Pt => format!("Concluída pela nota \"{text}\""),
-                Lang::En => format!("Completed by the note \"{text}\""),
+                Lang::Pt => format!("Concluída pela nota «{text}»"),
+                Lang::En => format!("Completed by the note “{text}”"),
             },
             // Who completed it («você») comes below, as in every step.
             None => match self.0 {
@@ -391,12 +391,12 @@ mod tests {
         assert_eq!(pt.step_completed(None), "Concluída");
         assert_eq!(
             pt.step_completed(Some("o login voltou")),
-            "Concluída pela nota \"o login voltou\""
+            "Concluída pela nota «o login voltou»"
         );
         assert_eq!(pt.step_moved("api", "notas"), "Saiu de api; fica em notas");
         assert_eq!(
             pt.step_asked("muda onde?"),
-            "Pergunta feita: \"muda onde?\""
+            "Pergunta feita: «muda onde?»"
         );
     }
 
