@@ -185,6 +185,7 @@ mod tests {
                 "novo-projeto-mesmo-nome",
                 "cores-barra",
                 "cor-projeto",
+                "cor-outra",
                 "cor-projeto-estreita",
                 "barra-recolhida",
                 "barra-recolhida-item",

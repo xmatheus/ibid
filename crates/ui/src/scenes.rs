@@ -290,6 +290,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("cor-projeto", cor_projeto),
     #[cfg(any(test, feature = "scenes"))]
+    ("cor-outra", cor_outra),
+    #[cfg(any(test, feature = "scenes"))]
     ("cor-projeto-estreita", cor_projeto_estreita),
     #[cfg(any(test, feature = "scenes"))]
     ("barra-recolhida", barra_recolhida),
@@ -2110,7 +2112,19 @@ fn cor_projeto(s: &mut State) {
         project: api,
         from: ColorFrom::Head,
         focus: ibid_core::model::ProjectColor::Indigo,
+        custom: None,
     });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `projeto/cor`: «Outra cor…» open on api's popover, from the blue it starts at.
+fn cor_outra(s: &mut State) {
+    cor_projeto(s);
+    if let Some(p) = &mut s.colors.open {
+        p.custom = Some(crate::screens::color::Custom::from_color(
+            ibid_core::model::Rgb::new(0x3A, 0x7B, 0xD5),
+        ));
+    }
 }
 
 #[cfg(any(test, feature = "scenes"))]

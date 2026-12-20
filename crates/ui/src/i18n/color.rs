@@ -5,6 +5,15 @@ use ibid_core::model::ProjectColor;
 use super::{Lang, T};
 
 strings! {
+    other_color: "Outra cor…", "Other color…";
+    hex_label: "Hex", "Hex";
+    apply: "Aplicar", "Apply";
+    on_dark: "No tema escuro", "In the dark theme";
+    on_light: "No tema claro", "In the light theme";
+    hue: "Matiz", "Hue";
+    color_area: "Saturação e claridade", "Saturation and lightness";
+    tab_parts: "Tab", "Tab";
+    hint_parts: "área, matiz, hex", "area, hue, hex";
     color_project_gone: "O projeto não está mais na lista; a cor do ícone não foi trocada.", "The project is no longer in the list; the icon color was not changed.";
     change_color: "Trocar a cor", "Change the color";
     color_group: "Cor", "Color";
@@ -32,10 +41,11 @@ impl T {
         }
     }
 
-    /// The name of a swatch.
-    pub fn color_name(&self, c: ProjectColor) -> &'static str {
+    /// The name of a swatch; a colour of the person's own is its hex, `#3A7BD5`.
+    pub fn color_name(&self, c: ProjectColor) -> String {
         use ProjectColor::*;
-        match (self.0, c) {
+        let name = match (self.0, c) {
+            (_, Custom(rgb)) => return rgb.hex_text(),
             (Lang::Pt, Default) => "Padrão",
             (Lang::Pt, Amber) => "Âmbar",
             (Lang::Pt, Olive) => "Oliva",
@@ -54,15 +64,45 @@ impl T {
             (Lang::En, Indigo) => "Indigo",
             (Lang::En, Violet) => "Violet",
             (Lang::En, Plum) => "Plum",
-        }
+        };
+        name.to_owned()
     }
 
     /// What the screen reader hears when the colour was saved: «Cor de api: anil».
     pub fn color_said(&self, project: &str, c: ProjectColor) -> String {
-        let name = self.color_name(c).to_lowercase();
+        let name = match c {
+            ProjectColor::Custom(rgb) => rgb.hex_text(),
+            named => self.color_name(named).to_lowercase(),
+        };
         match self.0 {
             Lang::Pt => format!("Cor de {project}: {name}"),
             Lang::En => format!("{project} color: {name}"),
+        }
+    }
+
+    /// What the screen reader hears on the area: «Saturação 62 %, claridade 84 %».
+    pub fn area_said(&self, s: f32, l: f32) -> String {
+        let (s, l) = ((s * 100.0).round(), (l * 100.0).round());
+        match self.0 {
+            Lang::Pt => format!("Saturação {s} %, claridade {l} %"),
+            Lang::En => format!("Saturation {s}%, lightness {l}%"),
+        }
+    }
+
+    /// What the screen reader hears on the hue strip: «Matiz 214°».
+    pub fn hue_said(&self, h: f32) -> String {
+        let h = h.round();
+        match self.0 {
+            Lang::Pt => format!("Matiz {h}°"),
+            Lang::En => format!("Hue {h}°"),
+        }
+    }
+
+    /// Under the hex field when its text is not a colour.
+    pub fn not_a_color(&self, text: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("{text} não é uma cor. Use 0 a 9 e A a F."),
+            Lang::En => format!("{text} is not a color. Use 0 to 9 and A to F."),
         }
     }
 

@@ -45,8 +45,85 @@ pub enum EntityKind {
     Topic,
 }
 
-/// The colour of a project's icon, chosen by the person from a closed set. `Default` is the muted
-/// text colour: no colour chosen.
+/// A colour the person chose outside the swatches, used exactly as chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rgb {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+/// The text is not a colour in hex (`#3A7BD5`, `3a7bd5` or `#fa0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotAColor;
+
+impl Rgb {
+    pub const fn new(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b }
+    }
+
+    /// `#3A7BD5`: how the window shows it.
+    pub fn hex_text(self) -> String {
+        format!("#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
+    }
+
+    /// Six hex digits, or three (each doubled), with or without `#`; spaces around are ignored.
+    pub fn parse(text: &str) -> Result<Self, NotAColor> {
+        let t = text.trim();
+        let t = t.strip_prefix('#').unwrap_or(t);
+        if !t.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(NotAColor);
+        }
+        let six = match t.len() {
+            6 => t.to_owned(),
+            3 => t.chars().flat_map(|c| [c, c]).collect(),
+            _ => return Err(NotAColor),
+        };
+        let byte = |i: usize| u8::from_str_radix(&six[i..i + 2], 16).map_err(|_| NotAColor);
+        Ok(Self::new(byte(0)?, byte(2)?, byte(4)?))
+    }
+
+    /// From hue (0–360), saturation and lightness (0–1).
+    pub fn from_hsl(h: f32, s: f32, l: f32) -> Self {
+        let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+        let hp = h.rem_euclid(360.0) / 60.0;
+        let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
+        let (r, g, b) = match hp as u32 {
+            0 => (c, x, 0.0),
+            1 => (x, c, 0.0),
+            2 => (0.0, c, x),
+            3 => (0.0, x, c),
+            4 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        let m = l - c / 2.0;
+        let byte = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+        Self::new(byte(r), byte(g), byte(b))
+    }
+
+    /// Hue (0–360), saturation and lightness (0–1); a grey has hue 0.
+    pub fn hsl(self) -> (f32, f32, f32) {
+        let [r, g, b] = [self.r, self.g, self.b].map(|v| f32::from(v) / 255.0);
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        let l = (max + min) / 2.0;
+        let d = max - min;
+        if d == 0.0 {
+            return (0.0, 0.0, l);
+        }
+        let s = d / (1.0 - (2.0 * l - 1.0).abs());
+        let h = if max == r {
+            60.0 * ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            60.0 * ((b - r) / d + 2.0)
+        } else {
+            60.0 * ((r - g) / d + 4.0)
+        };
+        (h, s, l)
+    }
+}
+
+/// The colour of a project's icon: one of the swatches or a colour of the person's own.
+/// `Default` is the muted text colour: no colour chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ProjectColor {
     #[default]
@@ -59,6 +136,8 @@ pub enum ProjectColor {
     Indigo,
     Violet,
     Plum,
+    /// «Outra cor…»: any colour, kept exactly.
+    Custom(Rgb),
 }
 
 impl ProjectColor {
@@ -75,8 +154,17 @@ impl ProjectColor {
         Self::Plum,
     ];
 
-    /// The stable text form, for storage.
-    pub fn as_str(self) -> &'static str {
+    /// The stable text form, for storage: the swatch's word, or `#rrggbb` for a colour of the
+    /// person's own.
+    pub fn stored(self) -> String {
+        match self {
+            Self::Custom(c) => format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b),
+            named => named.word().to_owned(),
+        }
+    }
+
+    /// The swatch's word; a colour of the person's own is `custom`.
+    pub fn word(self) -> &'static str {
         match self {
             Self::Default => "default",
             Self::Amber => "amber",
@@ -87,14 +175,20 @@ impl ProjectColor {
             Self::Indigo => "indigo",
             Self::Violet => "violet",
             Self::Plum => "plum",
+            Self::Custom(_) => "custom",
         }
     }
 
-    /// Reads `as_str`; a text this version does not know (written by a newer one) is the default.
+    /// Reads `stored`; a text this version does not know (written by a newer one) is the default.
     pub fn from_text(s: &str) -> Self {
+        if let Some(hex) = s.strip_prefix('#').filter(|h| h.len() == 6)
+            && let Ok(c) = Rgb::parse(hex)
+        {
+            return Self::Custom(c);
+        }
         Self::ALL
             .into_iter()
-            .find(|c| c.as_str() == s)
+            .find(|c| c.word() == s)
             .unwrap_or_default()
     }
 }
@@ -257,9 +351,9 @@ mod tests {
         assert_eq!(ProjectColor::ALL.len(), 9);
         assert_eq!(ProjectColor::ALL[0], ProjectColor::Default);
         for c in ProjectColor::ALL {
-            assert_eq!(ProjectColor::from_text(c.as_str()), c, "{c:?}");
+            assert_eq!(ProjectColor::from_text(&c.stored()), c, "{c:?}");
         }
-        let words: Vec<_> = ProjectColor::ALL.iter().map(|c| c.as_str()).collect();
+        let words: Vec<_> = ProjectColor::ALL.iter().map(|c| c.word()).collect();
         assert_eq!(
             words,
             [
@@ -309,8 +403,47 @@ mod tests {
     }
 
     #[test]
+    fn a_custom_color_is_stored_as_its_hex_and_reads_back() {
+        let c = ProjectColor::Custom(Rgb::new(0x3A, 0x7B, 0xD5));
+        assert_eq!(c.stored(), "#3a7bd5");
+        assert_eq!(ProjectColor::from_text("#3a7bd5"), c);
+        assert_eq!(Rgb::new(0x3A, 0x7B, 0xD5).hex_text(), "#3A7BD5");
+    }
+
+    #[test]
+    fn hsl_and_rgb_go_both_ways() {
+        for c in [
+            Rgb::new(0x3A, 0x7B, 0xD5),
+            Rgb::new(0, 0, 0),
+            Rgb::new(255, 255, 255),
+            Rgb::new(0x80, 0x80, 0x80),
+            Rgb::new(255, 0, 0),
+            Rgb::new(0x12, 0xC4, 0x5E),
+        ] {
+            let (h, s, l) = c.hsl();
+            assert_eq!(Rgb::from_hsl(h, s, l), c, "{c:?}");
+        }
+        let (h, s, l) = Rgb::new(0x3A, 0x7B, 0xD5).hsl();
+        assert_eq!(
+            (h.round(), (s * 100.0).round(), (l * 100.0).round()),
+            (215.0, 65.0, 53.0)
+        );
+    }
+
+    #[test]
+    fn a_hex_is_six_or_three_digits_with_or_without_the_hash() {
+        let blue = Rgb::new(0x3A, 0x7B, 0xD5);
+        assert_eq!(Rgb::parse("#3A7BD5"), Ok(blue));
+        assert_eq!(Rgb::parse(" 3a7bd5 "), Ok(blue));
+        assert_eq!(Rgb::parse("#fa0"), Ok(Rgb::new(0xFF, 0xAA, 0x00)));
+        for bad in ["#12G", "", "#", "#12345", "#1234567", "azul", "#ação1"] {
+            assert_eq!(Rgb::parse(bad), Err(NotAColor), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn an_unknown_color_text_is_the_default() {
-        for s in ["", "azul", "Amber", "teal ", "ação"] {
+        for s in ["", "azul", "Amber", "teal ", "ação", "#12G", "#fa0"] {
             assert_eq!(ProjectColor::from_text(s), ProjectColor::Default, "{s:?}");
         }
     }

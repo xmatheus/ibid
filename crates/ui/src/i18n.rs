@@ -1298,6 +1298,8 @@ mod tests {
     /// Texts that are the same in both languages on purpose: names, keys and symbols.
     const SAME: &[&str] = &[
         "f2",
+        "hex_label",
+        "tab_parts",
         "brand",
         "chat",
         "hash",
@@ -1761,7 +1763,7 @@ mod tests {
         });
         add("icon_color_of", &|t| t.icon_color_of("migração"));
         for c in ibid_core::model::ProjectColor::ALL {
-            add("color_name", &|t| t.color_name(c).to_owned());
+            add("color_name", &|t| t.color_name(c));
             add("color_said", &|t| t.color_said("migração", c));
         }
         for k in [ClaimKind::Task, ClaimKind::Fact] {

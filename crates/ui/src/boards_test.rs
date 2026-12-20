@@ -116,7 +116,20 @@ fn board_projeto_issue_menu() {
 /// note and the dialog, inside the window, at both sizes.
 #[test]
 fn board_projeto_head_menus_rename_and_delete() {
-    let cases: [(&str, &[&str]); 5] = [
+    let cases: [(&str, &[&str]); 6] = [
+        (
+            "cor-outra",
+            &[
+                "colors",
+                "colors-area",
+                "colors-hue",
+                "colors-hex",
+                "colors-apply",
+                "colors-preview-dark",
+                "colors-preview-light",
+                "colors-hint",
+            ],
+        ),
         (
             "projeto-por-data",
             &["page-order", "page-order-kind", "page-order-date"],

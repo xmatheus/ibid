@@ -48,7 +48,7 @@ pub(crate) fn set(
         c.execute(
             "INSERT INTO project_color_log (project_id, color, at, device_id) \
              VALUES (?1, ?2, ?3, ?4)",
-            params![root.0, color.as_str(), ts(at), device.0],
+            params![root.0, color.stored(), ts(at), device.0],
         )?;
     }
     Ok(())

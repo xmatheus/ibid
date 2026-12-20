@@ -118,7 +118,7 @@ fn arrows_walk_the_swatches_and_esc_closes_with_no_change() {
     // Nine swatches of 24 with 8 between them; the chosen one has the ring and the check.
     let rects: Vec<_> = ProjectColor::ALL
         .iter()
-        .map(|c| el(&rt, &format!("swatch-{}", c.as_str())).rect)
+        .map(|c| el(&rt, &format!("swatch-{}", c.word())).rect)
         .collect();
     for w in rects.windows(2) {
         assert_eq!(w[0][2..], [24.0, 24.0]);
@@ -490,7 +490,7 @@ fn each_swatch_disc_is_filled_with_its_colour() {
         let t = crate::theme::theme(dark);
         for c in ProjectColor::ALL {
             assert_eq!(
-                el(&rt, &format!("swatch-{}-disc", c.as_str())).fill,
+                el(&rt, &format!("swatch-{}-disc", c.word())).fill,
                 t.project(c),
                 "{c:?}"
             );
@@ -760,4 +760,106 @@ fn a_dropped_popover_on_the_settings_focuses_the_settings_and_says_why() {
             .any(|(t, _)| t == "O projeto não está mais na lista; a cor do ícone não foi trocada."),
         "{heard:?}"
     );
+}
+
+/// «Outra cor…»: the popover keeps its width, Tab goes area, strip, hex; the arrows move 1 % (10 %
+/// with Shift) and say where they are; a bad hex says why and turns «Aplicar» off; ↵ saves the
+/// colour exactly, it is heard, and it becomes the tenth swatch.
+#[test]
+fn another_color_is_made_on_the_area_the_strip_or_the_hex_and_saved_exactly() {
+    let n = colored();
+    let mut rt = with_worker(&n);
+    let api = id_of(&rt, "api");
+    tab_to(&mut rt, &row_key(api));
+    press(&mut rt, Key::Function(10), SHIFT);
+    let narrow = el(&rt, "colors").rect;
+    assert_eq!(narrow[2], 376.0);
+    tab_to(&mut rt, "colors-other");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    rt.frame(0.016);
+    assert_eq!(el(&rt, "colors").rect[2], 376.0, "the same width open");
+    assert_eq!(focused(&rt).as_deref(), Some(color::AREA));
+    // The blue it starts from: hsl(215, 65 %, 53 %).
+    let before = el(&rt, color::AREA).label.clone().unwrap();
+    assert_eq!(before, "Saturação 65 %, claridade 53 %");
+    press(&mut rt, Key::Right, Mods::NONE);
+    press(&mut rt, Key::Up, SHIFT);
+    assert_eq!(
+        el(&rt, color::AREA).label.as_deref(),
+        Some("Saturação 66 %, claridade 63 %")
+    );
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert_eq!(focused(&rt).as_deref(), Some(color::HUE));
+    press(&mut rt, Key::Left, Mods::NONE);
+    assert!(
+        el(&rt, color::HUE)
+            .label
+            .as_deref()
+            .is_some_and(|l| l.starts_with("Matiz ") && l.ends_with('°')),
+        "{:?}",
+        el(&rt, color::HUE).label
+    );
+    press(&mut rt, Key::Tab, Mods::NONE);
+    assert_eq!(focused(&rt).as_deref(), Some(color::HEX));
+    press(&mut rt, Key::Text("a".into()), crate::testing::CTRL);
+    crate::testing::typ(&mut rt, "#12G");
+    assert_eq!(
+        text_of(&rt, "colors-hex-error"),
+        "#12G não é uma cor. Use 0 a 9 e A a F."
+    );
+    assert!(el(&rt, "colors-apply").disabled);
+    press(&mut rt, Key::Text("a".into()), crate::testing::CTRL);
+    crate::testing::typ(&mut rt, "#3A7BD5");
+    assert!(rt.find("colors-hex-error").is_none());
+    rt.take_announcements();
+    press(&mut rt, Key::Enter, Mods::NONE);
+    let blue = ProjectColor::Custom(ibid_core::model::Rgb::new(0x3A, 0x7B, 0xD5));
+    settle(&mut rt, "the colour saved", |rt| color_of(rt, api) == blue);
+    assert_eq!(
+        block_on(n.store().project_colors()).unwrap().get(&api),
+        Some(&blue),
+        "exactly as made"
+    );
+    assert!(
+        rt.take_announcements()
+            .contains(&("Cor de api: #3A7BD5".to_owned(), LiveRegion::Polite)),
+    );
+    tab_to(&mut rt, &row_key(api));
+    press(&mut rt, Key::Function(10), SHIFT);
+    assert!(rt.find("swatch-custom").is_some(), "the tenth swatch");
+}
+
+/// Esc in «Outra cor…» goes back to the swatches; a second Esc closes.
+#[test]
+fn esc_goes_back_to_the_swatches_then_closes() {
+    let n = colored();
+    let mut rt = with_worker(&n);
+    let api = id_of(&rt, "api");
+    tab_to(&mut rt, &row_key(api));
+    press(&mut rt, Key::Function(10), SHIFT);
+    tab_to(&mut rt, "colors-other");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    assert!(rt.find("colors-custom").is_some());
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.find("colors-custom").is_none());
+    assert!(rt.find("colors").is_some(), "still open");
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.find("colors").is_none());
+    assert_eq!(color_of(&rt, api), ProjectColor::Teal, "nothing changed");
+}
+
+/// Esc in the hex field also goes back to the swatches, not out of the popover.
+#[test]
+fn esc_in_the_hex_field_goes_back_to_the_swatches() {
+    let n = colored();
+    let mut rt = with_worker(&n);
+    let api = id_of(&rt, "api");
+    tab_to(&mut rt, &row_key(api));
+    press(&mut rt, Key::Function(10), SHIFT);
+    tab_to(&mut rt, "colors-other");
+    press(&mut rt, Key::Enter, Mods::NONE);
+    tab_to(&mut rt, color::HEX);
+    press(&mut rt, Key::Escape, Mods::NONE);
+    assert!(rt.find("colors-custom").is_none());
+    assert!(rt.find("colors").is_some(), "still open");
 }

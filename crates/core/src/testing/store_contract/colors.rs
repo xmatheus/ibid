@@ -2,7 +2,7 @@
 
 use super::t;
 use crate::ids::EntityId;
-use crate::model::{Entity, EntityKind, ProjectColor};
+use crate::model::{Entity, EntityKind, ProjectColor, Rgb};
 use crate::ports::{Store, StoreError};
 use chrono::{DateTime, Utc};
 use pollster::block_on;
@@ -13,6 +13,7 @@ pub(super) fn run<S: Store>(make: &impl Fn() -> S) {
     color_of_an_unknown_or_non_project_is_not_found(make());
     a_choice_through_a_merged_id_is_the_survivor_own(make());
     every_color_round_trips(make());
+    a_custom_color_round_trips_exactly(make());
     the_survivor_keeps_its_own_older_color(make());
     a_survivor_without_a_color_takes_the_absorbed_one(make());
     a_survivor_reset_to_default_stays_default(make());
@@ -110,6 +111,16 @@ fn every_color_round_trips<S: Store>(s: S) {
         set(&s, p, *c);
         assert_eq!(color(&s, p), *c);
     }
+}
+
+fn a_custom_color_round_trips_exactly<S: Store>(s: S) {
+    let p = add(&s, EntityKind::Project, "migração");
+    let chosen = ProjectColor::Custom(Rgb::new(0x3A, 0x7B, 0xD5));
+    set(&s, p, chosen);
+    assert_eq!(color(&s, p), chosen);
+    set(&s, p, ProjectColor::Teal);
+    set(&s, p, ProjectColor::Custom(Rgb::new(0, 0, 0)));
+    assert_eq!(color(&s, p), ProjectColor::Custom(Rgb::new(0, 0, 0)));
 }
 
 fn the_survivor_keeps_its_own_older_color<S: Store>(s: S) {

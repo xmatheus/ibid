@@ -92,8 +92,55 @@ impl Theme {
             Indigo => self.project_indigo,
             Violet => self.project_violet,
             Plum => self.project_plum,
+            Custom(c) => chosen(c),
         }
     }
+}
+
+/// The one way a colour that is not a token reaches the screen: a colour the person chose
+/// («Outra cor…»), used exactly as chosen, and the picker that makes it. Every other colour is a
+/// token of `tokens.css`.
+pub fn chosen(c: ibid_core::model::Rgb) -> Color {
+    Color::srgb_u8(c.r, c.g, c.b)
+}
+
+/// A gradient's stops: where along it (0–1) and the colour there.
+pub type Stops = Vec<(f32, Color)>;
+
+/// The hue strip of «Outra cor…»: the hues at full saturation, left to right.
+pub fn hue_stops() -> Stops {
+    (0..=6)
+        .map(|i| {
+            let h = i as f32 * 60.0;
+            (
+                i as f32 / 6.0,
+                chosen(ibid_core::model::Rgb::from_hsl(h, 1.0, 0.5)),
+            )
+        })
+        .collect()
+}
+
+/// The area of «Outra cor…» for hue `h`: across, grey to the full hue (saturation); over it, top
+/// to bottom, white to clear to black (lightness). Together they are exactly the HSL plane.
+pub fn area_stops(h: f32) -> (Stops, Stops) {
+    let grey = chosen(ibid_core::model::Rgb::from_hsl(h, 0.0, 0.5));
+    let pure = chosen(ibid_core::model::Rgb::from_hsl(h, 1.0, 0.5));
+    let white = chosen(ibid_core::model::Rgb::new(255, 255, 255));
+    let black = chosen(ibid_core::model::Rgb::new(0, 0, 0));
+    (
+        vec![(0.0, grey), (1.0, pure)],
+        vec![
+            (0.0, white),
+            (0.5, white.alpha(0.0)),
+            (0.5, black.alpha(0.0)),
+            (1.0, black),
+        ],
+    )
+}
+
+/// The preview grounds of «Outra cor…»: the icon on the dark theme's page and on the light one's.
+pub fn preview_grounds() -> (Color, Color) {
+    (theme(true).surface, theme(false).surface)
 }
 
 /// `--shadow: 0 4px 8px <colour>, …` from `tokens.css`, light and dark.
@@ -224,6 +271,8 @@ pub mod size {
     pub const SEG: f32 = 40.0;
     /// The page's «Por tipo» | «Por data» toggle: both labels whole in either language.
     pub const ORDER_SEG: f32 = 176.0;
+    /// The colour popover (board `projeto/cor`): one width with the swatches and with «Outra cor…».
+    pub const COLORS: f32 = 376.0;
     /// The box for what failed in «Novo projeto»: scrolls past this, and the list stays in view.
     pub const FAILS: f32 = 120.0;
     /// `.popup.is-palette .filter { height: 48px }`: the search field.
@@ -528,11 +577,11 @@ mod tests {
         for (is_dark, block) in [(false, light), (true, dark)] {
             let roles = resolved(colors(block));
             for c in ibid_core::model::ProjectColor::ALL {
-                let name = format!("project_{}", c.as_str());
+                let name = format!("project_{}", c.word());
                 let hex = &roles
                     .iter()
                     .find(|(n, _)| *n == name)
-                    .unwrap_or_else(|| panic!("no --color-project-{}", c.as_str()))
+                    .unwrap_or_else(|| panic!("no --color-project-{}", c.word()))
                     .1;
                 assert_eq!(
                     theme(is_dark).project(c).hex(),
