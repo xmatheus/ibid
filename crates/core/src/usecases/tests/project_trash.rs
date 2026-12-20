@@ -57,7 +57,11 @@ fn restoring_is_refused_when_a_merged_name_now_answers_for_another_project() {
     clock.advance(60);
     assert_eq!(
         block_on(restore_project(&store, &clock, n)),
-        Err(ProjectTrashError::Taken)
+        Err(ProjectTrashError::Taken {
+            name: "ibid".into(),
+            own: false
+        }),
+        "an absorbed name: renaming this project cannot fix it"
     );
     assert_eq!(by_name(&store, "ibid"), Some(fresh));
 }

@@ -124,10 +124,23 @@ impl T {
     pub fn restore_taken(&self, name: &str) -> String {
         match self.0 {
             Lang::Pt => format!(
-                "Já existe um projeto chamado {name}. Escolha outro nome para este e restaure."
+                "O nome «{name}» agora é de outro projeto. Escolha outro nome para este e restaure."
             ),
             Lang::En => format!(
-                "A project called {name} already exists. Choose another name for this one and restore it."
+                "The name “{name}” now belongs to another project. Choose another name for this one and restore it."
+            ),
+        }
+    }
+
+    /// The restore was refused because a name merged into the project now belongs to another one:
+    /// renaming this project cannot fix it.
+    pub fn restore_taken_absorbed(&self, name: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!(
+                "O nome «{name}» agora é de outro projeto. Renomeie ou exclua o outro projeto e tente restaurar de novo."
+            ),
+            Lang::En => format!(
+                "The name “{name}” now belongs to another project. Rename or delete the other project and try to restore again."
             ),
         }
     }

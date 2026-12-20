@@ -197,7 +197,7 @@ fn an_excluded_name_is_free_and_restoring_it_then_conflicts<S: Store>(s: S) {
     assert_eq!(found(&s, "migração"), Some(q));
     assert_eq!(
         exclude(&s, p, false, &[], "2026-12-18T16:00:00Z"),
-        Err(StoreError::Conflict)
+        Err(StoreError::NameTaken("migração".to_owned()))
     );
     assert_eq!(excluded(&s).len(), 1);
     // Renamed while excluded, it comes back.
@@ -270,7 +270,7 @@ fn restoring_conflicts_when_an_absorbed_name_is_taken<S: Store>(s: S) {
     assert_eq!(found(&s, "ibid"), Some(fresh));
     assert_eq!(
         exclude(&s, survivor, false, &[], "2026-12-18T16:00:00Z"),
-        Err(StoreError::Conflict),
+        Err(StoreError::NameTaken("ibid".to_owned())),
         "the absorbed name «ibid» answers for another live project now"
     );
     assert_eq!(found(&s, "ibid"), Some(fresh));

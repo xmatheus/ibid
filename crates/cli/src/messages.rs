@@ -275,6 +275,7 @@ pub fn store(e: &StoreError) -> String {
     match e {
         StoreError::NotFound => "Isso não existe mais no banco; talvez tenha sido apagado. Confira o código e tente de novo.".into(),
         StoreError::Conflict => "Não dá para fazer isso agora, porque já foi feito antes.".into(),
+        StoreError::NameTaken(n) => format!("O nome «{n}» já é de outro projeto."),
         StoreError::NewerVersion { .. } => NEWER_DB.into(),
         StoreError::NotADatabase => "O arquivo do banco não é um banco do ibid. Não mexi nele.".into(),
         StoreError::Backend(m) => format!("Não consegui ler ou gravar o banco de dados. Confira se o arquivo existe e se você pode escrever nele. (Detalhe técnico: {m})"),

@@ -3,6 +3,7 @@
 
 use super::entities::{NameError, rename_any};
 use super::standing::{in_force, standings_with};
+use crate::fold::fold;
 use crate::ids::{ClaimId, EntityId, RetractionId};
 use crate::model::{Author, Claim, EntityKind, Retraction, RetractionTarget};
 use crate::ports::{Clock, Store, StoreError};
@@ -14,9 +15,12 @@ use std::collections::HashSet;
 pub enum ProjectTrashError {
     /// «Notas sem projeto» is never excluded.
     Inbox,
-    /// Restoring: another project answers now to its name, or to the name of a project merged into
-    /// it; rename it (or the other one) first.
-    Taken,
+    /// Restoring: another project answers now to `name`, its own (`own`: renaming it resolves the
+    /// clash) or one of a project merged into it (only renaming or excluding the other does).
+    Taken {
+        name: String,
+        own: bool,
+    },
     /// Restoring: it is not excluded.
     NotExcluded,
     /// «Renomear e restaurar»: the new name was refused.
@@ -108,7 +112,7 @@ pub async fn restore_project<S: Store, C: Clock>(
     project: EntityId,
 ) -> Result<(), ProjectTrashError> {
     let excluded = store.excluded_projects().await?;
-    let Some(&(_, at)) = excluded.iter().find(|(e, _)| e.id == project) else {
+    let Some((found, at)) = excluded.iter().find(|(e, _)| e.id == project) else {
         return Err(ProjectTrashError::NotExcluded);
     };
     let now = clock.now();
@@ -118,6 +122,7 @@ pub async fn restore_project<S: Store, C: Clock>(
         .iter()
         .map(|c| c.id)
         .collect();
+    let at = *at;
     let mut back = exclusion_retractions(store, project, at).await?;
     for (other, other_at) in excluded.iter().filter(|(e, _)| e.id != project) {
         back.extend(
@@ -132,16 +137,12 @@ pub async fn restore_project<S: Store, C: Clock>(
         .map(|r| retraction(RetractionTarget::Retraction(r.id), now))
         .collect();
     match store.set_project_excluded(project, false, &rs, now).await {
-        // Conflict is also «not excluded any more»; with fresh retraction ids, what is left is a
-        // name that answers for another project.
-        Err(StoreError::Conflict) => {
-            let still = store.excluded_projects().await?;
-            if still.iter().any(|(e, _)| e.id == project) {
-                Err(ProjectTrashError::Taken)
-            } else {
-                Err(ProjectTrashError::NotExcluded)
-            }
+        Err(StoreError::NameTaken(name)) => {
+            let own = fold(&name) == fold(&found.name);
+            Err(ProjectTrashError::Taken { name, own })
         }
+        // Conflict: not excluded any more.
+        Err(StoreError::Conflict) => Err(ProjectTrashError::NotExcluded),
         r => Ok(r?),
     }
 }

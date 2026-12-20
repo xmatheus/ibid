@@ -356,7 +356,11 @@ fn project_row(s: &State, dp: &DeletedProject, key: &str, selected: bool, t: &Th
             );
     } else {
         let error = s.projects.refused.contains_key(&id).then(|| {
-            text(tr.create_no_answer())
+            let said = match project_acts::absorbed_name_taken(s, id) {
+                Some(name) => tr.restore_taken_absorbed(name),
+                None => tr.create_no_answer().to_owned(),
+            };
+            text(said)
                 .key(part("error"))
                 .font(type_::SMALL)
                 .color(t.danger_text)
@@ -561,7 +565,7 @@ mod tests {
         });
         assert_eq!(
             text_of(&rt, &format!("{row}-taken")),
-            "Já existe um projeto chamado api. Escolha outro nome para este e restaure."
+            "O nome «api» agora é de outro projeto. Escolha outro nome para este e restaure."
         );
         click(&mut rt, &format!("{row}-new-name"));
         crate::testing::typ(&mut rt, "api antiga");
@@ -574,5 +578,45 @@ mod tests {
                 .iter()
                 .any(|p| p.name == "api antiga")
         );
+    }
+
+    #[test]
+    fn restoring_a_project_whose_absorbed_name_was_taken_offers_no_rename() {
+        let (notes, _, _) = notes();
+        let api = crate::sample::project_id(&notes, "api");
+        notes.project("ibid");
+        let ibid = crate::sample::project_id(&notes, "ibid");
+        notes.at("2026-12-18T16:00:00Z");
+        block_on(ibid_core::usecases::merge(
+            notes.store(),
+            notes.clock(),
+            ibid,
+            api,
+        ))
+        .unwrap();
+        notes.at("2026-12-18T17:00:00Z");
+        block_on(ibid_core::usecases::delete_project(
+            notes.store(),
+            notes.clock(),
+            api,
+        ))
+        .unwrap();
+        notes.project("ibid");
+        let (mut rt, _model) = with_model(&notes);
+        open_page(&mut rt);
+        let row = format!("deleted-project-{}", api.0);
+        click(&mut rt, &format!("{row}-restore"));
+        settle(&mut rt, "a recusa", |rt| {
+            rt.find(&format!("{row}-error")).is_some()
+        });
+        assert_eq!(
+            text_of(&rt, &format!("{row}-error")),
+            "O nome «ibid» agora é de outro projeto. Renomeie ou exclua o outro projeto e tente restaurar de novo."
+        );
+        assert!(
+            rt.find(&format!("{row}-rename-restore")).is_none(),
+            "renaming this project cannot fix an absorbed name"
+        );
+        assert!(rt.find(&format!("{row}-new-name")).is_none());
     }
 }

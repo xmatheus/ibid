@@ -191,9 +191,18 @@ pub fn name_taken(s: &State, project: EntityId) -> bool {
     matches!(
         s.projects.refused.get(&project),
         Some(JobError::ProjectTrash(
-            ProjectTrashError::Taken | ProjectTrashError::Name(_)
+            ProjectTrashError::Taken { own: true, .. } | ProjectTrashError::Name(_)
         ))
     )
+}
+
+/// The restore of `project` was refused because a name merged into it now belongs to another
+/// project: renaming this one cannot help, so the row says which name and no field is offered.
+pub fn absorbed_name_taken(s: &State, project: EntityId) -> Option<&str> {
+    match s.projects.refused.get(&project) {
+        Some(JobError::ProjectTrash(ProjectTrashError::Taken { name, own: false })) => Some(name),
+        _ => None,
+    }
 }
 
 /// Why the new name typed in «Excluídos» for `project` was refused, if it was.

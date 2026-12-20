@@ -190,7 +190,10 @@ fn restoring_a_project_whose_name_was_taken_says_so() {
     block_on(crate::usecases::create_project(&store, &clock, "Notas")).unwrap();
     assert_eq!(
         block_on(restore_project(&store, &clock, n)),
-        Err(ProjectTrashError::Taken)
+        Err(ProjectTrashError::Taken {
+            name: "notas".into(),
+            own: true
+        })
     );
     // Renamed, it comes back with its item.
     block_on(crate::usecases::rename_and_restore_project(

@@ -18,6 +18,10 @@ pub enum StoreError {
     NotFound,
     #[error("conflict")]
     Conflict,
+    /// Restoring an excluded project: this name, its own or one merged into it, answers for
+    /// another live project now.
+    #[error("name taken: {0}")]
+    NameTaken(String),
     /// The database was created by a newer version of the program.
     #[error("database made by a newer version ({found} > {supported})")]
     NewerVersion { found: u32, supported: u32 },
