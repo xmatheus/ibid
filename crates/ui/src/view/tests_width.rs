@@ -343,7 +343,11 @@ fn every_page_of_the_column_follows_the_width() {
     assert_eq!(el(&rt, "item-bar").rect[2], 1280.0 - SIDEBAR);
     drag(&mut rt, RIGHT, 40.0);
     assert_eq!(el(&rt, "item-bar").rect[2], 1280.0 - SIDEBAR);
-    assert_eq!(composer(&rt)[2], CONTENT + 80.0, "the field follows the width");
+    assert_eq!(
+        composer(&rt)[2],
+        CONTENT + 80.0,
+        "the field follows the width"
+    );
 }
 
 #[test]
