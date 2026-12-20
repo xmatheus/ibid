@@ -325,6 +325,14 @@ fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
 
 /// The organizer is not ready: the strip's sentence and, when known, what to do. Commands
 /// that run outside ibid (Claude Code's login) go in a block to copy.
+/// The list is read and none of its programs can be used: «Nenhum instalado» is on show.
+fn no_program_to_use(s: &State) -> bool {
+    s.settings
+        .installed
+        .as_ref()
+        .is_some_and(|l| !l.iter().any(|i| i.found && i.usable))
+}
+
 fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
     let h = &s.chat.shell.health;
     let provider = s.chat.shell.provider.as_deref().or(s
@@ -342,7 +350,8 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
     let copied = s.copied.as_ref();
     let body = match h {
         ProviderHealth::Ready => return None,
-        // The program list above settles it: only the sentence.
+        // The program list above settles it: with none to use, its own line says it already.
+        ProviderHealth::NotConfigured if no_program_to_use(s) => return None,
         ProviderHealth::NotConfigured => col().child(small(
             "model-health-text",
             tr.banner_not_configured().into(),

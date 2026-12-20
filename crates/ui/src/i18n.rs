@@ -1013,10 +1013,10 @@ impl T {
         let p = provider_name(provider);
         match self.0 {
             Lang::Pt => format!(
-                "O {p} não foi encontrado neste computador. Suas notas ficam guardadas, sem organizar."
+                "O {p} não foi encontrado neste computador. As notas ficam guardadas, sem organizar."
             ),
             Lang::En => {
-                format!("{p} was not found on this computer. Your notes are saved, not organized.")
+                format!("{p} was not found on this computer. The notes are saved, not organized.")
             }
         }
     }
@@ -1038,17 +1038,17 @@ impl T {
     pub fn banner_logged_out(&self, provider: Option<&str>) -> String {
         match (self.0, provider.map(provider_name)) {
             (Lang::Pt, Some(p)) => {
-                format!("O {p} está deslogado. Suas notas ficam guardadas, sem organizar.")
+                format!("O {p} está deslogado. As notas ficam guardadas, sem organizar.")
             }
             (Lang::Pt, None) => {
-                "O programa do modelo está deslogado. Suas notas ficam guardadas, sem organizar."
+                "O programa do modelo está deslogado. As notas ficam guardadas, sem organizar."
                     .into()
             }
             (Lang::En, Some(p)) => {
-                format!("{p} is logged out. Your notes are saved, not organized.")
+                format!("{p} is logged out. The notes are saved, not organized.")
             }
             (Lang::En, None) => {
-                "The model's program is logged out. Your notes are saved, not organized.".into()
+                "The model's program is logged out. The notes are saved, not organized.".into()
             }
         }
     }
@@ -1229,9 +1229,9 @@ strings! {
     no_gh_items: "Sem issues e PRs: o gh não foi encontrado.", "No issues or PRs: gh was not found.";
     see_settings_github: "Veja em Ajustes › GitHub.", "See Settings › GitHub.";
     no_repos_items: "Sem issues e PRs: nenhum repositório ligado a um projeto.", "No issues or PRs: no repository is linked to a project.";
-    banner_not_configured: "Nenhum modelo configurado. Suas notas ficam guardadas, sem organizar.", "No model is set up. Your notes are saved, not organized.";
-    banner_no_answer: "O modelo não respondeu. Suas notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not respond. Your notes are saved and get organized when it responds again.";
-    banner_offline: "Sem rede. Suas notas ficam guardadas e são organizadas quando a rede voltar.", "No network. Your notes are saved and get organized when the network comes back.";
+    banner_not_configured: "Nenhum modelo configurado. As notas ficam guardadas, sem organizar.", "No model is set up. The notes are saved, not organized.";
+    banner_no_answer: "O modelo não respondeu. As notas ficam guardadas e são organizadas quando ele voltar a responder.", "The model did not respond. The notes are saved and get organized when it responds again.";
+    banner_offline: "Sem rede. As notas ficam guardadas e são organizadas quando a rede voltar.", "No network. The notes are saved and get organized when the network comes back.";
     try_now: "Tentar agora", "Try now";
     meta_sep: " · ", " · ";
     list_sep: ", ", ", ";
@@ -2146,11 +2146,11 @@ mod tests {
         let at = NaiveTime::from_hms_opt(14, 35, 0).unwrap();
         assert_eq!(
             en.banner_no_answer(),
-            "The model did not respond. Your notes are saved and get organized when it responds again."
+            "The model did not respond. The notes are saved and get organized when it responds again."
         );
         assert_eq!(
             en.banner_missing("claude"),
-            "Claude Code was not found on this computer. Your notes are saved, not organized."
+            "Claude Code was not found on this computer. The notes are saved, not organized."
         );
         assert_eq!(en.no_answer_since(at), "no response since 14:35");
         for (h, p, e) in [

@@ -134,8 +134,9 @@ fn board_03_the_notes_already_open_in_another_window() {
         board(
             &rt,
             SIZE,
-            &["fatal-tag", "fatal-title", "fatal-body", "fatal-close"],
+            &["fatal-title", "fatal-body", "fatal-close"],
             &[
+                "fatal-tag",
                 "fatal-path",
                 "fatal-detail",
                 "fatal-retry",

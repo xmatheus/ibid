@@ -886,7 +886,7 @@ mod tests {
             assert_eq!(
                 rt.take_announcements(),
                 vec![(
-                    "Sem rede. Suas notas ficam guardadas e são organizadas quando a rede voltar."
+                    "Sem rede. As notas ficam guardadas e são organizadas quando a rede voltar."
                         .to_owned(),
                     Polite
                 )]
