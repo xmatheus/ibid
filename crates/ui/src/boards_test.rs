@@ -1106,9 +1106,9 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         .chain(rows)
         .chain([
             "nav-new-project".to_owned(),
-            "nav-settings".to_owned(),
             "host-retry".to_owned(),
             "host-details".to_owned(),
+            "nav-settings".to_owned(),
             format!("msg-{newest}"),
             format!("more-{newest}"),
             format!("option-{newest}-0"),

@@ -287,7 +287,8 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         ))
         .child(head)
         .child(projects)
-        // «Ajustes» in the foot, above the status line.
+        // The GitHub note, then «Ajustes» as the last row: it never moves with the note's length.
+        .child(status(t, tr, chat, s.copied.as_ref(), h))
         .child(nav_item(
             t,
             "nav-settings",
@@ -296,7 +297,6 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
             None,
             (Dest::Settings, on_settings, drawer),
         ))
-        .child(status(t, tr, chat, s.copied.as_ref(), h))
 }
 
 /// `.sidebar .status`, in the foot, below a rule: the GitHub read. Empty without a linked
@@ -492,6 +492,35 @@ mod tests {
     use crate::sample::{Notes, SITE, board_01};
     use crate::state::Screen;
     use crate::testing::{chat_rt, click, el, text_of};
+
+    /// C5c: «Ajustes» is the last row of the sidebar, pinned to the bottom edge, whatever the
+    /// GitHub note above it says (none, one line, the capped note).
+    #[test]
+    fn settings_stays_at_the_bottom_with_any_footer() {
+        use crate::health::HostHealth;
+        let mut bottoms = Vec::new();
+        // (Below 960 the sidebar is a drawer, closed here.)
+        for size in [crate::app::SIZE, (960.0, 600.0)] {
+            for case in 0..3 {
+                let mut chat = board_01().chat();
+                chat.shell.host = match case {
+                    0 => HostHealth::NotYet,
+                    1 => HostHealth::Reading,
+                    _ => crate::sample::renamed(3).0,
+                };
+                let rt = crate::testing::rt_sized(crate::testing::chat_state(chat), size, false);
+                let r = el(&rt, "nav-settings").rect;
+                assert!(
+                    el(&rt, "sidebar-status").rect[1] + 0.5 < r[1] || case == 0,
+                    "the note sits above «Ajustes»"
+                );
+                bottoms.push((size, r[1] + r[3]));
+            }
+            let first = bottoms.iter().find(|(s, _)| *s == size).unwrap().1;
+            assert!(bottoms.iter().filter(|(s, _)| *s == size).all(|(_, b)| *b == first));
+            assert!(first > size.1 - 24.0, "{size:?}: pinned to the bottom ({first})");
+        }
+    }
 
     /// C19: the search control is a control, not a field's placeholder: muted text, readable.
     #[test]
