@@ -229,7 +229,8 @@ pub fn confirm_delete(s: &mut State) {
     let Some(id) = p.id else {
         return;
     };
-    if p.head.deleting.as_ref().is_some_and(|d| d.asked) {
+    // No count yet (the page is on its way): nothing to confirm.
+    if p.page.is_none() || p.head.deleting.as_ref().is_some_and(|d| d.asked) {
         return;
     }
     let name = p.stored_name().to_owned();

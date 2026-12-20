@@ -752,16 +752,24 @@ mod tests {
         );
     }
 
+    /// From another screen the row menu opens the dialog before the page has loaded: no count
+    /// and no confirm until the page tells how many items leave.
     #[test]
-    fn the_row_menu_deletes_through_the_head_dialog() {
+    fn the_row_menu_dialog_waits_for_the_page_before_counting_or_confirming() {
         use rune::{Key, Mods};
-        let (mut rt, inbox, api) = sidebar_rt();
+        let notes = crate::sample::colored();
+        let api = crate::sample::project_id(&notes, "api");
+        let mut rt = rt_sized(chat_state(notes.chat()), crate::app::SIZE, false);
+        let (worker, inbox) = crate::worker::Worker::idle();
+        rt.update(|s, _| s.worker = Some(worker));
         crate::testing::tab_to(&mut rt, &crate::screens::color::row_key(api));
         crate::testing::press(&mut rt, Key::ContextMenu, Mods::NONE);
         crate::testing::press(&mut rt, Key::Up, Mods::NONE);
-        assert_eq!(focused(&rt).as_deref(), Some("row-menu-delete"));
         crate::testing::press(&mut rt, Key::Enter, Mods::NONE);
         rt.frame(0.016);
+        let has = |rt: &Runtime<State>, key: &str| {
+            rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
+        };
         assert!(matches!(&rt.state.screen, Screen::Project(p) if p.id == Some(api)));
         assert_eq!(
             focused(&rt).as_deref(),
@@ -771,6 +779,25 @@ mod tests {
             text_of(&rt, "delete-dialog-title"),
             "Excluir o projeto api?"
         );
+        assert!(
+            !has(&rt, "delete-dialog-body"),
+            "no «0 itens» before the page"
+        );
+        click(&mut rt, "delete-dialog-confirm");
+        crate::testing::press(&mut rt, Key::Enter, Mods::NONE);
+        let asked: Vec<_> = inbox.try_iter().map(|(_, j)| j).collect();
+        assert!(
+            !asked.contains(&crate::worker::Job::DeleteProject(api)),
+            "{asked:?}"
+        );
+        let loaded = page(&notes, api);
+        rt.update(move |s, _| {
+            if let Screen::Project(p) = &mut s.screen {
+                p.page = Some(loaded);
+            }
+        });
+        rt.frame(0.016);
+        assert!(text_of(&rt, "delete-dialog-body").starts_with("O projeto"));
         click(&mut rt, "delete-dialog-confirm");
         let asked: Vec<_> = inbox.try_iter().map(|(_, j)| j).collect();
         assert!(

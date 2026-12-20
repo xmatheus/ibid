@@ -599,7 +599,6 @@ pub(crate) fn dialog(p: &ProjectScreen, d: &ph::Deleting, t: &Theme, tr: &T) -> 
         .role("alertdialog")
         .label(title.clone())
         .labelled_by("delete-dialog-title")
-        .described_by("delete-dialog-body")
         .modal_tx(false, |s: &mut State, _: &mut Tx| ph::close_delete(s))
         .focus_return(ACTIONS)
         .w(size::PANEL)
@@ -616,14 +615,18 @@ pub(crate) fn dialog(p: &ProjectScreen, d: &ph::Deleting, t: &Theme, tr: &T) -> 
                 .color(t.text)
                 .wrap_anywhere()
                 .mb(space::S8),
-        )
-        .child(
+        );
+    // Opened from the sidebar on another screen, the page (and so the count) may still be on its
+    // way: no sentence and no confirm until it is here.
+    if page.is_some() {
+        panel = panel.described_by("delete-dialog-body").child(
             text(tr.delete_project_body(items, github))
                 .key("delete-dialog-body")
                 .font(type_::SMALL)
                 .color(t.text_muted)
                 .wrap(),
         );
+    }
     let shared = page.map_or(0, |page| page.shared_elsewhere);
     if shared > 0 {
         panel = panel.child(
@@ -662,7 +665,7 @@ pub(crate) fn dialog(p: &ProjectScreen, d: &ph::Deleting, t: &Theme, tr: &T) -> 
                 Button::new("delete-dialog-confirm", tr.delete_project())
                     .kind(Kind::Danger)
                     .size(Size::Md)
-                    .loading(d.asked)
+                    .loading(d.asked || page.is_none())
                     .on_press(ph::confirm_delete)
                     .el(t),
             ),
