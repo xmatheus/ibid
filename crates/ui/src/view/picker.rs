@@ -180,7 +180,7 @@ fn filter(p: &Picker, t: &Theme, tr: &T) -> El {
         .child(field)
 }
 
-/// `.popup .opt`: the icon, the name and, where the item already is, a quiet «está aqui» at the
+/// `.popup .opt`: the icon, the name and, where the item already is, a quiet «já está aqui» at the
 /// end.
 fn opt(s: &State, p: &Picker, r: &Row, i: usize, selected: bool, t: &Theme, tr: &T) -> El {
     let muted = t.text_muted;
@@ -204,11 +204,7 @@ fn opt(s: &State, p: &Picker, r: &Row, i: usize, selected: bool, t: &Theme, tr: 
         .role("option")
         .a11y_selected(selected);
     if !r.open() {
-        let here = if p.places.len() > 1 {
-            tr.already_here()
-        } else {
-            tr.is_here()
-        };
+        let here = tr.already_here();
         return o.disabled(true).child(
             row()
                 .key(format!("picker-here-{i}"))
@@ -487,7 +483,7 @@ mod tests {
             "focus in the filter"
         );
         assert_eq!(text_of(&rt, "picker-opt-0"), "Notas sem projeto");
-        assert_eq!(text_of(&rt, "picker-here-0"), "está aqui");
+        assert_eq!(text_of(&rt, "picker-here-0"), "já está aqui");
         typ(&mut rt, "ap");
         assert_eq!(text_of(&rt, "picker-opt-0"), "api");
         assert!(rt.find("picker-opt-1").is_none(), "only api is left");
@@ -1229,7 +1225,7 @@ mod tests {
         assert_eq!(said, ["Não movido: o item continua em Notas sem projeto"]);
     }
 
-    /// Finding 11: ↑ ↓ skip the «está aqui» row and wrap around.
+    /// Finding 11: ↑ ↓ skip the «já está aqui» row and wrap around.
     #[test]
     fn arrows_skip_the_row_where_the_item_already_is() {
         let notes = board_09();
@@ -1238,7 +1234,7 @@ mod tests {
         let k = link_key(&rt, id);
         click(&mut rt, &k);
         let sel = |rt: &Runtime<State>| rt.state.picker.as_ref().unwrap().selected;
-        assert_eq!(text_of(&rt, "picker-here-0"), "está aqui");
+        assert_eq!(text_of(&rt, "picker-here-0"), "já está aqui");
         assert_eq!(sel(&rt), 1);
         press(&mut rt, Key::Up, Mods::default());
         let last = (0..20)

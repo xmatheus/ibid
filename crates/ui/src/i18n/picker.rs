@@ -7,7 +7,6 @@ strings! {
     move_item: "Mover", "Move";
     filter_projects: "Filtrar projetos", "Filter projects";
     picker_list: "Projetos para onde o item vai", "Projects the item can go to";
-    is_here: "está aqui", "it is here";
     already_here: "já está aqui", "already here";
     hint_move: "mover", "move";
     hint_continue: "seguir", "continue";
