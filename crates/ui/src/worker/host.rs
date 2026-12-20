@@ -673,6 +673,12 @@ mod tests {
             prompts = b.model.lock().unwrap().as_ref().map(|m| m.prompts.clone());
         });
         let prompts = prompts.unwrap();
+        // The start-up round must be over: a round already running would take the note before
+        // its issue is read (the read only holds back the note's own wake-up).
+        wait(&r.events, "Model", |e| {
+            matches!(e, Event::Model(Some(_))).then_some(())
+        });
+        r.quiet(200);
         let text = format!("ver a #7 antes do lançamento #{}", crate::sample::SITE);
         r.send(&text);
         r.captured();
