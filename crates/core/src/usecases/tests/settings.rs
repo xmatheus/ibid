@@ -103,3 +103,19 @@ fn only_settings_rs_knows_the_keys() {
     }
     assert_eq!(found, Vec::<String>::new());
 }
+
+#[test]
+fn an_item_opens_beside_until_the_person_chooses_a_page() {
+    use crate::usecases::{ItemOpening, item_opening, save_item_opening};
+    let (store, clock) = setup();
+    assert_eq!(block_on(item_opening(&store)), Ok(ItemOpening::Beside));
+    block_on(save_item_opening(&store, &clock, ItemOpening::Page)).unwrap();
+    assert_eq!(block_on(item_opening(&store)), Ok(ItemOpening::Page));
+    clock.advance(60);
+    block_on(save_item_opening(&store, &clock, ItemOpening::Beside)).unwrap();
+    assert_eq!(block_on(item_opening(&store)), Ok(ItemOpening::Beside));
+    // A value this version does not know reads as the default.
+    clock.advance(60);
+    block_on(store.set_setting("item_opening", "janela", clock.now())).unwrap();
+    assert_eq!(block_on(item_opening(&store)), Ok(ItemOpening::Beside));
+}

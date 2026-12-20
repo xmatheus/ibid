@@ -162,6 +162,20 @@ fn the_scenario_runs_on_sqlite_on_disk() {
     assert_eq!(found.len(), 1);
 }
 
+/// The way an item opens is still there after the database is opened again.
+#[test]
+fn the_item_opening_survives_a_reopen() {
+    use ibid_core::usecases::{ItemOpening, item_opening, save_item_opening};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ibid.db");
+    let clock = FixedClock::at("2026-12-18T14:00:00Z");
+    let s = SqliteStore::open(&path).unwrap();
+    block_on(save_item_opening(&s, &clock, ItemOpening::Page)).unwrap();
+    drop(s);
+    let s = SqliteStore::open(&path).unwrap();
+    assert_eq!(block_on(item_opening(&s)), Ok(ItemOpening::Page));
+}
+
 #[test]
 fn the_scenario_runs_on_the_mem_store() {
     let clock = FixedClock::at("2026-12-18T14:00:00Z");

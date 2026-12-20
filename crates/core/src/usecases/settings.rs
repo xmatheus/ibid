@@ -1,4 +1,4 @@
-//! The person's settings: the model program, the model and the guidance. The only place that knows
+//! The person's settings: the model program, the model, the guidance and how an item opens. The only place that knows
 //! the keys the `Store` keeps them under.
 
 use crate::ports::{Clock, Store, StoreError};
@@ -8,6 +8,42 @@ const PROVIDER: &str = "provider";
 const MODEL: &str = "model";
 /// Empty = ibid's guidance (`DEFAULT_GUIDANCE`).
 const GUIDANCE: &str = "default_prompt";
+const ITEM_OPENING: &str = "item_opening";
+
+/// Where the window opens an item: beside the screen it came from, or as a page of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ItemOpening {
+    #[default]
+    Beside,
+    Page,
+}
+
+impl ItemOpening {
+    fn stored(self) -> &'static str {
+        match self {
+            ItemOpening::Beside => "beside",
+            ItemOpening::Page => "page",
+        }
+    }
+}
+
+/// How an item opens; never chosen (or a value this version does not know): beside.
+pub async fn item_opening<S: Store>(store: &S) -> Result<ItemOpening, StoreError> {
+    Ok(match store.setting(ITEM_OPENING).await?.as_deref() {
+        Some("page") => ItemOpening::Page,
+        _ => ItemOpening::Beside,
+    })
+}
+
+pub async fn save_item_opening<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    how: ItemOpening,
+) -> Result<(), StoreError> {
+    store
+        .set_setting(ITEM_OPENING, how.stored(), clock.now())
+        .await
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GuidanceError {

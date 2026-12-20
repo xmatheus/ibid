@@ -43,8 +43,8 @@ pub use repos::{
 };
 pub use search::search;
 pub use settings::{
-    GuidanceError, guidance, model, provider, reset_guidance, save_guidance, save_model,
-    save_provider,
+    GuidanceError, ItemOpening, guidance, item_opening, model, provider, reset_guidance,
+    save_guidance, save_item_opening, save_model, save_provider,
 };
 pub(crate) use sidebar::sidebar_row;
 pub use sidebar::{SidebarRow, mention_source, sidebar};
