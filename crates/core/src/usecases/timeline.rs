@@ -3,6 +3,7 @@
 use super::standings;
 use crate::card::{Card, card};
 use crate::ids::{ClaimId, MessageId};
+use crate::item_page::moved_away;
 use crate::model::{Claim, Message, Retraction};
 use crate::ports::{Store, StoreError};
 use crate::state::{Standing, standing};
@@ -62,8 +63,9 @@ async fn build<S: Store>(
 /// What permanently deleting a message takes away and gives back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurgePreview {
-    /// All the items that deleting takes from the database: the undone ones and those that left
-    /// with the question they were awaiting too.
+    /// The items that deleting takes from the database, as the person sees them: the undone ones
+    /// and those that left with the question they were awaiting too; a moved item and its copies
+    /// count once.
     pub items: usize,
     pub images: usize,
     /// Items of other messages that become valid again (superseded or completed only by items of
@@ -107,8 +109,13 @@ pub async fn purge_preview<S: Store>(store: &S, id: MessageId) -> Result<PurgePr
         .into_iter()
         .filter(|c| now[&c.id] != Standing::Current && after[&c.id] == Standing::Current)
         .collect();
+    let items = super::lines::item_lines(store, &own)
+        .await?
+        .iter()
+        .filter(|l| !moved_away(l))
+        .count();
     Ok(PurgePreview {
-        items: own.len(),
+        items,
         images: message.attachments.len(),
         comes_back,
     })

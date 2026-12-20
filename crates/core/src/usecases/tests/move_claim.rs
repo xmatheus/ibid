@@ -248,3 +248,20 @@ fn the_card_line_gives_the_surviving_project_ids_of_a_merged_project() {
         .unwrap();
     assert_eq!(card.lines[0].project_ids, [notas.id]);
 }
+
+#[test]
+fn an_item_moved_three_times_counts_once_in_the_purge_preview_and_the_search() {
+    let (store, clock, msg, old, _, notas) = in_projects(&["notas", "migração", "água viva"]);
+    let [a, b] = ["migração", "água viva"].map(|n| project(&store, n));
+    let mut id = old.id;
+    for (from, to) in [(&notas, &a), (&a, &b), (&b, &notas)] {
+        clock.advance(60);
+        id = block_on(move_claim(&store, &clock, id, from.id, to.id)).unwrap();
+    }
+    assert_eq!(block_on(store.claims_of_message(msg)).unwrap().len(), 4);
+    let p = block_on(crate::usecases::purge_preview(&store, msg)).unwrap();
+    assert_eq!(p.items, 1, "the moved copies are one item");
+    let all = block_on(crate::usecases::search(&store, "proposta ação", true, 10)).unwrap();
+    let ids: Vec<ClaimId> = all.iter().map(|h| h.claim.id).collect();
+    assert_eq!(ids, [id], "the moved item appears through its last copy");
+}

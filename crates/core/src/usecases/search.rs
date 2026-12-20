@@ -1,8 +1,12 @@
 //! Text search over claims.
 
 use super::standings;
+use crate::ids::ClaimId;
+use crate::item_page::is_move;
+use crate::model::Claim;
 use crate::ports::{Hit, SearchMode, Store, StoreError};
 use crate::state::Standing;
+use std::collections::HashMap;
 
 /// Items with all the words of the query, newest first. Without `include_superseded` only what is
 /// in effect comes back; with it, superseded, completed, retracted and pending ones also come back,
@@ -19,8 +23,20 @@ pub async fn search<S: Store>(
         .search_text(query, SearchMode::All, usize::MAX)
         .await?;
     let st = standings(store, &claims).await?;
+    // The moved item appears through its copy, as in `find`; a copy has its item's text, so it is
+    // among the hits too.
+    let by_id: HashMap<ClaimId, &Claim> = claims.iter().map(|c| (c.id, c)).collect();
+    let moved: Vec<ClaimId> = claims
+        .iter()
+        .filter(|c| match st[&c.id] {
+            Standing::SupersededBy(n) => by_id.get(&n).is_some_and(|new| is_move(new, c)),
+            _ => false,
+        })
+        .map(|c| c.id)
+        .collect();
     let mut hits: Vec<Hit> = claims
         .into_iter()
+        .filter(|c| !moved.contains(&c.id))
         .filter_map(|claim| {
             let standing = st[&claim.id];
             (include_superseded || standing == Standing::Current).then_some(Hit { claim, standing })
