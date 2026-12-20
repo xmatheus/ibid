@@ -33,6 +33,9 @@ jobs:
           cp crates/ui/assets/fonts/OFL.txt "$dir/OFL.txt"
           tar czf "$dir.tar.gz" "$dir"
           sha256sum "$dir.tar.gz" > "$dir.tar.gz.sha256"
+          # The same archive under a name without the version, for a stable download link.
+          cp "$dir.tar.gz" ibid-x86_64-linux.tar.gz
+          sha256sum ibid-x86_64-linux.tar.gz > ibid-x86_64-linux.tar.gz.sha256
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md > notes.md
       - name: Publish
         env:

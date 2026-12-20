@@ -61,9 +61,17 @@ are signed in to. It never creates, edits or comments on anything.
 
 ## Install
 
-Linux only for now. Download the archive from the
-[latest release](https://github.com/xmatheus/ibid/releases/latest), unpack it and run
-`ibid-ui`. The archive also has `ibid`, the same notes from the terminal.
+Linux (x86_64) only for now. This puts `ibid-ui` (the window) and `ibid` (the same notes
+from the terminal) in `~/.local/bin`:
+
+```sh
+curl -L https://github.com/xmatheus/ibid/releases/latest/download/ibid-x86_64-linux.tar.gz \
+  | tar xz --strip-components=1 -C ~/.local/bin --wildcards '*/ibid' '*/ibid-ui'
+```
+
+Then run `ibid-ui`. To update, run the same command again; to remove, delete the two files.
+Every version, with its checksum, is on the
+[releases page](https://github.com/xmatheus/ibid/releases).
 
 ### From source
 
