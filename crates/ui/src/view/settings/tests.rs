@@ -434,6 +434,20 @@ fn github_section_states() {
     assert!(text_of(&rt, "repo-3-meta").starts_with("não respondeu às "));
 }
 
+/// A repository that failed carries the whole instruction in its own row: the sidebar footer
+/// shows a clipped copy, so this row is where the full sentence always is.
+#[test]
+fn a_failed_repository_row_carries_the_whole_sentence() {
+    let (rt, _) = scene("ajustes-github");
+    let why = text_of(&rt, "repo-3-why");
+    assert!(why.starts_with("Não foi possível ler "), "{why}");
+    assert!(why.ends_with('.'), "{why}");
+    assert!(rt.find("repo-0-why").is_none(), "only failed rows have it");
+    let (name, meta, why) = (el(&rt, "repo-3-name"), el(&rt, "repo-3-meta"), el(&rt, "repo-3-why"));
+    assert!(why.rect[1] >= meta.rect[1] + meta.rect[3] - 0.5, "under the meta line");
+    assert_eq!(why.rect[0], name.rect[0], "aligned with the name");
+}
+
 /// Only the network and the delay «não responderam»: the other reasons say «não lido às …».
 #[test]
 fn a_failed_repository_says_not_read_unless_github_did_not_respond() {

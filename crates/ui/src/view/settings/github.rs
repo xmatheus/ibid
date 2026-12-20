@@ -173,7 +173,23 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
                     .child(glyph.key(format!("repo-{i}-icon"))),
             );
         r = if bad {
-            r.child(col().grow(1.0).min_w(0.0).child(name).child(meta.wrap()))
+            // The whole sentence of what to do, under the status: the footer clips its copy.
+            let why = failed.map(|e| {
+                let one = [(repo.clone(), e.clone())];
+                with_commands(&tr.host_sentences_in(&one, &s.chat.composer.source.linked))
+                    .key(format!("repo-{i}-why"))
+                    .font(type_::SMALL)
+                    .color(t.text_muted)
+                    .wrap()
+            });
+            r.child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .child(name)
+                    .child(meta.wrap())
+                    .children(why),
+            )
         } else {
             let reading_now = shell.host == HostHealth::Reading;
             r.child(name.grow(1.0).min_w(0.0)).child(
