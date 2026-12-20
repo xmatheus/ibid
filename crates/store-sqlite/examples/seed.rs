@@ -1,5 +1,5 @@
 //! Fills a notes file with many notes, to measure the programs on a large one:
-//! `cargo run --release -p ibid-store-sqlite --example seed -- <db> <notes> <projects>`.
+//! `cargo run --release -p ibid-store-sqlite --example seed -- <db> <notes> <projects> [from]`.
 //! Half of the notes go to the first project; every 50th note is very long, every 10th carries
 //! an image, every 5th replaces an earlier item, and the first project has a repository with
 //! 5,000 cached issues and pull requests.
@@ -39,41 +39,45 @@ fn main() {
     let store = SqliteStore::open(std::path::Path::new(db)).unwrap();
     let clock = FixedClock::at("2025-01-01T09:00:00-03:00");
     let image: &[u8] = include_bytes!("../../../docs/img/chat.png");
-    let mut first = None;
-    for p in 0..projects {
-        let id = block_on(create_project(&store, &clock, &format!("projeto-{p:03}"))).unwrap();
-        first.get_or_insert(id);
+    // A fourth argument continues a file already seeded: the note number to start from.
+    let from = args.get(4).map_or(0, |a| a.parse::<usize>().unwrap());
+    if from == 0 {
+        let mut first = None;
+        for p in 0..projects {
+            let id = block_on(create_project(&store, &clock, &format!("projeto-{p:03}"))).unwrap();
+            first.get_or_insert(id);
+        }
+        let repo = "acme/site".parse().unwrap();
+        block_on(store.set_repo_link(first.unwrap(), &repo, true, clock.now())).unwrap();
+        let issues: Vec<HostItem> = (1..=5000u32)
+            .map(|i| HostItem {
+                at: format!("acme/site#{i}").parse().unwrap(),
+                kind: if i % 4 == 0 {
+                    HostItemKind::PullRequest
+                } else {
+                    HostItemKind::Issue
+                },
+                title: format!(
+                    "{} do portal quebra no caso {i}",
+                    WORDS[i as usize % WORDS.len()]
+                ),
+                state: if i % 3 == 0 {
+                    HostState::Closed
+                } else {
+                    HostState::Open
+                },
+                url: format!("https://github.com/acme/site/issues/{i}"),
+                updated_at: clock.now(),
+                closed_at: (i % 3 == 0).then(|| clock.now()),
+            })
+            .collect();
+        block_on(store.put_host_items(&issues)).unwrap();
+        block_on(store.set_last_read(&repo, clock.now())).unwrap();
     }
-    let repo = "acme/site".parse().unwrap();
-    block_on(store.set_repo_link(first.unwrap(), &repo, true, clock.now())).unwrap();
-    let issues: Vec<HostItem> = (1..=5000u32)
-        .map(|i| HostItem {
-            at: format!("acme/site#{i}").parse().unwrap(),
-            kind: if i % 4 == 0 {
-                HostItemKind::PullRequest
-            } else {
-                HostItemKind::Issue
-            },
-            title: format!(
-                "{} do portal quebra no caso {i}",
-                WORDS[i as usize % WORDS.len()]
-            ),
-            state: if i % 3 == 0 {
-                HostState::Closed
-            } else {
-                HostState::Open
-            },
-            url: format!("https://github.com/acme/site/issues/{i}"),
-            updated_at: clock.now(),
-            closed_at: (i % 3 == 0).then(|| clock.now()),
-        })
-        .collect();
-    block_on(store.put_host_items(&issues)).unwrap();
-    block_on(store.set_last_read(&repo, clock.now())).unwrap();
     let (mut stored, mut failed) = (0usize, 0usize);
     let start = Instant::now();
     let mut lap = Instant::now();
-    for n in 0..notes {
+    for n in from..from + notes {
         let p = if n % 2 == 0 { 0 } else { n % projects };
         let w = WORDS[n % WORDS.len()];
         let body = if n % 50 == 0 {
