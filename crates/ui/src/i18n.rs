@@ -404,14 +404,14 @@ impl T {
         }
     }
 
-    /// What became valid again after undoing: "\"Banco: Postgres\" voltou a valer".
+    /// What became valid again after undoing: "\"Banco: Postgres\" voltou a ficar ativo".
     pub fn holds_again(&self, texts: &[&str]) -> String {
         let quoted = self.quoted_list(texts);
         match (self.0, texts.len()) {
-            (Lang::Pt, 1) => format!("{quoted} voltou a valer"),
-            (Lang::Pt, _) => format!("{quoted} voltaram a valer"),
-            (Lang::En, 1) => format!("{quoted} is back in effect"),
-            (Lang::En, _) => format!("{quoted} are back in effect"),
+            (Lang::Pt, 1) => format!("{quoted} voltou a ficar ativo"),
+            (Lang::Pt, _) => format!("{quoted} voltaram a ficar ativos"),
+            (Lang::En, 1) => format!("{quoted} is active again"),
+            (Lang::En, _) => format!("{quoted} are active again"),
         }
     }
 
@@ -557,10 +557,10 @@ impl T {
                 let mut kind = kind_the(self.0, *k);
                 kind[..1].make_ascii_uppercase();
                 out.push_str(&if pt {
-                    format!(" {kind} anterior, «{text}», volta a valer.")
+                    format!(" {kind} anterior, «{text}», volta a ficar ativ{}.", gender(*k))
                 } else {
                     format!(
-                        " {} previous {}, “{text}”, is back in effect.",
+                        " {} previous {}, “{text}”, is active again.",
                         &kind[..3],
                         &kind[4..]
                     )
@@ -570,9 +570,9 @@ impl T {
                 let texts: Vec<&str> = many.iter().map(|(_, t)| t.as_str()).collect();
                 let list = self.quoted_list(&texts);
                 out.push_str(&if pt {
-                    format!(" Voltam a valer: {list}.")
+                    format!(" Voltam a ficar ativos: {list}.")
                 } else {
-                    format!(" Back in effect: {list}.")
+                    format!(" Active again: {list}.")
                 });
             }
         }
@@ -1992,6 +1992,8 @@ mod tests {
             }
             for k in [ClaimKind::Task, ClaimKind::Fact] {
                 add("earlier_back", &|t| t.earlier_back(k));
+                add("state_tag_in_effect", &|t| t.state_tag_in_effect(k));
+                add("state_tip_in_effect", &|t| t.state_tip_in_effect(k).into());
                 add("not_in_effect_instead", &|t| t.not_in_effect_instead(k));
                 add("step_replaced_by", &|t| t.step_replaced_by(k, "migração"));
                 add("step_undone", &|t| t.step_undone(k));

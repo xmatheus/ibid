@@ -237,7 +237,7 @@ fn bar(s: &State, p: &ItemPanel, t: &Theme, tr: &T, as_page: bool, with_state: b
     )
 }
 
-/// The state as a tag, with a sentence that says what it means on hover: «Aberta» / «Valendo», or
+/// The state as a tag, with a sentence that says what it means on hover: «Aberta» / «Ativa», or
 /// what took the item out of force, with the day it stopped being valid (as on the project page).
 fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
     let days = Days::of(s);
@@ -262,8 +262,8 @@ fn state(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> El {
         ),
         Standing::Current => (
             Tag::Neutral,
-            tr.state_tag_in_effect().to_owned(),
-            tr.state_tip_in_effect(),
+            tr.state_tag_in_effect(kind),
+            tr.state_tip_in_effect(kind),
         ),
         Standing::SupersededBy(_) => (
             Tag::Neutral,

@@ -225,7 +225,7 @@ fn an_item_in_two_projects_lists_both() {
     let (rt, _) = scene("item-dois-projetos", SIZE);
     assert_eq!(text_of(&rt, "item-fact-projects-label"), "Projetos");
     assert_eq!(text_of(&rt, "item-fact-projects"), "notas\napi");
-    assert_eq!(text_of(&rt, "item-state"), "Valendo");
+    assert_eq!(text_of(&rt, "item-state"), "Ativa");
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn a_replaced_item_links_to_the_one_in_effect() {
     assert_eq!(text_of(&rt, "item-state"), "Substituída em 18/12");
     assert_eq!(
         text_of(&rt, "item-notice-text"),
-        "Não vale mais. No lugar dela:"
+        "Foi substituída por:"
     );
     assert_eq!(
         text_of(&rt, "item-notice-link"),
@@ -1252,7 +1252,7 @@ fn an_item_replaced_meanwhile_keeps_the_text_and_cannot_be_saved() {
     assert!(field_text(&rt).ends_with(" já"));
     assert_eq!(
         text_of(&rt, "item-edit-status"),
-        "Este item não está mais valendo. O texto que você escreveu continua aqui."
+        "Este item não está mais ativo. O texto que você escreveu continua aqui."
     );
     assert!(save_disabled(&rt));
     // A read that arrives while the field is open and finds it replaced says the same.

@@ -164,7 +164,7 @@ fn a_project_with_300_open_tasks_builds_few_rows() {
 fn past_rows_open_under_the_ones_in_effect_and_say_why() {
     let (mut rt, _) = scene("projeto", SIZE);
     click(&mut rt, "section-decision-replaced");
-    assert_eq!(text_of(&rt, "section-decision-past"), "Não valem mais");
+    assert_eq!(text_of(&rt, "section-decision-past"), "Inativos");
     assert_eq!(text_of(&rt, "section-decision-hide"), "Esconder");
     let p = page(&rt);
     let sec = p
@@ -824,7 +824,7 @@ fn a_section_link_pressed_by_keyboard_keeps_the_focus() {
     assert_eq!(focused(&rt).as_deref(), Some("section-task-more"));
 }
 
-/// Showing a «Não valem mais» row opens its group first.
+/// Showing a «Inativos» row opens its group first.
 #[test]
 fn revealing_a_row_no_longer_in_effect_opens_its_group() {
     let (mut rt, _) = scene("projeto", SIZE);

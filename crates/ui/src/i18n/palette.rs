@@ -20,7 +20,7 @@ strings! {
     hint_next_group: "próximo grupo", "next group";
     hint_closes: "fecha", "closes";
     hint_unfilter: "tira a pessoa do filtro", "removes the person from the filter";
-    nothing_help: "A busca olha itens que valem e que não valem mais, projetos e pessoas. Ela acha começos de palavra: tente uma palavra mais curta.", "Search looks at items in effect and no longer in effect, projects and people. It matches the start of words: try a shorter word.";
+    nothing_help: "A busca olha itens ativos e inativos, projetos e pessoas. Ela acha começos de palavra: tente uma palavra mais curta.", "Search looks at active and inactive items, projects and people. It matches the start of words: try a shorter word.";
     ctrl_k: "Ctrl K", "Ctrl K";
     tab: "Tab", "Tab";
     backspace: "⌫", "⌫";
@@ -177,11 +177,11 @@ mod tests {
         );
         assert_eq!(
             pt.nothing_help(),
-            "A busca olha itens que valem e que não valem mais, projetos e pessoas. Ela acha começos de palavra: tente uma palavra mais curta."
+            "A busca olha itens ativos e inativos, projetos e pessoas. Ela acha começos de palavra: tente uma palavra mais curta."
         );
         assert_eq!(
             en.nothing_help(),
-            "Search looks at items in effect and no longer in effect, projects and people. It matches the start of words: try a shorter word."
+            "Search looks at active and inactive items, projects and people. It matches the start of words: try a shorter word."
         );
     }
 }

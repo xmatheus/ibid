@@ -18,7 +18,7 @@ strings! {
     issue_menu_cites_show: "Ver os itens que citam", "Show the items that cite it";
     issue_menu_cites_hide: "Esconder os itens que citam", "Hide the items that cite it";
     hide_past: "Esconder", "Hide";
-    past_head: "Não valem mais", "No longer in effect";
+    past_head: "Inativos", "Inactive";
     show_less: "Mostrar menos", "Show less";
     pending_tag: "Pendente", "Pending";
     pending_why: "espera sua resposta a uma pergunta", "waiting for your answer to a question";
@@ -434,7 +434,7 @@ mod tests {
             (both(&|t| t.hide_past().into()), ("Esconder", "Hide")),
             (
                 both(&|t| t.past_head().into()),
-                ("Não valem mais", "No longer in effect"),
+                ("Inativos", "Inactive"),
             ),
             (
                 both(&|t| t.show_more_of(6, Decision)),

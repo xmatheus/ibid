@@ -287,7 +287,7 @@ pub fn toggle(s: &mut State, g: PageGroup) {
 }
 
 /// Chooses item `id` and shows its section up to it, if hidden: a closed group opens on this page;
-/// one that no longer holds first opens the section's «Não valem mais».
+/// one that no longer holds first opens the section's «Inativos».
 pub fn reveal(p: &mut ProjectScreen, tx: &mut Tx, id: ClaimId) {
     let Some(page) = &p.page else {
         return;

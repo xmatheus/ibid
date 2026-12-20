@@ -46,11 +46,9 @@ strings! {
     item_edited: "Item editado", "Item edited";
     move_to_project: "Mover de projeto", "Move to project";
     state_tag_open: "Aberta", "Open";
-    state_tag_in_effect: "Valendo", "In effect";
     state_tag_pending: "Aguardando resposta", "Awaiting answer";
     state_tip_task: "Tarefa ainda por fazer.", "Task still to do.";
     state_tip_question: "Dúvida ainda sem resposta.", "Question still unanswered.";
-    state_tip_in_effect: "Vale até outra nota mudar.", "Holds until another note changes it.";
     state_tip_pending: "Espera a resposta de uma pergunta no chat.", "Waits for the answer to a question in the chat.";
     state_tip_replaced: "Outra nota tomou o lugar deste item.", "Another note took its place.";
     state_tip_done: "Tarefa feita.", "Task done.";
@@ -62,7 +60,7 @@ strings! {
     undo_edit: "Desfazer a edição", "Undo the edit";
     edit_not_saved: "Não salvo", "Not saved";
     text_still_here: "O texto continua aqui.", "The text is still here.";
-    no_longer_holds_while_editing: "Este item não está mais valendo. O texto que você escreveu continua aqui.", "This item no longer holds. The text you wrote is still here.";
+    no_longer_holds_while_editing: "Este item não está mais ativo. O texto que você escreveu continua aqui.", "This item is no longer active. The text you wrote is still here.";
 }
 
 use super::gender as g;
@@ -152,11 +150,30 @@ impl T {
         }
     }
 
-    /// «a anterior volta a valer» / «o anterior…» (fact), next to «Desfazer a troca».
+    /// «fica ativa junto com a nova» / «fica ativo junto com o novo» (fact), next to «Reativar».
     pub fn earlier_back(&self, k: ClaimKind) -> String {
+        match (self.0, g(k)) {
+            (Lang::Pt, "o") => "fica ativo junto com o novo".into(),
+            (Lang::Pt, _) => "fica ativa junto com a nova".into(),
+            (Lang::En, _) => "stays active along with the new one".into(),
+        }
+    }
+
+    /// The state tag of an item that counts today and is not a task or a question: «Ativa» /
+    /// «Ativo» (fact) / "Active".
+    pub fn state_tag_in_effect(&self, k: ClaimKind) -> String {
         match self.0 {
-            Lang::Pt => format!("{} anterior volta a valer", g(k)),
-            Lang::En => "the earlier one is back in effect".into(),
+            Lang::Pt => format!("Ativ{}", g(k)),
+            Lang::En => "Active".into(),
+        }
+    }
+
+    /// What «Ativa» means, on hover.
+    pub fn state_tip_in_effect(&self, k: ClaimKind) -> &'static str {
+        match (self.0, g(k)) {
+            (Lang::Pt, "o") => "Não foi substituído, concluído nem excluído.",
+            (Lang::Pt, _) => "Não foi substituída, concluída nem excluída.",
+            (Lang::En, _) => "Not replaced, completed or deleted.",
         }
     }
 
@@ -224,11 +241,11 @@ impl T {
         }
     }
 
-    /// «Não vale mais. No lugar dela:» (dele, in a fact).
+    /// «Foi substituída por:» (substituído, in a fact).
     pub fn not_in_effect_instead(&self, k: ClaimKind) -> String {
         match self.0 {
-            Lang::Pt => format!("Não vale mais. No lugar del{}:", g(k)),
-            Lang::En => "No longer in effect. In its place:".into(),
+            Lang::Pt => format!("Foi substituíd{} por:", g(k)),
+            Lang::En => "Replaced by:".into(),
         }
     }
 
@@ -417,8 +434,8 @@ mod tests {
         let (pt, en) = (T(Lang::Pt), T(Lang::En));
         let d = |m, day| NaiveDate::from_ymd_opt(2026, m, day).unwrap();
         let today = d(12, 19);
-        assert_eq!(pt.earlier_back(ClaimKind::Fact), "o anterior volta a valer");
-        assert_eq!(pt.earlier_back(ClaimKind::Idea), "a anterior volta a valer");
+        assert_eq!(pt.earlier_back(ClaimKind::Fact), "fica ativo junto com o novo");
+        assert_eq!(pt.earlier_back(ClaimKind::Idea), "fica ativa junto com a nova");
         assert_eq!(pt.was_due(d(12, 16), today), "era até 16/12");
         assert_eq!(en.was_due(d(12, 16), today), "was due Dec 16");
         assert_eq!(pt.steps_n(8), " · 8 passos");
@@ -450,7 +467,7 @@ mod tests {
         assert_eq!(en.closed_state(&pr), "was merged");
         assert_eq!(
             pt.not_in_effect_instead(ClaimKind::Decision),
-            "Não vale mais. No lugar dela:"
+            "Foi substituída por:"
         );
         assert_eq!(pt.step_completed(None), "Concluída");
         assert_eq!(
