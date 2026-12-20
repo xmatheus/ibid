@@ -80,7 +80,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
 /// Closes the search and returns the focus to whoever had it on opening (or to the composer).
 pub fn close(s: &mut State, tx: &mut Tx) {
     if let Some(p) = s.palette.take() {
-        tx.focus(p.back_to.as_deref().unwrap_or("field"), false);
+        crate::nav::focus_back(s, tx, p.back_to.as_deref());
     }
 }
 

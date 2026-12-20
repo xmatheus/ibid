@@ -100,6 +100,15 @@ pub(crate) fn focus_home(s: &State, tx: &mut Tx) {
     }
 }
 
+/// The focus back to `key`, whoever had it before an overlay opened; `focus_home` when there is
+/// none or it is no longer on screen (a key of the item panel, which closed meanwhile).
+pub(crate) fn focus_back(s: &State, tx: &mut Tx, key: Option<&str>) {
+    match key {
+        Some(k) if !(k.starts_with("item-") && s.panel.is_none()) => tx.focus(k, false),
+        _ => focus_home(s, tx),
+    }
+}
+
 /// The focus on message `id`, in view. Older than the loaded ones: the earlier ones are asked
 /// for, page by page (`seek_more`), until it arrives.
 fn seek(s: &mut State, tx: &mut Tx, id: MessageId) {
@@ -276,6 +285,43 @@ mod tests {
             .into_iter()
             .find(|e| e.focused)
             .and_then(|e| e.key)
+    }
+
+    /// «Novo projeto» opened from the search on the settings (the opener is unknown, or was in the
+    /// item panel that closed): closing it focuses the page, not a composer field that is not there.
+    #[test]
+    fn closing_new_project_whose_opener_is_gone_focuses_the_page() {
+        use crate::screens::new_project::{self, Purpose};
+        for opener in [None, Some(crate::screens::item::KEY)] {
+            let mut rt = chat_rt(Notes::new().chat());
+            to(&mut rt, Dest::Settings);
+            rt.update(move |s, tx| {
+                new_project::open(s, tx, Purpose::Create);
+                s.new_project.as_mut().unwrap().back_to = opener.map(str::to_owned);
+            });
+            rt.frame(0.016);
+            assert!(rt.state.panel.is_none());
+            rt.update(new_project::close);
+            rt.frame(0.016);
+            let home = rt.state.settings.section.key();
+            assert_eq!(focused(&rt).as_deref(), Some(home), "opener {opener:?}");
+        }
+    }
+
+    /// The search closed on the settings, which have no composer field: the focus goes to the
+    /// first control of the page, as `Esc` does.
+    #[test]
+    fn closing_the_search_on_the_settings_keeps_the_focus_on_the_page() {
+        let mut rt = chat_rt(Notes::new().chat());
+        to(&mut rt, Dest::Settings);
+        rt.update(|_, tx| tx.blur());
+        rt.frame(0.016);
+        rt.update(crate::screens::palette::open);
+        rt.frame(0.016);
+        rt.update(crate::screens::palette::close);
+        rt.frame(0.016);
+        let home = rt.state.settings.section.key();
+        assert_eq!(focused(&rt).as_deref(), Some(home));
     }
 
     fn to(rt: &mut Runtime<State>, dest: Dest) {

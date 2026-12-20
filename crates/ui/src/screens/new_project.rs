@@ -248,7 +248,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
         return;
     }
     if let Some(n) = s.new_project.take() {
-        tx.focus(n.back_to.as_deref().unwrap_or("field"), false);
+        crate::nav::focus_back(s, tx, n.back_to.as_deref());
     }
 }
 
