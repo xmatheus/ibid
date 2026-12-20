@@ -483,6 +483,20 @@ impl T {
         self.quote(answer)
     }
 
+    /// The name of a control that belongs to a note: «Mais ações, nota às 14h32» (`when` from
+    /// `read_at`), so no two controls of a stream are called the same.
+    pub fn with_note(&self, what: &str, when: &str) -> String {
+        match self.0 {
+            Lang::Pt => format!("{what}, nota {when}"),
+            Lang::En => format!("{what}, note {when}"),
+        }
+    }
+
+    /// The name of a control that belongs to an item: «Mover: «texto»».
+    pub fn with_item(&self, what: &str, item: &str) -> String {
+        format!("{what}: {}", self.quote(item))
+    }
+
     /// Quoted text: «x» in Portuguese, “x” in English.
     fn quote(&self, text: &str) -> String {
         match self.0 {
@@ -1716,6 +1730,9 @@ mod tests {
         add("in_projects", &|t| t.in_projects("notas"));
         add("folder_not_opened", &|t| t.folder_not_opened("/tmp/ação"));
         add("open_items", &|t| t.open_items(3));
+        add("with_note", &|t| t.with_note("Mais ações", "às 14h32"));
+        add("with_item", &|t| t.with_item("Mover", "Rever a migração"));
+        add("host_more_not_read", &|t| t.host_more_not_read(2));
         add("create_project", &|t| t.create_project("relat"));
         add("create_person", &|t| t.create_person("jo"));
         add("no_match_hash", &|t| t.no_match_hash("relat"));

@@ -18,8 +18,9 @@ fn more_key(id: MessageId) -> String {
 }
 
 /// A message's "more" button, under the time: opens the menu, by keyboard too.
-pub(crate) fn more(t: &Theme, tr: &T, id: MessageId) -> El {
-    icon_button(t, &more_key(id), &icons::MORE, tr.more_actions()).on_press(move |s: &mut State| {
+pub(crate) fn more(t: &Theme, tr: &T, id: MessageId, when: &str) -> El {
+    let name = tr.with_note(tr.more_actions(), when);
+    icon_button(t, &more_key(id), &icons::MORE, &name).on_press(move |s: &mut State| {
         with_chat(s, |c| {
             c.stream.menu = if c.stream.menu == Some(id) {
                 None

@@ -1729,3 +1729,22 @@ fn the_new_project_dialog_never_changes_size_between_states() {
         }
     }
 }
+
+/// C18: every button and link has a name, and the names say which note or item they belong to:
+/// no two controls of the default chat are called the same.
+#[test]
+fn every_control_of_the_default_chat_has_its_own_accessible_name() {
+    for lang in [Lang::Pt, Lang::En] {
+        let rt = scene("padrao", lang, SIZE, false);
+        let mut seen: Vec<(String, String)> = Vec::new();
+        for e in rt.elements().into_iter().filter(|e| matches!(&*e.role, "button" | "link")) {
+            let key = e.key.clone().unwrap_or_default();
+            let name = e.accessible_name.clone().unwrap_or_default();
+            assert!(!name.trim().is_empty(), "{lang:?}: «{key}» has no name");
+            if let Some((other, _)) = seen.iter().find(|(_, n)| *n == name) {
+                panic!("{lang:?}: «{key}» and «{other}» are both called «{name}»");
+            }
+            seen.push((key, name));
+        }
+    }
+}

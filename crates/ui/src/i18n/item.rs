@@ -29,6 +29,7 @@ strings! {
     who_you: "você", "you";
     who_host: "lido do GitHub", "read from GitHub";
     act_complete: "Concluir", "Complete";
+    open_item: "Abrir o item", "Open the item";
     act_unreplace: "Desfazer a troca", "Undo the replacement";
     act_reopen: "Desfazer a conclusão", "Undo the completion";
     move_undone: "Movimento desfeito", "Move undone";

@@ -376,7 +376,7 @@ fn claim(
             ),
             line.claim.id,
             part("add"),
-        ));
+        ).label(tr.with_item(tr.open_item(), &line.claim.text)));
         item.child(diff)
     };
     item.children(error)
@@ -445,6 +445,7 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
     let id = card.message.id;
     let k = |part: &str| format!("{part}-{}", id.0);
     let days = Days::of(chat);
+    let sent = super::message::note_when(chat, card, tr);
     let (summary, pills) = summary(card, t, tr);
     let mut line = row()
         .key(k("compact"))
@@ -477,18 +478,22 @@ pub(crate) fn compact(chat: &Chat, card: &Card, t: &Theme, tr: &T) -> El {
         // Board 07: the replaced one leads to the new one, open and in view.
         return line
             .child(tag(t, Tag::Neutral, &k("superseded"), when))
-            .child(link(t, &k("open"), tr.open_new().into(), false).on_press(
-                move |s: &mut State, tx: &mut Tx| {
-                    with_chat(s, |c| c.stream.expanded.insert(msg));
-                    tx.scroll_into_view(format!("msg-{}", msg.0));
-                },
-            ));
+            .child(
+                link(t, &k("open"), tr.open_new().into(), false)
+                    .label(tr.with_note(tr.open_new(), &sent))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        with_chat(s, |c| c.stream.expanded.insert(msg));
+                        tx.scroll_into_view(format!("msg-{}", msg.0));
+                    }),
+            );
     }
     if !card.lines.is_empty() || card.undone {
         line = line.child(
-            link(t, &k("open"), tr.open_result().into(), false).on_press(move |s: &mut State| {
-                with_chat(s, |c| c.stream.expanded.insert(id));
-            }),
+            link(t, &k("open"), tr.open_result().into(), false)
+                .label(tr.with_note(tr.open_result(), &sent))
+                .on_press(move |s: &mut State| {
+                    with_chat(s, |c| c.stream.expanded.insert(id));
+                }),
         );
     }
     line

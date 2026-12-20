@@ -51,6 +51,20 @@ pub(crate) fn chips(text: &str) -> (String, Vec<Range<usize>>) {
     (shown, out)
 }
 
+/// When a note was sent, for the names of its controls: «às 14h32», or, from another day, «em
+/// 17/12 às 14h32» (the time too, so two notes of one day are not called the same).
+pub(crate) fn note_when(chat: &Chat, card: &Card, tr: &T) -> String {
+    let tz = chat.shell.tz;
+    let today = chat.shell.now.with_timezone(&tz).date_naive();
+    let at = card.message.sent_at.with_timezone(&tz).naive_local();
+    let time = tr.read_at(today.and_time(at.time()), today);
+    if at.date() == today {
+        time
+    } else {
+        format!("{} {time}", tr.read_at(at, today))
+    }
+}
+
 pub(crate) fn view(
     chat: &Chat,
     card: &Card,
@@ -223,7 +237,7 @@ pub(crate) fn view(
                 .w(size::TIME)
                 .gap(space::S4)
                 .child(time)
-                .child(dialog::more(t, tr, id)),
+                .child(dialog::more(t, tr, id, &note_when(chat, card, tr))),
         )
         .child(body);
     if chat.stream.menu == Some(id) {

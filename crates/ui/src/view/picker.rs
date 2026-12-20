@@ -41,7 +41,7 @@ pub(crate) fn view(s: &State, p: &Picker, t: &Theme, tr: &T) -> El {
         })
         .scroll_edge_fade(space::S32);
     for (i, r) in all.iter().enumerate() {
-        list = list.child(opt(s, p, r, i, i == selected, t, tr));
+        list = list.child(opt(s, r, i, i == selected, t, tr));
     }
     let mut body = col().padding(space::S4).min_h(0.0).shrink();
     let (enter, esc) = match &p.step {
@@ -182,7 +182,7 @@ fn filter(p: &Picker, t: &Theme, tr: &T) -> El {
 
 /// `.popup .opt`: the icon, the name and, where the item already is, a quiet «já está aqui» at the
 /// end.
-fn opt(s: &State, p: &Picker, r: &Row, i: usize, selected: bool, t: &Theme, tr: &T) -> El {
+fn opt(s: &State, r: &Row, i: usize, selected: bool, t: &Theme, tr: &T) -> El {
     let muted = t.text_muted;
     let o = match r {
         Row::Inbox { .. } => option(t, &icons::INBOX, muted, tr.inbox(), None, false),
@@ -255,6 +255,7 @@ pub(crate) fn line_control(
     let line = line.clone();
     Some(
         link(t, &key.clone(), label.into(), busy(chat, msg))
+            .label(tr.with_item(label, &line.claim.text))
             .on_press(move |s: &mut State, tx: &mut Tx| picker::open(s, tx, &line, &key)),
     )
 }
