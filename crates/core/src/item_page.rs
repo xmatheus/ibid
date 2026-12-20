@@ -150,6 +150,24 @@ pub(crate) fn is_copy(new: &Claim, old: &Claim) -> bool {
     is_move(new, old) || is_edit(new, old)
 }
 
+/// The items `id` is a copy of (moved or edited by hand), from the nearest to the first, following
+/// the `Supersedes` relations of `claims` whether retracted or not. Empty for an item that is not a
+/// copy.
+pub(crate) fn lineage(id: ClaimId, claims: &[Claim], relations: &[Relation]) -> Vec<ClaimId> {
+    let find = |id: ClaimId| claims.iter().find(|c| c.id == id);
+    let mut out = Vec::new();
+    let mut cur = find(id);
+    while let Some(c) = cur {
+        cur = relations
+            .iter()
+            .filter(|r| r.kind == RelationKind::Supersedes && r.from == c.id)
+            .filter_map(|r| find(r.to))
+            .find(|old| is_copy(c, old) && old.id != id && !out.contains(&old.id));
+        out.extend(cur.map(|o| o.id));
+    }
+    out
+}
+
 /// The item was moved: what superseded it is the moved copy.
 pub fn moved_away(line: &CardLine) -> bool {
     line.replaced_by

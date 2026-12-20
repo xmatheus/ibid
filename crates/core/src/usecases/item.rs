@@ -1,10 +1,11 @@
-//! What the item panel writes on a single item: complete, reopen, undo the swap, undo and redo.
+//! What the item panel writes on a single item: complete, reopen, undo the swap, delete
+//! («Excluir»), undo a move or an edit, and restore («Restaurar»).
 //! Each action has the check (`*_plan`, writes nothing) and the write; the panel offers an action
 //! only if the check accepts it.
 
 use super::{restore_conflict, standings};
 use crate::ids::{ClaimId, RelationId, RetractionId};
-use crate::item_page::is_copy;
+use crate::item_page::{is_copy, lineage};
 use crate::model::{
     Author, Claim, ClaimKind, Relation, RelationKind, Retraction, RetractionTarget,
 };
@@ -138,8 +139,8 @@ pub(crate) async fn unreplace_plan<S: Store>(
     Ok(retractions(targets.into_iter(), at))
 }
 
-/// Retracts an item in effect and the relations that leave it («Desfazer» of a single item; after a
-/// move, it undoes the move). Blocked if another note superseded or completed it, like
+/// Retracts an item in effect and the relations that leave it. On a moved or edited copy it undoes
+/// the move or the edit (the 8 s «Desfazer»): the item it came from holds again. Blocked if another note superseded or completed it, like
 /// `undo_message`.
 /// All retractions are written with ONE `clock.now()`: `restore_item` and `redo_message` recognize
 /// the act by its instant.
@@ -213,6 +214,27 @@ pub(crate) async fn restore_plan<S: Store>(
         .collect();
     let when: HashSet<DateTime<Utc>> = on_claim.iter().map(|r| r.at).collect();
     let mut restored = on_claim;
+    // Deleted together with its copy (`delete_item`): the items it is a copy of come back too.
+    let own = store.claims_of_message(g.claim.message).await?;
+    let own_ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
+    let own_relations = store.relations_touching(&own_ids).await?;
+    let originals = lineage(id, &own, &own_relations);
+    for o in &originals {
+        restored.extend(
+            active
+                .iter()
+                .copied()
+                .filter(|r| r.target == RetractionTarget::Claim(*o) && when.contains(&r.at)),
+        );
+    }
+    for rel in own_relations.iter().filter(|r| originals.contains(&r.from)) {
+        restored.extend(
+            active
+                .iter()
+                .copied()
+                .filter(|r| r.target == RetractionTarget::Relation(rel.id) && when.contains(&r.at)),
+        );
+    }
     for rel in g.relations.iter().filter(|r| r.from == id) {
         let together: Vec<&Retraction> = active
             .iter()
@@ -228,6 +250,62 @@ pub(crate) async fn restore_plan<S: Store>(
     if let Some(by) = restore_conflict(store, &rs).await? {
         return Err(ItemError::Blocked { by });
     }
+    Ok(rs)
+}
+
+/// «Excluir»: retracts an item in effect like `retract_item` and, if it is a moved or edited copy,
+/// the items it is a copy of too (and the relations that leave them), so none of them holds again.
+/// The relations between the copies stay: `deleted_items` counts the item once, through its copy.
+/// One `clock.now()`, so `restore_item` brings the whole lineage back.
+pub async fn delete_item<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    id: ClaimId,
+) -> Result<(), ItemError> {
+    let rs = delete_plan(store, id, clock.now()).await?;
+    Ok(store.add_retractions(&rs).await?)
+}
+
+pub(crate) async fn delete_plan<S: Store>(
+    store: &S,
+    id: ClaimId,
+    at: DateTime<Utc>,
+) -> Result<Vec<Retraction>, ItemError> {
+    let mut rs = retract_plan(store, id, at).await?;
+    let claim = store.claim(id).await?.ok_or(StoreError::NotFound)?;
+    // A moved or edited copy stays in its item's note.
+    let own = store.claims_of_message(claim.message).await?;
+    let ids: Vec<ClaimId> = own.iter().map(|c| c.id).collect();
+    let relations = store.relations_touching(&ids).await?;
+    let originals = lineage(id, &own, &relations);
+    if originals.is_empty() {
+        return Ok(rs);
+    }
+    let chain: HashSet<ClaimId> = originals.iter().copied().chain([id]).collect();
+    let is_copy_relation = |rid: RelationId| {
+        relations.iter().any(|r| {
+            r.id == rid
+                && r.kind == RelationKind::Supersedes
+                && chain.contains(&r.from)
+                && chain.contains(&r.to)
+        })
+    };
+    rs.retain(|r| !matches!(r.target, RetractionTarget::Relation(rid) if is_copy_relation(rid)));
+    let all = store.retractions().await?;
+    let active = active_retractions(&all);
+    let gone = |t: RetractionTarget| active.iter().any(|r| r.target == t);
+    let mut targets = Vec::new();
+    for o in &originals {
+        targets.push(RetractionTarget::Claim(*o));
+        targets.extend(
+            relations
+                .iter()
+                .filter(|r| r.from == *o && !is_copy_relation(r.id))
+                .map(|r| RetractionTarget::Relation(r.id)),
+        );
+    }
+    targets.retain(|t| !gone(*t));
+    rs.extend(retractions(targets.into_iter(), at));
     Ok(rs)
 }
 

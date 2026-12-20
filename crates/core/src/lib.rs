@@ -1,5 +1,6 @@
 pub mod candidates;
 pub mod card;
+pub mod deleted;
 pub mod fold;
 pub mod host;
 pub mod ids;

@@ -7,12 +7,12 @@ use crate::item_page::ItemAction;
 use crate::model::{ClaimKind, RelationKind, RetractionTarget};
 use crate::project_view::load_project;
 use crate::usecases::item::{
-    conclude_plan, reopen_plan, restore_plan, retract_plan, unreplace_plan,
+    conclude_plan, delete_plan, reopen_plan, restore_plan, retract_plan, unreplace_plan,
 };
 use crate::usecases::{
-    ItemError, card_of, conclude_item, create_project, item_lines, item_page, merge, move_claim,
-    purge_preview, purge_touches, redo_message, reopen_item, restore_item, retract_item, sidebar,
-    standings, undo_message, unreplace_item,
+    ItemError, card_of, conclude_item, create_project, delete_item, deleted, item_lines, item_page,
+    merge, move_claim, purge_preview, purge_touches, redo_message, reopen_item, restore_item,
+    retract_item, sidebar, standings, undo_message, unreplace_item,
 };
 
 fn notas(store: &MemStore) -> EntityId {
@@ -275,6 +275,49 @@ fn retract_item_on_the_moved_copy_undoes_the_move_and_restore_item_redoes_it() {
 }
 
 #[test]
+fn delete_item_on_the_moved_copy_takes_the_item_out_of_both_projects_and_restore_brings_it_back() {
+    let (store, clock, old, copy, inbox, n) = moved();
+    clock.advance(60);
+    block_on(delete_item(&store, &clock, copy.id)).unwrap();
+    assert_eq!(st(&store, &copy), Standing::Retracted);
+    assert_eq!(st(&store, &old), Standing::Retracted);
+    assert_eq!(current_in(&store, inbox), Vec::<String>::new());
+    assert_eq!(current_in(&store, n), Vec::<String>::new());
+    // Its note had only this item: the note is listed, once, where the item was last.
+    let listed: Vec<Vec<String>> = block_on(deleted(&store))
+        .unwrap()
+        .into_iter()
+        .map(|d| match d {
+            crate::deleted::Deleted::Note(n) => n.projects,
+            crate::deleted::Deleted::Item(i) => panic!("a single item: {i:?}"),
+        })
+        .collect();
+    assert_eq!(listed, [vec!["notas".to_string()]]);
+    clock.advance(60);
+    block_on(restore_item(&store, &clock, copy.id)).unwrap();
+    assert_eq!(st(&store, &copy), Standing::Current);
+    assert_eq!(st(&store, &old), Standing::SupersededBy(copy.id));
+    assert_eq!(current_in(&store, n), ["Enviar a proposta de ação"]);
+    assert_eq!(current_in(&store, inbox), Vec::<String>::new());
+    assert!(block_on(deleted(&store)).unwrap().is_empty());
+}
+
+#[test]
+fn delete_item_on_an_item_that_is_not_a_copy_writes_what_retract_item_writes() {
+    let (store, clock) = setup();
+    let n = notas(&store);
+    let t = task(&store, &clock, "Revisar a migração", &[n]);
+    let at = clock.now();
+    let targets = |rs: Vec<crate::model::Retraction>| -> Vec<RetractionTarget> {
+        rs.into_iter().map(|r| r.target).collect()
+    };
+    assert_eq!(
+        targets(block_on(delete_plan(&store, t.id, at)).unwrap()),
+        targets(block_on(retract_plan(&store, t.id, at)).unwrap())
+    );
+}
+
+#[test]
 fn restore_item_is_blocked_when_the_original_moved_again() {
     let (store, clock, old, copy, inbox, n) = moved();
     clock.advance(60);
@@ -527,7 +570,7 @@ async fn accepts(store: &MemStore, clock: &FixedClock, id: ClaimId, a: ItemActio
         ItemAction::Complete => conclude_plan(store, id, at).await.is_ok(),
         ItemAction::Reopen => reopen_plan(store, id, at).await.is_ok(),
         ItemAction::Unreplace => unreplace_plan(store, id, at).await.is_ok(),
-        ItemAction::Undo => retract_plan(store, id, at).await.is_ok(),
+        ItemAction::Undo => delete_plan(store, id, at).await.is_ok(),
         ItemAction::Redo => restore_plan(store, id, at).await.is_ok(),
         ItemAction::Move | ItemAction::Edit => {
             let c = store.claim(id).await.unwrap().unwrap();
@@ -546,7 +589,7 @@ async fn act(
         ItemAction::Complete => conclude_item(store, clock, id).await.map(|_| ()),
         ItemAction::Reopen => reopen_item(store, clock, id).await,
         ItemAction::Unreplace => unreplace_item(store, clock, id).await,
-        ItemAction::Undo => retract_item(store, clock, id).await,
+        ItemAction::Undo => delete_item(store, clock, id).await,
         ItemAction::Redo => restore_item(store, clock, id).await,
         ItemAction::Move | ItemAction::Edit => unreachable!(),
     }
@@ -825,7 +868,7 @@ fn restoring_the_second_move_after_unreplacing_both_is_blocked_by_the_original()
 }
 
 #[test]
-fn restoring_the_original_and_then_the_second_copy_of_an_undone_note_is_blocked() {
+fn restoring_the_original_and_then_the_second_copy_of_an_undone_note_brings_the_lineage_back() {
     let (store, clock, old, copy, inbox, n) = moved();
     clock.advance(60);
     let back = block_on(move_claim(&store, &clock, copy.id, n, inbox)).unwrap();
@@ -835,11 +878,13 @@ fn restoring_the_original_and_then_the_second_copy_of_an_undone_note_is_blocked(
     clock.advance(60);
     block_on(restore_item(&store, &clock, old.id)).unwrap();
     clock.advance(60);
-    assert_eq!(
-        block_on(restore_item(&store, &clock, back.id)),
-        Err(ItemError::Blocked { by: old.id })
-    );
-    assert_eq!(st(&store, &back), Standing::Retracted);
+    // The copy it came from comes back with it (deleted in the same act): the item holds once.
+    block_on(restore_item(&store, &clock, back.id)).unwrap();
+    assert_eq!(st(&store, &back), Standing::Current);
+    assert_eq!(st(&store, &copy), Standing::SupersededBy(back.id));
+    assert_eq!(st(&store, &old), Standing::SupersededBy(copy.id));
+    assert_eq!(current_in(&store, inbox), ["Enviar a proposta de ação"]);
+    assert_eq!(current_in(&store, n), Vec::<String>::new());
 }
 
 #[test]

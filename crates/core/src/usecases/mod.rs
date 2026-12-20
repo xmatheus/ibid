@@ -4,6 +4,7 @@
 mod batch;
 mod capture;
 mod delete;
+mod deleted;
 mod edit_claim;
 mod entities;
 mod gather;
@@ -26,12 +27,15 @@ mod upkeep;
 
 pub use capture::{CaptureError, capture};
 pub use delete::purge;
+pub use deleted::deleted;
 pub use edit_claim::{EditError, edit_claim};
 pub use entities::{
     MergeError, NameError, create_person, create_project, merge, project_name_problem,
     set_project_color, valid_name,
 };
-pub use item::{ItemError, conclude_item, reopen_item, restore_item, retract_item, unreplace_item};
+pub use item::{
+    ItemError, conclude_item, delete_item, reopen_item, restore_item, retract_item, unreplace_item,
+};
 pub(crate) use item::{conclude_plan, reopen_plan, restore_plan, retract_plan, unreplace_plan};
 pub use lines::item_lines;
 pub use move_claim::{MoveError, move_claim};

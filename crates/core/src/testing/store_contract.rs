@@ -45,6 +45,7 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     purge_re_points_merges_through_a_deleted_person(make());
     purge_promotes_the_oldest_source_of_a_deleted_root(make());
     commit_batch_rejects_a_new_entity_no_claim_cites(make());
+    deleted_lists_a_moved_and_deleted_item_once(make());
     colors::run(&make);
 }
 
@@ -2012,4 +2013,47 @@ fn commit_batch_rejects_a_new_entity_no_claim_cites<S: Store>(s: S) {
         s.commit_batch(&b).await.unwrap();
         assert_eq!(s.entities(EntityKind::Topic).await, Ok(vec![cited]));
     })
+}
+
+/// «Excluídos» reads only existing ports: a note with two items, one moved by hand and deleted
+/// (`delete_item`), is listed as that single item, once, and `restore_item` empties the list.
+fn deleted_lists_a_moved_and_deleted_item_once<S: Store>(s: S) {
+    use crate::deleted::Deleted;
+    use crate::ports::Clock;
+    use crate::testing::FixedClock;
+    use crate::usecases::{delete_item, deleted, move_claim, restore_item};
+    block_on(async {
+        let clock = FixedClock::at("2026-12-18T14:05:00Z");
+        let from = entity(EntityKind::Project, "migração");
+        let to = Entity {
+            id: EntityId::new(t("2026-12-18T14:00:01Z")),
+            ..entity(EntityKind::Project, "água viva")
+        };
+        s.add_entity(&from).await.unwrap();
+        s.add_entity(&to).await.unwrap();
+        let m = msg(&s, "ação e relatório", "2026-12-18T14:01:00Z", vec![]);
+        s.add_message(&m, &[]).await.unwrap();
+        let a = claim(&s, &m, "não é só a ação", vec![from.id]);
+        let b = Claim {
+            id: ClaimId::new(t("2026-12-18T14:01:01Z")),
+            ..claim(&s, &m, "relatório da migração", vec![from.id])
+        };
+        s.commit_batch(&batch(&m, vec![a.clone(), b]))
+            .await
+            .unwrap();
+        let copy = move_claim(&s, &clock, a.id, from.id, to.id).await.unwrap();
+        clock.advance(60);
+        delete_item(&s, &clock, copy).await.unwrap();
+        let listed = deleted(&s).await.unwrap();
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        let Deleted::Item(item) = &listed[0] else {
+            panic!("a single item: {listed:?}");
+        };
+        assert_eq!(item.line.claim.id, copy);
+        assert_eq!(item.line.projects, ["água viva"]);
+        assert_eq!(item.at, clock.now());
+        clock.advance(60);
+        restore_item(&s, &clock, copy).await.unwrap();
+        assert_eq!(deleted(&s).await.unwrap(), vec![]);
+    });
 }
