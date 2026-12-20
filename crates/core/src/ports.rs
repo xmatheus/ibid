@@ -1,5 +1,6 @@
 #![allow(async_fn_in_trait)]
 
+use crate::history::DayCount;
 use crate::host::{Capped, HostItem, ItemRef, RepoRef, TitleStats};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId};
 use crate::model::{
@@ -7,7 +8,7 @@ use crate::model::{
     Relation, Retraction,
 };
 use crate::state::Standing;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -142,6 +143,15 @@ pub struct AskedQuestion {
 }
 
 /// How many query words an item needs to have.
+/// Where `Store::messages_from` starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Since {
+    /// The messages sent at this instant or later.
+    At(DateTime<Utc>),
+    /// The messages after this one.
+    After(MessageId),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchMode {
     /// Any (candidates for the model).
@@ -200,6 +210,14 @@ pub trait Store {
         before: Option<MessageId>,
         limit: usize,
     ) -> Result<Vec<Message>, StoreError>;
+    /// The `limit` oldest messages from `from` on (in the order of `messages`), from oldest to
+    /// newest: the page the chat jumps to, and the newer pages below it. NotFound if `from` names
+    /// a message that does not exist.
+    async fn messages_from(&self, from: Since, limit: usize) -> Result<Vec<Message>, StoreError>;
+    /// How many messages each day has, in the time zone `offset`, from the oldest day; days
+    /// without messages are left out. One aggregate read over the whole history: the chat's
+    /// scroll bar.
+    async fn notes_per_day(&self, offset: FixedOffset) -> Result<Vec<DayCount>, StoreError>;
     /// One transaction: records everything or nothing. Unknown targets (relation, entity,
     /// retraction, question of `answers`) give NotFound. Conflict if: the message already has items
     /// or questions (except `answers` = its question, answered and not yet completed); an item or

@@ -64,6 +64,6 @@ pub use structure::{
     DETAIL_CAP, FailureDetail, StructureOutcome, mentions_to_read, retry, retryable,
     structure_message, structure_next,
 };
-pub use timeline::{PurgePreview, card_of, purge_preview, timeline};
+pub use timeline::{PurgePreview, card_of, purge_preview, timeline, timeline_from};
 pub use undo::{UndoError, redo_message, undo_message};
 pub use upkeep::{gone, mark_cancelled, mark_internal, oldest_read, purge_touches, stalled};

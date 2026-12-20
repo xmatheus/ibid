@@ -1,9 +1,12 @@
+use crate::history::DayCount;
 use crate::ids::{ClaimId, EntityId, MessageId, QuestionId, RelationId, RetractionId};
 use crate::model::{
     AttachmentRef, Author, Claim, ClaimKind, Entity, EntityKind, Message, MessageState, Question,
     Relation, RelationKind, Retraction, RetractionTarget, StructureFailure,
 };
-use crate::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, StructureBatch};
+use crate::ports::{
+    AskedQuestion, Resolution, SearchMode, Since, Store, StoreError, StructureBatch,
+};
 use chrono::{DateTime, Utc};
 use pollster::block_on;
 
@@ -17,6 +20,8 @@ pub fn store_contract<S: Store>(make: impl Fn() -> S) {
     oldest_waiting_follows_sent_order(make());
     messages_lists_the_most_recent_oldest_first(make());
     messages_before_pages_backwards(make());
+    messages_from_pages_forwards(make());
+    notes_per_day_counts_each_day_in_the_time_zone(make());
     commit_batch_is_atomic(make());
     commit_batch_twice_is_conflict(make());
     commit_batch_can_replace_pending_claims(make());
@@ -320,6 +325,120 @@ fn messages_before_pages_backwards<S: Store>(s: S) {
         assert_eq!(
             s.messages_before(Some(d.id), 1).await,
             Ok(vec![m[4].clone()])
+        );
+    })
+}
+
+fn messages_from_pages_forwards<S: Store>(s: S) {
+    block_on(async {
+        let m: Vec<Message> = (1..=5)
+            .map(|i| {
+                msg(
+                    &s,
+                    &format!("nota {i}"),
+                    &format!("2026-12-18T14:0{i}:00Z"),
+                    vec![],
+                )
+            })
+            .collect();
+        for x in &m {
+            s.add_message(x, &[]).await.unwrap();
+        }
+        let at = |x: &str| Since::At(t(x));
+        // From an instant: the messages sent then or later, oldest first.
+        assert_eq!(
+            s.messages_from(at("2026-12-18T14:02:00Z"), 2).await,
+            Ok(m[1..3].to_vec())
+        );
+        assert_eq!(
+            s.messages_from(at("2026-12-18T14:02:30Z"), 9).await,
+            Ok(m[2..].to_vec())
+        );
+        assert_eq!(
+            s.messages_from(at("2026-12-18T10:00:00Z"), 1).await,
+            Ok(m[..1].to_vec())
+        );
+        assert_eq!(
+            s.messages_from(at("2026-12-19T00:00:00Z"), 9).await,
+            Ok(vec![])
+        );
+        // After a message: the newer page below it.
+        assert_eq!(
+            s.messages_from(Since::After(m[1].id), 2).await,
+            Ok(m[2..4].to_vec())
+        );
+        assert_eq!(s.messages_from(Since::After(m[4].id), 2).await, Ok(vec![]));
+        assert_eq!(s.messages_from(Since::After(m[0].id), 0).await, Ok(vec![]));
+        let unknown = MessageId::new(t("2026-12-18T10:00:00Z"));
+        assert_eq!(
+            s.messages_from(Since::After(unknown), 2).await,
+            Err(StoreError::NotFound)
+        );
+        // Same sent_at: storage order wins, as in `messages_before`.
+        let d = msg(&s, "empate um", "2026-12-18T16:00:00Z", vec![]);
+        let mut e = msg(&s, "empate dois", "2026-12-18T16:00:00Z", vec![]);
+        e.id = MessageId::new(t("2026-12-18T13:00:00Z"));
+        s.add_message(&d, &[]).await.unwrap();
+        s.add_message(&e, &[]).await.unwrap();
+        assert_eq!(
+            s.messages_from(Since::After(m[4].id), 1).await,
+            Ok(vec![d.clone()])
+        );
+        assert_eq!(
+            s.messages_from(Since::After(d.id), 5).await,
+            Ok(vec![e.clone()])
+        );
+        assert_eq!(
+            s.messages_from(at("2026-12-18T16:00:00Z"), 5).await,
+            Ok(vec![d, e])
+        );
+    })
+}
+
+fn notes_per_day_counts_each_day_in_the_time_zone<S: Store>(s: S) {
+    block_on(async {
+        let brt = chrono::FixedOffset::west_opt(3 * 3600).unwrap();
+        assert_eq!(s.notes_per_day(brt).await, Ok(vec![]));
+        for (i, sent) in [
+            "2026-12-18T02:00:00Z",
+            "2026-12-18T02:59:59.999Z",
+            "2026-12-18T03:00:00Z",
+            "2026-12-18T15:00:00Z",
+            "2026-12-20T09:30:00Z",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let m = msg(&s, &format!("ação {i}"), sent, vec![]);
+            s.add_message(&m, &[]).await.unwrap();
+        }
+        let day = |x: &str, notes| DayCount {
+            day: chrono::NaiveDate::parse_from_str(x, "%Y-%m-%d").unwrap(),
+            notes,
+        };
+        // In São Paulo the first two are still the 17th.
+        assert_eq!(
+            s.notes_per_day(brt).await,
+            Ok(vec![
+                day("2026-12-17", 2),
+                day("2026-12-18", 2),
+                day("2026-12-20", 1)
+            ])
+        );
+        let utc = chrono::FixedOffset::east_opt(0).unwrap();
+        assert_eq!(
+            s.notes_per_day(utc).await,
+            Ok(vec![day("2026-12-18", 4), day("2026-12-20", 1)])
+        );
+        // Tokyo: +9 h moves the last one past midnight.
+        let jst = chrono::FixedOffset::east_opt(9 * 3600).unwrap();
+        assert_eq!(
+            s.notes_per_day(jst).await,
+            Ok(vec![
+                day("2026-12-18", 3),
+                day("2026-12-19", 1),
+                day("2026-12-20", 1)
+            ])
         );
     })
 }

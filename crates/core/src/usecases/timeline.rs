@@ -5,7 +5,7 @@ use crate::card::{Card, card};
 use crate::ids::{ClaimId, MessageId, RetractionId};
 use crate::item_page::copied_away;
 use crate::model::{Claim, Message, Retraction};
-use crate::ports::{Store, StoreError};
+use crate::ports::{Since, Store, StoreError};
 use crate::state::{Standing, standing};
 use std::collections::HashSet;
 
@@ -18,6 +18,21 @@ pub async fn timeline<S: Store>(
     let (retractions, held) = super::standing::seen_and_held(store).await?;
     let mut out = Vec::new();
     for m in store.messages_before(before, limit).await? {
+        out.push(build(store, m, &retractions, &held).await?);
+    }
+    Ok(out)
+}
+
+/// The `limit` oldest cards from `from` on, from oldest to newest: the page the chat jumps to, and
+/// the newer pages below it.
+pub async fn timeline_from<S: Store>(
+    store: &S,
+    from: Since,
+    limit: usize,
+) -> Result<Vec<Card>, StoreError> {
+    let (retractions, held) = super::standing::seen_and_held(store).await?;
+    let mut out = Vec::new();
+    for m in store.messages_from(from, limit).await? {
         out.push(build(store, m, &retractions, &held).await?);
     }
     Ok(out)

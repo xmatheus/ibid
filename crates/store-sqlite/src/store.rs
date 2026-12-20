@@ -4,7 +4,8 @@ use crate::codec::*;
 use crate::merges::*;
 use crate::rows::*;
 use crate::{SqliteStore, attachments, colors};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, Utc};
+use ibid_core::history::DayCount;
 use ibid_core::ids::{
     ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId, RetractionId,
 };
@@ -12,7 +13,9 @@ use ibid_core::model::{
     AttachmentRef, Claim, Entity, EntityKind, Message, MessageState, ProjectColor, Question,
     Relation, RelationKind, Retraction, RetractionTarget,
 };
-use ibid_core::ports::{AskedQuestion, Resolution, SearchMode, Store, StoreError, StructureBatch};
+use ibid_core::ports::{
+    AskedQuestion, Resolution, SearchMode, Since, Store, StoreError, StructureBatch,
+};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, params_from_iter};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -149,6 +152,64 @@ impl Store for SqliteStore {
                 .query_map(params![limit, at, row], |r| Ok(MessageId(r.get(0)?)))?
                 .collect::<Result<Vec<_>, _>>()?;
             ids.into_iter().map(|id| load_message(c, id)).collect()
+        })
+    }
+
+    async fn messages_from(&self, from: Since, limit: usize) -> Result<Vec<Message>, StoreError> {
+        self.read(|c| {
+            let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+            // The page starts past (sent_at, rowid): at an instant, before every row of it; after
+            // a message, at that message.
+            let (at, row) = match from {
+                Since::At(at) => (ts(at), i64::MIN),
+                Since::After(a) => {
+                    let (at, row): (String, i64) = c
+                        .query_row(
+                            "SELECT sent_at, rowid FROM messages WHERE id = ?1",
+                            [a.0],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()?
+                        .ok_or(StoreError::NotFound)?;
+                    (at, row)
+                }
+            };
+            let mut st = c.prepare_cached(
+                "SELECT id FROM messages WHERE (sent_at, rowid) > (?2, ?3) \
+                 ORDER BY sent_at, rowid LIMIT ?1",
+            )?;
+            let ids = st
+                .query_map(params![limit, at, row], |r| Ok(MessageId(r.get(0)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            ids.into_iter().map(|id| load_message(c, id)).collect()
+        })
+    }
+
+    async fn notes_per_day(&self, offset: FixedOffset) -> Result<Vec<DayCount>, StoreError> {
+        self.read(|c| {
+            // `sent_at` is RFC 3339 in UTC; shifted by the offset, its date is the local day.
+            let shift = format!("{:+} seconds", offset.local_minus_utc());
+            let mut st = c.prepare_cached(
+                "SELECT date(sent_at, ?1) AS d, count(*) FROM messages GROUP BY d ORDER BY d",
+            )?;
+            let rows = st
+                .query_map([shift], |r| {
+                    let day: String = r.get(0)?;
+                    let notes: i64 = r.get(1)?;
+                    Ok((day, notes))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            rows.into_iter()
+                .map(|(day, notes)| {
+                    let day = chrono::NaiveDate::parse_from_str(&day, "%Y-%m-%d")
+                        .map_err(|e| StoreError::Backend(e.to_string()))?;
+                    Ok(DayCount {
+                        day,
+                        notes: usize::try_from(notes).unwrap_or_default(),
+                    })
+                })
+                .collect::<Result<Vec<_>, StoreError>>()
+                .map_err(E::from)
         })
     }
 

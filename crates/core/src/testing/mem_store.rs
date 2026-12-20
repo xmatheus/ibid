@@ -1,3 +1,4 @@
+use crate::history::DayCount;
 use crate::host::{Capped, HostItem, ItemRef, RepoRef, TitleStats, rank_host_items};
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId, RetractionId};
 use crate::model::{
@@ -5,9 +6,9 @@ use crate::model::{
     Relation, RelationKind, Retraction, RetractionTarget,
 };
 use crate::ports::{
-    AskedQuestion, Repos, Resolution, SearchMode, Store, StoreError, StructureBatch,
+    AskedQuestion, Repos, Resolution, SearchMode, Since, Store, StoreError, StructureBatch,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, Utc};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -382,6 +383,34 @@ impl Store for MemStore {
         }
         let skip = all.len().saturating_sub(limit);
         Ok(all.split_off(skip))
+    }
+
+    async fn messages_from(&self, from: Since, limit: usize) -> Result<Vec<Message>, StoreError> {
+        let mut all = self.db().messages.clone();
+        all.sort_by_key(|m| m.sent_at); // stable: a tie stays in storage order
+        let start = match from {
+            Since::At(at) => all.partition_point(|m| m.sent_at < at),
+            Since::After(a) => {
+                all.iter()
+                    .position(|m| m.id == a)
+                    .ok_or(StoreError::NotFound)?
+                    + 1
+            }
+        };
+        Ok(all.into_iter().skip(start).take(limit).collect())
+    }
+
+    async fn notes_per_day(&self, offset: FixedOffset) -> Result<Vec<DayCount>, StoreError> {
+        let mut days: std::collections::BTreeMap<chrono::NaiveDate, usize> = Default::default();
+        for m in &self.db().messages {
+            *days
+                .entry(m.sent_at.with_timezone(&offset).date_naive())
+                .or_default() += 1;
+        }
+        Ok(days
+            .into_iter()
+            .map(|(day, notes)| DayCount { day, notes })
+            .collect())
     }
 
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {

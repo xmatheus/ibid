@@ -784,6 +784,8 @@ mod slow_search {
             set_message_state(id: MessageId, s: MessageState, at: DateTime<Utc>) -> Result<(), StoreError>;
             oldest_waiting() -> Result<Option<Message>, StoreError>;
             messages_before(before: Option<MessageId>, limit: usize) -> Result<Vec<Message>, StoreError>;
+            messages_from(from: ibid_core::ports::Since, limit: usize) -> Result<Vec<Message>, StoreError>;
+            notes_per_day(offset: chrono::FixedOffset) -> Result<Vec<ibid_core::history::DayCount>, StoreError>;
             commit_batch(b: &StructureBatch) -> Result<(), StoreError>;
             add_entity(e: &Entity) -> Result<(), StoreError>;
             entity_by_name(kind: EntityKind, name: &str) -> Result<Option<Entity>, StoreError>;

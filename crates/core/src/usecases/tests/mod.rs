@@ -304,6 +304,19 @@ impl Store for SpyStore {
     ) -> Result<Vec<Message>, StoreError> {
         self.inner.messages_before(before, limit).await
     }
+    async fn messages_from(
+        &self,
+        from: crate::ports::Since,
+        limit: usize,
+    ) -> Result<Vec<Message>, StoreError> {
+        self.inner.messages_from(from, limit).await
+    }
+    async fn notes_per_day(
+        &self,
+        offset: chrono::FixedOffset,
+    ) -> Result<Vec<crate::history::DayCount>, StoreError> {
+        self.inner.notes_per_day(offset).await
+    }
     async fn commit_batch(&self, b: &StructureBatch) -> Result<(), StoreError> {
         let sneak = self.sneak_in.lock().unwrap().take();
         if let Some(e) = sneak {

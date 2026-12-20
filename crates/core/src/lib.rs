@@ -2,6 +2,7 @@ pub mod candidates;
 pub mod card;
 pub mod deleted;
 pub mod fold;
+pub mod history;
 pub mod host;
 pub mod ids;
 pub mod image;
