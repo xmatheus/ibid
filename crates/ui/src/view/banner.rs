@@ -738,6 +738,34 @@ mod tests {
         assert!(rt.find("popup").is_some(), "the list stays open");
     }
 
+    /// The same note in English, with the time in the English form.
+    #[test]
+    fn the_hash_list_notes_the_failed_reading_in_english() {
+        let mut chat = board_01().chat();
+        chat.composer.source = crate::sample::mentions();
+        chat.composer.field = rune::TextEdit::new("rever o #").rich();
+        chat.composer.field.set_caret("rever o #".len());
+        chat.composer.field.focused = true;
+        chat.shell.host = crate::sample::failed_read(
+            ibid_core::ports::HostError::Offline,
+            Some(at("2026-12-18T17:18:00Z")),
+        );
+        chat.shell.wall = at("2026-12-18T17:20:00Z");
+        crate::view::composer::sync_popup(&mut chat, None);
+        let s = crate::state::State {
+            lang: crate::i18n::Lang::En,
+            ..crate::testing::chat_state(chat)
+        };
+        let rt = crate::testing::rt_sized(s, (1280.0, 800.0), false);
+        assert_eq!(
+            text_of(&rt, "popup-host-note"),
+            format!(
+                "Could not read {}: GitHub did not respond. Check the internet connection and try again. Last read at 14:18.",
+                crate::sample::REPO
+            )
+        );
+    }
+
     #[test]
     fn the_hash_list_notes_when_the_last_github_reading_failed() {
         let rt = popup_with("rever o #");

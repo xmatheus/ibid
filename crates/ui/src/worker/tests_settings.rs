@@ -254,6 +254,15 @@ fn the_first_run_with_claude_code_installed_chooses_it_with_sonnet() {
     );
 }
 
+/// The search broke on its thread: the window still hears that nothing was decided, so
+/// «Procurar de novo» does not spin forever.
+#[test]
+fn a_broken_first_run_search_still_says_nothing_was_decided() {
+    let r = rig_with(store(), |b| b.detect_panics = true);
+    r.worker.send(Job::FirstRun).unwrap();
+    assert!(matches!(r.next(), Event::FirstRunSkipped));
+}
+
 #[test]
 fn the_first_run_with_nothing_installed_saves_nothing() {
     let r = first_run(programs(false), store());

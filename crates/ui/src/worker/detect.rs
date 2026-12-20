@@ -27,18 +27,30 @@ pub(super) fn first_run<D: Backend>(
     forget: Arc<AtomicBool>,
     wake: Sender<Poke>,
 ) {
-    let _ = rune::task::spawn("ibid-primeira-abertura", move || {
+    /// Says «nothing decided» unless disarmed: a search that panics or cannot start still stops
+    /// the window's «Procurar de novo» spinner.
+    struct Skipped(Option<Report>);
+    impl Drop for Skipped {
+        fn drop(&mut self) {
+            if let Some(report) = self.0.take() {
+                report(Event::FirstRunSkipped);
+            }
+        }
+    }
+    let mut skipped = Skipped(Some(report.clone()));
+    let started = rune::task::spawn("ibid-primeira-abertura", move || {
+        let mut skipped = Skipped(Some(report.clone()));
         let (store, clock) = (deps.store(), deps.clock());
         // Without an answer from the database, nothing is decided: the next start tries again. The
         // window knows, and «Procurar de novo» stops searching.
         if !matches!(block_on(provider(store)), Ok(None)) {
-            report(Event::FirstRunSkipped);
             return;
         }
         let claude = deps
             .installed()
             .into_iter()
             .any(|i| i.kind == ProviderKind::Claude && i.found && i.usable);
+        skipped.0 = None;
         if !claude {
             report(Event::FirstRun(FirstRun::NoneInstalled));
             return;
@@ -58,4 +70,7 @@ pub(super) fn first_run<D: Backend>(
             report(Event::FirstRunSkipped);
         }
     });
+    if started.is_ok() {
+        skipped.0 = None;
+    }
 }

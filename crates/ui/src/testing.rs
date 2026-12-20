@@ -280,6 +280,8 @@ pub struct TestBackend<S> {
     pub installed: Vec<Installed>,
     /// The program search waits for a signal here before answering.
     pub detect_gate: Option<Mutex<Receiver<()>>>,
+    /// The program search panics (a broken detection).
+    pub detect_panics: bool,
     /// The size of the notes file.
     pub db_bytes: Option<u64>,
     /// Like the app: the program comes from what is saved in the settings, and with no saved
@@ -366,6 +368,7 @@ impl<S> TestBackend<S> {
             host: None,
             installed: Vec::new(),
             detect_gate: None,
+            detect_panics: false,
             db_bytes: None,
             from_store: false,
             version_obeys_flag: false,
@@ -428,6 +431,7 @@ impl<S: Store + Repos + Send + Sync + 'static> Backend for TestBackend<S> {
         if let Some(gate) = &self.detect_gate {
             let _ = gate.lock().unwrap_or_else(|e| e.into_inner()).recv();
         }
+        assert!(!self.detect_panics, "the program search broke");
         self.installed.clone()
     }
     fn db_bytes(&self) -> Option<u64> {
