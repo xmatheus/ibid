@@ -944,7 +944,7 @@ fn undoing_the_move_from_the_panel_follows_the_item_back() {
     assert!(
         rt.take_announcements()
             .iter()
-            .any(|(a, _)| a.contains("Movimento desfeito")),
+            .any(|(a, _)| a == "Movimento desfeito: o item voltou para notas."),
         "the screen reader hears that the move was undone"
     );
 }

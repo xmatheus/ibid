@@ -235,11 +235,17 @@ pub fn done(s: &mut State, tx: &mut Tx, seq: Seq) -> bool {
         .as_ref()
         .filter(|_| a == ItemAction::Undo)
         .and_then(|pg| moved_from(&pg.line))
-        .map(|c| c.id);
-    if let Some(original) = back {
+        .map(|c| (c.id, c.entities.clone()));
+    if let Some((original, entities)) = back {
+        // The projects it went back to, by their names in the sidebar (the notes box is not one).
+        let to: Vec<String> = entities
+            .iter()
+            .filter_map(|e| s.chat.shell.projects.iter().find(|r| r.id == *e))
+            .map(|r| r.name.clone())
+            .collect();
         s.moved.take_if(|m| m.what == Took::Move && m.now == id);
         s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
-        tx.announce(tr.move_undone(), LiveRegion::Polite);
+        tx.announce(tr.move_undone_to(&to), LiveRegion::Polite);
         follow(s, original, None);
         return true;
     }

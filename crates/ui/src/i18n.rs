@@ -688,6 +688,12 @@ impl T {
     /// For GitHub, only "read": nothing suggests the ibid writes there. `projects`: the projects
     /// the repository is linked to, for the rename commands (without them, `<projeto>`).
     pub fn host_sentence(&self, repos: &str, e: &HostError) -> String {
+        self.host_sentence_in(repos, e, None)
+    }
+
+    /// `host_sentence`, naming `project` (the only project `repos` is linked to) where the
+    /// sentence says where to fix it.
+    pub fn host_sentence_in(&self, repos: &str, e: &HostError, project: Option<&str>) -> String {
         const RETRY_PT: &str = "Tente de novo; se continuar, rode `gh auth status`.";
         const RETRY_EN: &str = "Try again; if it keeps happening, run `gh auth status`.";
         let why = match (self.0, e) {
@@ -710,9 +716,12 @@ impl T {
             }
             // «Ligar outro», in the project header: checking links, unchecking unlinks from this
             // project.
-            (Lang::Pt, HostError::Renamed { now }) => format!(
-                "ele mudou de nome para {now}. No projeto dele, em «Ligar outro», marque {now} e desmarque {repos}."
-            ),
+            (Lang::Pt, HostError::Renamed { now }) => {
+                let place = project.map_or("No projeto dele".to_owned(), |p| format!("No projeto «{p}»"));
+                format!(
+                    "ele mudou de nome para {now}. {place}, em «Ligar outro», marque {now} e desmarque {repos}."
+                )
+            }
             // Only when closing the window; the sentence never gets shown.
             (Lang::Pt, HostError::Cancelled) => {
                 "a leitura foi interrompida. Tente de novo.".to_owned()
@@ -740,9 +749,12 @@ impl T {
             (Lang::En, HostError::RateLimited) => {
                 "GitHub is limiting reads for now. Try again later.".to_owned()
             }
-            (Lang::En, HostError::Renamed { now }) => format!(
-                "it was renamed to {now}. In its project, under “Link another”, mark {now} and unmark {repos}."
-            ),
+            (Lang::En, HostError::Renamed { now }) => {
+                let place = project.map_or("In its project".to_owned(), |p| format!("In the project “{p}”"));
+                format!(
+                    "it was renamed to {now}. {place}, under “Link another”, mark {now} and unmark {repos}."
+                )
+            }
             (Lang::En, HostError::Cancelled) => "the read was interrupted. Try again.".to_owned(),
             (Lang::En, HostError::BadResponse) => "the response from gh could not be read. Try again; if it keeps happening, check the version with `gh --version`.".to_owned(),
             (Lang::En, HostError::Failed(t)) if t.trim().is_empty() => {
@@ -761,6 +773,23 @@ impl T {
     /// The sentences of the repositories that failed: one per reason, in read order, with the
     /// repositories of that reason together.
     pub fn host_sentences(&self, failed: &[(RepoRef, HostError)]) -> String {
+        self.host_sentences_in(failed, &[])
+    }
+
+    /// `host_sentences`, with the links (`MentionSource::linked`): a repository linked to only one
+    /// project has that project named where the sentence says where to fix it.
+    pub fn host_sentences_in(
+        &self,
+        failed: &[(RepoRef, HostError)],
+        linked: &[(RepoRef, String)],
+    ) -> String {
+        let only_project = |repo: &str| {
+            let mut of = linked.iter().filter(|(r, _)| r.to_string() == repo);
+            match (of.next(), of.next()) {
+                (Some((_, p)), None) => Some(p.as_str()),
+                _ => None,
+            }
+        };
         let mut groups: Vec<(&HostError, Vec<String>)> = Vec::new();
         for (repo, e) in failed {
             match groups.iter_mut().find(|(g, _)| *g == e) {
@@ -776,12 +805,13 @@ impl T {
             .into_iter()
             .map(|(e, mut repos)| {
                 let last = repos.pop().unwrap_or_default();
-                let joined = if repos.is_empty() {
-                    last
+                let (joined, project) = if repos.is_empty() {
+                    let project = only_project(&last);
+                    (last, project)
                 } else {
-                    format!("{}{and}{last}", repos.join(", "))
+                    (format!("{}{and}{last}", repos.join(", ")), None)
                 };
-                self.host_sentence(&joined, e)
+                self.host_sentence_in(&joined, e, project)
             })
             .collect::<Vec<_>>()
             .join(" ")
@@ -1714,6 +1744,9 @@ mod tests {
                 add("host_sentence", &|t| {
                     t.host_sentence("cooperativa-sul/site", e)
                 });
+                add("host_sentence_in", &|t| {
+                    t.host_sentence_in("cooperativa-sul/site", e, Some("site"))
+                });
                 let failed = [(repo.clone(), e.clone())];
                 add("host_label", &|t| t.host_label(&failed, 2));
                 add("host_note", &|t| t.host_note(&failed, None));
@@ -1815,6 +1848,9 @@ mod tests {
             add("leaves_and_goes", &|t| t.leaves_and_goes("api"));
             add("still_in", &|t| t.still_in("Notas sem projeto"));
             add("moved_to", &|t| t.moved_to("api"));
+            add("move_undone_to", &|t| {
+                t.move_undone_to(&["notas".into(), "api".into()])
+            });
             add("failed_because", &|t| {
                 t.failed_because(t.not_moved(), &t.still_in("Notas sem projeto"))
             });

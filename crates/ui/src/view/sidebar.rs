@@ -436,7 +436,7 @@ fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&crate::clip::Copied>, 
             problem(
                 label,
                 failed.iter().any(|(_, e)| retry_helps(e)),
-                tr.host_sentences(&failed[..1.min(failed.len())]),
+                tr.host_sentences_in(&failed[..1.min(failed.len())], &chat.composer.source.linked),
                 (failed.len() > 1).then(|| tr.host_more(failed.len() - 1)),
             )
         }
@@ -701,7 +701,11 @@ mod tests {
                         },
                     ),
                     // The commands without the backticks: in mono, inside the sentence.
-                    ("host-detail", tr.host_sentences(&failed).replace('`', "")),
+                    (
+                        "host-detail",
+                        tr.host_sentences_in(&failed, &rt.state.chat.composer.source.linked)
+                            .replace('`', ""),
+                    ),
                 ] {
                     let at = el(&rt, k);
                     assert_eq!(text_of(&rt, k), want, "{lang:?} {e:?}");
@@ -748,7 +752,7 @@ mod tests {
         let detail = text_of(&rt, "host-detail");
         assert!(
             detail.ends_with(
-                "No projeto dele, em «Ligar outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site-institucional-da-cooperativa-2027."
+                "No projeto «notas», em «Ligar outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site-institucional-da-cooperativa-2027."
             ),
             "{detail}"
         );
@@ -817,7 +821,8 @@ mod tests {
             );
             assert_eq!(
                 text_of(&rt, "host-detail"),
-                tr.host_sentences(&failed[..1]).replace('`', ""),
+                tr.host_sentences_in(&failed[..1], &rt.state.chat.composer.source.linked)
+                    .replace('`', ""),
                 "only the first sentence, whole"
             );
             assert_eq!(text_of(&rt, "host-more"), "e mais 2 repositórios");

@@ -44,6 +44,25 @@ strings! {
 use super::gender as g;
 
 impl T {
+    /// «Movimento desfeito: o item voltou para notas.»; with no project known, the words alone.
+    pub fn move_undone_to(&self, projects: &[String]) -> String {
+        let (and, said) = match self.0 {
+            Lang::Pt => (" e ", "o item voltou para"),
+            Lang::En => (" and ", "the item is back in"),
+        };
+        match projects.split_last() {
+            None => self.move_undone().to_owned(),
+            Some((last, rest)) => {
+                let names = if rest.is_empty() {
+                    last.clone()
+                } else {
+                    format!("{}{and}{last}", rest.join(", "))
+                };
+                format!("{}: {said} {names}.", self.move_undone())
+            }
+        }
+    }
+
     /// The panel's name for the screen reader: «Painel do item: Tarefa».
     pub fn panel_label(&self, kind: &str) -> String {
         match self.0 {
