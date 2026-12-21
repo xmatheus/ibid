@@ -611,6 +611,14 @@ impl T {
 
     /// "Nota com 1 imagem" / "Note with 1 image": the name, for the screen reader, of the note with
     /// no text.
+    /// The word of the marker a pasted image leaves in the text: `[imagem 1]`.
+    pub fn image_word(&self) -> &'static str {
+        match self.0 {
+            Lang::Pt => "imagem",
+            Lang::En => "image",
+        }
+    }
+
     pub fn image_note(&self, n: usize) -> String {
         match (self.0, n) {
             (Lang::Pt, 1) => "Nota com 1 imagem".into(),

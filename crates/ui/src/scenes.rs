@@ -992,7 +992,7 @@ fn apagar(s: &mut State) {
 /// PDF.
 fn campo_imagens(s: &mut State) {
     use crate::attach::{Attached, Pending, Refused, Why};
-    with_field(s, "print do erro");
+    with_field(s, "print do erro [imagem 1] e o log [imagem 2]");
     if let (Screen::Chat, chat) = (&s.screen, &mut s.chat) {
         for (id, (w, h)) in [(1, (1280, 800)), (2, (640, 960))] {
             let png = crate::sample::print_png(w, h);

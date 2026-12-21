@@ -736,10 +736,7 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
         if e != JobError::NotShown {
             // Not saved: the window stays open, with the text back.
             c.shell.closing = false;
-            crate::view::composer::put_back(c, &note);
-            for a in images {
-                crate::attach::insert(c, a);
-            }
+            crate::attach::put_back(c, note, images);
         }
         close_if_saved(c, tx);
     }
@@ -2240,8 +2237,8 @@ mod tests {
             settle(&mut rt, "salva", |rt| chat_of(rt).stream.cards.len() == 1);
             let card = &chat_of(&rt).stream.cards[0];
             assert_eq!(card.message.attachments.len(), 1);
-            assert_eq!(card.message.text, "print da migração #notas");
-            assert_eq!(saved(&db), ["print da migração #notas"]);
+            assert_eq!(card.message.text, "[imagem 1]print da migração #notas");
+            assert_eq!(saved(&db), ["[imagem 1]print da migração #notas"]);
 
             // Dropped on the chat and leaves it before the read finishes: the image goes into the
             // field.

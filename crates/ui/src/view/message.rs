@@ -9,7 +9,7 @@ use rune::{El, Tx, col, row, text};
 
 use ibid_core::ids::MessageId;
 
-use super::parts::{Button, Tag, chip, error_row, link, spinner, tag, thumb_button};
+use super::parts::{Button, Tag, chip, error_row, link, spinner, tag, thumb_button, thumb_n};
 use super::{ask, dialog, result};
 use crate::health::ProviderHealth;
 use crate::i18n::T;
@@ -130,13 +130,18 @@ pub(crate) fn view(
             let px = chat.stream.thumbs.get(&a.sha256).and_then(Option::as_ref);
             let name = tr.open_image(i + 1, total);
             // A sent image opens in the viewer; the ones still in the field only have their ×.
-            thumb_button(
-                t,
-                &crate::screens::viewer::thumb_key(id, i),
-                &name,
-                px,
-                move |s: &mut State, tx: &mut Tx| crate::screens::viewer::open(s, tx, id, i),
-            )
+            let key = crate::screens::viewer::thumb_key(id, i);
+            col()
+                .w(size::THUMB_W)
+                .h(size::THUMB_H)
+                .child(thumb_button(
+                    t,
+                    &key,
+                    &name,
+                    px,
+                    move |s: &mut State, tx: &mut Tx| crate::screens::viewer::open(s, tx, id, i),
+                ))
+                .child(thumb_n(t, &format!("{key}-n"), i + 1))
         });
         let mut row_ = row().flex_wrap().gap(space::S8).children(shown);
         if !full.is_empty() {

@@ -4,7 +4,7 @@
 use rune::{El, col, icon, row, text};
 
 use super::composer::with_field;
-use super::parts::{Button, Kind, Size, error_row, link, thumb, thumb_x};
+use super::parts::{Button, Kind, Size, error_row, link, thumb, thumb_n, thumb_x};
 use crate::attach::{self, Refused};
 use crate::i18n::T;
 use crate::icons;
@@ -13,7 +13,7 @@ use crate::theme::{Theme, size, space, type_};
 
 /// `.composer .attach`: the thumbnails of what goes with the note, each with its remove ×.
 pub(crate) fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
-    let shown = chat.composer.attached.iter().map(|a| {
+    let shown = chat.composer.attached.iter().enumerate().map(|(i, a)| {
         let id = a.id;
         let x = thumb_x(t, &format!("thumb-x-{id}"), tr.remove_image()).on_press(
             move |s: &mut State| {
@@ -25,6 +25,7 @@ pub(crate) fn thumbs(chat: &Chat, t: &Theme, tr: &T) -> El {
             .w(size::THUMB_W)
             .h(size::THUMB_H)
             .child(thumb(t, &format!("thumb-{id}"), label, a.thumb.as_ref()))
+            .child(thumb_n(t, &format!("thumb-n-{id}"), i + 1))
             .child(x)
     });
     row()

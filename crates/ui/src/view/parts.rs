@@ -142,6 +142,20 @@ pub(crate) fn thumb_x(t: &Theme, key: &str, name: &str) -> El {
         .child(icon(&icons::CLOSE, size::THUMB_X_ICON).color(t.text))
 }
 
+/// The image's number on its thumbnail, the `N` of the `[imagem N]` in the text. Drawn only: the
+/// thumbnail's name already says it.
+pub(crate) fn thumb_n(t: &Theme, key: &str, n: usize) -> El {
+    row()
+        .absolute(size::STROKE + space::S4, size::STROKE + space::S4)
+        .h(size::THUMB_X)
+        .px(space::S4)
+        .radius(radius::FULL)
+        .fill(t.surface)
+        .border(size::STROKE, t.border)
+        .center()
+        .child(text(n.to_string()).key(key).font(type_::KBD).color(t.text))
+}
+
 /// `.link.neutral`: navigates or opens, underlined; Enter presses. Disabled (`.link.is-disabled`),
 /// in the disabled text color, with the line's underline, out of Tab.
 pub(crate) fn link(t: &Theme, key: &str, label: String, disabled: bool) -> El {

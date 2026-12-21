@@ -3,13 +3,14 @@
 //! window thread, one task per file, and the result enters the field in the order the person asked.
 
 use std::io::Read;
+use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use ibid_core::image::{ImageError, MAX_IMAGE, image_mime};
 use rune::image::{ImageLimits, raster_rgba_contain};
-use rune::{AppHandle, ClipboardContent, FileDialogOptions, Pixels, Tx};
+use rune::{AppHandle, ClipboardContent, FileDialogOptions, Pixels, TextEdit, Tx};
 
 use crate::i18n::T;
 use crate::state::{Chat, State};
@@ -150,10 +151,134 @@ pub(crate) fn choose(s: &mut State, tx: &mut Tx) {
     });
 }
 
-/// Takes an image out of the field.
+/// Takes an image out of the field, with its marker; the later images' markers count down.
 pub(crate) fn remove(c: &mut Chat, id: u64) {
+    let before = ids(c);
     c.composer.attached.retain(|a| a.id != id);
     c.composer.refused = None;
+    follow(c, &before);
+}
+
+/// A note that was not saved comes back to the field with its images: its markers and the
+/// field's are renumbered to the order the field ends up with (the note's images go first).
+pub(crate) fn put_back(c: &mut Chat, mut note: TextEdit, images: Vec<Attached>) {
+    let before = ids(c);
+    let theirs: Vec<u64> = images.iter().map(|a| a.id).collect();
+    for a in images {
+        insert(c, a);
+    }
+    follow(c, &before);
+    let now = ids(c);
+    renumber(&mut note, |n| at(&theirs, &now, n));
+    crate::view::composer::put_back(c, &note);
+}
+
+/// The ids of the field's images, in their order: marker `[imagem N]` is the N-th.
+fn ids(c: &Chat) -> Vec<u64> {
+    c.composer.attached.iter().map(|a| a.id).collect()
+}
+
+/// The number marker `n` takes when the order goes from `before` to `now`: `None` if its image
+/// left. A number that names no image (typed by hand) stays.
+fn at(before: &[u64], now: &[u64], n: usize) -> Option<usize> {
+    let Some(id) = n.checked_sub(1).and_then(|i| before.get(i)) else {
+        return Some(n);
+    };
+    now.iter().position(|a| a == id).map(|i| i + 1)
+}
+
+/// The field's markers follow its images from the order `before` to the current one.
+fn follow(c: &mut Chat, before: &[u64]) {
+    let now = ids(c);
+    if now != before {
+        renumber(&mut c.composer.field, |n| at(before, &now, n));
+    }
+}
+
+/// The words a marker may carry: the window's language when the image came in.
+const MARKER_WORDS: [&str; 2] = ["imagem", "image"];
+
+/// Every `[imagem N]` or `[image N]` in `text`: its bytes, its word and N.
+fn markers(text: &str) -> Vec<(Range<usize>, &'static str, usize)> {
+    let mut found = Vec::new();
+    for (start, _) in text.match_indices('[') {
+        let rest = &text[start + 1..];
+        // "imagem" first: "image" is its prefix.
+        let Some(word) = MARKER_WORDS
+            .into_iter()
+            .find(|w| rest.starts_with(w) && rest[w.len()..].starts_with(' '))
+        else {
+            continue;
+        };
+        let digits = &rest[word.len() + 1..];
+        let len = digits.bytes().take_while(u8::is_ascii_digit).count();
+        if len == 0 || len > 3 || !digits[len..].starts_with(']') {
+            continue;
+        }
+        let n = digits[..len].parse().expect("1 to 3 ASCII digits");
+        found.push((start..start + 1 + word.len() + 1 + len + 1, word, n));
+    }
+    found
+}
+
+/// The text says nothing but its images' markers.
+pub(crate) fn only_markers(text: &str) -> bool {
+    let mut rest = text.to_owned();
+    for (r, ..) in markers(text).into_iter().rev() {
+        rest.replace_range(r, "");
+    }
+    rest.trim().is_empty()
+}
+
+/// Rewrites each marker to the number `map` gives, or takes it out (with the space before it) on
+/// `None`. Edits go through the field, so tags and the cursor stay where they were.
+fn renumber(field: &mut TextEdit, map: impl Fn(usize) -> Option<usize>) {
+    let (mut anchor, mut focus) = (field.anchor, field.focus);
+    for (range, word, n) in markers(&field.text).into_iter().rev() {
+        let (range, new) = match map(n) {
+            Some(m) if m == n => continue,
+            Some(m) => (range, format!("[{word} {m}]")),
+            None if range.start > 0 && field.text[..range.start].ends_with(' ') => {
+                (range.start - 1..range.end, String::new())
+            }
+            None => (range, String::new()),
+        };
+        let moved = |p: usize| match p {
+            p if p >= range.end => p - range.len() + new.len(),
+            p if p > range.start => range.start + new.len(),
+            p => p,
+        };
+        (anchor, focus) = (moved(anchor), moved(focus));
+        field.set_selection(range.start, range.end);
+        field.insert(&new);
+    }
+    field.set_selection(anchor, focus);
+}
+
+/// Puts marker `n` at the cursor (after the selection), set apart from the words around it by a
+/// space.
+fn mark(field: &mut TextEdit, word: &str, n: usize) {
+    let mut at = field.range().1;
+    // Images of one drop land in any order: an earlier one goes before the later one's marker
+    // that ends at the cursor, so the text reads 1, 2.
+    if let Some((r, ..)) = markers(&field.text)
+        .into_iter()
+        .find(|(r, _, m)| *m == n + 1 && r.end == at)
+    {
+        at = r.start;
+    }
+    let before = field.text[..at].chars().next_back();
+    let after = field.text[at..].chars().next();
+    let mut s = String::new();
+    if before.is_some_and(|c| !c.is_whitespace()) {
+        s.push(' ');
+    }
+    s.push_str(&format!("[{word} {n}]"));
+    if after.is_some_and(|c| !c.is_whitespace()) {
+        s.push(' ');
+    }
+    field.set_caret(at);
+    field.insert(&s);
 }
 
 /// Puts the image at the place of its order (`id`): the ones that come back from an unsaved note go
@@ -211,7 +336,7 @@ impl Drop for Landing {
             if let (true, c) = (s.screen.live(), &mut s.chat) {
                 let before = crate::events::Heard::of(c);
                 match got {
-                    Some(got) => land(c, id, batch, got),
+                    Some(got) => land(c, tr.image_word(), id, batch, got),
                     None => {
                         done_reading(c, id);
                     }
@@ -238,10 +363,11 @@ fn done_reading(c: &mut Chat, id: u64) -> bool {
     true
 }
 
-/// A read's result reaches the window; that of a cancelled one is not added.
-pub(crate) fn land(c: &mut Chat, id: u64, batch: u64, got: Got) {
+/// A read's result reaches the window; that of a cancelled one is not added. `word` is the
+/// marker's word in the window's language.
+pub(crate) fn land(c: &mut Chat, word: &str, id: u64, batch: u64, got: Got) {
     if done_reading(c, id) {
-        landed(c, id, batch, got);
+        landed(c, word, id, batch, got);
     }
 }
 
@@ -321,13 +447,18 @@ pub(crate) fn full(bytes: &[u8]) -> Option<Pixels> {
 
 /// A read arrived: it enters at the place of its order. Past `MAX_IMAGES`, the last one asked for
 /// leaves, whichever read finished earlier: the refusal does not depend on who arrives first.
-fn landed(c: &mut Chat, id: u64, batch: u64, got: Got) {
+fn landed(c: &mut Chat, word: &str, id: u64, batch: u64, got: Got) {
     match got {
         Ok((image, thumb)) => {
+            let before = ids(c);
             insert(c, Attached { id, image, thumb });
             if c.composer.attached.len() > MAX_IMAGES {
                 let last = c.composer.attached.pop().expect("more than ten");
                 refuse(c, batch, last.image.name, Why::TooMany);
+            }
+            follow(c, &before);
+            if let Some(n) = ids(c).iter().position(|&a| a == id) {
+                mark(&mut c.composer.field, word, n + 1);
             }
         }
         Err((name, why)) => refuse(c, batch, name, why),
@@ -486,13 +617,84 @@ mod tests {
                     bytes: std::sync::Arc::new(png),
                     name: Some("print da migração.png".into()),
                 };
-                super::land(c, 1, 1, Ok((image, None)));
+                super::land(c, "imagem", 1, 1, Ok((image, None)));
             }
         });
         assert_eq!(chat_of(&rt).composer.reading, 0);
         assert!(
             chat_of(&rt).composer.attached.is_empty(),
             "the cancelled one is not added"
+        );
+    }
+
+    /// The image goes where the person is writing, set apart by spaces, numbered in order.
+    #[test]
+    fn a_pasted_image_leaves_its_marker_at_the_cursor() {
+        let mut rt = chat_rt(Chat::default());
+        rt.update(|s, _| {
+            let f = &mut s.chat.composer.field;
+            f.insert("a migração quebrou aqui:depois");
+            f.set_caret("a migração quebrou aqui:".len());
+        });
+        let _board = paste_image(&mut rt);
+        settle(&mut rt, "the first image", |rt| attached(rt) == 1);
+        rt.update(|s, _| {
+            let f = &mut s.chat.composer.field;
+            f.set_caret(f.text.len());
+            f.insert("\nde novo:");
+        });
+        let _board = paste_image(&mut rt);
+        settle(&mut rt, "the second image", |rt| attached(rt) == 2);
+        assert_eq!(
+            chat_of(&rt).composer.field.text,
+            "a migração quebrou aqui: [imagem 1] depois\nde novo: [imagem 2]"
+        );
+        rt.click("thumb-x-1");
+        frames(&mut rt);
+        assert_eq!(
+            chat_of(&rt).composer.field.text,
+            "a migração quebrou aqui: depois\nde novo: [imagem 1]",
+            "the first leaves with its marker, the second counts down"
+        );
+        assert_eq!(text_of(&rt, "thumb-n-2"), "1");
+    }
+
+    #[test]
+    fn markers_are_found_in_both_languages_and_nothing_else_is() {
+        let found =
+            super::markers("[imagem 1] [image 12] [imagem] [imagem x] [imagens 2] [imagem 3");
+        assert_eq!(found, vec![(0..10, "imagem", 1), (11..21, "image", 12)]);
+    }
+
+    #[test]
+    fn renumbering_keeps_the_cursor_and_drops_a_marker_with_its_space() {
+        let mut f = rune::TextEdit::new("ação [imagem 1] e [imagem 2] e [imagem 3] fim");
+        f.set_caret(f.text.len());
+        // Image 1 left: 2 → 1, 3 → 2.
+        super::renumber(&mut f, |n| n.checked_sub(1).filter(|&m| m > 0));
+        assert_eq!(f.text, "ação e [imagem 1] e [imagem 2] fim");
+        assert_eq!(f.focus, f.text.len(), "the cursor stays at the end");
+    }
+
+    #[test]
+    fn a_note_put_back_goes_first_and_the_field_counts_up() {
+        let image = |id| super::Attached {
+            id,
+            image: super::Pending {
+                mime: "image/png",
+                bytes: std::sync::Arc::new(vec![]),
+                name: None,
+            },
+            thumb: None,
+        };
+        let mut c = Chat::default();
+        c.composer.field.insert("agora [imagem 1]");
+        c.composer.attached.push(image(5));
+        let note = rune::TextEdit::new("antes [imagem 1] e [imagem 2]");
+        super::put_back(&mut c, note, vec![image(2), image(3)]);
+        assert_eq!(
+            c.composer.field.text,
+            "antes [imagem 1] e [imagem 2]\nagora [imagem 3]"
         );
     }
 
@@ -534,14 +736,14 @@ mod tests {
     }
 
     #[test]
-    fn pasting_an_image_adds_one_thumbnail_and_the_hint_and_no_text() {
+    fn pasting_an_image_adds_one_thumbnail_the_hint_and_its_marker() {
         let mut rt = chat_rt(Chat::default());
         let _board = paste_image(&mut rt);
         settle(&mut rt, "the image in the field", |rt| attached(rt) == 1);
         assert_eq!(
             chat_of(&rt).composer.field.text,
-            "",
-            "pasting the image writes nothing"
+            "[imagem 1]",
+            "only the marker goes to the text"
         );
         assert!(rt.find("thumb-1").is_some());
         assert!(
@@ -621,6 +823,7 @@ mod tests {
         rt.click("thumb-x-1");
         frames(&mut rt);
         assert_eq!(attached(&rt), 0);
+        assert_eq!(chat_of(&rt).composer.field.text, "", "its marker left too");
         assert!(rt.find("thumb-1").is_none());
         assert!(
             rt.find("composer-hint").is_some(),
@@ -716,7 +919,7 @@ mod tests {
         assert_eq!(
             chat_of(&rt).composer.field.text,
             "migração do banco",
-            "nothing left the field"
+            "nothing left the field, and the marker waits for the read"
         );
         assert!(chat_of(&rt).composer.sending.is_empty(), "nothing sent");
         assert_eq!(text_of(&rt, "attach-hint"), "Anexando 1 imagem");
@@ -733,7 +936,7 @@ mod tests {
             chat_of(rt).stream.cards.len() == 1
         });
         let card = &chat_of(&rt).stream.cards[0];
-        assert_eq!(card.message.text, "migração do banco");
+        assert_eq!(card.message.text, "migração do banco [imagem 1]");
         assert_eq!(card.message.attachments.len(), 1, "with the image");
     }
 

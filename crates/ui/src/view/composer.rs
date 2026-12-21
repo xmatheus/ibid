@@ -33,7 +33,12 @@ pub(crate) fn pills(field: &TextEdit) -> Vec<(Range<usize>, String)> {
 
 /// The text that goes to `capture`.
 pub(crate) fn note_of(chat: &Chat) -> String {
-    note_text(&chat.composer.field.text, &pills(&chat.composer.field))
+    let text = note_text(&chat.composer.field.text, &pills(&chat.composer.field));
+    // Only markers: an images-only note, with no text line.
+    if crate::attach::only_markers(&text) {
+        return String::new();
+    }
+    text
 }
 
 /// The projects the note already tags, by name.
@@ -835,7 +840,7 @@ mod tests {
         settle(&mut rt, "o aviso de não salva", |rt| {
             chat_of(rt).composer.send_error.is_some()
         });
-        assert_eq!(text(&rt), "prints da migração");
+        assert_eq!(text(&rt), "prints da migração [imagem 1] [imagem 2]");
         let back: Vec<Vec<u8>> = chat_of(&rt)
             .composer
             .attached
