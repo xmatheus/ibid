@@ -120,6 +120,8 @@ pub enum Job {
     SavePageOrder(ibid_core::usecases::PageOrder),
     /// Remembers the content column's width (`None`: back to the default).
     SaveContentWidth(Option<u32>),
+    /// Remembers the window's theme: the system's, light or dark.
+    SaveTheme(ibid_core::usecases::ThemeChoice),
     /// «Cancelar»: cuts the model call if this is the note being structured. Done by the handle
     /// itself (`Worker::send`), without waiting in the queue.
     Cancel(MessageId),
@@ -253,6 +255,7 @@ impl Job {
                 | Job::SaveSidebarHidden(_)
                 | Job::SavePageOrder(_)
                 | Job::SaveContentWidth(_)
+                | Job::SaveTheme(_)
         )
     }
 }

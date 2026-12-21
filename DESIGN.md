@@ -42,7 +42,7 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 ## Constraints
 
 - Plataforma: janela desktop, Linux primeiro; não assumir Linux no desenho. Largura de referência 1280 px, utilizável a partir de 720 px (assumed).
-- Temas: claro e escuro desde o início, seguindo o sistema. Toda tela e todo estado existem nos dois.
+- Temas: claro e escuro desde o início, seguindo o sistema por padrão; em Configurações › Aparência a pessoa pode fixar «Claro» ou «Escuro». Toda tela e todo estado existem nos dois.
 - Idiomas: pt-BR e inglês. Nenhum rótulo pode depender do comprimento de um idioma; desenhar com o texto mais longo.
 - Leitura: corpo de 15 px ou mais; texto secundário com contraste AA (4,5:1), nunca cinza claro (decorre do "evitar" do Linear).
 - Acessibilidade: WCAG AA, foco visível, tudo alcançável pelo teclado (assumed quanto ao nível AA).
@@ -160,6 +160,7 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 - 2026-12-20 — Sob o item em página, o campo de escrever tem as bordas do bloco de duas colunas (começa no texto, acaba no fim da coluna da direita) e as alças de largura somem ali — pedido do dono («não pode existir esse bug após a nova UI»).
 
 - 2026-12-20 — Barra de rolagem com datas no chat (board `chat/13`, proposta aprovada `propostas/barra-de-datas`): a barra à direita representa o histórico inteiro, contado em notas; parada, indicador de 4 em `border-hover`; com o ponteiro, faixa em `tint-hover`, indicador de 8 em `text-muted` e marcas de mês na margem à direita da coluna (no máximo 8, ano onde muda, «hoje» embaixo, só anos quando são muitos; nenhuma sem 96 de margem, ou seja, abaixo de 960); arrastando, um balão com o dia e quantas notas ele tem; o chat só lê e pula ao soltar, para o começo daquele dia, e o leitor de tela ouve «Notas de …». Não é parada do Tab. As páginas longas (projeto, Excluídos, Configurações) e a lista da busca ganham a mesma barra sem marcas, desenhada pelo kit do Rune (`rune-kit-core`). Sem animação: tudo muda na hora, então «reduzir movimento» não tem o que tirar — pedido do dono («seria interessante ter»).
+- 2026-12-21 — Tema escolhido em Configurações › Aparência: «Sistema» (padrão), «Claro» ou «Escuro», no mesmo seletor de «Abrir itens»; vale na hora e é gravado (só INSERT) — pedido do dono.
 
 ## Open questions
 

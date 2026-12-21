@@ -11,7 +11,14 @@ strings! {
     section_github: "GitHub", "GitHub";
     section_data: "Dados", "Data";
     section_appearance: "Aparência", "Appearance";
-    appearance_intro: "Como os itens abrem.", "How items open.";
+    appearance_intro: "As cores da janela e como os itens abrem.", "The window's colors and how items open.";
+    theme_label: "Tema", "Theme";
+    theme_system: "Sistema", "System";
+    theme_light: "Claro", "Light";
+    theme_dark: "Escuro", "Dark";
+    theme_follows_system: "O tema segue o sistema", "The theme follows the system";
+    theme_now_light: "Tema claro", "Light theme";
+    theme_now_dark: "Tema escuro", "Dark theme";
     item_opening_label: "Abrir itens", "Open items";
     opening_beside: "No painel lateral", "In side panel";
     opening_page: "Em página inteira", "As full page";

@@ -126,6 +126,9 @@ pub struct Shell {
     /// How project pages list their items, «Por tipo» or «Por data»: read before the first frame,
     /// saved on each change (guarded by `layout_asked`, like the sidebar).
     pub page_order: ibid_core::usecases::PageOrder,
+    /// The window's theme, «Sistema», «Claro» or «Escuro»: read before the first frame, saved on
+    /// each change (guarded by `layout_asked`, like the page order).
+    pub theme: ibid_core::usecases::ThemeChoice,
     /// The last colour of the person's own applied to a project, as stored: the tenth swatch until
     /// this window applies another (`Colors::last_custom`).
     pub last_custom: Option<ibid_core::model::Rgb>,
@@ -340,6 +343,7 @@ impl Default for Shell {
             drawer: false,
             sidebar_hidden: false,
             page_order: Default::default(),
+            theme: Default::default(),
             last_custom: None,
             content_width: None,
             content_width_asked: None,

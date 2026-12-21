@@ -53,10 +53,10 @@ pub use repos::{
 };
 pub use search::search;
 pub use settings::{
-    GuidanceError, ItemOpening, PageOrder, collapsed_groups, content_width, guidance, item_opening,
-    last_custom_color, model, page_order, provider, reset_guidance, save_collapsed,
+    GuidanceError, ItemOpening, PageOrder, ThemeChoice, collapsed_groups, content_width, guidance,
+    item_opening, last_custom_color, model, page_order, provider, reset_guidance, save_collapsed,
     save_content_width, save_guidance, save_item_opening, save_model, save_page_order,
-    save_provider, save_sidebar_hidden, sidebar_hidden,
+    save_provider, save_sidebar_hidden, save_theme_choice, sidebar_hidden, theme_choice,
 };
 pub(crate) use sidebar::sidebar_row;
 pub use sidebar::{SidebarRow, mention_source, sidebar, sidebar_rows};

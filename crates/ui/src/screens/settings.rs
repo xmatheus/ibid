@@ -368,6 +368,29 @@ pub fn choose_item_opening(
     }
 }
 
+/// «Sistema», «Claro» or «Escuro»: the window changes at once and the choice is stored.
+pub fn choose_theme(s: &mut State, tx: &mut rune::Tx, choice: ibid_core::usecases::ThemeChoice) {
+    use ibid_core::usecases::ThemeChoice;
+    if s.chat.shell.theme == choice {
+        return;
+    }
+    s.chat.shell.theme = choice;
+    let tr = crate::i18n::T(s.lang);
+    tx.announce(
+        match choice {
+            ThemeChoice::System => tr.theme_follows_system(),
+            ThemeChoice::Light => tr.theme_now_light(),
+            ThemeChoice::Dark => tr.theme_now_dark(),
+        },
+        rune::LiveRegion::Polite,
+    );
+    if let Some(w) = &s.worker
+        && let Ok(seq) = w.send(Job::SaveTheme(choice))
+    {
+        s.chat.shell.layout_asked = Some(seq);
+    }
+}
+
 /// Opens the model menu from `from`, or closes it if it was already open from there.
 pub fn toggle_menu(s: &mut State, from: MenuFrom) {
     let m = &mut s.settings.model_menu;

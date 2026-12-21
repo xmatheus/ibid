@@ -55,7 +55,7 @@ pub(crate) fn tip_look(t: &crate::theme::Theme) -> HelpLook {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let t = theme(cx.system_dark());
+    let t = theme(s.chat.shell.theme.dark(cx.system_dark()));
     cx.help_look(tip_look(&t));
     // Owner's call: the pointing hand over everything that can be pressed.
     cx.press_cursor(Cursor::Pointer);
@@ -163,7 +163,7 @@ fn chat(s: &State, t: &crate::theme::Theme, tr: &T, cx: &mut Cx<State>) -> El {
         (
             chat.stream.stream_rev,
             s.lang,
-            cx.system_dark(),
+            chat.shell.theme.dark(cx.system_dark()),
             chat.shell.provider.clone(),
             s.settings.first_run.clone(),
             s.settings.first_run_looking,

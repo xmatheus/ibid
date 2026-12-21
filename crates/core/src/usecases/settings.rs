@@ -59,6 +59,50 @@ pub async fn save_item_opening<S: Store, C: Clock>(
         .await
 }
 
+const THEME: &str = "theme";
+
+/// The window's colours: the system's, or always light or always dark.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemeChoice {
+    /// Whether the window draws dark, given what the system says.
+    pub fn dark(self, system_dark: bool) -> bool {
+        match self {
+            ThemeChoice::System => system_dark,
+            ThemeChoice::Light => false,
+            ThemeChoice::Dark => true,
+        }
+    }
+}
+
+/// The chosen theme; never chosen (or a value this version does not know): the system's.
+pub async fn theme_choice<S: Store>(store: &S) -> Result<ThemeChoice, StoreError> {
+    Ok(match store.setting(THEME).await?.as_deref() {
+        Some("light") => ThemeChoice::Light,
+        Some("dark") => ThemeChoice::Dark,
+        _ => ThemeChoice::System,
+    })
+}
+
+pub async fn save_theme_choice<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    choice: ThemeChoice,
+) -> Result<(), StoreError> {
+    let stored = match choice {
+        ThemeChoice::System => "system",
+        ThemeChoice::Light => "light",
+        ThemeChoice::Dark => "dark",
+    };
+    store.set_setting(THEME, stored, clock.now()).await
+}
+
 const PAGE_ORDER: &str = "page_order";
 
 /// How a project page lists its items: in groups by kind, or newest first under day heads.

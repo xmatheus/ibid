@@ -114,6 +114,24 @@ fn the_project_page_starts_by_kind_and_the_last_choice_wins() {
     assert_eq!(block_on(page_order(&store)), Ok(PageOrder::ByKind));
 }
 
+#[test]
+fn the_theme_follows_the_system_until_chosen_and_the_last_choice_wins() {
+    use crate::usecases::{ThemeChoice, save_theme_choice, theme_choice};
+    let (store, clock) = setup();
+    assert_eq!(block_on(theme_choice(&store)), Ok(ThemeChoice::System));
+    assert!(ThemeChoice::System.dark(true) && !ThemeChoice::System.dark(false));
+    block_on(save_theme_choice(&store, &clock, ThemeChoice::Light)).unwrap();
+    assert_eq!(block_on(theme_choice(&store)), Ok(ThemeChoice::Light));
+    assert!(
+        !ThemeChoice::Light.dark(true),
+        "light even on a dark system"
+    );
+    clock.advance(60);
+    block_on(save_theme_choice(&store, &clock, ThemeChoice::Dark)).unwrap();
+    assert_eq!(block_on(theme_choice(&store)), Ok(ThemeChoice::Dark));
+    assert!(ThemeChoice::Dark.dark(false), "dark even on a light system");
+}
+
 /// The settings keys only appear in `settings.rs`, outside tests, across the whole workspace.
 #[test]
 fn only_settings_rs_knows_the_keys() {

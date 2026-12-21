@@ -11,8 +11,14 @@ may change behaviour.
 
 - An image pasted, dropped or attached leaves `[imagem N]` where you are writing, and its
   thumbnail shows the same number; removing it takes the marker out and renumbers the rest.
+- Settings › Appearance has a theme: System, Light or Dark.
 - `ibid read <code>` shows a whole note: its text, the file of each image and its items,
   so another program (an AI assistant, say) can use the notes as reference.
+
+### Changed
+
+- On a project page, an item that replaces another says «replaces the decision from today» and
+  shows the old text struck out below it, instead of quoting it with an absolute date.
 
 ## [0.1.1] - 2026-12-20
 
