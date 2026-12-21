@@ -845,7 +845,8 @@ fn board_12_the_hidden_sidebar_keeps_the_item_panel_beside_the_page() {
         board(
             &rt,
             SIZE,
-            &["topbar", "sidebar-show", "page-repo-0", "item-panel"],
+            // The page scrolls to the open item: its head's count line, not the repositories.
+            &["topbar", "sidebar-show", "page-items", "item-panel"],
             &["brand", "nav-chat", "drawer-open", "item-scrim"],
         );
         assert_eq!(el(&rt, "item-panel").role, "complementary");

@@ -200,11 +200,12 @@ impl T {
         }
     }
 
-    /// "substitui "Lançamento em fevereiro", de 02/12" (`date` already written).
-    pub fn replaces_from(&self, text: &str, date: &str) -> String {
+    /// "substitui a decisão de hoje" (`date` already written); the old text goes struck out below.
+    pub fn replaces_from(&self, kind: ClaimKind, date: &str) -> String {
+        let the = super::kind_the(self.0, kind);
         match self.0 {
-            Lang::Pt => format!("substitui «{text}», de {date}"),
-            Lang::En => format!("replaces “{text}”, from {date}"),
+            Lang::Pt => format!("substitui {the} de {date}"),
+            Lang::En => format!("replaces {the} from {date}"),
         }
     }
 
@@ -483,10 +484,10 @@ mod tests {
                 ("Mostrar menos", "Show less"),
             ),
             (
-                both(&|t| t.replaces_from("Lançamento em fevereiro", "02/12")),
+                both(&|t| t.replaces_from(ibid_core::model::ClaimKind::Question, "02/12")),
                 (
-                    "substitui «Lançamento em fevereiro», de 02/12",
-                    "replaces “Lançamento em fevereiro”, from 02/12",
+                    "substitui a dúvida de 02/12",
+                    "replaces the open question from 02/12",
                 ),
             ),
             (

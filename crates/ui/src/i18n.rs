@@ -1936,7 +1936,7 @@ mod tests {
             add("show_more_host", &|t| t.show_more_host(50));
             add("show_more_host", &|t| t.show_more_host(1));
             add("replaces_from", &|t| {
-                t.replaces_from("Lançamento em fevereiro", "02/12")
+                t.replaces_from(ClaimKind::Decision, "02/12")
             });
             add("replaced_by", &|t| {
                 t.replaced_by("Lançamento passa para março")

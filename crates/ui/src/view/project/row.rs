@@ -203,10 +203,26 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
     match replaces {
         [] => {}
         [old] => {
-            let date = tr.date(look.day(old), look.today);
-            item = item.child(
-                sub("sub-replaces").child(small("replaces", tr.replaces_from(&old.text, &date))),
-            );
+            // Relative, like the row's own day: "de hoje" beside "hoje", never "de 21/12".
+            let date = if look.day(old) == look.today {
+                tr.today_lc().to_owned()
+            } else {
+                tr.date(look.day(old), look.today)
+            };
+            // The old text struck out under the line, like the chat's − / +: the eye compares the
+            // two texts in place instead of reading a quote.
+            let was = with_chips(t, &old.text)
+                .key(part("replaced-text"))
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .strike(0, old.text.len(), Some(t.border_hover))
+                .wrap_anywhere()
+                .min_w(0.0);
+            item = item
+                .child(
+                    sub("sub-replaces").child(small("replaces", tr.replaces_from(old.kind, &date))),
+                )
+                .child(was);
         }
         many => {
             let dated: Vec<_> = many.iter().map(|c| (c.kind, look.day(c))).collect();
