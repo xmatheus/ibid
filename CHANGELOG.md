@@ -7,6 +7,8 @@ may change behaviour.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
 - An image pasted, dropped or attached leaves `[imagem N]` where you are writing, and its
@@ -61,6 +63,7 @@ The first release.
 - Light and dark themes; Portuguese and English.
 - `ibid`, the command-line program, over the same notes file.
 
-[Unreleased]: https://github.com/xmatheus/ibid/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/xmatheus/ibid/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/xmatheus/ibid/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/xmatheus/ibid/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/xmatheus/ibid/releases/tag/v0.1.0
