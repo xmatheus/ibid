@@ -156,6 +156,11 @@ impl SqliteStore {
         })
     }
 
+    /// Where an attachment's bytes sit on disk, for a program that hands them on (`ibid read`).
+    pub fn attachment_file(&self, sha256: &str) -> Result<PathBuf, StoreError> {
+        attachments::path(&self.files, sha256)
+    }
+
     /// How long to wait for a lock held by another connection before failing (5 s on open). Tests
     /// that simulate a locked database shorten it.
     pub fn set_busy_timeout(&self, wait: Duration) -> Result<(), StoreError> {

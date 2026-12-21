@@ -113,6 +113,7 @@ ibid note "mudamos pra sqlite, o @João revê a migração até sexta #notas"
 ibid show notas
 ibid search migração
 ibid log
+ibid read 94cdf612   # a whole note: its text, its image files and its items
 ```
 
 Notes are stored in `~/.local/share/ibid/ibid.db`; set `IBID_DB` to use another file.

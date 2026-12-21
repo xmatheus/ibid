@@ -20,7 +20,7 @@ pub fn valid_name(sha256: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-fn path(dir: &Path, sha256: &str) -> Result<PathBuf, StoreError> {
+pub(crate) fn path(dir: &Path, sha256: &str) -> Result<PathBuf, StoreError> {
     if valid_name(sha256) {
         Ok(dir.join(sha256))
     } else {

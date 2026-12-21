@@ -749,6 +749,38 @@ fn a_good_image_is_attached_and_purge_removes_it() {
     assert_eq!(std::fs::read_dir(&files).unwrap().count(), 0);
 }
 
+/// `read` gives the whole text, the file of each image numbered like its marker, and the items.
+#[test]
+fn read_shows_the_whole_note_its_image_files_and_its_items() {
+    let e = Env::new();
+    e.model_says(POSTGRES);
+    let img = e.dir.path().join("foto.png");
+    std::fs::write(&img, tiny_png()).unwrap();
+    let text = "a migração do banco quebrou aqui: [imagem 1] e não é só o índice; vamos de postgres #notas";
+    let o = e.run(&["note", text, "--image", img.to_str().unwrap()]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let r = e.run(&["read", &id_of(&o.stdout)]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains(text), "the whole text: {}", r.stdout);
+    let line = r
+        .stdout
+        .lines()
+        .find(|l| l.trim_start().starts_with("[imagem 1]"))
+        .unwrap_or_else(|| panic!("no image line: {}", r.stdout));
+    let file = line.split_whitespace().nth(2).unwrap();
+    assert_eq!(
+        std::fs::read(file).unwrap(),
+        tiny_png(),
+        "the path opens the image"
+    );
+    assert!(line.ends_with("(image/png)"), "{line}");
+    assert!(
+        r.stdout.contains("  decisão · notas · Banco: Postgres"),
+        "{}",
+        r.stdout
+    );
+}
+
 #[test]
 fn config_refuses_an_empty_prompt_resets_and_shows() {
     let e = Env::new();

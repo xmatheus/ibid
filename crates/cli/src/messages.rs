@@ -389,6 +389,15 @@ pub const NO_DATA_DIR: &str =
     "Não sei onde salvar o banco neste computador. Defina IBID_DB com o caminho de um arquivo.";
 pub const WRITE_FAILED: &str = "Não consegui escrever a saída.";
 pub const NO_TEXT_IMAGE: &str = "(só imagem)";
+
+// ---- read ----
+pub const READ_IMAGES: &str = "Imagens:";
+pub const READ_ITEMS: &str = "Itens:";
+pub const READ_NO_ITEMS: &str = "Nenhum item veio desta nota.";
+/// The marker the window leaves in the text where an image was attached.
+pub fn image_marker(n: usize) -> String {
+    format!("[imagem {n}]")
+}
 pub fn image_only(n: usize) -> &'static str {
     if n == 1 {
         "A nota e a imagem foram salvas. O modelo ainda não lê imagens, então nada foi organizado."

@@ -5,7 +5,7 @@ mod model;
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use clap::{Arg, ArgAction, CommandFactory, FromArgMatches, Parser, Subcommand};
-use ibid_core::card::CardLine;
+use ibid_core::card::{Card, CardLine};
 use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::image::{ImageError, MAX_IMAGE, image_mime};
@@ -57,6 +57,12 @@ enum Command {
         /// Mostra o código inteiro de cada nota (use se um código curto for ambíguo)
         #[arg(long)]
         full: bool,
+    },
+    /// Mostra uma nota inteira: o texto, onde estão as imagens e os itens que vieram dela
+    Read {
+        /// Código da nota (8 caracteres)
+        #[arg(value_name = "CÓDIGO")]
+        message: String,
     },
     /// Tenta organizar de novo uma nota que ficou esperando
     Retry {
@@ -425,6 +431,7 @@ async fn run(s: &SqliteStore, cmd: Command) -> Res<u8> {
         }
         Command::Note { text, images } => note(s, text.as_deref(), &images).await,
         Command::Log { count, full } => log(s, count, full).await,
+        Command::Read { message } => read(s, &message).await,
         Command::Retry { message } => retry(s, &message).await,
         Command::Delete { message } => {
             let id = find_message(s, &message).await?;
@@ -926,16 +933,8 @@ async fn log(s: &SqliteStore, count: u32, full: bool) -> Res<u8> {
         say!("{}", messages::NO_NOTES);
     }
     for card in list {
+        let state = state_of(&card);
         let m = card.message;
-        let state = match card.state {
-            MessageState::Structured => messages::STATE_DONE.to_owned(),
-            MessageState::Waiting => messages::STATE_WAITING.to_owned(),
-            MessageState::Unstructured(why) => messages::state_failed(why),
-            MessageState::AwaitingAnswer => match &card.question {
-                Some(q) => messages::state_awaiting(&q.text, &qcode(q.id)),
-                None => messages::STATE_AWAITING_PLAIN.to_owned(),
-            },
-        };
         let when = m.sent_at.with_timezone(&Local).format("%d/%m/%Y %H:%M");
         let code = if full {
             m.id.0.hyphenated().to_string()
@@ -947,6 +946,81 @@ async fn log(s: &SqliteStore, count: u32, full: bool) -> Res<u8> {
             t => format!("«{t}»"),
         };
         say!("{code}  {when}  {text}  {state}");
+    }
+    Ok(0)
+}
+
+/// The note's state, as `log` and `read` say it.
+fn state_of(card: &Card) -> String {
+    match card.state {
+        MessageState::Structured => messages::STATE_DONE.to_owned(),
+        MessageState::Waiting => messages::STATE_WAITING.to_owned(),
+        MessageState::Unstructured(why) => messages::state_failed(why),
+        MessageState::AwaitingAnswer => match &card.question {
+            Some(q) => messages::state_awaiting(&q.text, &qcode(q.id)),
+            None => messages::STATE_AWAITING_PLAIN.to_owned(),
+        },
+    }
+}
+
+/// The whole note, for a person or a program (an AI) that uses the notes as reference: its text,
+/// the file of each image (the `[imagem N]` of the text is the N-th), and its items with their
+/// standing.
+async fn read(s: &SqliteStore, given: &str) -> Res<u8> {
+    let id = find_message(s, given).await?;
+    let card = card_of(s, id)
+        .await
+        .map_err(store_err)?
+        .ok_or_else(|| store_err(StoreError::NotFound))?;
+    let m = &card.message;
+    let when = m.sent_at.with_timezone(&Local).format("%d/%m/%Y %H:%M");
+    say!("{}  {when}  {}", mcode(id), state_of(&card));
+    say!("");
+    say!(
+        "{}",
+        if m.text.is_empty() {
+            messages::NO_TEXT_IMAGE
+        } else {
+            &m.text
+        }
+    );
+    if !m.attachments.is_empty() {
+        say!("");
+        say!("{}", messages::READ_IMAGES);
+        for (i, a) in m.attachments.iter().enumerate() {
+            let file = s.attachment_file(&a.sha256).map_err(store_err)?;
+            say!(
+                "  {}  {}  ({})",
+                messages::image_marker(i + 1),
+                file.display(),
+                a.mime
+            );
+        }
+    }
+    let (mut lines, gone) = if card.undone {
+        (card.undone_lines.clone(), true)
+    } else {
+        (card.lines.clone(), false)
+    };
+    survivor_names(s, &mut lines).await?;
+    say!("");
+    if lines.is_empty() {
+        say!("{}", messages::READ_NO_ITEMS);
+    } else {
+        say!("{}", messages::READ_ITEMS);
+    }
+    for l in &lines {
+        let standing = if gone {
+            Standing::Retracted
+        } else {
+            l.standing
+        };
+        let mark = if standing == Standing::Current {
+            String::new()
+        } else {
+            format!(" [{}]", messages::standing(standing))
+        };
+        say!("  {}{mark}", render_line(l));
     }
     Ok(0)
 }

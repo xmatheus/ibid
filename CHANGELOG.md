@@ -7,6 +7,13 @@ may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- An image pasted, dropped or attached leaves `[imagem N]` where you are writing, and its
+  thumbnail shows the same number; removing it takes the marker out and renumbers the rest.
+- `ibid read <code>` shows a whole note: its text, the file of each image and its items,
+  so another program (an AI assistant, say) can use the notes as reference.
+
 ## [0.1.1] - 2026-12-20
 
 ### Added
