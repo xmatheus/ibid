@@ -7,6 +7,11 @@ may change behaviour.
 
 ## [Unreleased]
 
+### Changed
+
+- The kind tags (Decision, Task, Question, Fact, Idea) have an icon each, so a list by date
+  can be scanned by kind.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

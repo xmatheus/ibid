@@ -12,7 +12,7 @@ use rune::{El, Tx, col, row, text};
 use crate::i18n::{Ended, T};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
-use crate::view::parts::{Tag, chip, link, tag};
+use crate::view::parts::{Tag, chip, kind_tag, link, tag};
 
 /// How the row appears.
 pub(crate) struct RowLook {
@@ -106,10 +106,10 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
             .key(part("kind-slot"))
             .min_w(size::KIND_SLOT)
             .mt((type_::BODY.line_height - type_::TAG.line_height) / 2.0)
-            .child(tag(
+            .child(kind_tag(
                 t,
-                Tag::Neutral,
                 &part("kind"),
+                Some(c.kind),
                 crate::i18n::kind_name(tr.0, c.kind).to_owned(),
             ))
     });

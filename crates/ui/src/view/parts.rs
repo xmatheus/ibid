@@ -10,6 +10,7 @@ pub(crate) use super::button::{Button, Kind, Size};
 use crate::icons;
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
+use ibid_core::model::ClaimKind;
 
 thread_local! {
     /// Mounting a message's pieces without focus: its controls stay out of Tab.
@@ -477,6 +478,32 @@ pub(crate) fn tag(t: &Theme, kind: Tag, key: &str, label: String) -> El {
         .radius(radius::SM)
         .fill(fill)
         .child(text(label).font(type_::TAG).color(ink))
+}
+
+/// The tag of an item's kind: its icon before the name, in the neutral tag's grey. `None`: a tag
+/// with no kind of item (a note, a project).
+pub(crate) fn kind_tag(t: &Theme, key: &str, kind: Option<ClaimKind>, label: String) -> El {
+    let glyph = kind.map(|k| match k {
+        ClaimKind::Decision => &icons::KIND_DECISION,
+        ClaimKind::Task => &icons::KIND_TASK,
+        ClaimKind::Question => &icons::KIND_QUESTION,
+        ClaimKind::Fact => &icons::KIND_FACT,
+        ClaimKind::Idea => &icons::KIND_IDEA,
+    });
+    let Some(g) = glyph else {
+        return tag(t, Tag::Neutral, key, label);
+    };
+    // `.tag` with the icon in front: the same fill, height and ink as `tag(.., Tag::Neutral, ..)`.
+    row()
+        .key(key)
+        .items_center()
+        .gap(space::S4)
+        .pl(space::S4 + size::STROKE)
+        .pr(space::S8)
+        .radius(radius::SM)
+        .fill(t.fill_1)
+        .child(icon(g, size::THUMB_X_ICON).color(t.text_muted))
+        .child(text(label).font(type_::TAG).color(t.text_muted))
 }
 
 /// `.kbd`: shortcut key with a border.

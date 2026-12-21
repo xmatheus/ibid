@@ -161,6 +161,7 @@ Nada definido pelo dono do projeto; tudo abaixo é proposta.
 
 - 2026-12-20 — Barra de rolagem com datas no chat (board `chat/13`, proposta aprovada `propostas/barra-de-datas`): a barra à direita representa o histórico inteiro, contado em notas; parada, indicador de 4 em `border-hover`; com o ponteiro, faixa em `tint-hover`, indicador de 8 em `text-muted` e marcas de mês na margem à direita da coluna (no máximo 8, ano onde muda, «hoje» embaixo, só anos quando são muitos; nenhuma sem 96 de margem, ou seja, abaixo de 960); arrastando, um balão com o dia e quantas notas ele tem; o chat só lê e pula ao soltar, para o começo daquele dia, e o leitor de tela ouve «Notas de …». Não é parada do Tab. As páginas longas (projeto, Excluídos, Configurações) e a lista da busca ganham a mesma barra sem marcas, desenhada pelo kit do Rune (`rune-kit-core`). Sem animação: tudo muda na hora, então «reduzir movimento» não tem o que tirar — pedido do dono («seria interessante ter»).
 - 2026-12-21 — Tema escolhido em Configurações › Aparência: «Sistema» (padrão), «Claro» ou «Escuro», no mesmo seletor de «Abrir itens»; vale na hora e é gravado (só INSERT) — pedido do dono.
+- 2026-12-21 — Etiqueta do tipo do item com ícone de 12 px antes do nome (Decisão bandeira, Tarefa caixa, Dúvida interrogação, Fato documento, Ideia lâmpada), no cinza da etiqueta neutra; sem cor por tipo, porque a cor das etiquetas diz estado e as 8 cores de projeto são só do ícone — pedido do dono («seria bom ter cor nas tags»), resolvido com ícone por escolha dele.
 
 ## Open questions
 

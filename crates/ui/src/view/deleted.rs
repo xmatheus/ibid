@@ -7,7 +7,9 @@ use ibid_core::model::{ClaimKind, INBOX_NAME};
 use rune::{El, ScrollSpec, Tx, col, row, text};
 
 use super::actions::{busy, card_error};
-use super::parts::{Button, FieldLook, Tag, error_row, field_box, link, skeleton_row, tag};
+use super::parts::{
+    Button, FieldLook, Tag, error_row, field_box, kind_tag, link, skeleton_row, tag,
+};
 use super::project::row::start_of;
 use crate::i18n::{T, kind_name};
 use crate::screens::deleted::{self, DeletedScreen, LIST, row_key};
@@ -126,6 +128,10 @@ fn one(s: &State, d: &Deleted, selected: bool, t: &Theme, tr: &T) -> El {
             n.clone()
         }
     };
+    let claim_kind = match d {
+        Deleted::Item(i) => Some(i.line.claim.kind),
+        _ => None,
+    };
     let (kind, words, projects, when, message) = match d {
         Deleted::Project(dp) => return project_row(s, dp, &key, selected, t, tr),
         Deleted::Note(n) => (
@@ -212,7 +218,7 @@ fn one(s: &State, d: &Deleted, selected: bool, t: &Theme, tr: &T) -> El {
             row()
                 .items_center()
                 .gap(space::S8)
-                .child(tag(t, Tag::Neutral, &part("kind"), kind.clone()))
+                .child(kind_tag(t, &part("kind"), claim_kind, kind.clone()))
                 .child(
                     text(meta)
                         .key(part("meta"))
