@@ -24,6 +24,7 @@ mod structure;
 #[cfg(test)]
 mod tests;
 mod timeline;
+mod todo;
 mod undo;
 mod upkeep;
 
@@ -66,5 +67,6 @@ pub use structure::{
     structure_message, structure_next,
 };
 pub use timeline::{PurgePreview, card_of, purge_preview, timeline, timeline_from};
+pub use todo::{TodoGroup, TodoSection, TodoWant, todo, todo_due};
 pub use undo::{UndoError, redo_message, undo_message};
 pub use upkeep::{gone, mark_cancelled, mark_internal, oldest_read, purge_touches, stalled};

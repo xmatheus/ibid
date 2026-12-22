@@ -1,6 +1,6 @@
 use super::*;
 use crate::host::{
-    ALONE_READ_CAP, CHANGED_READ_CAP, Capped, FIRST_READ_CAP, HostItemKind, HostState,
+    ALONE_READ_CAP, CHANGED_READ_CAP, Capped, FIRST_READ_CAP, HostAccount, HostItemKind, HostState,
 };
 use crate::ids::RelationId;
 use crate::model::{ClaimKind, RelationKind};
@@ -429,9 +429,19 @@ fn exactly_the_cap_open_is_not_a_cut_read() {
 }
 
 /// Reads like `FakeHost`, but the open count cannot be read.
+#[derive(Clone)]
 struct CountFails(FakeHost);
 
 impl CodeHost for CountFails {
+    async fn accounts(&self) -> Result<Vec<HostAccount>, HostError> {
+        self.0.accounts().await
+    }
+    fn account(&self) -> Option<&str> {
+        self.0.account()
+    }
+    fn as_account(&self, login: Option<&str>) -> Self {
+        Self(self.0.as_account(login))
+    }
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         self.0.repos().await
     }
@@ -527,12 +537,23 @@ fn an_item_gone_from_the_repo_is_closed_now() {
 }
 
 /// Lists the open ones, but fails when reading a single item.
+#[derive(Clone)]
 struct ItemTimesOut(FakeHost);
 
 /// Lists the open ones, but the single item comes from another repository (renamed).
+#[derive(Clone)]
 struct ItemRenamed(FakeHost);
 
 impl CodeHost for ItemRenamed {
+    async fn accounts(&self) -> Result<Vec<HostAccount>, HostError> {
+        self.0.accounts().await
+    }
+    fn account(&self) -> Option<&str> {
+        self.0.account()
+    }
+    fn as_account(&self, login: Option<&str>) -> Self {
+        Self(self.0.as_account(login))
+    }
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         self.0.repos().await
     }
@@ -580,6 +601,15 @@ fn a_renamed_answer_for_one_item_fails_the_repo_and_closes_nothing() {
 }
 
 impl CodeHost for ItemTimesOut {
+    async fn accounts(&self) -> Result<Vec<HostAccount>, HostError> {
+        self.0.accounts().await
+    }
+    fn account(&self) -> Option<&str> {
+        self.0.account()
+    }
+    fn as_account(&self, login: Option<&str>) -> Self {
+        Self(self.0.as_account(login))
+    }
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         self.0.repos().await
     }
@@ -1028,9 +1058,19 @@ fn a_read_cut_at_the_first_repository_calls_nothing_more() {
 }
 
 /// Lists the open ones, but the read of a single item is cut off (the window closing).
+#[derive(Clone)]
 struct ItemCancelled(FakeHost);
 
 impl CodeHost for ItemCancelled {
+    async fn accounts(&self) -> Result<Vec<HostAccount>, HostError> {
+        self.0.accounts().await
+    }
+    fn account(&self) -> Option<&str> {
+        self.0.account()
+    }
+    fn as_account(&self, login: Option<&str>) -> Self {
+        Self(self.0.as_account(login))
+    }
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         self.0.repos().await
     }
@@ -1214,4 +1254,46 @@ fn a_linked_repository_outside_githubs_list_is_gone_only_in_link_mode() {
     let rows = block_on(importable(&store, &host, None)).unwrap();
     assert!(rows.iter().all(|r| !r.gone), "{rows:?}");
     assert_eq!(rows.len(), 1);
+}
+
+/// Two accounts, each seeing its own repository: each one is read with the account it was linked
+/// with, whichever is active, and one that left `gh` says so instead of «not found».
+#[test]
+fn each_repository_is_read_with_the_account_it_was_linked_with() {
+    use crate::usecases::{import_and_read, importable, link_and_read};
+    let (store, clock) = setup();
+    let (site, folha) = (repo("acme/site"), repo("coop/folha"));
+    let host = FakeHost::new()
+        .with_account("maria", vec![site.clone()])
+        .with_account("joao-coop", vec![folha.clone()])
+        .with_items(vec![open("acme/site#12"), open("coop/folha#3")]);
+    let joao = host.as_account(Some("joao-coop"));
+    let listed = |h: &FakeHost| {
+        let rows = block_on(importable(&store, h, None)).unwrap();
+        rows.into_iter().map(|r| r.repo).collect::<Vec<_>>()
+    };
+    assert_eq!(listed(&host), std::slice::from_ref(&site));
+    assert_eq!(listed(&joao), std::slice::from_ref(&folha));
+
+    let (id, _) = block_on(import_and_read(&store, &host, &clock, &site)).unwrap();
+    let report = block_on(link_and_read(&store, &joao, &clock, id, &folha)).unwrap();
+    assert_eq!(report.failed, [], "both read in the same pass");
+    assert_eq!(block_on(store.repo_account(&site)).unwrap(), None);
+    let of_folha = block_on(store.repo_account(&folha)).unwrap();
+    assert_eq!(of_folha.as_deref(), Some("joao-coop"));
+    // A cited item goes through the same account.
+    let missing = block_on(read_items(
+        &store,
+        &host,
+        &["coop/folha#3".parse().unwrap()],
+    ))
+    .unwrap();
+    assert_eq!(missing, []);
+    assert_eq!(host.calls().last().unwrap(), "item coop/folha#3 @joao-coop");
+
+    let alone = FakeHost::new().with_account("maria", vec![site.clone()]);
+    let report = block_on(read_host(&store, &alone, &clock, None)).unwrap();
+    assert_eq!(report.read.len(), 1);
+    let gone = HostError::NoAccount("joao-coop".into());
+    assert_eq!(report.failed, [(folha, gone)]);
 }

@@ -1,8 +1,10 @@
 //! The text of the item panel (board `item/01`).
 
 use chrono::{NaiveDate, NaiveDateTime};
+use ibid_core::card::CardLine;
 use ibid_core::host::{HostItem, HostItemKind};
 use ibid_core::model::ClaimKind;
+use ibid_core::state::Standing;
 
 use super::{Lang, T};
 
@@ -130,6 +132,15 @@ impl T {
             (Ended::Undone, Some(d), _) => self.undone_on(k, d, today),
             (Ended::Undone, None, _) => self.tag_undone(k),
         }
+    }
+
+    /// The due date of `line`: what is left of it while it counts, what it was once it does not.
+    pub fn due_of(&self, line: &CardLine, today: NaiveDate) -> Option<String> {
+        let d = line.claim.due?;
+        Some(match line.standing {
+            Standing::Current | Standing::Pending(_) => self.due(d, today),
+            _ => self.was_due(d, today),
+        })
     }
 
     /// «era até 16/12» / «was due Dec 16»: the due date of an item that no longer counts.

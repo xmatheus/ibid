@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 
 use ibid_core::host::RepoRef;
 use ibid_core::model::StructureFailure;
-use ibid_core::ports::{Cancel, Clock, Repos, StoreError};
+use ibid_core::ports::{Cancel, Clock, CodeHost, Repos, StoreError};
 use ibid_core::project_view::stale_notes;
 use ibid_core::usecases::{
     ImportError, ListError, import_and_read, importable, link_and_read, oldest_read, read_host,
@@ -205,17 +205,27 @@ fn repos_job<D: Backend>(
         }
     };
     match (job, &host) {
-        (Job::Repos(project), Some(host)) => {
-            let rows = block_on(importable(store, host, project)).map_err(|e| match e {
+        (Job::Repos(project, account), Some(host)) => {
+            // Which accounts there are is asked once, with the first list; not knowing (an older
+            // `gh`) leaves the active one.
+            if account.is_none() {
+                let accounts = block_on(host.accounts()).unwrap_or_default();
+                if accounts.len() > 1 {
+                    report(Event::Accounts(seq, accounts));
+                }
+            }
+            let host = host.as_account(account.as_deref());
+            let rows = block_on(importable(store, &host, project)).map_err(|e| match e {
                 ListError::Host(e, linked) => ReposError::Host(e, linked),
                 ListError::Store(_) => ReposError::Store,
             });
             report(Event::Repos(seq, rows));
         }
-        (Job::Import(repos), Some(host)) => {
+        (Job::Import(repos, accounts), Some(host)) => {
             let (mut made, mut not_made) = (Vec::new(), Vec::new());
             for repo in repos {
-                match block_on(import_and_read(store, host, clock, &repo)) {
+                let host = host.as_account(via(&accounts, &repo));
+                match block_on(import_and_read(store, &host, clock, &repo)) {
                     Ok((id, _)) => made.push((id, repo.name().to_owned())),
                     // Created and linked; the dialog also says the read failed.
                     Err(e @ ImportError::CreatedNotRead(id, _)) => {
@@ -239,6 +249,7 @@ fn repos_job<D: Backend>(
                 project,
                 repos,
                 unlink,
+                accounts,
             },
             host,
         ) => {
@@ -254,7 +265,8 @@ fn repos_job<D: Backend>(
             }
             // Repositories to link always come with a `gh` (checked above).
             for (repo, host) in repos.into_iter().filter_map(|r| Some((r, host.as_ref()?))) {
-                match block_on(link_and_read(store, host, clock, project, &repo)) {
+                let host = host.as_account(via(&accounts, &repo));
+                match block_on(link_and_read(store, &host, clock, project, &repo)) {
                     // The link stays; what the read did not read is said (here and on the GitHub
                     // line).
                     Ok(r) => {
@@ -280,6 +292,11 @@ fn repos_job<D: Backend>(
         }
         _ => {}
     }
+}
+
+fn via<'a>(accounts: &'a super::Vias, repo: &RepoRef) -> Option<&'a str> {
+    let chosen = accounts.iter().find(|(r, _)| r == repo);
+    chosen.map(|(_, login)| login.as_str())
 }
 
 /// A read: without `gh` or without a linked repository, it calls nothing.

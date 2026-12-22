@@ -9,14 +9,14 @@ use rune::{El, ScrollSpec, Tx, col, icon, row, text, text_input};
 
 use super::super::button::Button;
 use super::super::parts::{
-    Prompt, command_copies, command_copy, error_row, key_hints, skeleton_row, spinner,
-    with_commands,
+    Prompt, command_copies, command_copy, error_row, key_hints, seg_option, segmented,
+    skeleton_row, spinner, with_commands,
 };
 use crate::health::retry_helps;
 use crate::i18n::T;
 use crate::icons;
 use crate::screens::new_project::{
-    self, FILTER, NewProject, Purpose, Repos, SHOWN, filter_edited, row_key, visible,
+    self, ACCOUNT, FILTER, NewProject, Purpose, Repos, SHOWN, filter_edited, row_key, visible,
 };
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
@@ -41,6 +41,9 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
                     .mb(space::S8),
             )
         }
+    }
+    if n.accounts.len() > 1 {
+        body = body.child(accounts(n, t, tr));
     }
     let listed = match &n.repos {
         Some(Repos::Listed(rows)) => Some(rows),
@@ -174,6 +177,41 @@ pub(super) fn view(s: &State, n: &NewProject, t: &Theme, tr: &T) -> El {
         );
     }
     body
+}
+
+/// On a machine with several `gh` accounts, whose repositories the list shows.
+fn accounts(n: &NewProject, t: &Theme, tr: &T) -> El {
+    let key = |i: usize| format!("{ACCOUNT}-{i}");
+    let on = |login: &str| n.account.as_deref() == Some(login);
+    let active = n.accounts.iter().position(|a| on(&a.login)).unwrap_or(0);
+    let options = n.accounts.iter().enumerate().map(|(i, a)| {
+        let login = a.login.clone();
+        seg_option(t, &key(i), &a.login, on(&a.login))
+            .on_press(move |s: &mut State| new_project::choose_account(s, &login))
+    });
+    row()
+        .key("np-account-row")
+        .w_full()
+        .gap(space::S8)
+        .mb(space::S8)
+        .items_center()
+        .child(
+            text(tr.gh_account())
+                .key("np-account-label")
+                .font(type_::SMALL)
+                .color(t.text_muted),
+        )
+        .child(
+            segmented(
+                t,
+                ACCOUNT,
+                tr.gh_account(),
+                &key(active),
+                size::SEG,
+                options.collect(),
+            )
+            .grow(1.0),
+        )
 }
 
 /// What failed on the last request, in a box that scrolls over the list: one block per reason, with
@@ -517,6 +555,9 @@ fn repo_row(n: &NewProject, r: &RepoRow, i: usize, busy: bool, t: &Theme, tr: &T
         );
     }
     let meta = match (&n.purpose, &r.taken) {
+        (_, Some(Taken::Here)) if on && r.gone && n.accounts.len() > 1 => {
+            Some(tr.not_in_account().to_owned())
+        }
         (_, Some(Taken::Here)) if on && r.gone => Some(tr.gone_from_list().to_owned()),
         (_, Some(Taken::Here)) if on => Some(tr.already_linked().to_owned()),
         // Unchecked: on confirming, it leaves this project (one row in ibid; GitHub does not

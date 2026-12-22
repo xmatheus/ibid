@@ -2,7 +2,8 @@
 
 use crate::history::DayCount;
 use crate::host::{
-    Capped, HostItem, HostItemKind, HostState, HostSummary, ItemRef, RepoRef, TitleStats,
+    Capped, HostAccount, HostItem, HostItemKind, HostState, HostSummary, ItemRef, RepoRef,
+    TitleStats,
 };
 use crate::ids::{ClaimId, DeviceId, EntityId, MessageId, QuestionId, RelationId};
 use crate::model::{
@@ -60,6 +61,9 @@ pub enum HostError {
     /// `gh` is logged out (or the token is no longer valid).
     #[error("unavailable")]
     Unavailable,
+    /// The account chosen for the repository (its login) is no longer signed in to `gh`.
+    #[error("account {0} not signed in")]
+    NoAccount(String),
     /// `gh` was found, but could not be run.
     #[error("cannot run")]
     CannotRun,
@@ -416,6 +420,15 @@ pub trait Store {
 
 /// GitHub reading (read-only).
 pub trait CodeHost {
+    /// The accounts signed in, in `gh`'s order; empty when there is nothing to choose from.
+    async fn accounts(&self) -> Result<Vec<HostAccount>, HostError>;
+    /// The account this one reads with; None = the active one.
+    fn account(&self) -> Option<&str>;
+    /// The same GitHub, read with that account (None = the active one). A login no longer signed
+    /// in fails each read with `NoAccount`.
+    fn as_account(&self, login: Option<&str>) -> Self
+    where
+        Self: Sized;
     /// Repositories the account has access to (its own and the organizations'), by recent activity.
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError>;
     /// The open issues and PRs of the repository most recently updated, newest first, at most
@@ -467,6 +480,15 @@ pub trait Repos {
     async fn repos_of_project(&self, project: EntityId) -> Result<Vec<RepoRef>, StoreError>;
     /// All repositories linked to some project, without repeats.
     async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError>;
+    /// Which account reads the repository: an insert-only record, whose last row wins; None = the
+    /// active one. Writing what already holds is Ok and writes nothing.
+    async fn set_repo_account(
+        &self,
+        repo: &RepoRef,
+        login: Option<&str>,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError>;
+    async fn repo_account(&self, repo: &RepoRef) -> Result<Option<String>, StoreError>;
     /// Cache: writes or overwrites by (repo, number). One transaction.
     async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError>;
     /// Items of the repository in the cache, from the last updated to the first.

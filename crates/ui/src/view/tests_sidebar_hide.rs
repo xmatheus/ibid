@@ -191,7 +191,7 @@ fn the_hidden_sidebar_is_remembered_across_a_restart() {
 fn hidden_in_a_wide_window_the_content_keeps_its_wide_layout() {
     let wide = crate::boards_test::scene("item", Lang::Pt, (1280.0, 800.0), false);
     assert!(
-        wide.find("page-repo-0").is_some(),
+        wide.find("page-repos-all").is_some(),
         "the sample shows its repository"
     );
     let beside = el(&wide, "item-panel").rect;
@@ -200,7 +200,7 @@ fn hidden_in_a_wide_window_the_content_keeps_its_wide_layout() {
     assert!(rt.find("sidebar").is_none());
     assert!(rt.find("sidebar-show").is_some(), "the strip's button");
     assert!(
-        rt.find("page-repo-0").is_some(),
+        rt.find("page-repos-all").is_some(),
         "the head keeps the repository names"
     );
     assert!(rt.find("page-actions").is_some());

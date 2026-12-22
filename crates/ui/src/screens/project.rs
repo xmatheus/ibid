@@ -28,6 +28,8 @@ pub enum RowKey {
     Host(ItemRef),
     /// The head of a group, which closes and opens it.
     Head(PageGroup),
+    /// The head of a group of «Pendências».
+    TodoHead(ibid_core::usecases::TodoGroup),
 }
 
 impl RowKey {
@@ -38,6 +40,7 @@ impl RowKey {
             RowKey::Item(id) => format!("row-{}", id.0),
             RowKey::Host(at) => format!("issue-{at}"),
             RowKey::Head(g) => format!("section-{}-head-toggle", group_key(*g)),
+            RowKey::TodoHead(g) => format!("todo-{}-head-toggle", super::todo::group_key(*g)),
         }
     }
 }
@@ -112,6 +115,8 @@ pub struct ProjectScreen {
     pub closed_shown: usize,
     /// The item the next read shows wherever it is (`PageWant::reveal`): «ver» on a row not read.
     pub revealing: Option<ClaimId>,
+    /// The note whose question shows its box on the page, to be answered here.
+    pub answering: Option<MessageId>,
     /// `reveal` also takes the focus: the row a read revealed.
     pub reveal_focus: bool,
     /// Scenes and tests without a database: reads the page at once from the sample notes, for the
@@ -150,6 +155,7 @@ impl ProjectScreen {
             host_shown: 0,
             closed_shown: 0,
             revealing: None,
+            answering: None,
             reveal_focus: false,
             #[cfg(any(test, feature = "scenes"))]
             source: None,
@@ -372,10 +378,19 @@ pub fn step(rows: &[RowKey], from: Option<&RowKey>, down: bool) -> Option<RowKey
     Some(rows[i].clone())
 }
 
+/// The rows in view and the chosen one, on a page that lists items (a project's or «Pendências»).
+pub fn list_of(screen: &mut Screen) -> Option<(Vec<RowKey>, &mut Option<RowKey>)> {
+    match screen {
+        Screen::Project(p) => Some((rows(p), &mut p.selected)),
+        Screen::Todo(p) => Some((super::todo::rows(p), &mut p.selected)),
+        _ => None,
+    }
+}
+
 /// Chooses row `row`: the chosen-row background, the focus on it and in view.
-pub fn choose(p: &mut ProjectScreen, tx: &mut Tx, row: RowKey) {
+pub fn choose(selected: &mut Option<RowKey>, tx: &mut Tx, row: RowKey) {
     let key = row.key();
-    p.selected = Some(row);
+    *selected = Some(row);
     tx.focus(key.clone(), true);
     tx.scroll_into_view(key);
 }
@@ -451,7 +466,7 @@ pub fn reveal(s: &mut State, tx: &mut Tx, id: ClaimId) {
         }
     }
     if found {
-        choose(p, tx, RowKey::Item(id));
+        choose(&mut p.selected, tx, RowKey::Item(id));
     } else {
         p.revealing = Some(id);
         refresh(s);
@@ -462,6 +477,9 @@ pub fn reveal(s: &mut State, tx: &mut Tx, id: ClaimId) {
 /// panel; the issue or PR shows the items that cite it, or, with Ctrl, opens in the browser; the
 /// row of the unorganised notes leads to the chat, at the newest.
 pub fn enter(s: &mut State, tx: &mut Tx, row: RowKey, ctrl: bool) {
+    if matches!(s.screen, Screen::Todo(_)) {
+        return super::todo::enter(s, tx, row);
+    }
     let Screen::Project(p) = &mut s.screen else {
         return;
     };
@@ -498,8 +516,42 @@ pub fn enter(s: &mut State, tx: &mut Tx, row: RowKey, ctrl: bool) {
             p.selected = Some(row);
             toggle(s, g);
         }
-        RowKey::Item(_) | RowKey::Unorganized => {}
+        RowKey::Item(_) | RowKey::Unorganized | RowKey::TodoHead(_) => {}
     }
+}
+
+/// «responder» on an item waiting for an answer: opens the question's box under it, or closes it.
+pub fn toggle_answer(s: &mut State, tx: &mut Tx, msg: MessageId) {
+    let answering = match &mut s.screen {
+        Screen::Project(p) => &mut p.answering,
+        Screen::Todo(p) => &mut p.answering,
+        _ => return,
+    };
+    if *answering == Some(msg) {
+        *answering = None;
+        return;
+    }
+    *answering = Some(msg);
+    let shell = &s.chat.shell;
+    if let Some(q) = shell.questions.iter().find(|q| q.message == msg) {
+        let to = crate::view::ask::first_control(&s.chat, q);
+        tx.focus_when_shown(to, tx.focus_visible());
+    }
+}
+
+/// Row `id` of the page is a task that can be completed.
+pub fn open_task(p: &ProjectScreen, id: ClaimId) -> bool {
+    let listed = p.page.iter().flat_map(|page| {
+        page.sections
+            .iter()
+            .flat_map(|s| &s.listed)
+            .chain(&page.dated)
+    });
+    listed.into_iter().any(|l| {
+        l.claim.id == id
+            && l.claim.kind == ibid_core::model::ClaimKind::Task
+            && l.standing == ibid_core::state::Standing::Current
+    })
 }
 
 /// ↑ ↓ and Enter on the page, with the focus on it and not in a field: the arrows walk `rows()`
@@ -536,7 +588,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             let from = on_row.or_else(|| p.selected.clone());
             match step(&all, from.as_ref(), ev.key == Key::Down) {
                 Some(next) => {
-                    choose(p, tx, next);
+                    choose(&mut p.selected, tx, next);
                     true
                 }
                 None => false,
@@ -548,6 +600,14 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 true
             }
             None => false,
+        },
+        // On an open task: Space completes it.
+        Key::Text(ref k) if k == " " && !ctrl => match on_row {
+            Some(RowKey::Item(id)) if open_task(p, id) => {
+                crate::screens::complete::complete(s, id);
+                true
+            }
+            _ => false,
         },
         // On a head: ← closes the group, → opens it.
         Key::Left | Key::Right if !ctrl => match on_row {

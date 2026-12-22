@@ -20,6 +20,8 @@ pub enum Dest {
     Settings,
     /// «Excluídos».
     Deleted,
+    /// «Pendências».
+    Todo,
     /// «Novo projeto», opened on top of the current screen (the screen does not change).
     NewProject,
 }
@@ -58,6 +60,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         (Screen::Project(p), Dest::Inbox) => p.id.is_none(),
         (Screen::Settings(_), Dest::Settings) => true,
         (Screen::Deleted(_), Dest::Deleted) => true,
+        (Screen::Todo(_), Dest::Todo) => true,
         _ => false,
     };
     if same {
@@ -65,12 +68,16 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         if to == Dest::Deleted {
             crate::screens::deleted::ask(s);
         }
+        if to == Dest::Todo {
+            crate::screens::todo::ask(s);
+        }
         if to == Dest::Settings {
             crate::screens::settings::refresh(s);
         }
         focus_home(s, tx);
         return;
     }
+    s.completing.refused = None;
     s.screen = match to {
         Dest::Chat | Dest::ChatAt(_) => Screen::Chat,
         // A page opens with the groups the person keeps closed on every project.
@@ -95,6 +102,7 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
         }
         Dest::Settings => Screen::Settings(Box::default()),
         Dest::Deleted => Screen::Deleted(Box::default()),
+        Dest::Todo => Screen::Todo(Box::default()),
         Dest::NewProject => return,
     };
     project::refresh(s);
@@ -104,6 +112,9 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
     if to == Dest::Deleted {
         crate::screens::deleted::ask(s);
     }
+    if to == Dest::Todo {
+        crate::screens::todo::ask(s);
+    }
     match to {
         Dest::ChatAt(id) => seek(s, tx, id),
         _ => focus_home(s, tx),
@@ -111,10 +122,13 @@ pub fn go(s: &mut State, tx: &mut Tx, to: Dest) {
 }
 
 /// Where the focus goes back to (opening a screen, Esc): the composer field; in the settings,
-/// which have no field, the first control of the page.
+/// which have no field, the first control of the page; in «Pendências», nowhere, and there ↑ ↓ walk
+/// its rows.
 pub(crate) fn focus_home(s: &State, tx: &mut Tx) {
     if matches!(s.screen, Screen::Settings(_)) {
         tx.focus(s.settings.section.key(), false);
+    } else if matches!(s.screen, Screen::Todo(_)) {
+        tx.blur();
     } else {
         tx.focus("field", false);
     }
@@ -281,7 +295,8 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // excluding a project.
     if s.palette.is_none()
         && (crate::screens::project_head::on_key(s, ev, tx)
-            || crate::screens::project_acts::on_key(s, ev, tx))
+            || crate::screens::project_acts::on_key(s, ev, tx)
+            || crate::screens::complete::on_key(s, ev, tx))
     {
         return true;
     }
@@ -312,7 +327,8 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && (crate::view::actions::undo_key(s, ev, tx)
             || crate::screens::settings::on_key(s, ev, tx)
             || project::on_key(s, ev, tx)
-            || crate::screens::deleted::on_key(s, ev, tx))
+            || crate::screens::deleted::on_key(s, ev, tx)
+            || crate::screens::todo::on_key(s, ev, tx))
     {
         return true;
     }

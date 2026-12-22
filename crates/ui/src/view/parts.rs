@@ -480,17 +480,22 @@ pub(crate) fn tag(t: &Theme, kind: Tag, key: &str, label: String) -> El {
         .child(text(label).font(type_::TAG).color(ink))
 }
 
-/// The tag of an item's kind: its icon before the name, in the neutral tag's grey. `None`: a tag
-/// with no kind of item (a note, a project).
-pub(crate) fn kind_tag(t: &Theme, key: &str, kind: Option<ClaimKind>, label: String) -> El {
-    let glyph = kind.map(|k| match k {
+/// The 12 px icon of an item's kind, in the muted ink: the same wherever the kind is named.
+pub(crate) fn kind_icon(t: &Theme, kind: ClaimKind) -> El {
+    let glyph = match kind {
         ClaimKind::Decision => &icons::KIND_DECISION,
         ClaimKind::Task => &icons::KIND_TASK,
         ClaimKind::Question => &icons::KIND_QUESTION,
         ClaimKind::Fact => &icons::KIND_FACT,
         ClaimKind::Idea => &icons::KIND_IDEA,
-    });
-    let Some(g) = glyph else {
+    };
+    icon(glyph, size::THUMB_X_ICON).color(t.text_muted)
+}
+
+/// The tag of an item's kind: its icon before the name, in the neutral tag's grey. `None`: a tag
+/// with no kind of item (a note, a project).
+pub(crate) fn kind_tag(t: &Theme, key: &str, kind: Option<ClaimKind>, label: String) -> El {
+    let Some(kind) = kind else {
         return tag(t, Tag::Neutral, key, label);
     };
     // `.tag` with the icon in front: the same fill, height and ink as `tag(.., Tag::Neutral, ..)`.
@@ -502,7 +507,7 @@ pub(crate) fn kind_tag(t: &Theme, key: &str, kind: Option<ClaimKind>, label: Str
         .pr(space::S8)
         .radius(radius::SM)
         .fill(t.fill_1)
-        .child(icon(g, size::THUMB_X_ICON).color(t.text_muted))
+        .child(kind_icon(t, kind))
         .child(text(label).font(type_::TAG).color(t.text_muted))
 }
 
@@ -750,11 +755,27 @@ pub(crate) fn repo_chip(
     label: String,
     open: bool,
 ) -> El {
+    let inside = vec![
+        text(format!("{owner}/"))
+            .key(format!("{key}-owner"))
+            .font(type_::MONO)
+            .color(t.text_muted),
+        text(name.to_owned())
+            .key(format!("{key}-name"))
+            .font(type_::MONO)
+            .color(t.text)
+            .min_w(0.0)
+            .truncate(),
+    ];
+    github_chip(t, key, label, open, inside).help(format!("{owner}/{name}"))
+}
+
+/// The bordered button of `repo_chip`, around `inside`: GitHub's mark before it, a chevron after.
+pub(crate) fn github_chip(t: &Theme, key: &str, label: String, open: bool, inside: Vec<El>) -> El {
     tab_stop(row())
         .key(key)
         .role("button")
         .label(label)
-        .help(format!("{owner}/{name}"))
         .expanded(open)
         .focusable(true)
         .press_on_return()
@@ -769,20 +790,7 @@ pub(crate) fn repo_chip(
         .hover_fill(t.tint_hover)
         .press_fill(t.tint_pressed)
         .child(icon(&icons::GITHUB, size::ICON).color(t.text_muted))
-        .child(
-            text(format!("{owner}/"))
-                .key(format!("{key}-owner"))
-                .font(type_::MONO)
-                .color(t.text_muted),
-        )
-        .child(
-            text(name.to_owned())
-                .key(format!("{key}-name"))
-                .font(type_::MONO)
-                .color(t.text)
-                .min_w(0.0)
-                .truncate(),
-        )
+        .children(inside)
         .child(icon(&icons::CHEVRON_DOWN, size::ICON).color(t.text_muted))
 }
 

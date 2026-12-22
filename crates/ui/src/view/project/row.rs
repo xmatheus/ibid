@@ -4,14 +4,16 @@
 
 use chrono::{FixedOffset, NaiveDate};
 use ibid_core::card::CardLine;
+use ibid_core::ids::MessageId;
 use ibid_core::model::{Claim, ClaimKind};
 use ibid_core::state::Standing;
 use ibid_core::tags::{TagKind, tag_spans};
-use rune::{El, Tx, col, row, text};
+use rune::{El, Span, Tx, col, rich, row, text};
 
 use crate::i18n::{Ended, T};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
+use crate::view::complete::check;
 use crate::view::parts::{Tag, chip, kind_tag, link, tag};
 
 /// How the row appears.
@@ -25,9 +27,10 @@ pub(crate) struct RowLook {
     pub today: NaiveDate,
     /// The person's time zone: the day of each date.
     pub tz: FixedOffset,
-    /// A pending one may say it waits for the answer to a question (it is still open, as
-    /// far as the window knows).
-    pub asks: bool,
+    /// The open question a pending one waits on, that this row can show; `true`: it is showing.
+    pub asks: Option<(MessageId, bool)>,
+    /// Completing it was asked and not answered yet.
+    pub busy: bool,
     /// «Por data»: the row starts with its kind as a tag (the groups by kind already say it).
     pub kind: bool,
 }
@@ -62,7 +65,7 @@ pub(crate) fn start_of(text: &str, max: usize) -> String {
 }
 
 /// The text with the cited issues and PRs (`#44`, `dono/repo#41`) as chips.
-fn with_chips(t: &Theme, body: &str) -> El {
+pub(crate) fn with_chips(t: &Theme, body: &str) -> El {
     let pills: Vec<_> = tag_spans(body)
         .into_iter()
         .filter(|(_, k)| matches!(k, TagKind::Item | TagKind::BareItem))
@@ -86,46 +89,76 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
     if undone {
         words = words.strike(0, c.text.len(), Some(t.border_hover));
     }
+    let due = tr.due_of(line, look.today);
+    // The date a task is overdue since stands out from the rest of the line.
+    let overdue = due
+        .as_ref()
+        .filter(|_| {
+            !look.past && c.kind == ClaimKind::Task && c.due.is_some_and(|d| d < look.today)
+        })
+        .map(|d| Span::new(0, d.len()).color(t.warn_text));
     // Task: the deadline and who, or that nobody was tagged; the others, the day.
     let meta = if c.kind == ClaimKind::Task {
-        let mut parts: Vec<String> = c.due.map(|d| tr.due(d, look.today)).into_iter().collect();
+        let mut parts: Vec<String> = due.iter().cloned().collect();
         parts.extend(line.people.iter().cloned());
         if parts.is_empty() {
             tr.no_one().to_owned()
         } else {
             parts.join(tr.meta_sep())
         }
+    } else if look.kind && !look.past {
+        // «Por data»: the heading above already says the day.
+        String::new()
     } else if look.day(c) == look.today {
         tr.today_lc().to_owned()
     } else {
         tr.date(look.day(c), look.today)
     };
-    // A fixed slot, so every row's text starts at the same place whatever the kind's word.
-    let kind = look.kind.then(|| {
-        row()
-            .key(part("kind-slot"))
-            .min_w(size::KIND_SLOT)
-            .mt((type_::BODY.line_height - type_::TAG.line_height) / 2.0)
-            .child(kind_tag(
-                t,
-                &part("kind"),
-                Some(c.kind),
-                crate::i18n::kind_name(tr.0, c.kind).to_owned(),
-            ))
-    });
+    // An open task starts with the box that completes it. One waiting for an answer cannot be
+    // completed yet: it keeps the place, so the texts line up.
+    let task = c.kind == ClaimKind::Task && !look.past;
+    let check = (task && line.standing == Standing::Current)
+        .then(|| check(t, tr, key, c.id, &c.text, look.busy));
+    let slot = || row().key(part("kind-slot")).items_center().gap(space::S4);
+    // A fixed slot, so every row's text starts at the same place whatever the kind's word. The box
+    // takes the place of a task's icon, which is an empty box too.
+    let lead = if look.kind {
+        let name = crate::i18n::kind_name(tr.0, c.kind).to_owned();
+        let shown = check.is_none().then_some(c.kind);
+        Some(
+            slot()
+                .min_w(size::KIND_SLOT)
+                .h(type_::BODY.line_height)
+                .children(check)
+                .child(kind_tag(t, &part("kind"), shown, name)),
+        )
+    } else {
+        task.then(|| {
+            slot()
+                .min_w(size::CONTROL_SM)
+                .h(type_::BODY.line_height)
+                .children(check)
+        })
+    };
+    // What comes below starts under the text, not under what is in the slot.
+    let indent = match (look.kind, task) {
+        (true, _) => size::KIND_SLOT + space::S8,
+        (false, true) => size::CONTROL_SM + space::S8,
+        (false, false) => 0.0,
+    };
     let head = row()
         .items_start()
         .gap(space::S8)
-        .children(kind)
+        .children(lead)
         .child(words)
-        .child(
-            text(meta)
+        .children((!meta.is_empty()).then(|| {
+            rich(meta, overdue.into_iter().collect())
                 .key(part("meta"))
                 .font(type_::ITEM_META)
                 .color(t.text_muted)
                 .max_w_frac(size::ITEM_META)
-                .truncate(),
-        );
+                .truncate()
+        }));
     let mut item = col()
         .key(key)
         .min_h(size::ROW)
@@ -143,6 +176,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
         row()
             .key(part(p))
             .mt(space::S4)
+            .pl(indent)
             .flex_wrap()
             .items_center()
             .gap(space::S8)
@@ -217,6 +251,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
                 .color(t.text_muted)
                 .strike(0, old.text.len(), Some(t.border_hover))
                 .wrap_anywhere()
+                .ml(indent)
                 .min_w(0.0);
             item = item
                 .child(
@@ -238,16 +273,20 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
             &part("pending"),
             tr.pending_tag().into(),
         ));
-        if look.asks {
-            let msg = c.message;
+        if let Some((msg, open)) = look.asks {
+            let label = if open {
+                tr.answer_later()
+            } else {
+                tr.answer_here()
+            };
             s = s
                 .child(small("pending-why", tr.pending_why().into()))
                 .child(
-                    link(t, &part("answer"), tr.answer_in_chat().into(), false).on_press(
-                        move |s: &mut State, tx: &mut Tx| {
-                            crate::nav::go(s, tx, crate::nav::Dest::ChatAt(msg));
-                        },
-                    ),
+                    link(t, &part("answer"), label.into(), false)
+                        .expanded(open)
+                        .on_press(move |s: &mut State, tx: &mut Tx| {
+                            crate::screens::project::toggle_answer(s, tx, msg);
+                        }),
                 );
         }
         item = item.child(s);

@@ -5,7 +5,7 @@ use ibid_core::ports::HostError;
 use rune::{El, col, icon, row, text};
 
 use super::super::parts::{
-    Button, Prompt, Tag, command, command_copy, spinner, tag, with_commands,
+    Button, Prompt, Tag, command, command_copies, command_copy, spinner, tag, with_commands,
 };
 use super::{line, section};
 use crate::health::HostHealth;
@@ -174,14 +174,26 @@ pub(super) fn view(s: &State, t: &Theme, tr: &T) -> El {
                     .child(glyph.key(format!("repo-{i}-icon"))),
             );
         r = if bad {
-            // The whole sentence of what to do, under the status: the footer clips its copy.
+            // The whole sentence of what to do, under the status, and its commands to copy: the
+            // sidebar's foot only leads here.
             let why = failed.map(|e| {
                 let one = [(repo.clone(), e.clone())];
-                with_commands(&tr.host_sentences_in(&one, &s.chat.composer.source.linked))
-                    .key(format!("repo-{i}-why"))
-                    .font(type_::SMALL)
-                    .color(t.text_muted)
-                    .wrap()
+                let says = tr.host_sentences_in(&one, &s.chat.composer.source.linked);
+                let copies =
+                    command_copies(t, tr, s.copied.as_ref(), &format!("repo-{i}-cmd"), &says);
+                col()
+                    .child(
+                        with_commands(&says)
+                            .key(format!("repo-{i}-why"))
+                            .font(type_::SMALL)
+                            .color(t.text_muted)
+                            .wrap(),
+                    )
+                    .children(
+                        copies
+                            .into_iter()
+                            .map(|c| col().w_full().mt(space::S4).child(c)),
+                    )
             });
             r.child(
                 col()

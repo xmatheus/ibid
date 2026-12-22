@@ -512,6 +512,9 @@ fn host_problem(e: &HostError) -> String {
         HostError::Unavailable => {
             "o gh está sem login. Rode `gh auth login` e tente de novo.".into()
         }
+        HostError::NoAccount(login) => format!(
+            "a conta {login} não está mais no gh. Rode `gh auth login` para entrar com ela de novo."
+        ),
         HostError::CannotRun => {
             "o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`."
                 .into()

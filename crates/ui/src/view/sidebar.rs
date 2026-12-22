@@ -4,9 +4,7 @@
 
 use rune::{El, TextCase, Tx, col, el, icon, row, text};
 
-use super::parts::{
-    command_copies, icon_button, link, nav_link, scrim, spinner, strong, with_commands,
-};
+use super::parts::{icon_button, link, nav_link, scrim, spinner, strong};
 use crate::health::{HostHealth, retry_helps};
 use crate::i18n::T;
 use crate::icons;
@@ -233,9 +231,9 @@ const TOPBAR_LINE: [f32; 4] = [0.0, 0.0, size::STROKE, 0.0];
 /// In the narrow window, the sidebar opened on top of the chat (board 10): the scrim and the bar,
 /// with focus on Chat. Esc, a click outside, the button beside the name or choosing Chat close it,
 /// and Rune returns focus to the button that opened it; widening the window closes it too.
-pub(crate) fn drawer(t: &Theme, tr: &T, s: &State, h: f32) -> El {
+pub(crate) fn drawer(t: &Theme, tr: &T, s: &State) -> El {
     // The bar sits in the corner, on top of the scrim layer (outside the flow, it does not center).
-    let side = view(t, tr, s, true, h)
+    let side = view(t, tr, s, true)
         .absolute(0.0, 0.0)
         .role("dialog")
         .label(tr.sidebar())
@@ -245,8 +243,7 @@ pub(crate) fn drawer(t: &Theme, tr: &T, s: &State, h: f32) -> El {
     scrim(t, "drawer-scrim", None, side)
 }
 
-/// `h`: the window's height, which is the sidebar's.
-pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
+pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool) -> El {
     let chat = &s.chat;
     let (on_chat, open_project, on_inbox) = match &s.screen {
         Screen::Chat => (true, None, false),
@@ -356,6 +353,19 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
     side.child(brand)
         .child(super::parts::find_control(t, tr, "find-control").mb(space::S16))
         .child(nav_chat)
+        // The oldest question without an answer: the one most likely lost up the history.
+        .children(chat.shell.questions.first().map(|q| {
+            nav_item(
+                t,
+                "nav-questions",
+                Some(NavIcon::Plain(&icons::KIND_QUESTION)),
+                tr.questions_waiting(chat.shell.questions.len()),
+                None,
+                (Dest::ChatAt(q.message), false, drawer),
+                tr,
+            )
+        }))
+        .child(todo_row(t, tr, s, drawer))
         .child(nav_item(
             t,
             "nav-inbox",
@@ -369,7 +379,7 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         .child(projects)
         .child(deleted_row(t, tr, s, drawer))
         // The GitHub note, then «Configurações» as the last row: it never moves with the note's length.
-        .child(status(t, tr, chat, s.copied.as_ref(), h))
+        .child(status(t, tr, chat))
         .child(nav_item(
             t,
             "nav-settings",
@@ -381,24 +391,43 @@ pub(crate) fn view(t: &Theme, tr: &T, s: &State, drawer: bool, h: f32) -> El {
         ))
 }
 
+/// «Pendências»; the number only when a task is overdue or due today.
+fn todo_row(t: &Theme, tr: &T, s: &State, drawer: bool) -> El {
+    let n = s.chat.shell.todo;
+    nav_item(
+        t,
+        "nav-todo",
+        Some(NavIcon::Plain(&icons::TODO)),
+        tr.todo_place().into(),
+        None,
+        (Dest::Todo, matches!(s.screen, Screen::Todo(_)), drawer),
+        tr,
+    )
+    .child(own_count(t, "nav-todo-count", n, tr.todo_count(n)))
+}
+
+/// A row's count that is not of open items (what `nav_item`'s counts): empty at 0, saying what it
+/// counts.
+fn own_count(t: &Theme, key: &str, n: usize, says: String) -> El {
+    let count = text(if n > 0 { n.to_string() } else { String::new() })
+        .key(key.to_owned())
+        .font(type_::KBD)
+        .color(t.text_muted)
+        .w(size::COUNT)
+        .align(rune::Align::End);
+    if n > 0 {
+        count.label(says.clone()).help(says)
+    } else {
+        count
+    }
+}
+
 /// «Excluídos», under the projects' block: always there so the place is findable; the count only
 /// when something is deleted.
 fn deleted_row(t: &Theme, tr: &T, s: &State, drawer: bool) -> El {
     let n = s.chat.shell.deleted;
     let on = matches!(s.screen, Screen::Deleted(_));
-    // The count is its own (the rows' one counts open items): empty at 0, saying what it counts.
-    let count = text(if n > 0 { n.to_string() } else { String::new() })
-        .key("nav-deleted-count")
-        .font(type_::KBD)
-        .color(t.text_muted)
-        .w(size::COUNT)
-        .align(rune::Align::End);
-    let count = if n > 0 {
-        let says = tr.deleted_count(n);
-        count.label(says.clone()).help(says)
-    } else {
-        count
-    };
+    let count = own_count(t, "nav-deleted-count", n, tr.deleted_count(n));
     nav_item(
         t,
         "nav-deleted",
@@ -414,7 +443,7 @@ fn deleted_row(t: &Theme, tr: &T, s: &State, drawer: bool) -> El {
 
 /// `.sidebar .status`, in the foot, below a rule: the GitHub read. Empty without a linked
 /// repository; without `gh` or without an account, a link to settings, where what to do is.
-fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&crate::clip::Copied>, h: f32) -> El {
+fn status(t: &Theme, tr: &T, chat: &Chat) -> El {
     let foot = col().key("sidebar-status");
     let line = || {
         row()
@@ -448,57 +477,44 @@ fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&crate::clip::Copied>, 
             )
         }
     };
-    // The short label always fits; below, the whole sentence of the first one that failed (what
-    // happened, with which repository, and what to do), wrapping the line, never cut, and how many
-    // more failed: the `#` list has all of them. At most a third of the bar; past that, it scrolls.
-    let problem = |label: String, helps: bool, detail: String, more: Option<String>| {
-        let mut line = line()
-            .child(
-                icon(&icons::WARN, size::ICON)
-                    .color(t.danger_text)
-                    .key("host-icon"),
-            )
-            .child(words(label));
-        if let Some(r) = retry(helps) {
-            line = line.child(r);
-        }
-        let hint = |e: El| e.font(type_::HINT).color(t.text_muted);
-        // Up to three whole lines (or a third of the bar, if less); the rest scrolls, with the
-        // edge fade saying there is more. Only then does the box enter Tab, and the arrows and
-        // Page Down scroll the sentence. "E mais" stays outside it, always in view.
-        let line_h = type_::HINT.line_height;
-        let cap = line_h * (h / 3.0 / line_h).floor().clamp(1.0, 3.0);
-        let scrolls = chat.shell.host_detail_h > cap + 0.5;
-        let details = col()
-            .key("host-details")
-            .role("region")
-            .label(tr.host_details())
-            .max_h(cap)
-            .min_h(0.0)
-            .scroll(rune::ScrollSpec::default())
-            .scroll_edge_fade(space::S16)
-            .focusable(scrolls)
-            .focus_ring(size::FOCUS_RING, size::FOCUS_OFFSET, t.focus)
-            .px(space::S8)
-            .child(hint(with_commands(&detail).key("host-detail")).on_layout(
-                |s: &mut State, r: [f32; 4]| {
-                    if s.screen.live() {
-                        s.chat.shell.host_detail_h = r[3];
-                    }
-                },
-            ));
-        // The commands that run outside ibid (`gh --version`), each in a block to copy.
-        let copies = command_copies(t, tr, copied, "host-cmd", &detail);
+    // What happened in one line and, below, what to do about it: «Tentar de novo», and «Ver
+    // detalhes», where Configurações › GitHub says each repository's whole sentence. The foot
+    // keeps its height whatever failed.
+    let problem = |label: String, helps: bool, below: El| {
         col()
-            .child(line)
-            .child(details)
-            .children(more.map(|m| hint(text(m).key("host-more").wrap()).px(space::S8)))
-            // The block takes the whole width: the indent stays outside it.
-            .children(
-                copies
-                    .into_iter()
-                    .map(|c| col().w_full().px(space::S8).mt(space::S4).child(c)),
+            .child(
+                row()
+                    .min_h(size::STATUS)
+                    .px(space::S8)
+                    .gap(space::S8)
+                    .items_center()
+                    .child(
+                        icon(&icons::WARN, size::ICON)
+                            .color(t.danger_text)
+                            .key("host-icon"),
+                    )
+                    .child(words(label).font(type_::HINT)),
             )
+            .child(
+                row()
+                    .key("host-actions")
+                    // Under the label, after the icon.
+                    .pl(space::S8 + size::ICON + space::S8)
+                    .pr(space::S8)
+                    .pb(space::S8)
+                    .gap(space::S16)
+                    .flex_wrap()
+                    .items_center()
+                    .children(retry(helps))
+                    .child(below),
+            )
+    };
+    let details = || {
+        link(t, "host-details", tr.host_details().into(), false).on_press(
+            |s: &mut State, tx: &mut Tx| {
+                crate::nav::settings_at(s, tx, Section::GitHub, "github-read")
+            },
+        )
     };
     // Without `gh` or without an account: the row leads to settings, with focus on what fixes it.
     let to_settings = |says: &str, to: &'static str| {
@@ -550,18 +566,18 @@ fn status(t: &Theme, tr: &T, chat: &Chat, copied: Option<&crate::clip::Copied>, 
                 }
                 (true, None) => tr.no_network_never().into(),
             };
-            problem(
-                label,
-                failed.iter().any(|(_, e)| retry_helps(e)),
-                tr.host_sentences_in(&failed[..1.min(failed.len())], &chat.composer.source.linked),
-                (failed.len() > 1).then(|| tr.host_more(failed.len() - 1)),
-            )
+            problem(label, failed.iter().any(|(_, e)| retry_helps(e)), details())
         }
         HostHealth::NotRead => problem(
             tr.host_not_read().into(),
             true,
-            tr.host_broke().into(),
-            None,
+            // No repository to blame: the whole reason is this sentence.
+            text(tr.host_broke())
+                .key("host-detail")
+                .font(type_::HINT)
+                .color(t.text_muted)
+                .min_w(0.0)
+                .wrap(),
         ),
     };
     // `.sidebar .rule`: the rule above, with 8 on each side.
@@ -817,13 +833,13 @@ mod tests {
         // The row and the sentence stay in the sidebar's foot, the sentence below.
         let side = el(&rt, "sidebar").rect;
         let line = el(&rt, "host-status").rect;
-        let detail = el(&rt, "host-detail").rect;
+        let detail = el(&rt, "host-details").rect;
         assert!(
             detail[1] >= line[1] + line[3] - 0.5,
             "{detail:?} under {line:?}"
         );
         assert!(
-            detail[1] + detail[3] > side[1] + side[3] - 40.0,
+            detail[1] + detail[3] > side[1] + side[3] - 64.0,
             "{detail:?} in the foot of {side:?}"
         );
     }
@@ -856,7 +872,7 @@ mod tests {
     }
 
     /// One sentence per error, in `lang`.
-    fn every_github_failure_is_drawn_whole_with_what_to_do(lang: crate::i18n::Lang) {
+    fn every_github_failure_is_one_line_with_details_a_press_away(lang: crate::i18n::Lang) {
         use crate::i18n::T;
         let repo: ibid_core::host::RepoRef = crate::sample::REPO.parse().unwrap();
         // Without an account (`Unavailable`), the row leads to settings: see
@@ -899,12 +915,7 @@ mod tests {
                             tr.host_label(&failed, 1)
                         },
                     ),
-                    // The commands without the backticks: in mono, inside the sentence.
-                    (
-                        "host-detail",
-                        tr.host_sentences_in(&failed, &rt.state.chat.composer.source.linked)
-                            .replace('`', ""),
-                    ),
+                    ("host-details", tr.host_details().to_owned()),
                 ] {
                     let at = el(&rt, k);
                     assert_eq!(text_of(&rt, k), want, "{lang:?} {e:?}");
@@ -914,11 +925,6 @@ mod tests {
                         "{k} inside the sidebar"
                     );
                 }
-                assert!(
-                    text_of(&rt, "host-detail").contains(&repo.to_string()),
-                    "says which repository"
-                );
-                assert!(rt.find("host-more").is_none());
                 let can_retry = !matches!(e, HostError::NotFound | HostError::Renamed { .. });
                 assert_eq!(rt.find("host-retry").is_some(), can_retry, "{e:?}");
             }
@@ -927,139 +933,35 @@ mod tests {
 
     // One test per language: they run in parallel.
     #[test]
-    fn every_github_failure_is_drawn_whole_with_what_to_do_in_portuguese() {
-        every_github_failure_is_drawn_whole_with_what_to_do(crate::i18n::Lang::Pt);
+    fn every_github_failure_is_one_line_with_details_a_press_away_in_portuguese() {
+        every_github_failure_is_one_line_with_details_a_press_away(crate::i18n::Lang::Pt);
     }
 
     #[test]
-    fn every_github_failure_is_drawn_whole_with_what_to_do_in_english() {
-        every_github_failure_is_drawn_whole_with_what_to_do(crate::i18n::Lang::En);
+    fn every_github_failure_is_one_line_with_details_a_press_away_in_english() {
+        every_github_failure_is_one_line_with_details_a_press_away(crate::i18n::Lang::En);
     }
 
+    /// However many failed, the foot keeps its height; «Ver detalhes» opens Configurações › GitHub.
     #[test]
-    fn a_renamed_repository_says_what_to_do_without_an_ibid_command() {
-        let rt = footer(
-            crate::sample::failed_read(
-                HostError::Renamed {
-                    now: "cooperativa-sul/site-novo".into(),
-                },
-                None,
-            ),
-            crate::i18n::Lang::Pt,
-            crate::app::SIZE,
-        );
-        let detail = text_of(&rt, "host-detail");
-        assert!(
-            detail.ends_with(
-                "No projeto «notas», em «Vincular outro», marque cooperativa-sul/site-novo e desmarque cooperativa-sul/site-institucional-da-cooperativa-2027."
-            ),
-            "{detail}"
-        );
-        assert!(!detail.contains("ibid "), "{detail}");
-    }
-
-    /// `gh`'s own text comes as it came: its backticks do not become a command.
-    #[test]
-    fn the_text_from_gh_keeps_its_backticks_and_gets_no_command() {
-        let said = "não deu para ler `config.yml` da migração";
-        let rt = footer(
-            crate::sample::failed_read(HostError::Failed(said.into()), None),
-            crate::i18n::Lang::Pt,
-            crate::app::SIZE,
-        );
-        let detail = text_of(&rt, "host-detail");
-        assert!(detail.contains(said), "{detail}");
-        assert!(
-            detail.contains("rode gh auth status"),
-            "ibid's sentence has the command: {detail}"
-        );
-    }
-
-    /// A sentence that fits in three lines does not scroll: the box does not enter Tab.
-    #[test]
-    fn a_short_github_detail_is_no_tab_stop() {
-        let rt = footer(HostHealth::NotRead, crate::i18n::Lang::Pt, crate::app::SIZE);
-        let details = el(&rt, "host-details");
-        assert!(
-            details.rect[3] < 3.0 * crate::theme::type_::HINT.line_height - 0.5,
-            "the sentence fits: {:?}",
-            details.rect
-        );
-        assert!(!details.focusable, "nothing to scroll, nothing to focus");
-    }
-
-    #[test]
-    fn three_renamed_repositories_keep_the_footer_to_a_third_of_the_sidebar() {
-        let failed: Vec<_> = ["um", "dois", "tres"]
-            .iter()
-            .map(|n| {
-                (
-                    format!("cooperativa-sul/site-institucional-{n}")
-                        .parse()
-                        .unwrap(),
-                    HostError::Renamed {
-                        now: format!("cooperativa-sul/site-institucional-{n}-novo"),
-                    },
-                )
-            })
-            .collect();
-        let tr = crate::i18n::T(crate::i18n::Lang::Pt);
+    fn the_foot_keeps_its_height_and_leads_to_the_details() {
+        let (one, _) = crate::sample::renamed(1);
+        let (three, _) = crate::sample::renamed(3);
         for size in [(900.0, 640.0), crate::theme::size::MIN_WINDOW] {
-            let rt = footer(
-                HostHealth::Failed {
-                    failed: failed.clone(),
-                    of: 3,
-                    last: None,
-                },
-                crate::i18n::Lang::Pt,
-                size,
-            );
-            assert!(
-                el(&rt, "projects").rect[3] > 0.0,
-                "{size:?}: the project list goes away"
-            );
-            assert_eq!(
-                text_of(&rt, "host-detail"),
-                tr.host_sentences_in(&failed[..1], &rt.state.chat.composer.source.linked)
-                    .replace('`', ""),
-                "only the first sentence, whole"
-            );
-            assert_eq!(text_of(&rt, "host-more"), "e mais 2 repositórios");
-            let details = el(&rt, "host-details");
-            let shown = details.rect;
-            let line = crate::theme::type_::HINT.line_height;
-            assert!(
-                (shown[3] - 3.0 * line).abs() < 0.5,
-                "{size:?}: three whole lines, none cut in half: {shown:?}"
-            );
-            assert!(
-                details.focusable,
-                "{size:?}: the keyboard scrolls the sentence"
-            );
-            assert_eq!(details.role, "region");
-            assert_eq!(
-                details.label.as_deref(),
-                Some("Por que issues e PRs não foram lidos")
-            );
-            let more = el(&rt, "host-more");
-            assert!(
-                more.rect[1] >= shown[1] + shown[3] - 0.5,
-                "{size:?}: «e mais» outside the scrolling box"
-            );
-            assert!(
-                (more.visible[3] - more.rect[3]).abs() < 0.5 && more.rect[3] > 0.0,
-                "{size:?}: «e mais» whole in view: {:?} of {:?}",
-                more.visible,
-                more.rect
-            );
-            for e in rt.elements() {
-                assert!(
-                    e.visible[3] <= 0.0 || e.visible[1] + e.visible[3] <= size.1 + 0.5,
-                    "{size:?}: {:?} below the window",
-                    e.key
-                );
-            }
+            let h = |host: HostHealth| {
+                let rt = footer(host, crate::i18n::Lang::Pt, size);
+                assert!(el(&rt, "projects").rect[3] > 0.0, "{size:?}");
+                el(&rt, "sidebar-status").rect[3]
+            };
+            assert_eq!(h(one.clone()), h(three.clone()), "{size:?}");
         }
+        let mut rt = with_host(three);
+        click(&mut rt, "host-details");
+        assert!(matches!(rt.state.screen, crate::state::Screen::Settings(_)));
+        assert_eq!(
+            rt.state.settings.section,
+            crate::screens::settings::Section::GitHub
+        );
     }
 
     #[test]
@@ -1071,13 +973,7 @@ mod tests {
             last: Some(at("2026-12-18T17:18:00Z")),
         });
         assert_eq!(text_of(&rt, "host-status"), "1 de 2 repositórios lidos");
-        assert_eq!(
-            text_of(&rt, "host-detail"),
-            format!(
-                "Não foi possível ler {}: o GitHub não respondeu. Confira a internet e tente de novo.",
-                crate::sample::REPO
-            )
-        );
+        assert!(rt.find("host-details").is_some());
         assert!(rt.find("host-retry").is_some());
         // One that only changes by linking another and one that may work on the next: "Tentar" is
         // worth it for the second.
@@ -1170,26 +1066,6 @@ mod tests {
             text_of(&rt, "host-status"),
             "Sem rede · issues e PRs ainda não lidos"
         );
-    }
-
-    /// A command that runs outside ibid (`gh --version`) comes in a block to copy, under the
-    /// sentence.
-    #[test]
-    fn a_command_in_a_github_sentence_comes_with_a_copy_block() {
-        let mut rt = with_host(crate::sample::failed_read(HostError::CannotRun, None));
-        assert!(text_of(&rt, "host-detail").contains("gh --version"));
-        assert_eq!(text_of(&rt, "host-cmd-0-text"), "gh --version");
-        let (b, side) = (el(&rt, "host-cmd-0").rect, el(&rt, "sidebar").rect);
-        assert!(
-            b[0] >= side[0] + 8.0 - 0.5 && b[0] + b[2] <= side[0] + side[2] - 8.0 + 0.5,
-            "the block {b:?} inside the sidebar {side:?}, with 8 on each side"
-        );
-        click(&mut rt, "host-cmd-0-copy");
-        assert_eq!(
-            crate::testing::copied().last().map(String::as_str),
-            Some("gh --version")
-        );
-        assert_eq!(text_of(&rt, "host-cmd-0-copy"), "Copiado");
     }
 
     #[test]

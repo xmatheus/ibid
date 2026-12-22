@@ -64,6 +64,7 @@ pub fn state(screen: Screen) -> State {
         new_project_asks: Default::default(),
         colors: Default::default(),
         projects: Default::default(),
+        completing: Default::default(),
         panel: None,
         viewer: None,
     }
@@ -159,7 +160,12 @@ pub fn text_of(rt: &Runtime<State>, key: &str) -> String {
         .replace(['\u{2068}', '\u{2069}'], "")
 }
 
+/// The pointer gets there before it presses, as a mouse does: what shows on hover is shown.
 pub fn click(rt: &mut Runtime<State>, key: &str) {
+    if let Some((x, y)) = rt.find(key) {
+        rt.pointer_move(x, y);
+        rt.frame(0.016);
+    }
     rt.click(key);
     rt.frame(0.016);
 }
@@ -336,6 +342,18 @@ impl TestHost {
 }
 
 impl CodeHost for TestHost {
+    async fn accounts(&self) -> Result<Vec<ibid_core::host::HostAccount>, HostError> {
+        self.fake.accounts().await
+    }
+    fn account(&self) -> Option<&str> {
+        self.fake.account()
+    }
+    fn as_account(&self, login: Option<&str>) -> Self {
+        Self {
+            fake: Arc::new(self.fake.as_account(login)),
+            ..self.clone()
+        }
+    }
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         self.fake.repos().await
     }
@@ -819,6 +837,8 @@ mod slow_search {
             set_repo_link(project: EntityId, repo: &RepoRef, linked: bool, at: DateTime<Utc>) -> Result<(), StoreError>;
             repos_of_project(project: EntityId) -> Result<Vec<RepoRef>, StoreError>;
             linked_repos() -> Result<Vec<RepoRef>, StoreError>;
+            set_repo_account(repo: &RepoRef, login: Option<&str>, at: DateTime<Utc>) -> Result<(), StoreError>;
+            repo_account(repo: &RepoRef) -> Result<Option<String>, StoreError>;
             put_host_items(items: &[HostItem]) -> Result<(), StoreError>;
             host_items(repo: &RepoRef) -> Result<Vec<HostItem>, StoreError>;
             host_items_sharing(repos: &[RepoRef], words: &std::collections::HashSet<String>, limit: usize) -> Result<(Vec<HostItem>, ibid_core::host::TitleStats), StoreError>;

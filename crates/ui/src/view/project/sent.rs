@@ -85,20 +85,11 @@ pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El
                     })
                     .el(t),
             ),
-        MessageState::AwaitingAnswer => quiet()
-            .child(tag(
-                t,
-                Tag::Neutral,
-                "sent-question",
-                tr.question_tag().into(),
-            ))
-            .child(
-                link(t, "sent-answer", tr.answer_in_chat().into(), false).on_press(
-                    move |s: &mut State, tx: &mut Tx| {
-                        crate::nav::go(s, tx, crate::nav::Dest::ChatAt(id));
-                    },
-                ),
-            ),
+        // The question itself, to answer without leaving the page.
+        MessageState::AwaitingAnswer => {
+            let q = card.question.as_ref()?;
+            crate::view::ask::on_page(chat, q, t, tr).mb(space::S16)
+        }
         MessageState::Structured => {
             let (says, pills) = crate::view::result::summary(card, t, tr);
             let mut line = quiet().child(
@@ -123,12 +114,12 @@ pub(crate) fn line(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<El
                         .on_press(move |s: &mut State, tx: &mut Tx| reveal(s, tx, claim)),
                 );
             }
-            if !card.undone && !card.lines.is_empty() {
+            if !card.undone && undo_target(chat).is_some_and(|c| c.message.id == id) {
                 let mut undo =
-                    Button::new("sent-undo", tr.delete_items()).on_press(move |s: &mut State| {
+                    Button::new("sent-undo", tr.undo()).on_press(move |s: &mut State| {
                         act(s, id, Job::Undo(id));
                     });
-                if undo_key_acts(chat) && undo_target(chat).is_some_and(|c| c.message.id == id) {
+                if undo_key_acts(chat) {
                     undo = undo.cap(tr.ctrl_z());
                 }
                 line = line.child(undo.el(t));

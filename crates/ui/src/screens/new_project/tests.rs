@@ -68,8 +68,8 @@ fn asked(inbox: &Inbox) -> Vec<(Seq, Job)> {
         .filter(|(_, j)| {
             matches!(
                 j,
-                Job::Repos(_)
-                    | Job::Import(_)
+                Job::Repos(..)
+                    | Job::Import(..)
                     | Job::Link { .. }
                     | Job::CreateProject(_)
                     | Job::Project(..)
@@ -81,7 +81,7 @@ fn asked(inbox: &Inbox) -> Vec<(Seq, Job)> {
 fn repos_seq(inbox: &Inbox) -> Seq {
     asked(inbox)
         .into_iter()
-        .find_map(|(s, j)| matches!(j, Job::Repos(_)).then_some(s))
+        .find_map(|(s, j)| matches!(j, Job::Repos(..)).then_some(s))
         .expect("a lista pedida")
 }
 
@@ -155,7 +155,7 @@ fn the_ways_are_one_tab_stop_switched_by_the_arrows() {
     assert_eq!(focused(&rt).as_deref(), Some("np-ways"));
     press(&mut rt, Key::Right, Mods::default());
     assert_eq!(dialog(&rt).way, Way::FromRepos);
-    assert!(matches!(asked(&inbox)[..], [(_, Job::Repos(None))]));
+    assert!(matches!(asked(&inbox)[..], [(_, Job::Repos(None, None))]));
     press(&mut rt, Key::Left, Mods::default());
     assert_eq!(dialog(&rt).way, Way::ByHand);
     press(&mut rt, Key::Right, Mods::default());
@@ -455,7 +455,10 @@ fn a_partial_failure_keeps_the_dialog_and_names_what_was_not_made() {
         rows[4].repo.clone(),
         rows[5].repo.clone(),
     );
-    assert_eq!(job, Job::Import(vec![a.clone(), b.clone(), c.clone()]));
+    assert_eq!(
+        job,
+        Job::Import(vec![a.clone(), b.clone(), c.clone()], vec![])
+    );
     assert!(el(&rt, "np-row-1").disabled, "the list is locked");
     press(&mut rt, Key::Escape, Mods::default());
     assert!(
@@ -600,7 +603,7 @@ fn the_list_without_gh_says_how_to_get_it_and_looks_again() {
     assert_eq!(text_of(&rt, "np-login-text"), "gh auth login");
     assert_eq!(text_of(&rt, "np-again"), "Verificar de novo");
     click(&mut rt, "np-again");
-    assert!(matches!(asked(&inbox)[..], [(_, Job::Repos(None))]));
+    assert!(matches!(asked(&inbox)[..], [(_, Job::Repos(None, None))]));
 }
 
 #[test]
@@ -620,7 +623,7 @@ fn the_list_without_an_account_says_how_to_log_in_and_looks_again() {
     assert_eq!(text_of(&rt, "np-login-text"), "gh auth login");
     assert_eq!(text_of(&rt, "np-again"), "Verificar de novo");
     click(&mut rt, "np-again");
-    assert!(matches!(asked(&inbox)[..], [(_, Job::Repos(None))]));
+    assert!(matches!(asked(&inbox)[..], [(_, Job::Repos(None, None))]));
 }
 
 #[test]
@@ -730,10 +733,10 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
     );
     let jobs: Vec<_> = asked(&inbox)
         .into_iter()
-        .filter(|(_, j)| matches!(j, Job::Repos(_)))
+        .filter(|(_, j)| matches!(j, Job::Repos(..)))
         .collect();
     assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].1, Job::Repos(Some(id)));
+    assert_eq!(jobs[0].1, Job::Repos(Some(id), None));
     let mut rows = repo_rows(None);
     rows[1].taken = Some(ibid_core::usecases::Taken::Here);
     tell(&mut rt, Event::Repos(jobs[0].0, Ok(rows.clone())));
@@ -752,6 +755,7 @@ fn link_repositories_shows_only_the_list_and_marks_the_linked() {
             project: id,
             repos: vec![rows[4].repo.clone()],
             unlink: vec![],
+            accounts: vec![],
         }
     );
     tell(
@@ -782,7 +786,7 @@ fn a_repo_named_like_a_project_links_to_it() {
         matches!(&n.purpose, Purpose::Link { project, name } if *project == api && name == "api")
     );
     assert_eq!(n.marked, [repo("cooperativa-sul/api")], "already marked");
-    assert!(matches!(&asked(&inbox)[..], [(_, Job::Repos(Some(p)))] if *p == api));
+    assert!(matches!(&asked(&inbox)[..], [(_, Job::Repos(Some(p), None))] if *p == api));
 }
 
 #[test]
@@ -1193,7 +1197,7 @@ fn ctrl_enter_twice_sends_one_import() {
     press(&mut rt, Key::Enter, CTRL);
     let imports = asked(&inbox)
         .into_iter()
-        .filter(|(_, j)| matches!(j, Job::Import(_)))
+        .filter(|(_, j)| matches!(j, Job::Import(..)))
         .count();
     assert_eq!(imports, 1);
 }
@@ -1286,6 +1290,7 @@ fn in_link_mode_a_linked_repository_can_be_unmarked_to_unlink_it() {
             project: id,
             repos: vec![rows[4].repo.clone()],
             unlink: vec![rows[1].repo.clone()],
+            accounts: vec![],
         }
     );
     // Nothing suggests GitHub changes (only the sentence that says nothing is deleted).
@@ -1903,7 +1908,7 @@ fn without_the_github_list_the_linked_repositories_can_still_be_unlinked() {
     press(&mut rt, Key::Enter, CTRL);
     let (_, job) = asked(&inbox).pop().unwrap();
     assert!(
-        matches!(&job, Job::Link { project, repos, unlink }
+        matches!(&job, Job::Link { project, repos, unlink, .. }
             if *project == id && repos.is_empty() && *unlink == [linked[1].repo.clone()]),
         "{job:?}"
     );
@@ -1943,4 +1948,76 @@ fn a_link_whose_read_failed_in_the_database_says_linked_not_read() {
             .any(|(t, _)| t.contains("1 repositório vinculado")),
         "{heard:?}"
     );
+}
+
+fn accounts(logins: &[&str]) -> Vec<ibid_core::host::HostAccount> {
+    let account = |(i, login): (usize, &&str)| ibid_core::host::HostAccount {
+        login: (*login).to_owned(),
+        active: i == 0,
+    };
+    logins.iter().enumerate().map(account).collect()
+}
+
+/// With several `gh` accounts the person picks whose repositories the list shows; those marked in
+/// each one stay marked and go with their own account.
+#[test]
+fn each_repository_goes_with_the_account_it_was_marked_in() {
+    let row = |r: &str| RepoRow {
+        repo: repo(r),
+        taken: None,
+        gone: false,
+    };
+    let (mut rt, inbox) = idle();
+    open(&mut rt);
+    click(&mut rt, "np-way-repos");
+    let asks = asked(&inbox);
+    assert_eq!(asks[0].1, Job::Repos(None, None));
+    assert!(rt.find("np-account").is_none(), "nothing to choose yet");
+    tell(
+        &mut rt,
+        Event::Accounts(asks[0].0, accounts(&["maria", "joao-coop"])),
+    );
+    tell(
+        &mut rt,
+        Event::Repos(asks[0].0, Ok(vec![row("maria/horta")])),
+    );
+    assert_eq!(dialog(&rt).account.as_deref(), Some("maria"), "the active");
+    click(&mut rt, "np-row-0");
+
+    click(&mut rt, "np-account-1");
+    let asks = asked(&inbox);
+    assert_eq!(asks[0].1, Job::Repos(None, Some("joao-coop".into())));
+    // Its list failing leaves the accounts there to go back to.
+    let gone = HostError::NoAccount("joao-coop".into());
+    tell(
+        &mut rt,
+        Event::Repos(asks[0].0, Err(ReposError::Host(gone, vec![]))),
+    );
+    assert!(text_of(&rt, "np-state-text").contains("joao-coop não está mais no gh"));
+    click(&mut rt, "np-again");
+    let asks = asked(&inbox);
+    assert_eq!(asks[0].1, Job::Repos(None, Some("joao-coop".into())));
+    tell(
+        &mut rt,
+        Event::Repos(asks[0].0, Ok(vec![row("coop/folha")])),
+    );
+    click(&mut rt, "np-row-0");
+    assert_eq!(text_of(&rt, "np-chosen"), "2 escolhidos");
+    click(&mut rt, "np-create");
+    let (horta, folha) = (repo("maria/horta"), repo("coop/folha"));
+    assert_eq!(
+        asked(&inbox)[0].1,
+        Job::Import(
+            vec![horta.clone(), folha.clone()],
+            vec![(horta, "maria".into()), (folha, "joao-coop".into())]
+        )
+    );
+}
+
+/// One account: the dialog is as it was.
+#[test]
+fn with_one_account_there_is_nothing_to_choose() {
+    let (mut rt, inbox) = idle();
+    listed(&mut rt, &inbox);
+    assert!(rt.find("np-account-row").is_none());
 }

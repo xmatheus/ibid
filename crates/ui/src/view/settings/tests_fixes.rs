@@ -396,10 +396,26 @@ fn the_first_run_link_opens_modelo() {
 
 /// Finding 14: A GitHub sentence with a command shows its block in the sidebar, with the shell prompt.
 #[test]
-fn the_sidebar_command_block_has_the_shell_prompt() {
-    let (rt, _) = scene("rodape-gh-quebrado");
-    assert_eq!(text_of(&rt, "host-cmd-0-text"), "gh --version");
-    assert_eq!(text_of(&rt, "host-cmd-0-prompt"), "$");
+fn a_failed_repository_offers_its_command_to_copy() {
+    use ibid_core::ports::HostError;
+    let (mut rt, _) = scene("ajustes-github");
+    rt.update(|s, _| {
+        if let crate::health::HostHealth::Failed { failed, .. } = &mut s.chat.shell.host {
+            failed[0].1 = HostError::CannotRun;
+        }
+    });
+    settle(&mut rt);
+    assert_eq!(text_of(&rt, "repo-3-cmd-0-text"), "gh --version");
+    assert_eq!(text_of(&rt, "repo-3-cmd-0-prompt"), "$");
+    // `gh`'s own backticks are its text, not a command.
+    rt.update(|s, _| {
+        if let crate::health::HostHealth::Failed { failed, .. } = &mut s.chat.shell.host {
+            failed[0].1 = HostError::Failed("não deu para ler `config.yml`".into());
+        }
+    });
+    settle(&mut rt);
+    assert!(text_of(&rt, "repo-3-why").contains("`config.yml`"));
+    assert_eq!(text_of(&rt, "repo-3-cmd-0-text"), "gh auth status");
 }
 
 /// C5b: «Salvar» becoming «Tentar de novo» and the failure line wrapping never move or resize

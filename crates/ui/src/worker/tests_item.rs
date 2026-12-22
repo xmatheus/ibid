@@ -30,6 +30,7 @@ fn next(events: &std::sync::mpsc::Receiver<Event>) -> Event {
                 | Event::Model(_)
                 | Event::Provider(_)
                 | Event::Host(_)
+                | Event::Questions(_)
                 | Event::Stale(_),
             ) => {}
             Ok(ev) => return ev,

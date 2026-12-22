@@ -1,6 +1,6 @@
 //! What every screen other than the error one shows: the sidebar (or the top strip, in the
 //! narrow window), the model strip, the screen and the compose field, one for the window. Settings
-//! do not have the field: the page goes to the end of the window.
+//! and «Pendências» do not have the field: the page goes to the end of the window.
 
 use rune::{Cx, El, col, row};
 
@@ -49,6 +49,8 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         _ => (None, None),
     };
     let settings = matches!(s.screen, Screen::Settings(_));
+    let todo = matches!(s.screen, Screen::Todo(_));
+    let no_field = settings || todo;
     let item_page = crate::screens::item::as_page(s);
     let width = crate::screens::width::content(&chat.shell);
     let room = crate::screens::width::room(s, cx.window_width());
@@ -94,14 +96,14 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
             super::item::page(s, p, t, tr, cx.window_width() - side)
         }))
         .child(main.hidden(item_page))
-        // Settings have no field to carry a refusal (a project colour chosen from the sidebar):
+        // Settings and «Pendências» have no field to carry a refusal (a project colour chosen from the sidebar):
         // the same failure piece, at the foot of the page.
         .children(
             chat.composer
                 .send_error
                 .as_ref()
                 // Only the colour refusal (`Store`); a failed note send stays with its field.
-                .filter(|e| settings && **e == crate::state::SendError::Store)
+                .filter(|e| no_field && **e == crate::state::SendError::Store)
                 .map(|e| {
                     col()
                         .key("settings-send-error")
@@ -110,7 +112,22 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                         .child(composer::error(t, tr, e))
                 }),
         )
-        .children((!settings).then(|| {
+        // «Pendências»: only the strip, at the foot of the page.
+        .children(
+            todo.then(|| {
+                super::project::head::strip(s, t, tr).or_else(|| super::complete::strip(s, t, tr))
+            })
+            .flatten()
+            .map(|l| {
+                col()
+                    .key("todo-foot")
+                    .items_center()
+                    .px(space::S24)
+                    .py(space::S8)
+                    .child(col().w_full().max_w(width).child(l))
+            }),
+        )
+        .children((!no_field).then(|| {
             col()
                 .items_center()
                 .px(space::S24)
@@ -119,6 +136,7 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
                 .children(sent.map(|l| col().w_full().max_w(width).child(l)))
                 .children(
                     super::project::head::strip(s, t, tr)
+                        .or_else(|| super::complete::strip(s, t, tr))
                         .map(|l| col().w_full().max_w(width).child(l)),
                 )
                 .child({
@@ -139,15 +157,15 @@ pub(crate) fn frame(s: &State, t: &Theme, tr: &T, cx: &mut Cx<State>, main: El) 
         }))
         .children(super::width::handles(s, t, tr, room, narrow));
     let column = column.child(body);
-    // Files dropped anywhere in the window go to the field (in settings, there is no field).
+    // Files dropped anywhere in the window go to the field, where there is one.
     let mut frame = row().w_full().h_full();
-    if !settings {
+    if !no_field {
         frame = frame
             .on_drop_files(crate::attach::dropped)
             .on_drop_hover(crate::attach::hover);
     }
     frame
-        .children((!strip).then(|| sidebar::view(t, tr, s, false, cx.window_size().1)))
+        .children((!strip).then(|| sidebar::view(t, tr, s, false)))
         .child(column)
         // `.split`: the item panel, in the wide window, in a 384 column on the right.
         .children(

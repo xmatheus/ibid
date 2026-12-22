@@ -35,7 +35,9 @@ const CAPS: &str = include_str!("migrations/006_host_caps.sql");
 const BOUNDED: &str = include_str!("migrations/007_bounded_reads.sql");
 /// Version 8.
 const OPEN_ITEMS: &str = include_str!("migrations/008_open_items.sql");
-const SCHEMA_VERSION: i64 = 8;
+/// Version 9.
+const REPO_ACCOUNTS: &str = include_str!("migrations/009_repo_accounts.sql");
+const SCHEMA_VERSION: i64 = 9;
 /// Wait for a lock held by another connection.
 const BUSY: Duration = Duration::from_secs(5);
 /// Checkpoint done on the path of a write: does not hold the store waiting for a reader.
@@ -124,6 +126,7 @@ impl SqliteStore {
             (6, CAPS),
             (7, BOUNDED),
             (8, OPEN_ITEMS),
+            (9, REPO_ACCOUNTS),
         ] {
             if found < version {
                 tx.execute_batch(sql)?;

@@ -17,7 +17,7 @@ use crate::view::parts::{disclosure, link, outside_tab, strong};
 
 /// A control inside the page's list that is not a row: a Tab stop of its own, outside
 /// the arrows.
-pub(super) fn aside(e: El) -> El {
+pub(crate) fn aside(e: El) -> El {
     e.focus_group_item(false)
 }
 
@@ -28,9 +28,16 @@ pub(super) fn with_page(s: &mut State, f: impl FnOnce(&mut ProjectScreen)) {
     }
 }
 
+/// Row `at` of the open page becomes the chosen one.
+fn select(s: &mut State, at: RowKey) {
+    if let Some((_, selected)) = crate::screens::project::list_of(&mut s.screen) {
+        *selected = Some(at);
+    }
+}
+
 /// A page row: an item of the list (the arrows move through them), chosen by click or
 /// by focus; Enter and click do what `enter` says.
-pub(super) fn focusable(e: El, at: RowKey, label: String) -> El {
+pub(crate) fn focusable(e: El, at: RowKey, label: String) -> El {
     let (on_press, on_focus) = (at.clone(), at);
     e.role("listitem")
         .label(label)
@@ -40,7 +47,7 @@ pub(super) fn focusable(e: El, at: RowKey, label: String) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| enter(s, tx, on_press.clone(), false))
         .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
             if on {
-                with_page(s, |p| p.selected = Some(on_focus.clone()));
+                select(s, on_focus.clone());
             }
         })
 }
@@ -53,14 +60,27 @@ pub(super) fn head(
     t: &Theme,
     p: &ProjectScreen,
     g: PageGroup,
-    (title, count, said): (&str, Option<usize>, Option<String>),
+    said: (&str, Option<usize>, Option<String>),
     end: Vec<El>,
 ) -> El {
-    let key = format!("section-{}-head", group_key(g));
     let at = RowKey::Head(g);
-    let open = !p.collapsed.contains(&g);
+    let look = (!p.collapsed.contains(&g), p.selected.as_ref() == Some(&at));
+    let toggle = move |s: &mut State| crate::screens::project::toggle(s, g);
+    group_head(t, at, look, said, toggle, end)
+}
+
+/// `head` for any page: `at` is its row, whose key is the head's and `-toggle`.
+pub(crate) fn group_head(
+    t: &Theme,
+    at: RowKey,
+    (open, selected): (bool, bool),
+    (title, count, said): (&str, Option<usize>, Option<String>),
+    on_toggle: impl Fn(&mut State) + 'static,
+    end: Vec<El>,
+) -> El {
+    let toggle_key = at.key();
+    let key = toggle_key.trim_end_matches("-toggle").to_owned();
     let label = said.map_or_else(|| title.to_owned(), |n| format!("{title}, {n}"));
-    let on_focus = at.clone();
     let inside = vec![
         text(title.to_owned())
             .key(format!("{key}-title"))
@@ -75,16 +95,16 @@ pub(super) fn head(
             .color(t.text_muted)
     }))
     .collect();
-    let mut toggle = disclosure(t, &at.key(), label, open, inside)
+    let mut toggle = disclosure(t, &toggle_key, label, open, inside)
         // The chosen background already says where the focus is, as on the rows.
         .no_focus_ring()
-        .on_press(move |s: &mut State| crate::screens::project::toggle(s, g))
+        .on_press(on_toggle)
         .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
             if on {
-                with_page(s, |p| p.selected = Some(on_focus.clone()));
+                select(s, at.clone());
             }
         });
-    toggle = if p.selected.as_ref() == Some(&at) {
+    toggle = if selected {
         toggle.fill(t.tint_selected)
     } else {
         toggle.hover_fill(t.tint_hover)
@@ -125,26 +145,54 @@ pub(super) fn page_row(
         .iter()
         .find(|(id, _)| *id == line.claim.id)
         .map(|(_, item)| tr.stale_item(item, page.repos.len() > 1));
-    // The answered question (the card in the chat with no open question): the pending one does
-    // not say it waits.
-    let asks = s
-        .chat
-        .stream
-        .cards
-        .iter()
-        .find(|c| c.message.id == line.claim.message)
-        .is_none_or(|c| c.question.is_some());
+    // The question a pending item waits on, while nobody answered it. Of the note written here, it
+    // already shows over the field.
+    let question = line
+        .claim
+        .pending_on
+        .filter(|_| p.sent_here != Some(line.claim.message))
+        .and_then(|id| s.chat.shell.questions.iter().find(|q| q.id == id));
+    // One box per question: under the first item that waits on it.
+    let open = question.filter(|q| {
+        p.answering == Some(q.message) && first_waiting(p, page, q.id) == Some(line.claim.id)
+    });
     let look = RowLook {
         selected: p.selected.as_ref() == Some(&at),
         past: past && line.standing != Standing::Current,
         stale: stale.filter(|_| !past),
         today: s.chat.shell.now.with_timezone(&tz).date_naive(),
         tz,
-        asks,
+        asks: question.map(|q| (q.message, p.answering == Some(q.message))),
+        busy: crate::screens::complete::busy(s, line.claim.id),
         kind: p.order == ibid_core::usecases::PageOrder::ByDate,
     };
     let label = line.claim.text.clone();
-    focusable(item_row(t, tr, &key, line, look), at, label)
+    let row = focusable(item_row(t, tr, &key, line, look), at, label);
+    match open {
+        // Beside the row, not in it: a press on the box does not open the item.
+        Some(q) => col()
+            .child(row)
+            .child(crate::view::ask::on_page(&s.chat, q, t, tr).mb(space::S8)),
+        None => row,
+    }
+}
+
+/// The first row of the page that waits on question `q`.
+fn first_waiting(
+    p: &ProjectScreen,
+    page: &ProjectPage,
+    q: ibid_core::ids::QuestionId,
+) -> Option<ibid_core::ids::ClaimId> {
+    let lines: Vec<&ibid_core::card::CardLine> =
+        if p.order == ibid_core::usecases::PageOrder::ByDate {
+            page.dated.iter().collect()
+        } else {
+            page.sections.iter().flat_map(|s| &s.listed).collect()
+        };
+    lines
+        .into_iter()
+        .find(|l| l.claim.pending_on == Some(q))
+        .map(|l| l.claim.id)
 }
 
 /// Section `sec`, if it has any row in any list.

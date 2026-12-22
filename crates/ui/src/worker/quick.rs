@@ -74,10 +74,15 @@ impl<D: Backend> Quick<'_, D> {
                 .map_err(JobError::Store)?
                 .ok_or(JobError::Store(StoreError::NotFound))
         };
+        let questions_now = || -> Result<(), JobError> {
+            let open = block_on(store.open_questions()).map_err(JobError::Store)?;
+            report(Event::Questions(open));
+            Ok(())
+        };
         let sidebar_now = || -> Result<(), JobError> {
             let (inbox, rows) = block_on(sidebar(store)).map_err(JobError::Store)?;
             report(Event::Sidebar(inbox, rows));
-            Ok(())
+            questions_now()
         };
         match job {
             Job::Send { text, images } => {
@@ -124,7 +129,7 @@ impl<D: Backend> Quick<'_, D> {
                 let message = block_on(answer(store, clock, q, &text)).map_err(JobError::Store)?;
                 report(Event::Changed(card(message)?));
                 self.organize(Poke::Organize);
-                Ok(())
+                questions_now()
             }
             Job::Dismiss(q) => {
                 let message = block_on(dismiss(store, clock, q)).map_err(JobError::Store)?;
@@ -218,13 +223,13 @@ impl<D: Backend> Quick<'_, D> {
             // Goes straight to the read thread (`Worker::send`); does not arrive here.
             Job::ReadHost
             | Job::ReadItems(..)
-            | Job::Repos(_)
-            | Job::Import(_)
+            | Job::Repos(..)
+            | Job::Import(..)
             | Job::Link { .. } => Ok(()),
             // Done by the handle itself (`Worker::send`); does not arrive here.
             Job::Cancel(_) => Ok(()),
             // Goes straight to the search thread (`Worker::send`); does not arrive here.
-            Job::Find(_) => Ok(()),
+            Job::Find(_) | Job::Todo(_) => Ok(()),
             Job::Project(id, want) => {
                 super::pages::project(store, clock, report, seq, Some(id), &want)
             }

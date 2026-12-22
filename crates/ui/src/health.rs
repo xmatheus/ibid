@@ -134,6 +134,7 @@ pub fn retry_helps(e: &HostError) -> bool {
     match e {
         HostError::NotFound | HostError::Renamed { .. } => false,
         HostError::Unavailable
+        | HostError::NoAccount(_)
         | HostError::CannotRun
         | HostError::Timeout
         | HostError::Offline

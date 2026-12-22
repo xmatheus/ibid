@@ -1,8 +1,10 @@
-use crate::host::{CHANGED_READ_CAP, FIRST_READ_CAP, HostItem, HostState, ItemRef, RepoRef};
+use crate::host::{
+    CHANGED_READ_CAP, FIRST_READ_CAP, HostAccount, HostItem, HostState, ItemRef, RepoRef,
+};
 use crate::ports::{Clock, CodeHost, HostError, Structurer, StructurerError};
 use chrono::{DateTime, Duration, FixedOffset, NaiveDate, Utc};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// Stopped clock; only moves with `advance`. UTC time zone, unless `with_offset`.
 #[derive(Debug)]
@@ -110,13 +112,15 @@ impl Structurer for FakeStructurer {
 }
 
 /// Fake GitHub: repositories, open items and per-repository errors given at construction.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct FakeHost {
     repos: Vec<RepoRef>,
+    accounts: Vec<(HostAccount, Vec<RepoRef>)>,
+    account: Option<String>,
     items: Vec<HostItem>,
     errors: Vec<(RepoRef, HostError)>,
     down: bool,
-    calls: Mutex<Vec<String>>,
+    calls: Arc<Mutex<Vec<String>>>,
 }
 
 impl FakeHost {
@@ -127,6 +131,29 @@ impl FakeHost {
     pub fn with_repos(mut self, repos: Vec<RepoRef>) -> Self {
         self.repos = repos;
         self
+    }
+
+    /// Another account signed in and the repositories it lists (the first one is the active one).
+    /// With accounts, each repository is only visible to those that list it, and the calls of a
+    /// named one are recorded with ` @login` at the end.
+    pub fn with_account(mut self, login: &str, repos: Vec<RepoRef>) -> Self {
+        let active = self.accounts.is_empty();
+        let login = login.to_owned();
+        self.accounts.push((HostAccount { login, active }, repos));
+        self
+    }
+
+    /// The repositories the account in use lists; None: this fake has no accounts.
+    fn mine(&self) -> Result<Option<&Vec<RepoRef>>, HostError> {
+        let found = self.accounts.iter().find(|(a, _)| match &self.account {
+            Some(login) => a.login == *login,
+            None => a.active,
+        });
+        match (&self.account, found) {
+            (_, Some((_, repos))) => Ok(Some(repos)),
+            (Some(login), None) => Err(HostError::NoAccount(login.clone())),
+            (None, None) => Ok(None),
+        }
     }
 
     /// Items, open or not, of any repository; `open_items` returns only the open ones and
@@ -154,7 +181,10 @@ impl FakeHost {
         self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn record(&self, call: String) {
+    fn record(&self, mut call: String) {
+        if let Some(login) = &self.account {
+            call += &format!(" @{login}");
+        }
         self.calls
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -164,6 +194,9 @@ impl FakeHost {
     fn check(&self, repo: &RepoRef) -> Result<(), HostError> {
         if self.down {
             return Err(HostError::Unavailable);
+        }
+        if self.mine()?.is_some_and(|r| !r.contains(repo)) {
+            return Err(HostError::NotFound);
         }
         self.error_of(repo).map_or(Ok(()), Err)
     }
@@ -195,12 +228,28 @@ impl FakeHost {
 }
 
 impl CodeHost for FakeHost {
+    async fn accounts(&self) -> Result<Vec<HostAccount>, HostError> {
+        Ok(self.accounts.iter().map(|(a, _)| a.clone()).collect())
+    }
+
+    fn account(&self) -> Option<&str> {
+        self.account.as_deref()
+    }
+
+    fn as_account(&self, login: Option<&str>) -> Self {
+        let account = login.map(str::to_owned);
+        Self {
+            account,
+            ..self.clone()
+        }
+    }
+
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         self.record("repos".into());
         if self.down {
             return Err(HostError::Unavailable);
         }
-        Ok(self.repos.clone())
+        Ok(self.mine()?.unwrap_or(&self.repos).clone())
     }
 
     async fn open_items(&self, repo: &RepoRef) -> Result<Vec<HostItem>, HostError> {
@@ -231,12 +280,7 @@ impl CodeHost for FakeHost {
 
     async fn item(&self, at: &ItemRef) -> Result<HostItem, HostError> {
         self.record(format!("item {at}"));
-        if self.down {
-            return Err(HostError::Unavailable);
-        }
-        if let Some(e) = self.error_of(&at.repo) {
-            return Err(e);
-        }
+        self.check(&at.repo)?;
         self.items
             .iter()
             .find(|i| i.at == *at)

@@ -28,6 +28,7 @@ pub fn run<R: Repos + Store>(make: impl Fn() -> R) {
     forget_removes_only_the_items_named(make());
     sharing_ranks_open_titles_by_the_weight_of_shared_words(make());
     last_read_round_trips(make());
+    the_last_account_written_reads_the_repository(make());
     read_cap_round_trips(make());
     summary_counts_every_open_item_and_reads_the_first_rows(make());
 }
@@ -600,6 +601,21 @@ fn summary_counts_every_open_item_and_reads_the_first_rows<R: Repos + Store>(s: 
     assert_eq!(all.open, open);
     let empty = block_on(s.host_summary(&repo("acme/nada"), since, 3, 3)).unwrap();
     assert_eq!(empty, Default::default());
+}
+
+fn the_last_account_written_reads_the_repository<R: Repos + Store>(s: R) {
+    let (site, api) = (repo("acme/site"), repo("acme/api"));
+    let account = |r| block_on(s.repo_account(r)).unwrap();
+    assert_eq!(account(&site), None, "the active one until someone chooses");
+    // The instant does not decide: the last row recorded does.
+    for (login, day) in [(Some("maria"), 3), (Some("joao-coop"), 1)] {
+        let when = at() + chrono::Duration::days(day);
+        block_on(s.set_repo_account(&site, login, when)).unwrap();
+        assert_eq!(account(&site).as_deref(), login);
+    }
+    assert_eq!(account(&api), None, "each repository has its own");
+    block_on(s.set_repo_account(&site, None, at())).unwrap();
+    assert_eq!(account(&site), None, "back to the active one");
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ pub(crate) fn view(s: &State, p: &DeletedScreen, t: &Theme, tr: &T) -> El {
                 .role("heading")
                 .font(type_::TITLE)
                 .color(t.text)
-                .pt(space::S24)
+                .pt(space::S32)
                 .pb(space::S16),
         );
     column = match &p.rows {

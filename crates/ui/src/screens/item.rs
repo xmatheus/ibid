@@ -583,17 +583,17 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     let id = s.panel.as_ref().map(|p| p.id);
-    let Screen::Project(p) = &mut s.screen else {
+    let Some((all, selected)) = project::list_of(&mut s.screen) else {
         return false;
     };
-    let items: Vec<RowKey> = project::rows(p)
+    let items: Vec<RowKey> = all
         .into_iter()
         .filter(|r| matches!(r, RowKey::Item(_)))
         .collect();
     let from = id.map(RowKey::Item).filter(|r| items.contains(r));
     let Some(next) = project::step(
         &items,
-        from.as_ref().or(p.selected.as_ref()),
+        from.as_ref().or(selected.as_ref()),
         ev.key == Key::Down,
     ) else {
         return false;
@@ -604,9 +604,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let key = next.key();
     let on_row = tx.focused().is_some_and(|k| k.starts_with("row-"));
     if on_row {
-        project::choose(p, tx, next);
+        project::choose(selected, tx, next);
     } else {
-        p.selected = Some(next);
+        *selected = Some(next);
         tx.scroll_into_view(key.clone());
     }
     follow(s, next_id, Some(key));

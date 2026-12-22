@@ -7,10 +7,33 @@ may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- A task on a project's page has a box that completes it, and Space does the same on the
+  chosen row; "Undo" stays for 8 s.
+- "1 question waiting" in the sidebar, under Chat, leads to the oldest question ibid asked you
+  and still has no answer.
+- A question can be answered on the project's page, under the item that waits on it.
+- "To do" in the sidebar: the open tasks of every project in one page, by due date, with the
+  open questions after them. Tasks are completed and questions answered there; the number in
+  the sidebar counts what is overdue or due today.
+- With several accounts signed in to `gh`, "New project" and "Link repositories" let you choose
+  the account whose repositories are listed. Each repository is read with the account it was
+  linked with, whichever is active in `gh`.
+
 ### Changed
 
 - The kind tags (Decision, Task, Question, Fact, Idea) have an icon each, so a list by date
-  can be scanned by kind.
+  can be scanned by kind. The icons are also on the chat's cards and in the search.
+- A task past its date says "overdue since Dec 10", in the warning colour on the project's page;
+  today and tomorrow are named.
+- The last organized note offers "Undo" (`Ctrl Z`) instead of "Delete items". Older notes no
+  longer show the button: delete them from their "⋯" menu.
+- "Move to project" on a card shows with the pointer or the focus on the item.
+- A project with more than one repository shows "2 repositories", which lists them.
+- By date, what an item replaces or waits on starts under its text, and the day is said once.
+- When GitHub cannot be read, the sidebar says it in short, with "Try again" and "See details",
+  which opens Settings › GitHub.
 
 ## [0.2.0] - 2026-12-21
 

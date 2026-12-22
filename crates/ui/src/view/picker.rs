@@ -246,16 +246,22 @@ pub(crate) fn line_control(
                 .el(t),
         );
     }
-    let label = if line.projects.iter().all(|p| p == INBOX_NAME) {
+    let homeless = line.projects.iter().all(|p| p == INBOX_NAME);
+    let label = if homeless {
         tr.choose_project()
     } else {
         tr.move_item()
     };
     let key = link_key(id, msg);
+    // «Mover» repeated on every item is noise: it keeps its place and shows with the pointer or
+    // the focus on the item. «escolher projeto» asks for something, so it always shows.
+    let at = Some((msg, id));
+    let shown = homeless || chat.stream.pointed == at || chat.stream.focused_item == at;
     let line = line.clone();
     Some(
         link(t, &key.clone(), label.into(), busy(chat, msg))
             .label(tr.with_item(label, &line.claim.text))
+            .opacity(if shown { 1.0 } else { 0.0 })
             .on_press(move |s: &mut State, tx: &mut Tx| picker::open(s, tx, &line, &key)),
     )
 }

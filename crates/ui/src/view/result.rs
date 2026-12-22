@@ -174,15 +174,22 @@ pub(crate) fn card(chat: &Chat, card: &Card, on: OnCards, t: &Theme, tr: &T) -> 
             }),
         );
     }
-    let undo_key = k("undo");
-    let mut undo = Button::new(&undo_key, tr.delete_items()).on_press(move |s: &mut State| {
-        act(s, id, Job::Undo(id));
-    });
-    // The shortcut only appears on the card it undoes, and only when the key acts.
-    if undo_key_acts(chat) && !on.open && undo_target(chat).is_some_and(|c| c.message.id == id) {
-        undo = undo.cap(tr.ctrl_z());
-    }
-    (result.child(foot.child(undo.el(t))), told_on_line)
+    // «Desfazer» only on the note Ctrl Z undoes; an older one is deleted from its «⋯» menu.
+    let undo = undo_target(chat)
+        .is_some_and(|c| c.message.id == id)
+        .then(|| {
+            let undo_key = k("undo");
+            let undo = Button::new(&undo_key, tr.undo()).on_press(move |s: &mut State| {
+                act(s, id, Job::Undo(id));
+            });
+            // The shortcut shows only when the key acts.
+            if undo_key_acts(chat) && !on.open {
+                undo.cap(tr.ctrl_z()).el(t)
+            } else {
+                undo.el(t)
+            }
+        });
+    (result.child(foot.children(undo)), told_on_line)
 }
 
 /// The items as the card shows them: the moved copy in place of the item it came from (with what it
@@ -253,9 +260,7 @@ fn claim(
         meta.push(tr.in_projects(&names.join(tr.list_sep())));
     }
     meta.extend(line.people.iter().cloned());
-    if let Some(due) = line.claim.due {
-        meta.push(tr.due(due, days.today));
-    }
+    meta.extend(tr.due_of(line, days.today));
     let dated = |cs: &[Claim]| -> Vec<_> { cs.iter().map(|c| (c.kind, days.day(c))).collect() };
     if !line.replaces.is_empty() {
         meta.push(tr.replaces(&dated(&line.replaces), days.today));
@@ -281,10 +286,16 @@ fn claim(
         .items_baseline()
         .gap(space::S8)
         .child(
-            text(kind_name(tr.0, line.claim.kind))
-                .key(part("kind"))
-                .font(strong(type_::SMALL))
-                .color(t.text),
+            row()
+                .items_baseline()
+                .gap(space::S4)
+                .child(super::parts::kind_icon(t, line.claim.kind))
+                .child(
+                    text(kind_name(tr.0, line.claim.kind))
+                        .key(part("kind"))
+                        .font(strong(type_::SMALL))
+                        .color(t.text),
+                ),
         )
         .child(
             text(meta.join(tr.meta_sep()))
@@ -300,10 +311,17 @@ fn claim(
         head = head.child(tag(t, Tag::Neutral, &part("state"), label));
     }
     head = head.children(control);
+    let at = (line.claim.message, line.claim.id);
     let mut item = col()
         .key(part("claim"))
         .py(space::S8)
         .px(space::S16)
+        .on_hover_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            mark(s, at, on, |c| &mut c.stream.pointed);
+        })
+        .on_focus_within_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            mark(s, at, on, |c| &mut c.stream.focused_item);
+        })
         .child(head);
     if i > 0 {
         item = item.border_sides([size::STROKE, 0.0, 0.0, 0.0], t.divider);
@@ -385,6 +403,20 @@ fn claim(
         item.child(diff)
     };
     item.children(error)
+}
+
+type ItemAt = (ibid_core::ids::MessageId, ClaimId);
+
+/// The pointer or the focus entered or left item `at`: its «Mover de projeto» shows or hides.
+fn mark(s: &mut State, at: ItemAt, on: bool, slot: fn(&mut Chat) -> &mut Option<ItemAt>) {
+    with_chat(s, |c| {
+        let slot = slot(c);
+        if on {
+            *slot = Some(at);
+        } else if *slot == Some(at) {
+            *slot = None;
+        }
+    });
 }
 
 /// The item's text on the card opens the item in the panel (role `link`, in Tab, Enter presses); on
@@ -568,7 +600,7 @@ mod tests {
     fn undo_by_button_dims_the_card_says_what_holds_again_and_redo_restores_it() {
         let (notes, old, new) = replaced(false);
         let (mut rt, _model) = with_model(&notes);
-        assert_eq!(text_of(&rt, &key("undo", new)), "Excluir itens");
+        assert_eq!(text_of(&rt, &key("undo", new)), "Desfazer");
         assert_eq!(text_of(&rt, &format!("{}-cap", key("undo", new))), "Ctrl Z");
         click(&mut rt, &key("undo", new));
         settle(&mut rt, "desfeita", |rt| card(rt, new).undone);
@@ -611,7 +643,12 @@ mod tests {
             let backend = crate::testing::TestBackend::new(notes.shared(), clock, Some(model));
             (crate::testing::worker_rt(chat, backend), replies)
         };
-        click(&mut rt, &key("undo", task));
+        assert!(
+            rt.find(&key("undo", task)).is_none(),
+            "«Desfazer» is only on the note Ctrl Z undoes"
+        );
+        click(&mut rt, &key("more", task));
+        click(&mut rt, &key("menu-delete", task));
         settle(&mut rt, "o erro", |rt| {
             chat_of(rt).stream.card_errors.contains_key(&task)
         });

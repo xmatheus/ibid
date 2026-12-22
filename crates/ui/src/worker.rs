@@ -15,7 +15,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ibid_core::card::Card;
-use ibid_core::host::{HostItem, RepoRef};
+use ibid_core::host::{HostAccount, HostItem, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::item_page::{ItemAction, ItemPage};
 use ibid_core::mentions::{MentionSource, Offer};
@@ -43,6 +43,10 @@ pub(crate) mod search;
 use host::reader;
 use organizer::organizer;
 use quick::Quick;
+
+/// The account chosen for each repository, on a machine with several; one not here is read with the
+/// active account.
+pub type Vias = Vec<(RepoRef, String)>;
 
 /// What the window asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,11 +151,12 @@ pub enum Job {
         text: String,
     },
     /// The repositories the account reads, for «Novo projeto» or to link to this project
-    /// (`Event::Repos`), on the read thread. Only when the person asks.
-    Repos(Option<EntityId>),
+    /// (`Event::Repos`), on the read thread. Only when the person asks. The account: None = the
+    /// active one, and `Event::Accounts` comes first when `gh` has more than one.
+    Repos(Option<EntityId>, Option<String>),
     /// One project per repository, in the marked order, each one read (`Event::Imported`), on the
     /// read thread.
-    Import(Vec<RepoRef>),
+    Import(Vec<RepoRef>, Vias),
     /// Links the repositories `repos` to the project and reads it, and unlinks the `unlink` ones
     /// from it (one row in ibid's database, nothing on GitHub) (`Event::Linked`), on the read
     /// thread.
@@ -159,9 +164,13 @@ pub enum Job {
         project: EntityId,
         repos: Vec<RepoRef>,
         unlink: Vec<RepoRef>,
+        accounts: Vias,
     },
     /// The item's panel (`Event::Item`).
     Item(ClaimId),
+    /// The groups of «Pendências» (`Event::Todo`), read on the search thread: it reads every project,
+    /// and saving a note does not wait for it.
+    Todo(ibid_core::usecases::TodoWant),
     /// What «Excluídos» lists (`Event::Deleted`): its page and the sidebar's count.
     Deleted,
     /// An action of the item's panel, through its use case («Mover» goes through the project list).
@@ -217,9 +226,10 @@ impl Job {
                 | Job::DetectAgain
                 | Job::FirstRun
                 | Job::Find(_)
-                | Job::Repos(_)
+                | Job::Repos(..)
                 | Job::Item(_)
                 | Job::Deleted
+                | Job::Todo(_)
         )
     }
 
@@ -245,6 +255,7 @@ impl Job {
                 | Job::FirstRun
                 | Job::Item(_)
                 | Job::Deleted
+                | Job::Todo(_)
                 // The saved settings answer with `Saved`.
                 | Job::SaveProvider(_)
                 | Job::SaveModel(_)
@@ -309,11 +320,15 @@ pub enum Event {
     Days(Vec<ibid_core::history::DayCount>),
     /// What «Excluídos» lists, newest first.
     Deleted(Seq, Vec<ibid_core::deleted::Deleted>),
+    /// The groups of «Pendências»; `None`: the database did not answer.
+    Todo(Seq, Option<Vec<ibid_core::usecases::TodoSection>>),
     /// The open ones of "Notas sem projeto" and the projects.
     Sidebar(usize, Vec<SidebarRow>),
     /// The sidebar lines of the projects a newly organized note touched, and the inbox's open
     /// count when it is one of them: the window keeps the other lines.
     SidebarRows(Option<usize>, Vec<SidebarRow>),
+    /// The questions still open, oldest first, after a change that may open or close one.
+    Questions(Vec<ibid_core::model::Question>),
     Source(MentionSource),
     /// The project or person of "Criar" exists now.
     Created(Offer),
@@ -358,6 +373,8 @@ pub enum Event {
         was: ClaimId,
         now: ClaimId,
     },
+    /// The accounts signed in to `gh`, when there is more than one, before the list of the request.
+    Accounts(Seq, Vec<HostAccount>),
     /// The request's repository list; without `gh`, also the answer to `Import` and `Link`.
     Repos(Seq, Result<Vec<RepoRow>, ReposError>),
     /// The projects created (id and name, in the marked order) and the repositories that did not
@@ -629,14 +646,14 @@ impl Worker {
         let to = match job {
             Job::ReadHost
             | Job::ReadItems(..)
-            | Job::Repos(_)
-            | Job::Import(_)
+            | Job::Repos(..)
+            | Job::Import(..)
             | Job::Link { .. } => &self.reads,
             Job::Cancel(id) => {
                 self.cancel(id);
                 return Ok(seq);
             }
-            Job::Find(_) => &self.finds,
+            Job::Find(_) | Job::Todo(_) => &self.finds,
             _ => &self.jobs,
         };
         to.send((seq, job)).map(|_| seq).map_err(|_| Gone)

@@ -27,6 +27,7 @@ pub fn load_chat<S: Store + Repos>(
         let tz = *now.with_timezone(&Local).offset();
         let page = jump_page(store, None, tz, limit).await?;
         let (inbox_open, projects) = sidebar(store).await?;
+        let questions = store.open_questions().await?;
         let stale = stale_notes(store).await?;
         let item_opening = ibid_core::usecases::item_opening(store).await?;
         let collapsed = collapsed_groups(store).await?.into_iter().collect();
@@ -39,6 +40,7 @@ pub fn load_chat<S: Store + Repos>(
             .map(|w| w as f32);
         Ok(Chat {
             shell: Shell {
+                questions,
                 stale,
                 item_opening,
                 inbox_open,

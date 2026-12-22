@@ -183,7 +183,7 @@ fn the_heads_join_the_arrows_and_a_closed_group_is_skipped() {
     // From the unorganized row, ↓ reaches the decisions' head, then the first decision.
     rt.update(|s, tx| {
         if let Screen::Project(p) = &mut s.screen {
-            crate::screens::project::choose(p, tx, RowKey::Unorganized);
+            crate::screens::project::choose(&mut p.selected, tx, RowKey::Unorganized);
         }
     });
     rt.frame(0.016);
