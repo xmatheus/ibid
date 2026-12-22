@@ -113,6 +113,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-por-data", projeto_por_data),
     #[cfg(any(test, feature = "scenes"))]
+    ("projeto-imagens", projeto_imagens),
+    #[cfg(any(test, feature = "scenes"))]
     ("projeto-menu", projeto_menu),
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-repo-menu", projeto_repo_menu),
@@ -498,6 +500,25 @@ fn projeto_por_data(s: &mut State) {
     p.order = ibid_core::usecases::PageOrder::ByDate;
     p.selected = None;
     reread(s);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Por data» with items that cite the images of their notes: one, several, in the middle of the
+/// sentence, one that could not be drawn (the icon) and one without images.
+fn projeto_imagens(s: &mut State) {
+    let (notes, id, pngs) = crate::sample::project_with_images();
+    site_page(s, &notes, id);
+    let p = page_mut(s);
+    p.order = ibid_core::usecases::PageOrder::ByDate;
+    p.selected = None;
+    reread(s);
+    let cards = &s.chat.stream.cards;
+    let shas = cards.iter().flat_map(|c| &c.message.attachments);
+    // The last one stays without its thumbnail.
+    let drawn = shas.zip(&pngs[..pngs.len() - 1]);
+    s.chat.stream.thumbs = drawn
+        .map(|(a, png)| (a.sha256.clone(), crate::attach::thumb(png)))
+        .collect();
 }
 
 #[cfg(any(test, feature = "scenes"))]

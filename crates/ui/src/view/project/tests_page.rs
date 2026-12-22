@@ -1093,3 +1093,72 @@ fn a_cut_open_list_says_how_many_it_shows_of_how_many() {
         )
     );
 }
+
+/// The images an item cites are thumbnails on its row: they arrive from the worker, the text says
+/// their markers no more, and a click or Enter opens the viewer, never the item.
+#[test]
+fn the_images_an_item_cites_are_thumbnails_that_open_the_viewer() {
+    let (notes, id, _) = crate::sample::project_with_images();
+    let (mut rt, _replies) = crate::testing::with_model(&notes);
+    // The notes are not among the loaded ones: the page asks for its own images.
+    rt.state.chat.stream.cards.clear();
+    rt.state.chat.stream.thumbs.clear();
+    rt.update(move |s, tx| crate::nav::go(s, tx, crate::nav::Dest::Project(id)));
+    settle(&mut rt, "the four thumbnails", |rt| {
+        let drawn = rt.state.chat.stream.thumbs.values().flatten().count();
+        drawn == 4
+    });
+    rt.frame(0.016);
+    let row = |start: &str| {
+        let page = page(&rt).page.as_ref().expect("read");
+        let mut lines = page.sections.iter().flat_map(|s| &s.listed);
+        let line = lines.find(|l| l.claim.text.starts_with(start));
+        RowKey::Item(line.expect("the item").claim.id).key()
+    };
+    let (home, task, idea, fact) = (
+        row("Remover"),
+        row("Alinhar"),
+        row("Comparar"),
+        row("A vers"),
+    );
+    assert_eq!(
+        text_of(&rt, &format!("{home}-text")),
+        "Remover o \"Minhas aulas\" da home"
+    );
+    assert_eq!(
+        text_of(&rt, &format!("{task}-text")),
+        "Alinhar o botão da [imagem 1] com a ação ao lado",
+        "the sentence needs it"
+    );
+    assert!(rt.find(&format!("{task}-shot-0")).is_some());
+    assert!(rt.find(&format!("{fact}-shots")).is_none());
+    let second = format!("{idea}-shot-1");
+    assert_eq!(
+        el(&rt, &second).label.as_deref(),
+        Some("Abrir a imagem 2 de 3")
+    );
+
+    click_seen(&mut rt, &second);
+    let v = rt.state.viewer.as_ref().expect("the viewer opened");
+    assert_eq!((v.at, v.images.len()), (1, 3));
+    assert!(rt.state.panel.is_none(), "the click did not open the item");
+    press(&mut rt, Key::Escape, Mods::default());
+    rt.frame(0.016);
+    assert!(rt.state.viewer.is_none());
+    assert!(el(&rt, &second).focused, "the focus is back on it");
+    press(&mut rt, Key::Enter, Mods::default());
+    assert!(rt.state.viewer.is_some(), "Enter opens it too");
+    assert!(rt.state.panel.is_none());
+    press(&mut rt, Key::Escape, Mods::default());
+
+    // The item's panel shows them under the text.
+    let text = format!("{home}-text");
+    click_seen(&mut rt, &text);
+    settle(&mut rt, "the panel", |rt| rt.find("item-shot-0").is_some());
+    assert_eq!(
+        text_of(&rt, "item-text"),
+        "Remover o \"Minhas aulas\" da home"
+    );
+    click(&mut rt, "item-shot-0");
+    assert!(rt.state.viewer.is_some());
+}

@@ -1496,6 +1496,58 @@ pub fn project_01() -> (Notes, ibid_core::ids::EntityId) {
     (n, id)
 }
 
+/// A project whose items cite the images of their notes, and those images in order.
+pub fn project_with_images() -> (Notes, ibid_core::ids::EntityId, Vec<Vec<u8>>) {
+    let n = Notes::new();
+    n.at("2026-12-22T12:00:00Z");
+    n.project(SITE);
+    let pngs = vec![
+        print_png(1280, 800),
+        print_png(900, 1200),
+        print_png(640, 400),
+        print_png(800, 600),
+    ];
+    let png = |i: usize| ("image/png".to_owned(), pngs[i].clone());
+    let note = |text: &str, images, items: &[Item]| {
+        n.note_with(text, images, Some(Ok(reply(items, &[], None))));
+    };
+    note(
+        "revisão da home [imagem 1] #site",
+        vec![png(0)],
+        &[
+            item(
+                "decision",
+                "Remover o \"Minhas aulas\" da home [imagem 1]",
+                &[SITE],
+            ),
+            item(
+                "decision",
+                "Mostrar as próximas aulas, pois exibir apenas as aulas de hoje é ruim [imagem 1]",
+                &[SITE],
+            ),
+            item(
+                "task",
+                "Alinhar o botão da [imagem 1] com a ação ao lado",
+                &[SITE],
+            ),
+        ],
+    );
+    note(
+        "comparação das versões [imagem 1] [imagem 2] [imagem 3] #site",
+        vec![png(1), png(2), png(3)],
+        &[
+            item(
+                "idea",
+                "Comparar as três versões da migração antes de escolher [imagem 1] [imagem 2] [imagem 3]",
+                &[SITE],
+            ),
+            item("fact", "A versão nova não é só mais rápida", &[SITE]),
+        ],
+    );
+    let id = project_id(&n, SITE);
+    (n, id, pngs)
+}
+
 /// `projeto/01`, fourth screen: the same project, with no linked repository (without the GitHub
 /// section).
 pub fn project_by_hand() -> (Notes, ibid_core::ids::EntityId) {

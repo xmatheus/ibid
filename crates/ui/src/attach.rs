@@ -3,12 +3,11 @@
 //! window thread, one task per file, and the result enters the field in the order the person asked.
 
 use std::io::Read;
-use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ibid_core::image::{ImageError, MAX_IMAGE, image_mime};
+use ibid_core::image::{ImageError, MAX_IMAGE, image_mime, markers};
 use rune::image::{ImageLimits, raster_rgba_contain};
 use rune::{AppHandle, ClipboardContent, FileDialogOptions, Pixels, TextEdit, Tx};
 
@@ -193,32 +192,6 @@ fn follow(c: &mut Chat, before: &[u64]) {
     if now != before {
         renumber(&mut c.composer.field, |n| at(before, &now, n));
     }
-}
-
-/// The words a marker may carry: the window's language when the image came in.
-const MARKER_WORDS: [&str; 2] = ["imagem", "image"];
-
-/// Every `[imagem N]` or `[image N]` in `text`: its bytes, its word and N.
-fn markers(text: &str) -> Vec<(Range<usize>, &'static str, usize)> {
-    let mut found = Vec::new();
-    for (start, _) in text.match_indices('[') {
-        let rest = &text[start + 1..];
-        // "imagem" first: "image" is its prefix.
-        let Some(word) = MARKER_WORDS
-            .into_iter()
-            .find(|w| rest.starts_with(w) && rest[w.len()..].starts_with(' '))
-        else {
-            continue;
-        };
-        let digits = &rest[word.len() + 1..];
-        let len = digits.bytes().take_while(u8::is_ascii_digit).count();
-        if len == 0 || len > 3 || !digits[len..].starts_with(']') {
-            continue;
-        }
-        let n = digits[..len].parse().expect("1 to 3 ASCII digits");
-        found.push((start..start + 1 + word.len() + 1 + len + 1, word, n));
-    }
-    found
 }
 
 /// The text says nothing but its images' markers.

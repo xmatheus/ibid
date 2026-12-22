@@ -101,6 +101,7 @@ mod tests {
                 "projeto-issues",
                 "projeto-issue-menu",
                 "projeto-por-data",
+                "projeto-imagens",
                 "projeto-menu",
                 "projeto-repo-menu",
                 "projeto-repo-lista",

@@ -231,6 +231,9 @@ pub mod size {
     /// `.thumb { width: 96px; height: 64px }`.
     pub const THUMB_W: f32 = 96.0;
     pub const THUMB_H: f32 = 64.0;
+    /// The thumbnail of an image an item's row cites: the same 3:2, half the size.
+    pub const SHOT_W: f32 = 48.0;
+    pub const SHOT_H: f32 = 32.0;
     /// `.thumb .x { width: 20px; top: -8px; right: -8px }`, with the × at 12.
     pub const THUMB_X: f32 = 20.0;
     pub const THUMB_X_OUT: f32 = 8.0;

@@ -21,6 +21,7 @@ use rune::tok::TextStyle;
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use super::parts::{Button, Kind, Tag, chip, editable_text, icon_button, kbd, link, strong, tag};
+use super::project::row::{shots, shown_text};
 use crate::i18n::{Ended, T, kind_name};
 use crate::icons;
 use crate::screens::item::{self, ItemPanel, KEY};
@@ -311,7 +312,8 @@ fn lead(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
     }
     let line = &page.line;
     let in_effect = matches!(line.standing, Standing::Current | Standing::Pending(_));
-    let mut words = text(line.claim.text.clone())
+    let body = shown_text(line);
+    let mut words = text(body.to_owned())
         .key("item-text")
         .font(LEAD)
         .color(if in_effect { t.text } else { t.text_muted })
@@ -322,7 +324,7 @@ fn lead(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
         && moved_from(line).is_none()
         && edited_from(line).is_none()
     {
-        words = words.strike(0, line.claim.text.len(), Some(t.border_hover));
+        words = words.strike(0, body.len(), Some(t.border_hover));
     }
     let editable = page.actions.contains(&ItemAction::Edit) && p.acting.is_none();
     if !editable || item::strip(s).is_some_and(|m| m.what == Took::Delete) {
@@ -330,6 +332,11 @@ fn lead(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T) -> El {
     }
     editable_text(t, item::TEXT_BOX, tr.edit_text(), words)
         .on_press(|s: &mut State, tx: &mut Tx| item::act(s, tx, ItemAction::Edit))
+}
+
+/// The images the text cites, under it.
+fn images(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
+    shots(s, t, tr, "item", &page.line).map(|r| r.self_start().mt(space::S8))
 }
 
 /// Under the text: the error of the action that did not work (it takes the notice's place, the
@@ -350,6 +357,7 @@ fn body(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T, w: f32) ->
     let content = col()
         .padding(space::S24)
         .child(lead(s, p, page, t, tr))
+        .children(images(s, page, t, tr))
         .children(under(s, p, page, t, tr))
         .children(actions::row_of(s, p, page, w, t, tr))
         .children(facts(s, page, t, tr))
@@ -386,6 +394,7 @@ fn two_columns(s: &State, p: &ItemPanel, page: &ItemPage, t: &Theme, tr: &T, wid
                 .max_w(READING)
                 .w_full()
                 .child(lead(s, p, page, t, tr))
+                .children(images(s, page, t, tr))
                 .children(under(s, p, page, t, tr))
                 .children(actions::row_of(s, p, page, main_w, t, tr))
                 .child(heading(t, "item-origin-title", tr.where_from().to_owned()))

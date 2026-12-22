@@ -1,6 +1,8 @@
 //! Which image a file is, from its first bytes: the rule that the command line and the window
 //! follow to attach.
 
+use std::ops::Range;
+
 /// The maximum size of an attached image: 20 MB.
 pub const MAX_IMAGE: usize = 20 * 1024 * 1024;
 
@@ -14,6 +16,59 @@ pub enum ImageError {
     /// Larger than `MAX_IMAGE`.
     TooBig,
     Empty,
+}
+
+/// The words a marker may carry: the window's language when the image came in.
+const MARKER_WORDS: [&str; 2] = ["imagem", "image"];
+
+/// Every `[imagem N]` or `[image N]` in `text`: its bytes, its word and N.
+pub fn markers(text: &str) -> Vec<(Range<usize>, &'static str, usize)> {
+    let mut found = Vec::new();
+    for (start, _) in text.match_indices('[') {
+        let rest = &text[start + 1..];
+        // "imagem" first: "image" is its prefix.
+        let Some(word) = MARKER_WORDS
+            .into_iter()
+            .find(|w| rest.starts_with(w) && rest[w.len()..].starts_with(' '))
+        else {
+            continue;
+        };
+        let digits = &rest[word.len() + 1..];
+        let len = digits.bytes().take_while(u8::is_ascii_digit).count();
+        if len == 0 || len > 3 || !digits[len..].starts_with(']') {
+            continue;
+        }
+        let n = digits[..len].parse().expect("1 to 3 ASCII digits");
+        found.push((start..start + 1 + word.len() + 1 + len + 1, word, n));
+    }
+    found
+}
+
+/// The images `text` cites, by their place in a note with `total` of them, each once.
+pub fn cited(text: &str, total: usize) -> Vec<usize> {
+    let mut at = Vec::new();
+    for (.., n) in markers(text) {
+        if (1..=total).contains(&n) && !at.contains(&(n - 1)) {
+            at.push(n - 1);
+        }
+    }
+    at
+}
+
+/// `text` without the markers at its end, for who shows those images beside it. A marker the
+/// sentence needs («o botão da [imagem 1]», after a short word) stays, and so does one that names
+/// no image of the note, which has `total`.
+pub fn without_trailing_markers(text: &str, total: usize) -> &str {
+    let mut end = text.trim_end();
+    for (r, _, n) in markers(text).into_iter().rev() {
+        if r.end != end.len() || !(1..=total).contains(&n) {
+            break;
+        }
+        end = text[..r.start].trim_end();
+    }
+    let last = end.split_whitespace().next_back().unwrap_or_default();
+    let joins = last.chars().count() <= 3 && last.chars().all(char::is_lowercase);
+    if joins { text } else { end }
 }
 
 /// The image type (`image/png`, `image/jpeg`, `image/gif`, `image/webp`) from the bytes. The
@@ -69,6 +124,38 @@ fn other_image_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_images_a_text_cites_are_those_the_note_has() {
+        assert_eq!(cited("ação [imagem 2] e [image 1], [imagem 2]", 2), [1, 0]);
+        assert!(cited("ação [imagem 3] e [imagem 0]", 2).is_empty());
+    }
+
+    #[test]
+    fn only_the_markers_the_sentence_does_not_need_leave_its_end() {
+        for (text, shown) in [
+            (
+                "tirar as aulas da home [imagem 1]",
+                "tirar as aulas da home",
+            ),
+            (
+                "a migração quebrou [imagem 1] [imagem 2] ",
+                "a migração quebrou",
+            ),
+            // Cut, these would stop halfway.
+            ("o botão da [imagem 1]", "o botão da [imagem 1]"),
+            ("ver [imagem 1] e [imagem 2]", "ver [imagem 1] e [imagem 2]"),
+            ("na [imagem 1] a ação sumiu", "na [imagem 1] a ação sumiu"),
+            // Names no image of the note.
+            (
+                "a migração quebrou [imagem 3]",
+                "a migração quebrou [imagem 3]",
+            ),
+            ("[imagem 1]", "[imagem 1]"),
+        ] {
+            assert_eq!(without_trailing_markers(text, 2), shown);
+        }
+    }
 
     #[test]
     fn each_format_is_known_by_its_first_bytes() {

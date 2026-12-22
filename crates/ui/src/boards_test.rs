@@ -256,6 +256,7 @@ const WALK_ONLY: &[&str] = &[
     "organizando",
     "campo-soltar",
     "imagem-enviada",
+    "projeto-imagens",
     "pergunta-texto",
     "desfeita",
     "nao-desfeita",
