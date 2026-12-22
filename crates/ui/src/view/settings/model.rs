@@ -1,7 +1,7 @@
 //! Settings › Model: the program that organizes (one per line, found or not, each with its mark),
 //! the model as a toggle and, when the organizer is not ready, why and what to do.
 
-use ibid_providers::{Installed, ProviderKind, kind_named, models};
+use ibid_providers::{Installed, ProviderKind, kind_named, known_models};
 use rune::{El, FocusGroupAxis, col, el, icon, row, text};
 
 use super::super::parts::{
@@ -11,9 +11,12 @@ use super::{group_head, section};
 use crate::health::ProviderHealth;
 use crate::i18n::T;
 use crate::icons;
-use crate::screens::settings::{choose_model, choose_provider, look_again};
+use crate::screens::settings::{MenuFrom, choose_model, choose_provider, look_again, toggle_menu};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
+
+/// What the model menu hangs from in the settings.
+pub(crate) const MODEL_BUTTON: &str = "settings-model-button";
 
 /// Each program's own mark; one with no mark gets the neutral terminal (a new kind must choose).
 pub(super) fn mark(kind: ProviderKind) -> &'static rune::Icon {
@@ -21,6 +24,7 @@ pub(super) fn mark(kind: ProviderKind) -> &'static rune::Icon {
         ProviderKind::Claude => &icons::CLAUDE,
         ProviderKind::OpenCode => &icons::OPENCODE,
         ProviderKind::Cursor => &icons::CURSOR,
+        ProviderKind::Antigravity => &icons::ANTIGRAVITY,
     }
 }
 
@@ -107,7 +111,7 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
                         .focus_group()
                         .children(rows),
                 );
-            if !list.iter().any(|i| i.found && i.usable) {
+            if !list.iter().any(|i| i.found) {
                 sec = sec.child(
                     row()
                         .key("programs-none")
@@ -161,13 +165,21 @@ pub(super) fn view(s: &State, failed: bool, t: &Theme, tr: &T) -> El {
 }
 
 /// `.ffield` with the `.seg` toggle: «Modelo do {programa}», the stored program's models (one Tab
-/// stop; ← → choose and apply at once) and the help line. Nothing without a program that has
-/// models.
+/// stop; ← → choose and apply at once) and the help line. A program whose models depend on the
+/// account has too many for a toggle: a button with the model in use opens the menu that filters
+/// them.
 fn toggle(s: &State, t: &Theme, tr: &T) -> Option<El> {
     let data = s.settings.data.as_ref()?;
     let p = data.provider.as_deref()?;
     // In the provider's order (from the smallest to the largest).
-    let names = models(kind_named(p)?).ok()?;
+    let Some(names) = known_models(kind_named(p)?) else {
+        let open = Button::new(MODEL_BUTTON, tr.model_name(data.model_now()))
+            .trailing(&icons::CHEVRON_DOWN)
+            .pressed(s.settings.model_menu == Some(MenuFrom::Settings))
+            .on_press(|s: &mut State| toggle_menu(s, MenuFrom::Settings))
+            .el(t);
+        return Some(model_field(t, tr, p, row().child(open)));
+    };
     let now = data.model_now().to_owned();
     let opts = names.into_iter().map(|m| {
         let on = m == now;
@@ -218,36 +230,38 @@ fn toggle(s: &State, t: &Theme, tr: &T) -> Option<El> {
         // Rune presses a radio when the arrows move onto it: no move handler needed.
         .focus_group_active(format!("model-seg-{now}"))
         .children(opts);
-    Some(
-        col()
-            .key("settings-model-field")
-            .mt(space::S24)
-            .child(
-                text(tr.model_of(p))
-                    .key("settings-model-label")
-                    .font(type_::SMALL)
-                    .color(t.text)
-                    .mb(space::S4),
-            )
-            .child(seg)
-            .child(
-                text(tr.model_applies())
-                    .key("settings-model-applies")
-                    .font(type_::SMALL)
-                    .color(t.text_muted)
-                    .mt(space::S4)
-                    .wrap(),
-            ),
-    )
+    Some(model_field(t, tr, p, seg))
 }
 
-/// One row per program (`.item.prog`): the option button, the mark in a fixed slot, the name (and,
-/// under it, why it cannot be used) and, in gray, whether it is installed. Only what was found
-/// and can be used may be chosen.
+/// The label, `choice` and when a change applies.
+fn model_field(t: &Theme, tr: &T, p: &str, choice: El) -> El {
+    col()
+        .key("settings-model-field")
+        .mt(space::S24)
+        .child(
+            text(tr.model_of(p))
+                .key("settings-model-label")
+                .font(type_::SMALL)
+                .color(t.text)
+                .mb(space::S4),
+        )
+        .child(choice)
+        .child(
+            text(tr.model_applies())
+                .key("settings-model-applies")
+                .font(type_::SMALL)
+                .color(t.text_muted)
+                .mt(space::S4)
+                .wrap(),
+        )
+}
+
+/// One row per program (`.item.prog`): the option button, the mark in a fixed slot, the name and, in
+/// gray, whether it is installed. Only what was found may be chosen.
 fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
     let name = i.kind.name();
     let on = saved == Some(name);
-    let usable = i.usable && i.found;
+    let usable = i.found;
     let key = format!("program-{name}");
     let product = tr.program_name(name).to_owned();
     // `.check.radio`: 16, round; on, the dot in the middle.
@@ -271,22 +285,12 @@ fn program(t: &Theme, tr: &T, i: &Installed, saved: Option<&str>) -> El {
         .color(ink)
         .mt(space::S4)
         .a11y_hidden();
-    let mut tx = col().grow(1.0).min_w(0.0).child(
+    let tx = col().grow(1.0).min_w(0.0).child(
         text(product.clone())
             .key(format!("{key}-name"))
             .font(type_::BODY)
             .color(ink),
     );
-    if !i.usable {
-        tx = tx.child(
-            text(tr.not_used())
-                .key(format!("{key}-why"))
-                .font(type_::SMALL)
-                .color(t.text_muted)
-                .mb(space::S4)
-                .wrap(),
-        );
-    }
     let meta = if i.found {
         tr.installed_v(i.version.as_deref())
     } else {
@@ -334,7 +338,17 @@ fn no_program_to_use(s: &State) -> bool {
     s.settings
         .installed
         .as_ref()
-        .is_some_and(|l| !l.iter().any(|i| i.found && i.usable))
+        .is_some_and(|l| !l.iter().any(|i| i.found))
+}
+
+/// The command that logs in, for the programs that have one.
+fn login_command(provider: &str) -> Option<&'static str> {
+    match kind_named(provider)? {
+        ProviderKind::Claude => None,
+        ProviderKind::OpenCode => Some("opencode auth login"),
+        ProviderKind::Cursor => Some("cursor-agent login"),
+        ProviderKind::Antigravity => Some("agy login"),
+    }
 }
 
 fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
@@ -368,8 +382,7 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
             let mut c = col()
                 .gap(space::S8)
                 .child(small("model-health-text", tr.banner_logged_out(provider)));
-            // As the CLI says: `claude` and, inside it, `/login`. Only Claude Code's is
-            // known.
+            // As the CLI says: `claude` and, inside it, `/login`; the others have a command.
             if provider == Some(ProviderKind::Claude.name()) {
                 c = c
                     .child(
@@ -394,6 +407,17 @@ fn health(s: &State, t: &Theme, tr: &T) -> Option<El> {
                         "login-inside",
                         "/login",
                         Prompt::Program,
+                    ));
+            } else if let Some(cmd) = provider.and_then(login_command) {
+                c = c
+                    .child(small("model-health-hint", tr.login_command().into()))
+                    .child(command_copy(
+                        t,
+                        tr,
+                        copied,
+                        "login-program",
+                        cmd,
+                        Prompt::Shell,
                     ));
             }
             c

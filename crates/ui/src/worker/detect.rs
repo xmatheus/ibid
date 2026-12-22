@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
 use ibid_core::usecases::{provider, save_model, save_provider};
-use ibid_providers::{DEFAULT_MODEL, ProviderKind};
+use ibid_providers::default_model;
 use pollster::block_on;
 
 use super::{Backend, Event, JobError, Poke, Report, Seq};
 use crate::state::FirstRun;
 
-/// `Job::Detect`: the three programs, found or not; `again` (`Job::DetectAgain`) runs each one
+/// `Job::Detect`: the known programs, found or not; `again` (`Job::DetectAgain`) runs each one
 /// again instead of reusing a recent answer. A search that breaks says so as request `seq`'s
 /// failure, so the settings stop searching.
 pub(super) fn detect<D: Backend>(deps: Arc<D>, report: Report, seq: Seq, again: bool) {
@@ -31,7 +31,8 @@ pub(super) fn detect<D: Backend>(deps: Arc<D>, report: Report, seq: Seq, again: 
     });
 }
 
-/// `Job::FirstRun`: with no saved program, Claude Code if installed, with the default model;
+/// `Job::FirstRun`: with no saved program, the first one installed (Claude Code before the
+/// others), with its default model;
 /// the organizer forgets what it found and looks again. With one saved, nothing.
 pub(super) fn first_run<D: Backend>(
     deps: Arc<D>,
@@ -58,27 +59,24 @@ pub(super) fn first_run<D: Backend>(
         if !matches!(block_on(provider(store)), Ok(None)) {
             return;
         }
-        let claude = deps
-            .installed()
-            .into_iter()
-            .any(|i| i.kind == ProviderKind::Claude && i.found && i.usable);
+        let first = deps.installed().into_iter().find(|i| i.found);
         // The search can take seconds: a program the person chose meanwhile stays.
         if !matches!(block_on(provider(store)), Ok(None)) {
             return;
         }
         skipped.0 = None;
-        if !claude {
+        let Some(first) = first else {
             report(Event::FirstRun(FirstRun::NoneInstalled));
             return;
-        }
-        let name = ProviderKind::Claude.name();
+        };
+        let (name, model) = (first.kind.name(), default_model(first.kind));
         let saved = block_on(save_provider(store, clock, name))
-            .and_then(|()| block_on(save_model(store, clock, DEFAULT_MODEL)));
+            .and_then(|()| block_on(save_model(store, clock, model)));
         if saved.is_ok() {
             // First the choice, then the organizer wakes: the window listens in that order.
             report(Event::FirstRun(FirstRun::Chosen {
                 provider: name.into(),
-                model: DEFAULT_MODEL.into(),
+                model: model.into(),
             }));
             forget.store(true, Ordering::SeqCst);
             let _ = wake.send(Poke::Organize);

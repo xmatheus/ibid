@@ -82,7 +82,7 @@ pub fn failure(why: StructureFailure) -> &'static str {
     match why {
         StructureFailure::ProviderUnavailable => "o modelo não está disponível",
         StructureFailure::ProviderLoggedOut => {
-            "o Claude Code está sem login (rode `claude` e, dentro dele, `/login`)"
+            "o programa do modelo está sem login (abra-o num terminal e entre na sua conta)"
         }
         StructureFailure::ProviderOffline => "não houve conexão com o modelo (confira a rede)",
         StructureFailure::Timeout => "o modelo demorou demais para responder",
@@ -244,18 +244,13 @@ pub fn provider_found(name: &str, version: &str, path: &str) -> String {
 pub fn provider_missing(program: &str) -> String {
     format!("{program}: não encontrei o programa `{program}` neste computador.")
 }
-const UNSAFE: &str =
-    "não há como impedir que ele altere arquivos ou rode comandos no seu computador";
-pub fn provider_unsupported(program: &str) -> String {
-    format!("{program}: não pode ser usado, porque {UNSAFE}.")
-}
-pub fn refused_provider(program: &str) -> String {
-    format!("O provedor «{program}» não pode ser usado, porque {UNSAFE}. Use `claude`.")
-}
 pub fn unknown_provider(name: &str) -> String {
-    format!("Não conheço o provedor «{name}». O único que pode ser usado é claude.")
+    format!("Não conheço o provedor «{name}». Use claude, opencode, cursor ou antigravity.")
 }
 pub fn unknown_model(model: &str, provider: &str, valid: &[String]) -> String {
+    if valid.is_empty() {
+        return format!("«{model}» não é um nome de modelo para {provider}.");
+    }
     format!(
         "O modelo «{model}» não existe para {provider}. Escolha um destes: {}.",
         valid.join(", ")
@@ -643,7 +638,7 @@ mod tests {
     fn a_model_without_login_or_network_says_which_and_what_to_do() {
         assert_eq!(
             not_organized(failure(StructureFailure::ProviderLoggedOut), "a1b2"),
-            "A nota ainda não foi organizada: o Claude Code está sem login (rode `claude` e, dentro dele, `/login`). Depois de resolver, rode `ibid retry a1b2`."
+            "A nota ainda não foi organizada: o programa do modelo está sem login (abra-o num terminal e entre na sua conta). Depois de resolver, rode `ibid retry a1b2`."
         );
         assert_eq!(
             not_organized(failure(StructureFailure::ProviderOffline), "a1b2"),

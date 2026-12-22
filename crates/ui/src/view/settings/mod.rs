@@ -12,6 +12,8 @@ use rune::{El, FocusGroupAxis, ScrollSpec, Tx, col, el, icon, row, text};
 
 use super::parts::{Button, error_row, key_hints, strong};
 use crate::health::{HostHealth, ProviderHealth};
+pub(crate) use model::MODEL_BUTTON;
+
 use crate::i18n::T;
 use crate::icons;
 use crate::screens::settings::{Section, SettingsScreen, choose_section, refresh};
@@ -24,7 +26,7 @@ const LABEL_W: f32 = 128.0;
 /// The key of the first program that can be chosen, if the search already found one.
 pub(crate) fn first_program(s: &State) -> Option<String> {
     let list = s.settings.installed.as_ref()?;
-    let i = list.iter().find(|i| i.found && i.usable)?;
+    let i = list.iter().find(|i| i.found)?;
     Some(format!("program-{}", i.kind.name()))
 }
 
@@ -134,7 +136,7 @@ fn attention(s: &State, sec: Section, tr: &T) -> Option<String> {
                 return Some(tr.logged_out_tag().into());
             }
             let list = s.settings.installed.as_ref()?;
-            (!list.iter().any(|i| i.found && i.usable)).then(|| tr.none_installed().into())
+            (!list.iter().any(|i| i.found)).then(|| tr.none_installed().into())
         }
         Section::Appearance | Section::Data => None,
     }

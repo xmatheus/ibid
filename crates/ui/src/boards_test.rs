@@ -278,6 +278,7 @@ const WALK_ONLY: &[&str] = &[
     "projeto-estados",
     "projeto-cancelando",
     "modelo-menu",
+    "ajustes-modelo-longa",
     "modelo-menu-organizando",
     "modelo-sem-programa",
     "rodape-sem-rede",

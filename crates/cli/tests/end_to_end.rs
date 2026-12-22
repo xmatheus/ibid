@@ -458,41 +458,35 @@ fn errors_are_one_sentence_on_stderr() {
 }
 
 #[test]
-fn providers_lists_all_three_and_refuses_unsupported_ones() {
+fn providers_lists_the_four_and_a_change_of_program_changes_the_model() {
     let e = Env::new();
     let p = e.run_without_model(&["providers"]);
     assert_eq!(p.code, 0, "{}", p.stderr);
-    assert!(
-        p.stdout
-            .contains("claude: não encontrei o programa `claude` neste computador."),
-        "{}",
-        p.stdout
-    );
-    for name in ["opencode", "cursor-agent"] {
-        let want = format!(
-            "{name}: não pode ser usado, porque não há como impedir que ele altere arquivos ou rode comandos no seu computador."
-        );
+    for name in ["claude", "opencode", "cursor-agent", "agy"] {
+        let want = format!("{name}: não encontrei o programa `{name}` neste computador.");
         assert!(p.stdout.contains(&want), "{}", p.stdout);
     }
-    assert!(
-        !p.stdout.contains("--mode") && !p.stdout.contains("--help"),
-        "{}",
-        p.stdout
-    );
-    let c = e.run(&["config", "provider", "opencode"]);
+    let c = e.run(&["config", "provider", "gemini"]);
     assert_eq!(c.code, 1);
-    assert!(c.stderr.contains("não há como impedir"), "{}", c.stderr);
+    assert!(c.stderr.contains("antigravity"), "{}", c.stderr);
     let ok = e.run(&["config", "provider", "claude"]);
     assert_eq!(ok.stdout.trim(), "Provedor salvo: claude.");
-    assert_ne!(e.run(&["config", "model", "gpt"]).code, 0);
+    assert_ne!(e.run_without_model(&["config", "model", "gpt"]).code, 0);
     assert_eq!(
-        e.run(&["config", "model", "sonnet"]).stdout.trim(),
-        "Modelo salvo: sonnet."
+        e.run_without_model(&["config", "model", "opus"])
+            .stdout
+            .trim(),
+        "Modelo salvo: opus."
+    );
+    assert_eq!(e.run(&["config", "provider", "cursor"]).code, 0);
+    assert_ne!(
+        e.run_without_model(&["config", "model", "--yolo x"]).code,
+        0
     );
     assert!(
         e.run_without_model(&["providers"])
             .stdout
-            .contains("Configurado: claude (sonnet).")
+            .contains("Configurado: cursor (auto).")
     );
 }
 
@@ -1099,7 +1093,7 @@ fn unknown_provider_and_image_messages() {
     assert_eq!(o.code, 1);
     assert_eq!(
         o.stderr.trim(),
-        "Não conheço o provedor «gpt». O único que pode ser usado é claude."
+        "Não conheço o provedor «gpt». Use claude, opencode, cursor ou antigravity."
     );
 }
 

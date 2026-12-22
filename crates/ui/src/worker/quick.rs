@@ -15,10 +15,10 @@ use ibid_core::usecases::{
     delete_project, dismiss, edit_claim, guidance, inbox_or_new, mention_source, mentions_to_read,
     model, move_claim, oldest_read, provider, purge, purge_preview, purge_touches, redo_message,
     rename_and_restore_project, rename_project, reset_guidance, restore_project, retract_item,
-    retry, save_collapsed, save_guidance, save_model, save_provider, save_sidebar_hidden,
-    set_project_color, sidebar, undo_message,
+    retry, save_collapsed, save_guidance, save_model, save_sidebar_hidden, set_project_color,
+    sidebar, switch_provider, undo_message,
 };
-use ibid_providers::{ProviderKind, kind_named, model_choice, provider_choice};
+use ibid_providers::{ProviderKind, default_model, kind_named, model_choice, provider_choice};
 use pollster::block_on;
 
 use super::{Backend, Event, Job, JobError, MoveTo, Poke, Report, Seq, Setting, take};
@@ -280,8 +280,9 @@ impl<D: Backend> Quick<'_, D> {
             }
             Job::SaveProvider(name) => {
                 let refused = JobError::Setting(Setting::Provider);
-                provider_choice(&name).map_err(|_| refused.clone())?;
-                block_on(save_provider(store, clock, &name)).map_err(|_| refused)?;
+                let kind = provider_choice(&name).map_err(|_| refused.clone())?;
+                block_on(switch_provider(store, clock, &name, default_model(kind)))
+                    .map_err(|_| refused)?;
                 // First the «guardado», then the organizer wakes: the window listens in that order.
                 report(Event::Saved(seq, Setting::Provider));
                 self.model_changed();

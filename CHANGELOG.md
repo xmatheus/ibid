@@ -20,6 +20,9 @@ may change behaviour.
 - With several accounts signed in to `gh`, "New project" and "Link repositories" let you choose
   the account whose repositories are listed. Each repository is read with the account it was
   linked with, whichever is active in `gh`.
+- OpenCode, Cursor and Antigravity can organize the notes, each with its tools off. Their models
+  come from your account, with a filter for long lists; "Automatic" leaves the choice to the
+  program.
 
 ### Changed
 
@@ -34,6 +37,8 @@ may change behaviour.
 - By date, what an item replaces or waits on starts under its text, and the day is said once.
 - When GitHub cannot be read, the sidebar says it in short, with "Try again" and "See details",
   which opens Settings › GitHub.
+- On the first start without Claude Code, ibid uses another installed program instead of asking
+  you to install it.
 
 ## [0.2.0] - 2026-12-21
 

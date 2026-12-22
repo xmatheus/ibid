@@ -8,7 +8,7 @@ Rules for whoever edits this repository (people and AI models). The full design 
 crates/
   core/           types, pure rules, ports (traits) and use cases. No I/O.
   store-sqlite/   adapter for the Store port
-  providers/      adapters for the Structurer port: claude, opencode, cursor-agent
+  providers/      adapters for the Structurer port: claude, opencode, cursor-agent, agy (Antigravity)
   github/         adapter for the CodeHost port: reads GitHub through the gh program
   ui/             Rune app (`ibid-ui`); talks only to the core use cases
   cli/            the `ibid` command-line program; talks only to the core use cases
@@ -57,7 +57,8 @@ cargo test --workspace
 - What a read takes (`usecases::read_host`): a repository never read gets its 300 most recently updated open items (`state=open&sort=updated&direction=desc`, never `--paginate`); a later read gets only what changed since the last one (`state=all&since=…&sort=updated`, at most 500), `since` being the earlier of the last read's local instant and the newest change the cache holds (GitHub's clock), minus five minutes. Page k asks `per_page=101-k&page=k`, so it starts before the previous page ended and an item closing mid-read skips no other; repeats are dropped. 500 changes fall back to the first read, which keeps those changes too. After a first read or a fallback, the cached open items that came back in neither list are read alone, at most 30 (`host::ALONE_READ_CAP`, cited ones first); the rest leave the cache (`Repos::forget_host_items`) rather than stay open on no evidence. A first read cut at 300 asks for `repos/{o}/{r}` (`open_issues_count`), and so does every later read until the cache holds them all. The prompt lists the cited items and at most 12 open ones whose titles share words with the note (`host::pick_host_items`).
 - Identifiers are UUIDv7, one type per thing; every row stores `device_id`.
 - A user's message is never lost: it is written before anything else.
-- Model CLIs are called with tools turned off.
+- Model CLIs are called with tools turned off, away from the person's own configuration (hooks, plugins, MCP servers), with the prompt on stdin and never in the arguments (`providers/src/claude.rs`, `agents.rs`). OpenCode and Antigravity get an agent with no tools plus deny rules; Cursor cannot drop its tools, so it gets `--mode ask` plus deny rules in a configuration folder of ibid's. Changing any of these flags means running `cargo test -p ibid-providers real_tools_stay_off -- --ignored` (it spends the subscriptions).
+- Only Claude Code's models are known without asking (`known_models`); the others' depend on the account and are listed by running the program (`list_models`), only from the settings or an opened model menu, never on the thread that saves notes. «Automático» (`AUTO_MODEL`) passes no `--model`. Changing the program stores its default model with it (`switch_provider`): a model name of one means nothing to another.
 - The model never creates projects; it may create people and topics.
 - «Notas sem projeto» is the reserved project (`INBOX_NAME`); no project may take its stored name or the names it is shown as in either language (`model::reserved_project_name`).
 - One window per notes file: before opening the database the window takes `<notes file>.lock` beside it (`ibid.db` → `ibid.db.lock`; `File::try_lock`, held in `compose::Deps.lock` for the life of the worker; the OS releases it when the process ends); a second window shows «O ibid já está aberto em outra janela.» and only «Fechar»; a lock that fails for another reason shows that reason. The command line does not take the lock and keeps working beside the window. Tests and scenes open databases and locks only under temp dirs.

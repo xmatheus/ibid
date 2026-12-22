@@ -5,8 +5,17 @@ use crate::{CliStructurer, ProviderKind};
 use ibid_core::ports::{Cancel, Structurer, StructurerError};
 use std::path::PathBuf;
 
-/// The model when the `model` setting says no other.
+/// Claude Code's model when the `model` setting says no other.
 pub const DEFAULT_MODEL: &str = "sonnet";
+/// «Automatic»: the program picks (no `--model`). Its other models change with the account.
+pub const AUTO_MODEL: &str = "auto";
+
+pub fn default_model(kind: ProviderKind) -> &'static str {
+    match kind {
+        ProviderKind::Claude => DEFAULT_MODEL,
+        _ => AUTO_MODEL,
+    }
+}
 
 pub enum Model {
     Cli(CliStructurer),
@@ -50,11 +59,7 @@ impl Structurer for Model {
 
 /// The provider by configuration name (`claude`) or program name (`cursor-agent`).
 pub fn kind_named(name: &str) -> Option<ProviderKind> {
-    [
-        ProviderKind::Claude,
-        ProviderKind::OpenCode,
-        ProviderKind::Cursor,
-    ]
-    .into_iter()
-    .find(|k| k.name() == name || k.program() == name)
+    ProviderKind::ALL
+        .into_iter()
+        .find(|k| k.name() == name || k.program() == name)
 }

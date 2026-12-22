@@ -33,9 +33,14 @@ strings! {
         "O programa que organiza as notas. Ele recebe cada nota com as ferramentas desligadas e só devolve texto.",
         "The program that organizes the notes. It receives each note with its tools turned off and only returns text.";
     not_installed: "não instalado", "not installed";
-    not_used:
-        "ainda sem suporte no ibid",
-        "not supported by ibid yet";
+    filter_models: "Filtrar modelos", "Filter models";
+    no_model_with: "Nenhum modelo com esse nome.", "No model with that name.";
+    models_not_read:
+        "O programa não respondeu com a lista de modelos. Em Configurações, use «Verificar de novo».",
+        "The program did not answer with its models. In Settings, use “Check again”.";
+    login_command:
+        "O ibid não faz o login por você. Num terminal, rode:",
+        "ibid cannot log in for you. In a terminal, run:";
     looking_programs: "Procurando os programas instalados", "Looking for the installed programs";
     current: "atual", "current";
     model_applies:
@@ -44,8 +49,8 @@ strings! {
     none_installed: "Nenhum instalado", "None installed";
     logged_out_tag: "Sem login", "Logged out";
     none_installed_body:
-        "As notas são salvas, mas só são organizadas depois que o Claude Code for instalado.",
-        "Notes are saved, not organized, until Claude Code is installed.";
+        "As notas são salvas, mas só são organizadas depois que um destes programas for instalado.",
+        "Notes are saved, not organized, until one of these programs is installed.";
     look_again: "Verificar de novo", "Check again";
     reading_saved: "Carregando…", "Loading…";
     login_steps:
@@ -95,14 +100,15 @@ strings! {
     size_label: "Tamanho", "Size";
     under_1mb: "menos de 1 MB", "less than 1 MB";
     choose_model: "Escolher modelo", "Choose model";
+    auto_model: "Automático", "Automatic";
     no_program_note:
         "Nenhum programa de modelo configurado. As notas são salvas, mas não organizadas.",
         "No model program configured. Notes are saved, not organized.";
     first_run_tag: "Primeiro uso", "First run";
     switch_in_settings: "Trocar modelo", "Change model";
     first_none:
-        "O Claude Code não está instalado. As notas são salvas, mas só são organizadas depois que ele for instalado.",
-        "Claude Code is not installed. Notes are saved, not organized, until it is installed.";
+        "Nenhum programa de modelo está instalado. As notas são salvas, mas só são organizadas depois que um for instalado.",
+        "No model program is installed. Notes are saved, not organized, until one is installed.";
     no_network_never: "Sem rede · issues e PRs ainda não lidos", "No network · issues and PRs not read yet";
     host_no_gh_link: "gh não instalado", "gh not installed";
     host_no_account_link: "gh sem login", "gh not logged in";
@@ -163,7 +169,16 @@ impl T {
             "sonnet" => "Sonnet",
             "opus" => "Opus",
             "haiku" => "Haiku",
+            "auto" => self.auto_model(),
             other => other,
+        }
+    }
+
+    /// How many models the filter still hides.
+    pub fn models_more(&self, n: usize) -> String {
+        match self.0 {
+            Lang::Pt => format!("Mais {n}: escreva para filtrar."),
+            Lang::En => format!("{n} more: type to filter."),
         }
     }
 
