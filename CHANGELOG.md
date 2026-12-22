@@ -7,6 +7,12 @@ may change behaviour.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+**Before updating:** this version changes the format of the notes file the first time it opens
+it, and 0.2.0 cannot open the file afterwards. To be able to go back, close ibid and copy its
+data folder (`~/.local/share/ibid`) first.
+
 ### Added
 
 - A task on a project's page has a box that completes it, and Space does the same on the
@@ -98,7 +104,8 @@ The first release.
 - Light and dark themes; Portuguese and English.
 - `ibid`, the command-line program, over the same notes file.
 
-[Unreleased]: https://github.com/xmatheus/ibid/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/xmatheus/ibid/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/xmatheus/ibid/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/xmatheus/ibid/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/xmatheus/ibid/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/xmatheus/ibid/releases/tag/v0.1.0
