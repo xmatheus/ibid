@@ -500,13 +500,7 @@ fn props(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Vec<El> {
             value("people", line.people.join("\n")),
         ));
     }
-    if let Some(d) = line.claim.due {
-        let in_effect = matches!(line.standing, Standing::Current | Standing::Pending(_));
-        let due = if in_effect {
-            tr.due(d, days.today)
-        } else {
-            tr.was_due(d, days.today)
-        };
+    if let Some(due) = tr.due_of(line, days.today) {
         v.push(prop("due", tr.fact_due(), value("due", due)));
     }
     if !page.cites.is_empty() {
@@ -733,13 +727,7 @@ fn facts(s: &State, page: &ItemPage, t: &Theme, tr: &T) -> Option<El> {
             value("item-fact-people".into(), line.people.join("\n")),
         ));
     }
-    if let Some(d) = line.claim.due {
-        let in_effect = matches!(line.standing, Standing::Current | Standing::Pending(_));
-        let due = if in_effect {
-            tr.due(d, days.today)
-        } else {
-            tr.was_due(d, days.today)
-        };
+    if let Some(due) = tr.due_of(line, days.today) {
         rows.push(("due", tr.fact_due(), value("item-fact-due".into(), due)));
     }
     if !page.cites.is_empty() {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use chrono::{DateTime, FixedOffset, Utc};
 use ibid_core::card::Card;
 use ibid_core::host::HostItem;
-use ibid_core::ids::{EntityId, MessageId};
+use ibid_core::ids::{ClaimId, EntityId, MessageId};
 use ibid_core::mentions::{MentionSource, Offers};
 use ibid_core::usecases::NameError;
 use ibid_core::usecases::{PurgePreview, SidebarRow};
@@ -39,6 +39,8 @@ pub enum Screen {
     Settings(Box<crate::screens::settings::SettingsScreen>),
     /// «Excluídos»: the deleted notes and items.
     Deleted(Box<crate::screens::deleted::DeletedScreen>),
+    /// «Pendências»: the open tasks and questions of every project.
+    Todo(Box<crate::screens::todo::TodoScreen>),
 }
 
 /// The guidance the person writes: the text matters more than the screen (leaving settings with a
@@ -91,7 +93,11 @@ pub struct Shell {
     pub inbox_open: usize,
     /// How many things «Excluídos» lists (notes and single items).
     pub deleted: usize,
+    /// The tasks overdue and due today, beside «Pendências».
+    pub todo: usize,
     pub projects: Vec<SidebarRow>,
+    /// The model's questions still without an answer, oldest first.
+    pub questions: Vec<ibid_core::model::Question>,
     /// The time of now for "Hoje" and "Ontem": the one from the read, replaced by the wall clock
     /// when the day changes.
     pub now: DateTime<Utc>,
@@ -154,9 +160,6 @@ pub struct Shell {
     /// When the last GitHub read that failed arrived (wall clock): «não respondeu às 14h20» in
     /// settings.
     pub host_failed_at: Option<DateTime<Utc>>,
-    /// The height of the GitHub footer sentence, measured the last time it was drawn: past three
-    /// lines, the box scrolls and joins the Tab order.
-    pub host_detail_h: f32,
     /// Items that closed in this session's reads and the messages that may have gone stale.
     pub stale: Vec<(HostItem, Vec<MessageId>)>,
     /// "Tentar agora" requested and still unanswered: the button stays disabled.
@@ -203,6 +206,10 @@ pub struct Stream {
     pub focused: Option<MessageId>,
     /// The note that itself has focus (not one of its controls): Enter opens or closes the card.
     pub on_message: Option<MessageId>,
+    /// The item of a card under the pointer, and the one with focus in it: «Mover de projeto»
+    /// shows only on these.
+    pub pointed: Option<(MessageId, ClaimId)>,
+    pub focused_item: Option<(MessageId, ClaimId)>,
     /// The stream is far from the end: "Ir para a última" appears.
     pub far_from_bottom: bool,
     /// Reached the top and asked for the earlier messages; the worker fetches them.
@@ -332,7 +339,9 @@ impl Default for Shell {
         Self {
             inbox_open: 0,
             deleted: 0,
+            todo: 0,
             projects: Vec::new(),
+            questions: Vec::new(),
             now: DateTime::UNIX_EPOCH,
             clock: 0.0,
             tz: FixedOffset::east_opt(0).expect("UTC"),
@@ -356,7 +365,6 @@ impl Default for Shell {
             host: HostHealth::NotYet,
             host_asked: false,
             host_failed_at: None,
-            host_detail_h: 0.0,
             stale: Vec::new(),
             retrying: None,
             retried_at: None,
@@ -464,6 +472,8 @@ pub struct State {
     pub colors: crate::screens::color::Colors,
     /// Renaming, excluding and restoring whole projects: the requests and the 8 s after excluding.
     pub projects: crate::screens::project_acts::ProjectActs,
+    /// Completing tasks from their rows.
+    pub completing: crate::screens::complete::Completing,
 }
 
 impl State {
@@ -535,6 +545,7 @@ pub fn start(
         new_project_asks: Default::default(),
         colors: Default::default(),
         projects: Default::default(),
+        completing: Default::default(),
         panel: None,
         viewer: None,
     };

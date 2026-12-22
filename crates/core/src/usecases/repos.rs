@@ -99,7 +99,8 @@ pub async fn import_repo<S: Store + Repos, C: Clock>(
 /// most recently updated open items (`open_items`) plus those changes, and then the items open in
 /// the cache that did not come back are read one by one, at most `ALONE_READ_CAP` (the rest leave
 /// the cache). A list cut at `FIRST_READ_CAP` is remembered with GitHub's open count (`read_cap`). A
-/// repository that fails does not interrupt the others and keeps the cache as it was. Never writes
+/// repository is read with the account it was linked with (`Repos::repo_account`). One
+/// that fails does not interrupt the others and keeps the cache as it was. Never writes
 /// to GitHub.
 pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
@@ -114,7 +115,8 @@ pub async fn read_host<S: Store + Repos, H: CodeHost, C: Clock>(
     let now = clock.now();
     let mut report = ReadReport::default();
     for repo in repos {
-        match read_repo(store, host, &repo, now).await {
+        let host = host.as_account(store.repo_account(&repo).await?.as_deref());
+        match read_repo(store, &host, &repo, now).await {
             Ok((open, closed)) => {
                 report.read.push((repo, open));
                 report.closed.extend(closed);
@@ -142,6 +144,7 @@ pub async fn read_items<S: Repos, H: CodeHost>(
     let mut read = Vec::new();
     let mut missing = Vec::new();
     for at in items {
+        let host = host.as_account(store.repo_account(&at.repo).await?.as_deref());
         match host.item(at).await {
             Ok(item) => read.push(item),
             Err(HostError::Cancelled) => break,
@@ -445,7 +448,8 @@ pub enum ImportError {
 }
 
 /// Creates a project from the repository and reads it, in the CLI's order: the name is free → one
-/// read (a wrong name leaves no project behind) → create and link → read into the cache. A database
+/// read (a wrong name leaves no project behind) → create and link → keep `host`'s account as the one
+/// that reads it → read into the cache. A database
 /// error in that last read is `CreatedNotRead`: the project and its link are done.
 pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
@@ -462,6 +466,10 @@ pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
         RepoError::NameTaken => ImportError::NameTaken,
         e => ImportError::Repo(e),
     })?;
+    store
+        .set_repo_account(repo, host.account(), clock.now())
+        .await
+        .map_err(|e| ImportError::CreatedNotRead(id, e))?;
     let report = read_host(store, host, clock, Some(id))
         .await
         .map_err(|e| ImportError::CreatedNotRead(id, e))?;
@@ -469,7 +477,8 @@ pub async fn import_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
 }
 
 /// Links the repository to the project (linking one already linked writes nothing) and reads the
-/// project's repositories. A database error after the link is `LinkedNotRead`: the link is done.
+/// project's repositories; from then on the repository is read with `host`'s account. A database
+/// error after the link is `LinkedNotRead`: the link is done.
 pub async fn link_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     store: &S,
     host: &H,
@@ -480,6 +489,10 @@ pub async fn link_and_read<S: Store + Repos, H: CodeHost, C: Clock>(
     link_repo(store, clock, project, repo)
         .await
         .map_err(ImportError::Repo)?;
+    store
+        .set_repo_account(repo, host.account(), clock.now())
+        .await
+        .map_err(ImportError::LinkedNotRead)?;
     read_host(store, host, clock, Some(project))
         .await
         .map_err(ImportError::LinkedNotRead)

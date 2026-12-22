@@ -315,6 +315,7 @@ fn organize_one<D: Backend>(
         projects.dedup();
         let (inbox, rows) = block_on(sidebar_rows(store, &projects))?;
         report(Event::SidebarRows(inbox, rows));
+        report(Event::Questions(block_on(store.open_questions())?));
     }
     health.tell(report, true);
     Ok(true)

@@ -76,6 +76,17 @@ fn linked(c: &Connection, only: Option<EntityId>) -> R<Vec<RepoRef>> {
         .collect())
 }
 
+/// The account of the repository's last row; None = the active one.
+fn account(c: &Connection, repo: &RepoRef) -> R<Option<String>> {
+    let last: Option<Option<String>> = c
+        .prepare_cached(
+            "SELECT login FROM repo_account_log WHERE repo = ?1 ORDER BY seq DESC LIMIT 1",
+        )?
+        .query_row([repo.to_string()], |r| r.get(0))
+        .optional()?;
+    Ok(last.flatten())
+}
+
 fn repo_col(r: &Row, i: usize) -> rusqlite::Result<RepoRef> {
     r.get::<_, String>(i)?.parse().map_err(|e| bad(i, e))
 }
@@ -142,6 +153,28 @@ impl Repos for SqliteStore {
 
     async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError> {
         self.read(|c| linked(c, None))
+    }
+
+    async fn set_repo_account(
+        &self,
+        repo: &RepoRef,
+        login: Option<&str>,
+        at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        self.write(|c| {
+            if account(c, repo)?.as_deref() != login {
+                c.execute(
+                    "INSERT INTO repo_account_log (repo, login, at, device_id) \
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![repo.to_string(), login, ts(at), self.device.0],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
+    async fn repo_account(&self, repo: &RepoRef) -> Result<Option<String>, StoreError> {
+        self.read(|c| account(c, repo))
     }
 
     async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError> {

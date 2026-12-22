@@ -15,6 +15,14 @@ pub enum HostRefError {
     Item,
 }
 
+/// An account signed in to `gh`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostAccount {
+    pub login: String,
+    /// The one `gh` uses when no account is named.
+    pub active: bool,
+}
+
 /// "dono/nome": two non-empty parts of ASCII letters, digits, `-`, `_`, `.`; neither is `.` or
 /// `..`. Canonical lowercase form (GitHub is case-insensitive): a single spelling per repository.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

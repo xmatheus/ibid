@@ -35,6 +35,12 @@ icon16!(
     "ibid-inbox",
     r#"<path d="M2.5 9.5 4.5 3.5h7l2 6v3h-11zM2.5 9.5H6l.5 1.5h3l.5-1.5h3.5""#
 );
+// «Pendências»: a list with its ticks.
+icon16!(
+    TODO,
+    "ibid-todo",
+    r#"<path d="m2.5 4.5 1 1 2-2M2.5 10.5l1 1 2-2M8 4.5h5.5M8 10.5h5.5""#
+);
 icon16!(PLUS, "ibid-plus", r#"<path d="M8 3.5v9M3.5 8h9""#);
 // The "more" button of each message: three dots.
 icon16!(

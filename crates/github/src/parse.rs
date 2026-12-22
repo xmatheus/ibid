@@ -4,10 +4,11 @@
 //! An element that cannot be mapped fails the whole call: nothing is silently skipped.
 
 use chrono::{DateTime, Utc};
-use ibid_core::host::{HostItem, HostItemKind, HostState, ItemRef, RepoRef};
+use ibid_core::host::{HostAccount, HostItem, HostItemKind, HostState, ItemRef, RepoRef};
 use ibid_core::ports::HostError;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::collections::HashMap;
 
 #[derive(Deserialize)]
 struct RawRepo {
@@ -38,6 +39,36 @@ struct RawItem {
     updated_at: DateTime<Utc>,
     closed_at: Option<DateTime<Utc>>,
     pull_request: Option<RawPr>,
+}
+
+#[derive(Deserialize)]
+struct RawAuth {
+    hosts: HashMap<String, Vec<RawAccount>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawAccount {
+    login: String,
+    active: bool,
+    #[serde(default)]
+    token_source: String,
+}
+
+/// `gh auth status --json hosts`: the github.com accounts. With a token in the environment
+/// (`GH_TOKEN`) the person already chose who reads: none to choose from.
+pub(crate) fn accounts(out: &str) -> Option<Vec<HostAccount>> {
+    let mut hosts = serde_json::from_str::<RawAuth>(out).ok()?.hosts;
+    let found = hosts.remove(crate::GITHUB)?;
+    if found.iter().any(|a| a.token_source.ends_with("_TOKEN")) {
+        return None;
+    }
+    let named = found.into_iter().filter(|a| !a.login.is_empty());
+    let account = |a: RawAccount| HostAccount {
+        login: a.login,
+        active: a.active,
+    };
+    Some(named.map(account).collect())
 }
 
 pub(crate) fn repos(out: &str) -> Result<Vec<RepoRef>, HostError> {

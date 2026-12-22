@@ -141,6 +141,7 @@ pub(super) fn next(events: &Receiver<Event>) -> Event {
             Ok(
                 Event::Sidebar(..)
                 | Event::SidebarRows(..)
+                | Event::Questions(_)
                 | Event::Source(_)
                 | Event::Model(_)
                 | Event::Done(_)
@@ -163,6 +164,7 @@ pub(super) fn quiet(events: &Receiver<Event>, ms: u64) {
             Ok(
                 Event::Sidebar(..)
                 | Event::SidebarRows(..)
+                | Event::Questions(_)
                 | Event::Source(_)
                 | Event::Model(_)
                 | Event::Done(_)
@@ -196,6 +198,7 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Days(_) => "Days",
         Event::Sidebar(..) => "Sidebar",
         Event::SidebarRows(..) => "SidebarRows",
+        Event::Questions(_) => "Questions",
         Event::Source(_) => "Source",
         Event::Created(_) => "Created",
         Event::Failed(..) => "Failed",
@@ -208,6 +211,7 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Installed(_) => "Installed",
         Event::Saved(..) => "Saved",
         Event::FirstRun(_) => "FirstRun",
+        Event::Accounts(..) => "Accounts",
         Event::Repos(..) => "Repos",
         Event::Imported { .. } => "Imported",
         Event::Linked { .. } => "Linked",
@@ -217,6 +221,7 @@ pub(super) fn name(ev: &Event) -> &'static str {
         Event::Edited { .. } => "Edited",
         Event::Item(..) => "Item",
         Event::Deleted(..) => "Deleted",
+        Event::Todo(..) => "Todo",
     }
 }
 
@@ -546,7 +551,14 @@ fn while_closing_reads_are_skipped_and_writes_are_carried_out() {
     let got: Vec<&str> = events.try_iter().map(|e| name(&e)).collect();
     assert_eq!(
         got,
-        ["Created", "Sidebar", "Done", "Captured", "Done"],
+        [
+            "Created",
+            "Sidebar",
+            "Questions",
+            "Done",
+            "Captured",
+            "Done"
+        ],
         "without reading the chat or the list; the project and the note, yes"
     );
     assert_eq!(block_on(store.messages_before(None, 10)).unwrap().len(), 1);

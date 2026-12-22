@@ -48,6 +48,8 @@ strings! {
     hint_unlink: "desvincular", "unlink";
     hint_link_unlink: "vincular e desvincular", "link and unlink";
     what_failed: "O que falhou", "What failed";
+    gh_account: "Conta do gh", "gh account";
+    not_in_account: "fora da lista desta conta", "not in this account's list";
     gone_from_list: "não está mais na lista do GitHub", "no longer in GitHub's list";
     same_name_taken:
         "Já existe um projeto com o mesmo nome.",
@@ -253,6 +255,7 @@ impl T {
         use ibid_core::ports::HostError as H;
         match (self.0, e) {
             (Lang::Pt, H::Unavailable) => "o gh está sem login".into(),
+            (Lang::Pt, H::NoAccount(a)) => format!("a conta {a} não está mais no gh"),
             (Lang::Pt, H::CannotRun) => "o gh não pôde ser rodado".into(),
             (Lang::Pt, H::NotFound) => "não encontrado ou sem acesso".into(),
             (Lang::Pt, H::Timeout) => "o gh demorou demais".into(),
@@ -263,6 +266,7 @@ impl T {
             (Lang::Pt, H::Cancelled) => "a leitura foi interrompida".into(),
             (Lang::Pt, H::Failed(_)) => "o gh terminou com erro".into(),
             (Lang::En, H::Unavailable) => "gh is not logged in".into(),
+            (Lang::En, H::NoAccount(a)) => format!("the account {a} is no longer in gh"),
             (Lang::En, H::CannotRun) => "gh could not be run".into(),
             (Lang::En, H::NotFound) => "not found or no access".into(),
             (Lang::En, H::Timeout) => "gh took too long".into(),

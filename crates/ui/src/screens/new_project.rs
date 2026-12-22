@@ -5,7 +5,7 @@
 
 use chrono::{DateTime, Utc};
 use ibid_core::fold::fold;
-use ibid_core::host::RepoRef;
+use ibid_core::host::{HostAccount, RepoRef};
 use ibid_core::ids::EntityId;
 use ibid_core::ports::HostError;
 use ibid_core::usecases::{
@@ -16,12 +16,14 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use crate::compose_text::note_text;
 use crate::nav::{Dest, go};
 use crate::state::State;
-use crate::worker::{Job, JobError, ReposError, Seq};
+use crate::worker::{Job, JobError, ReposError, Seq, Vias};
 
 /// The name field, the filter field and the control for the two modes.
 pub const NAME: &str = "np-name";
 pub const FILTER: &str = "np-filter";
 pub const WAYS: &str = "np-ways";
+/// The control for the account; each option is `np-account-{i}`.
+pub const ACCOUNT: &str = "np-account";
 /// The box for what failed: it receives focus and scrolls with the arrows.
 pub const FAILS: &str = "np-fails";
 
@@ -71,6 +73,12 @@ pub struct NewProject {
     /// `None`: the list has not been requested yet.
     pub repos: Option<Repos>,
     pub filter: TextEdit,
+    /// The accounts signed in to `gh`, when there is more than one to choose from.
+    pub accounts: Vec<HostAccount>,
+    /// The one whose repositories the list shows; None: only one, or not known yet.
+    pub account: Option<String>,
+    /// Which account each marked repository was marked in (`Vias`).
+    pub vias: Vias,
     /// In the order they were marked.
     pub marked: Vec<RepoRef>,
     /// The chosen row, among the ones `visible` returns.
@@ -103,6 +111,9 @@ impl NewProject {
             name_error: None,
             repos: None,
             filter: TextEdit::new(""),
+            accounts: Vec::new(),
+            account: None,
+            vias: Vec::new(),
             marked: Vec::new(),
             selected: 0,
             creating: None,
@@ -129,6 +140,19 @@ impl NewProject {
             Purpose::Create => row.taken.is_none(),
             Purpose::Link { .. } => true,
         }
+    }
+
+    /// Marked in an account other than the one listed: it stays marked, out of sight.
+    fn marked_elsewhere(&self, repo: &RepoRef) -> bool {
+        self.vias
+            .iter()
+            .any(|(r, login)| r == repo && Some(login) != self.account.as_ref())
+    }
+
+    /// The accounts of `repos`, for the request that links them.
+    fn vias_of(&self, repos: &[RepoRef]) -> Vias {
+        let asked = |(r, _): &&(RepoRef, String)| repos.contains(r);
+        self.vias.iter().filter(asked).cloned().collect()
     }
 
     /// Those linked to this project when the list came.
@@ -228,17 +252,19 @@ pub fn open(s: &mut State, tx: &mut Tx, purpose: Purpose) {
 /// «Vincular a api» on a repository row: the dialog becomes «Vincular repositórios» of that project, with
 /// the repository already marked.
 pub fn link_to(s: &mut State, tx: &mut Tx, project: EntityId, name: String, repo: RepoRef) {
-    let Some(back_to) = s.new_project.as_ref().map(|n| n.back_to.clone()) else {
+    let Some(from) = s.new_project.take_if(|n| n.creating.is_none()) else {
         return;
     };
-    if s.new_project.as_ref().is_some_and(|n| n.creating.is_some()) {
-        return;
-    }
-    s.new_project = None;
     open(s, tx, Purpose::Link { project, name });
     if let Some(n) = &mut s.new_project {
-        n.back_to = back_to;
-        n.marked.push(repo);
+        n.back_to = from.back_to;
+        mark(n, repo, from.account.clone());
+        n.accounts = from.accounts;
+        n.account = from.account;
+    }
+    // The list of the account the row was in, not of the active one.
+    if s.new_project.as_ref().is_some_and(|n| n.account.is_some()) {
+        ask(s);
     }
 }
 
@@ -260,11 +286,35 @@ pub fn ask(s: &mut State) {
     if n.creating.is_some() {
         return;
     }
-    if let Ok(seq) = w.send(Job::Repos(n.linking())) {
+    if let Ok(seq) = w.send(Job::Repos(n.linking(), n.account.clone())) {
         n.repos = Some(Repos::Asking(seq));
         n.list_failed = None;
         s.new_project_asks.insert(seq);
     }
+}
+
+/// The accounts arrived, before the list of the same request: that list is the active one's.
+pub fn accounts(s: &mut State, seq: Seq, accounts: Vec<HostAccount>) {
+    let Some(n) = s.new_project.as_mut() else {
+        return;
+    };
+    if n.repos == Some(Repos::Asking(seq)) {
+        let active = accounts.iter().find(|a| a.active);
+        n.account = active.map(|a| a.login.clone());
+        n.accounts = accounts;
+    }
+}
+
+/// Lists another account's repositories; what was marked in the others stays marked.
+pub fn choose_account(s: &mut State, login: &str) {
+    let Some(n) = s.new_project.as_mut() else {
+        return;
+    };
+    if n.creating.is_some() || n.account.as_deref() == Some(login) {
+        return;
+    }
+    n.account = Some(login.to_owned());
+    ask(s);
 }
 
 /// Switches mode; the list is requested the first time the person picks the second. The list's keys
@@ -334,9 +384,16 @@ pub fn toggle(n: &mut NewProject, repo: &RepoRef) {
     match n.marked.iter().position(|r| r == repo) {
         Some(i) => {
             n.marked.remove(i);
+            n.vias.retain(|(r, _)| r != repo);
         }
-        None => n.marked.push(repo.clone()),
+        None => mark(n, repo.clone(), n.account.clone()),
     }
+}
+
+fn mark(n: &mut NewProject, repo: RepoRef, account: Option<String>) {
+    n.vias.retain(|(r, _)| *r != repo);
+    n.vias.extend(account.map(|a| (repo.clone(), a)));
+    n.marked.push(repo);
 }
 
 /// A click on the row: it becomes the chosen one and is marked or unmarked.
@@ -393,12 +450,13 @@ pub fn create(s: &mut State) {
             }
             Job::Link {
                 project: *project,
+                accounts: n.vias_of(&repos),
                 repos,
                 unlink,
             }
         }
         _ if n.marked.is_empty() => return,
-        (Purpose::Create, Way::FromRepos) => Job::Import(n.marked.clone()),
+        (Purpose::Create, Way::FromRepos) => Job::Import(n.marked.clone(), n.vias_of(&n.marked)),
     };
     if let Ok(seq) = w.send(job) {
         n.creating = Some(seq);
@@ -447,7 +505,13 @@ pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, Repo
             .filter(|r| n.markable(r))
             .map(|r| r.repo.clone())
             .collect();
-        n.marked.retain(|r| ok.contains(r));
+        let elsewhere: Vec<RepoRef> = n
+            .marked
+            .iter()
+            .filter(|r| n.marked_elsewhere(r))
+            .cloned()
+            .collect();
+        n.marked.retain(|r| ok.contains(r) || elsewhere.contains(r));
         if n.linking().is_some() {
             let here: Vec<RepoRef> = n.here();
             for r in here.into_iter().rev() {
@@ -460,7 +524,9 @@ pub fn listed(s: &mut State, tx: &mut Tx, seq: Seq, r: Result<Vec<RepoRow>, Repo
             return;
         };
         tx.announce(tr.repos_n(rows.len()), rune::LiveRegion::Polite);
-        if n.way == Way::FromRepos {
+        // Choosing the account by keyboard keeps the focus there: ← → go on to the next one.
+        let choosing = tx.focused().is_some_and(|k| k.starts_with(ACCOUNT));
+        if n.way == Way::FromRepos && !choosing {
             tx.focus_when_shown(FILTER, false);
         }
     }

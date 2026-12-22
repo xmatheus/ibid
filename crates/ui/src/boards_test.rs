@@ -82,7 +82,7 @@ fn board_01_the_default_chat() {
             "dismiss",
             "result",
             "diff",
-            "undo",
+            "nav-questions",
             "waiting",
             "spin",
         ];
@@ -116,7 +116,7 @@ fn board_projeto_issue_menu() {
 /// note and the dialog, inside the window, at both sizes.
 #[test]
 fn board_projeto_head_menus_rename_and_delete() {
-    let cases: [(&str, &[&str]); 6] = [
+    let cases: [(&str, &[&str]); 10] = [
         (
             "cor-outra",
             &[
@@ -155,6 +155,16 @@ fn board_projeto_head_menus_rename_and_delete() {
                 "repo-menu-foot",
             ],
         ),
+        (
+            "projeto-repo-lista",
+            &["repo-list", "repo-list-0", "repo-list-1"],
+        ),
+        (
+            "projeto-concluida",
+            &["task-strip", "task-strip-what", "task-strip-undo"],
+        ),
+        ("projeto-responder", &["ask", "option", "answer-text"]),
+        ("projeto-vencida", &["page-repos-all"]),
         (
             "projeto-renomear",
             &["page-rename-field", "page-rename-note", "page-rename-keys"],
@@ -386,7 +396,7 @@ fn board_04_without_network() {
             "offline-since",
             "host-status",
             "host-retry",
-            "host-detail",
+            "host-details",
         ];
         board(&rt, SIZE, &[SIDEBAR, &offline, COMPOSER].concat(), &[]);
     }
@@ -666,7 +676,7 @@ fn board_06_the_window_in_english() {
     ] {
         let rt = scene("padrao", Lang::En, size, dark);
         let keys: &[&str] = if size == SIZE {
-            &["nav-inbox", "msg", "undo", "dismiss", "answer-text", "send"]
+            &["nav-inbox", "msg", "dismiss", "answer-text", "send"]
         } else {
             &["drawer-open", "msg", "send"]
         };
@@ -677,7 +687,10 @@ fn board_06_the_window_in_english() {
         assert!(texts.iter().any(|t| t == "14:03"), "the time with a colon");
         if size == SIZE {
             assert_eq!(text_of(&rt, "nav-inbox-label"), "Notes without a project");
-            for (k, want) in [("undo", "Delete items"), ("dismiss", "Dismiss")] {
+            for (k, want) in [
+                ("nav-questions", "1 question waiting"),
+                ("dismiss", "Dismiss"),
+            ] {
                 let got = rt
                     .elements()
                     .into_iter()
@@ -956,6 +969,8 @@ fn may_truncate(all: &[ElementInfo], e: &ElementInfo) -> bool {
         || key == "item-origin-text"
         // The name of a project in the «Mover» list, next to «está aqui».
         || (parent.starts_with("picker-opt-") && e.truncate)
+        // A `gh` login, up to 39 characters, in the control for the account: whole in the hint.
+        || (parent.starts_with("np-account-") && e.truncate)
         // In a block of what failed, the names on one line, with ellipses.
         || (key.starts_with("np-fail-") && key.ends_with("-names") && e.truncate)
 }
@@ -1344,7 +1359,7 @@ const EXTRAS: &[Extra] = &[
             c.shell.host = host;
             c.composer.source.linked.extend(linked);
         },
-        &["host-more", "host-detail"],
+        &["host-status", "host-details"],
     ),
     (
         "pasta-nao-abre",
@@ -1376,7 +1391,7 @@ fn no_label_is_cut_in_the_states_no_scene_shows() {
         apply(&mut s);
         change(&mut s);
         let mut rt = rt_sized(s, MIN_WINDOW, false);
-        let host = keys.contains(&"host-more");
+        let host = keys.contains(&"host-details");
         for lang in [Lang::Pt, Lang::En] {
             for (size, drawer) in [
                 (MIN_WINDOW, false),
@@ -1498,6 +1513,8 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         "sidebar-hide",
         "find-control",
         "nav-chat",
+        "nav-questions",
+        "nav-todo",
         "nav-inbox",
     ]
     .map(str::to_owned)
@@ -1553,22 +1570,6 @@ fn tab_from_the_field_reaches_every_action_of_the_newest_card_and_the_sidebar() 
         reached.push(k);
     }
     assert_eq!(reached, wanted, "the Tab order");
-
-    crate::testing::click(&mut rt, "host-details");
-    let now = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .expect("something in focus");
-    assert_eq!(
-        now.key.as_deref(),
-        Some("host-details"),
-        "the click focuses"
-    );
-    assert!(
-        !rt.elements().iter().any(|e| e.focus_visible),
-        "a click does not light the ring"
-    );
 }
 
 /// Two texts that are not one inside the other and cover each other on the screen of `rt`.
@@ -1833,6 +1834,16 @@ fn novo_projeto_01_the_dialog_and_its_states() {
             "novo-projeto-escolhidos",
             &["np-count", "np-row-0-on", "np-row-1-on", "np-chosen"],
             &["np-row-2", "np-state"],
+        ),
+        (
+            "novo-projeto-contas",
+            &[
+                "np-account-label",
+                "np-account-0",
+                "np-account-2",
+                "np-list",
+            ],
+            &["np-state"],
         ),
         (
             "novo-projeto-lendo",
@@ -2249,6 +2260,57 @@ fn every_control_of_the_default_chat_has_its_own_accessible_name() {
                 panic!("{lang:?}: «{key}» and «{other}» are both called «{name}»");
             }
             seen.push((key, name));
+        }
+    }
+}
+
+/// «Pendências» (boards `pendencias/01` and `02`): the row in the sidebar with its number, the
+/// groups by due date with the project under each text, no field; and each of its states.
+#[test]
+fn board_pendencias() {
+    for dark in [false, true] {
+        let rt = scene("pendencias", Lang::Pt, SIZE, dark);
+        board(
+            &rt,
+            SIZE,
+            &[
+                "nav-todo",
+                "nav-todo-count",
+                "todo-title",
+                "todo-overdue-head",
+                "todo-today-head",
+                "todo-week-head",
+                "row",
+            ],
+            &["field", "todo-empty", "task-strip"],
+        );
+        assert_eq!(text_of(&rt, "nav-todo-count"), "3");
+        assert_eq!(text_of(&rt, "todo-no-due-more"), "Mostrar mais 2 itens");
+        for (name, there, gone) in [
+            (
+                "pendencias-vazia",
+                &["todo-empty-title", "todo-write"][..],
+                &["todo-rows"][..],
+            ),
+            ("pendencias-lendo", &["todo-skeleton-0"], &["todo-empty"]),
+            (
+                "pendencias-nao-lida",
+                &["todo-error", "todo-retry"],
+                &["todo-skeleton-0"],
+            ),
+            (
+                "pendencias-concluida",
+                &["task-strip-undo", "todo-overdue-head"],
+                &["field"],
+            ),
+            (
+                "pendencias-responder",
+                &["ask", "option", "answer-text"],
+                &["field"],
+            ),
+        ] {
+            let rt = scene(name, Lang::Pt, SIZE, dark);
+            board(&rt, SIZE, there, gone);
         }
     }
 }

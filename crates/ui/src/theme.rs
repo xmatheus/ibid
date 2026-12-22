@@ -282,14 +282,16 @@ pub mod size {
     pub const ORDER_SEG: f32 = 176.0;
     /// The colour popover (board `projeto/cor`): one width with the swatches and with «Outra cor…».
     pub const COLORS: f32 = 376.0;
+    /// The list «2 repositórios» opens.
+    pub const REPO_LIST: f32 = 376.0;
     /// The box for what failed in «Novo projeto»: scrolls past this, and the list stays in view.
     pub const FAILS: f32 = 120.0;
     /// `.popup.is-palette .filter { height: 48px }`: the search field.
     pub const PALETTE_FILTER: f32 = 48.0;
     /// `.popup.is-palette .list.is-scroll { max-height: 416px }`.
     pub const PALETTE_LIST: f32 = 416.0;
-    /// `.popup.is-palette .opt .kindw { width: 64px }`: the item kind column.
-    pub const KIND_W: f32 = 64.0;
+    /// `.popup.is-palette .opt .kindw { width: 80px }`: the item kind column.
+    pub const KIND_W: f32 = 80.0;
     /// The kind tag at the start of a «Por data» row: the widest word in either language fits.
     pub const KIND_SLOT: f32 = 96.0;
     /// `.popup.is-palette .opt .meta { max-width: 200px }`: the projects of an item.

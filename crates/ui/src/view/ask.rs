@@ -7,9 +7,9 @@ use ibid_core::ids::{MessageId, QuestionId};
 use ibid_core::model::Question;
 use rune::{El, Key, KeyEvent, Span, TextEdit, Tx, auto_grow, col, rich, row, text, text_input};
 
-use super::actions::{busy, card_error};
+use super::actions::{busy, card_error, store_why};
 use super::message::{act, with_chat};
-use super::parts::{Button, FieldLook, Tag, field_box, key_hints, link, tag};
+use super::parts::{Button, FieldLook, Tag, error_row, field_box, key_hints, link, tag};
 use crate::i18n::T;
 use crate::state::{Answering, Chat, State};
 use crate::theme::{Theme, radius, size, space, type_};
@@ -45,15 +45,8 @@ fn boxed(t: &Theme, tr: &T, id: MessageId, q: &Question) -> El {
 
 /// The open question: the options, "Escrever resposta" and "Descartar"; or, open, the answer
 /// field with "Responder" and the key hint. Below, the error of the last request, if any.
-pub(crate) fn question(
-    chat: &Chat,
-    card: &Card,
-    q: &Question,
-    err: Option<&(Job, JobError)>,
-    t: &Theme,
-    tr: &T,
-) -> El {
-    let id = card.message.id;
+pub(crate) fn question(chat: &Chat, q: &Question, err: Option<El>, t: &Theme, tr: &T) -> El {
+    let id = q.message;
     let k = |part: &str| format!("{part}-{}", id.0);
     let mut b = boxed(t, tr, id, q);
     let qid = q.id;
@@ -94,15 +87,41 @@ pub(crate) fn question(
             );
         }
     }
-    if let Some(e) = err {
-        b = b.child(
-            card_error(chat, card, e, t, tr)
-                .row(t)
-                .key(k("ask-error"))
-                .mt(space::S8),
-        );
+    b.children(err.map(|e| e.key(k("ask-error")).mt(space::S8)))
+}
+
+/// The open question on a project page, where its card may not be loaded: the same box, with why
+/// the last request did not work.
+pub(crate) fn on_page(chat: &Chat, q: &Question, t: &Theme, tr: &T) -> El {
+    let err = chat.stream.card_errors.get(&q.message).map(|(job, e)| {
+        let what = if matches!(job, Job::Answer(..)) {
+            tr.answer_not_saved()
+        } else {
+            tr.not_done()
+        };
+        let why = match e {
+            JobError::Store(e) => store_why(tr, e),
+            _ => tr.internal_error(),
+        };
+        let why = text(why.to_owned())
+            .font(type_::SMALL)
+            .color(t.text_muted)
+            .wrap();
+        error_row(t, "ask-error-tag", what, why, None)
+    });
+    question(chat, q, err, t, tr)
+}
+
+/// Where the focus goes when the box of `q` opens: its first option, or «Escrever resposta».
+pub(crate) fn first_control(chat: &Chat, q: &Question) -> String {
+    let id = q.message;
+    if chat.stream.drafts.get(&id).is_some_and(|a| a.open) {
+        format!("answer-field-{}", id.0)
+    } else if q.options.is_empty() {
+        format!("answer-text-{}", id.0)
+    } else {
+        format!("option-{}-0", id.0)
     }
-    b
 }
 
 /// Answered: the question, the quoted answer and, below, `status`, the organizing state

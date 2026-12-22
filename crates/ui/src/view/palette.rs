@@ -264,6 +264,7 @@ fn opt(s: &State, p: &Palette, r: &Row, i: usize, selected: bool, (t, tr): (&The
         Row::Go(dest, name) => {
             let (glyph, count) = match dest {
                 Dest::Inbox => (&icons::INBOX, Some(s.chat.shell.inbox_open)),
+                Dest::Todo => (&icons::TODO, Some(s.chat.shell.todo)),
                 Dest::Settings => (&icons::GEAR, None),
                 Dest::NewProject => (&icons::PLUS, None),
                 _ => (&icons::CHAT, None),
@@ -302,12 +303,19 @@ fn opt(s: &State, p: &Palette, r: &Row, i: usize, selected: bool, (t, tr): (&The
     }
 }
 
-/// `.kindw`: the item's kind in a 64 column, gray (grows if the word does not fit).
+/// `.kindw`: the item's kind, its icon and its name, in an 80 column, gray (grows if the word does
+/// not fit).
 fn kind_word(t: &Theme, tr: &T, kind: ibid_core::model::ClaimKind) -> El {
-    text(kind_name(tr.0, kind))
-        .font(type_::SMALL)
-        .color(t.text_muted)
+    row()
+        .items_center()
+        .gap(space::S4)
         .min_w(size::KIND_W)
+        .child(super::parts::kind_icon(t, kind))
+        .child(
+            text(kind_name(tr.0, kind))
+                .font(type_::SMALL)
+                .color(t.text_muted),
+        )
 }
 
 /// The item's projects, gray, at most 200, cut with "…".
@@ -482,7 +490,14 @@ mod tests {
         assert_eq!(text_of(&rt, "palette-sec-5"), "Ir para");
         assert_eq!(
             labels(&rt)[5..],
-            ["Chat", "Notas sem projeto", "Configurações", "Novo projeto"].map(String::from)
+            [
+                "Chat",
+                "Pendências",
+                "Notas sem projeto",
+                "Configurações",
+                "Novo projeto"
+            ]
+            .map(String::from)
         );
         assert_eq!(text_of(&rt, "palette-row-0-meta"), "projeto");
         assert_eq!(text_of(&rt, "palette-row-2-meta"), "pessoa");
@@ -1103,7 +1118,7 @@ mod tests {
                 MARIA,
             ]
         );
-        assert_eq!(labels(&rt).len(), 3 + 4, "the list draws what is left");
+        assert_eq!(labels(&rt).len(), 3 + 5, "the list draws what is left");
     }
 
     #[test]

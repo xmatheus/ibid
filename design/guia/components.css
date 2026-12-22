@@ -282,7 +282,7 @@
 .item > .ic { margin-top: var(--space-1); color: var(--color-text-muted) }
 .item > .ic.open { color: var(--color-success) }
 .item .tx { flex: 1; min-width: 0; overflow-wrap: anywhere }
-.item .kindw { flex: none; width: 64px; font-size: var(--text-small); line-height: var(--leading-body); color: var(--color-text-muted) }
+.item .kindw { flex: none; width: 80px; font-size: var(--text-small); line-height: var(--leading-body); color: var(--color-text-muted) }
 .item .meta { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-small); line-height: var(--leading-body); color: var(--color-text-muted) }
 .item .num { flex: none; font: 12px/24px var(--font-mono); color: var(--color-text-muted) }
 .item .sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: var(--space-1) 0 var(--space-1); font-size: var(--text-small); line-height: var(--leading-small); color: var(--color-text-muted) }
@@ -328,7 +328,7 @@
 .scrim.is-top { align-items: flex-start; padding-top: 96px }
 .popup.is-palette { width: var(--width-content); max-width: calc(100% - var(--space-5)); box-shadow: var(--shadow-strong) }
 .popup.is-palette .filter { height: 48px; padding: 0 var(--space-3) }
-.popup.is-palette .opt .kindw { flex: none; width: 64px; color: var(--color-text-muted) }
+.popup.is-palette .opt .kindw { flex: none; width: 80px; color: var(--color-text-muted) }
 .popup.is-palette .opt.is-past .label { color: var(--color-text-muted) }
 .popup.is-palette .list.is-scroll { max-height: 416px }
 .popup.is-palette .opt .meta { max-width: 200px; overflow: hidden; text-overflow: ellipsis }

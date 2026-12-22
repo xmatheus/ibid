@@ -76,6 +76,7 @@ mod settings;
 mod sidebar;
 mod structure;
 mod timeline;
+mod todo;
 mod undo;
 mod upkeep;
 mod view;
@@ -165,6 +166,21 @@ impl SpyStore {
 }
 
 impl Repos for SpyStore {
+    async fn set_repo_account(
+        &self,
+        repo: &crate::host::RepoRef,
+        login: Option<&str>,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<(), crate::ports::StoreError> {
+        self.inner.set_repo_account(repo, login, at).await
+    }
+    async fn repo_account(
+        &self,
+        repo: &crate::host::RepoRef,
+    ) -> Result<Option<String>, crate::ports::StoreError> {
+        self.inner.repo_account(repo).await
+    }
+
     async fn set_repo_link(
         &self,
         project: EntityId,

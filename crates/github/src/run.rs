@@ -22,13 +22,19 @@ pub(crate) struct Output {
 }
 
 /// Runs `gh` with the inherited environment (HOME, config, `GH_TOKEN`), no pager, color or prompts.
+/// `token`: of the chosen github.com account, for this call only, in place of the active one's.
 pub(crate) fn run(
     program: &Path,
     args: &[&str],
+    token: Option<&str>,
     timeout: Duration,
     cancel: &Cancel,
 ) -> Result<Output, HostError> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    if let Some(token) = token {
+        command.env("GH_TOKEN", token).env("GH_HOST", crate::GITHUB);
+    }
+    let mut child = command
         .args(args)
         .env("GH_PAGER", "")
         .env("PAGER", "cat")

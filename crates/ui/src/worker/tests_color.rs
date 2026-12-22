@@ -26,6 +26,7 @@ fn next(events: &std::sync::mpsc::Receiver<Event>) -> Event {
                 | Event::Stale(_)
                 | Event::Loaded(_)
                 | Event::Sidebar(..)
+                | Event::Questions(_)
                 | Event::SidebarRows(..),
             ) => {}
             Ok(ev) => return ev,

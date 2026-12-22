@@ -9,6 +9,7 @@ use rune::{El, Tx, col, row, text};
 
 use ibid_core::ids::MessageId;
 
+use super::actions::card_error;
 use super::parts::{Button, Tag, chip, error_row, link, spinner, tag, thumb_button, thumb_n};
 use super::{ask, dialog, result};
 use crate::health::ProviderHealth;
@@ -371,7 +372,8 @@ fn outcome(
         )
         .mt(space::S8),
         (MessageState::AwaitingAnswer, Some(q)) => {
-            return (ask::question(chat, card, q, err, t, tr), true);
+            let err = err.map(|e| card_error(chat, card, e, t, tr).row(t));
+            return (ask::question(chat, q, err, t, tr), true);
         }
         // With no items (nothing to save) there is no card to open: only the compact row. The
         // undone one opens dimmed, with "Refazer".

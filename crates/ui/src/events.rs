@@ -111,6 +111,10 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         // An action of the item's panel: only the panel changes (and what it changed arrives as
         // `Changed` and `Sidebar`).
         Event::Done(seq) if crate::screens::item::done(s, tx, seq) => return,
+        Event::Done(seq) if crate::screens::complete::done(s, tx, seq) => return,
+        Event::Failed(Some(seq), ref e) if crate::screens::complete::failed(s, tx, seq, e) => {
+            return;
+        }
         Event::Done(seq) if crate::screens::color::done(s, tx, seq) => return,
         Event::Done(seq) if crate::screens::project_acts::done(s, tx, seq) => return,
         Event::Failed(Some(seq), ref e) if crate::screens::project_acts::failed(s, tx, seq, e) => {
@@ -127,8 +131,16 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::deleted::landed(s, seq, rows);
             return;
         }
+        Event::Todo(seq, read) => {
+            crate::screens::todo::landed(s, seq, read);
+            return;
+        }
         // «Novo projeto» and «Vincular repositórios»: only the dialog changes; an answer to a request
         // that is no longer its own disappears, never into the field.
+        Event::Accounts(seq, accounts) => {
+            crate::screens::new_project::accounts(s, seq, accounts);
+            return;
+        }
         Event::Repos(seq, r) => {
             crate::screens::new_project::listed(s, tx, seq, r);
             return;
@@ -244,6 +256,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             crate::screens::project::refresh(s);
             crate::screens::item::ask(s);
             crate::screens::deleted::ask(s);
+            crate::screens::todo::ask(s);
             Event::Sidebar(inbox, rows)
         }
         // The lines of the projects a note touched take the place of theirs; the open page is read
@@ -256,6 +269,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             }
             crate::screens::item::ask(s);
             crate::screens::deleted::ask(s);
+            crate::screens::todo::ask(s);
             Event::Sidebar(inbox, rows)
         }
         // The items of the message that changed stay as they are now in the search's recents. The
@@ -336,6 +350,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
     }
     if loaded {
         crate::screens::deleted::ask(s);
+        crate::screens::todo::ask(s);
     }
     if loaded && !s.settings.started {
         s.settings.started = true;
@@ -581,6 +596,7 @@ fn change(c: &mut Chat, tx: &mut Tx, tr: &crate::i18n::T, ev: Event) {
             c.shell.inbox_open = inbox;
             c.shell.projects = rows;
         }
+        Event::Questions(open) => c.shell.questions = open,
         // Made a whole `Sidebar` in `apply`.
         Event::SidebarRows(..) => {}
         Event::Source(src) => {
@@ -605,7 +621,7 @@ fn change(c: &mut Chat, tx: &mut Tx, tr: &crate::i18n::T, ev: Event) {
             // A card request: its error goes away; only the saved answer takes its draft with it.
             Some((id, job)) => {
                 c.stream.card_errors.remove(&id);
-                if matches!(job, Job::Answer(..)) {
+                if matches!(job, Job::Answer(..) | Job::Dismiss(_)) {
                     c.stream.drafts.remove(&id);
                 }
                 c.stream.stream_rev = c.stream.stream_rev.wrapping_add(1);
@@ -642,6 +658,7 @@ fn change(c: &mut Chat, tx: &mut Tx, tr: &crate::i18n::T, ev: Event) {
         // Handled in `apply`, before the chat.
         Event::Project(..)
         | Event::Deleted(..)
+        | Event::Todo(..)
         | Event::Settings(..)
         | Event::Installed(_)
         | Event::Saved(..)
@@ -650,6 +667,7 @@ fn change(c: &mut Chat, tx: &mut Tx, tr: &crate::i18n::T, ev: Event) {
         | Event::Found(..)
         | Event::Moved { .. }
         | Event::Edited { .. }
+        | Event::Accounts(..)
         | Event::Repos(..)
         | Event::Imported { .. }
         | Event::Linked { .. }
@@ -723,7 +741,9 @@ fn failed(c: &mut Chat, tx: &mut Tx, seq: Option<Seq>, e: JobError) {
             Some(d) => d.error = Some((job, e)),
             // The note is already gone (deleted): the error that arrived later has nowhere to
             // stay.
-            None if !c.stream.cards.iter().any(|k| k.message.id == id) => {}
+            None if !c.stream.cards.iter().any(|k| k.message.id == id)
+                // An old note's question answered on a project page keeps its error.
+                && !c.shell.questions.iter().any(|q| q.message == id) => {}
             None => {
                 c.stream.card_errors.insert(id, (job, e));
             }
@@ -803,6 +823,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // The chat holds on every screen with a compose field: the clocks, the 60 s request and the
     // GitHub read also move with a project page open.
     let mut changed = false;
+    let mut new_day = false;
     if let Screen::Project(p) = screen {
         if let Some(key) = p.reveal.take() {
             // A row a read revealed is also chosen: the focus goes to it.
@@ -856,6 +877,7 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         if local.date_naive() != c.shell.now.with_timezone(&c.shell.tz).date_naive() {
             c.shell.now = wall;
             changed = true;
+            new_day = true;
         }
         let midnight = local
             .date_naive()
@@ -941,6 +963,10 @@ pub fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     }
     if let Some(next) = next {
         tx.wake_after(Duration::from_secs_f64(next.max(0.001)));
+    }
+    // What was due tomorrow is due today.
+    if new_day {
+        crate::screens::todo::ask(s);
     }
     changed
 }

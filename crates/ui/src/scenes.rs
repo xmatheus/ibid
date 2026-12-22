@@ -49,6 +49,18 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("excluidos-vazio", excluidos_vazio),
     #[cfg(any(test, feature = "scenes"))]
+    ("pendencias", pendencias),
+    #[cfg(any(test, feature = "scenes"))]
+    ("pendencias-vazia", pendencias_vazia),
+    #[cfg(any(test, feature = "scenes"))]
+    ("pendencias-lendo", pendencias_lendo),
+    #[cfg(any(test, feature = "scenes"))]
+    ("pendencias-nao-lida", pendencias_nao_lida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("pendencias-concluida", pendencias_concluida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("pendencias-responder", pendencias_responder),
+    #[cfg(any(test, feature = "scenes"))]
     ("nao-desfeita", nao_desfeita),
     #[cfg(any(test, feature = "scenes"))]
     ("apagar", apagar),
@@ -104,6 +116,14 @@ pub(crate) const SCENES: &[Scene] = &[
     ("projeto-menu", projeto_menu),
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-repo-menu", projeto_repo_menu),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-repo-lista", projeto_repo_lista),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-concluida", projeto_concluida),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-responder", projeto_responder),
+    #[cfg(any(test, feature = "scenes"))]
+    ("projeto-vencida", projeto_vencida),
     #[cfg(any(test, feature = "scenes"))]
     ("projeto-renomear", projeto_renomear),
     #[cfg(any(test, feature = "scenes"))]
@@ -206,6 +226,8 @@ pub(crate) const SCENES: &[Scene] = &[
     ("novo-projeto-github", novo_projeto_github),
     #[cfg(any(test, feature = "scenes"))]
     ("novo-projeto-escolhidos", novo_projeto_escolhidos),
+    #[cfg(any(test, feature = "scenes"))]
+    ("novo-projeto-contas", novo_projeto_contas),
     #[cfg(any(test, feature = "scenes"))]
     ("novo-projeto-lendo", novo_projeto_lendo),
     #[cfg(any(test, feature = "scenes"))]
@@ -497,6 +519,48 @@ fn projeto_menu(s: &mut State) {
 fn projeto_repo_menu(s: &mut State) {
     projeto(s);
     page_mut(s).head.repo_menu = Some(0);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «2 repositórios» open: one row each.
+fn projeto_repo_lista(s: &mut State) {
+    projeto(s);
+    page_mut(s).head.repo_list = true;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// A task just completed from its row: the 8 s strip over the field.
+fn projeto_concluida(s: &mut State) {
+    item::item_concluida_agora(s);
+    s.panel = None;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The question of a pending item open under it, to be answered on the page.
+fn projeto_responder(s: &mut State) {
+    projeto(s);
+    let page = page_mut(s);
+    page.selected = None;
+    let waiting = page.page.iter().flat_map(|p| &p.sections);
+    page.answering = waiting
+        .flat_map(|sec| &sec.listed)
+        .find(|l| l.claim.pending_on.is_some())
+        .map(|l| l.claim.message);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The chosen task past its date.
+fn projeto_vencida(s: &mut State) {
+    projeto(s);
+    let late = s.chat.shell.now.date_naive() - chrono::Days::new(8);
+    let page = page_mut(s);
+    let tasks = page.page.iter_mut().flat_map(|p| &mut p.sections);
+    if let Some(l) = tasks
+        .flat_map(|sec| &mut sec.listed)
+        .find(|l| l.claim.due.is_some())
+    {
+        l.claim.due = Some(late);
+    }
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -914,6 +978,97 @@ fn excluidos(s: &mut State) {
 fn excluidos_vazio(s: &mut State) {
     let notes = crate::sample::Notes::new();
     excluidos_of(s, &notes);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// «Pendências» over `notes`, with the groups read as the worker reads them.
+fn pendencias_of(s: &mut State, notes: &crate::sample::Notes) {
+    use ibid_core::usecases::{TodoWant, todo, todo_due};
+    s.chat = notes.chat();
+    let today = s
+        .chat
+        .shell
+        .now
+        .with_timezone(&s.chat.shell.tz)
+        .date_naive();
+    let want = TodoWant {
+        closed: Default::default(),
+        ..TodoWant::counts(today)
+    };
+    let sections = pollster::block_on(todo(notes.store(), &want)).expect("open items");
+    s.chat.shell.todo = todo_due(&sections);
+    s.screen = Screen::Todo(Box::new(crate::screens::todo::TodoScreen {
+        sections: Some(sections),
+        ..Default::default()
+    }));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn todo_mut(s: &mut State) -> &mut crate::screens::todo::TodoScreen {
+    match &mut s.screen {
+        Screen::Todo(p) => p,
+        _ => panic!("the scene opens «Pendências»"),
+    }
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `pendencias/01`: every group, the second overdue task chosen.
+fn pendencias(s: &mut State) {
+    pendencias_of(s, &crate::sample::todo_01());
+    let p = todo_mut(s);
+    p.selected = crate::screens::todo::rows(p).get(2).cloned();
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn pendencias_vazia(s: &mut State) {
+    pendencias_of(s, &crate::sample::Notes::new());
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn pendencias_lendo(s: &mut State) {
+    pendencias(s);
+    todo_mut(s).sections = None;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+fn pendencias_nao_lida(s: &mut State) {
+    pendencias_lendo(s);
+    todo_mut(s).failed = true;
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The first overdue task completed now: the strip at the page's foot.
+fn pendencias_concluida(s: &mut State) {
+    pendencias(s);
+    let p = todo_mut(s);
+    let first = p
+        .sections
+        .as_mut()
+        .expect("read")
+        .first_mut()
+        .expect("overdue");
+    first.total -= 1;
+    let done = first.rows.remove(0).claim.id;
+    s.chat.shell.todo -= 1;
+    s.moved = Some(crate::screens::picker::Moved {
+        was: done,
+        now: done,
+        until: s.chat.shell.clock + crate::screens::picker::UNDO_FOR,
+        what: crate::screens::picker::Took::Completion,
+    });
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// The question answered in place; the other groups closed, so it is in view.
+fn pendencias_responder(s: &mut State) {
+    use ibid_core::usecases::TodoGroup;
+    pendencias(s);
+    let p = todo_mut(s);
+    p.selected = None;
+    p.closed = TodoGroup::ALL.into();
+    p.closed.remove(&TodoGroup::Questions);
+    let last = p.sections.iter().flatten().flat_map(|s| &s.rows).last();
+    p.answering = last.map(|l| l.claim.message);
 }
 
 #[cfg(any(test, feature = "scenes"))]
@@ -1951,6 +2106,25 @@ fn novo_projeto_github(s: &mut State) {
     n.marked = [1, 4, 6].iter().map(|&i| rows[i].repo.clone()).collect();
     n.selected = 4;
     n.repos = Some(Repos::Listed(rows));
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Three `gh` accounts, one with a long login: whose repositories the list shows.
+fn novo_projeto_contas(s: &mut State) {
+    novo_projeto_github(s);
+    let n = s.new_project.as_mut().expect("the dialog");
+    let logins = [
+        "joaopedro-coop",
+        "jpedro",
+        "joao-pedro-conselho-fiscal-coopsul",
+    ];
+    n.accounts = (logins.iter().enumerate())
+        .map(|(i, login)| ibid_core::host::HostAccount {
+            login: (*login).to_owned(),
+            active: i == 0,
+        })
+        .collect();
+    n.account = Some(logins[0].to_owned());
 }
 
 #[cfg(any(test, feature = "scenes"))]

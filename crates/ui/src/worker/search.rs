@@ -1,10 +1,11 @@
-//! The search thread: what the palette (`Ctrl K`) asks for. Of the queries that arrive while a
-//! search runs, only the newest runs afterwards: the ones in the middle no longer serve anyone.
+//! The search thread: what the palette (`Ctrl K`) asks for, and «Pendências», which reads every
+//! project. Of the requests of each that arrive while one runs, only the newest runs afterwards:
+//! the ones in the middle no longer serve anyone.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::Receiver;
 
-use ibid_core::usecases::find;
+use ibid_core::usecases::{find, todo};
 use pollster::block_on;
 
 use super::{Backend, Event, Job, JobError, Report, Seq};
@@ -12,17 +13,26 @@ use super::{Backend, Event, Job, JobError, Report, Seq};
 /// One search at a time; the reply carries the request number, and the window drops any that is
 /// not the latest. An ibid error mid-search becomes `Failed` and the thread goes on.
 pub(super) fn lane<D: Backend>(deps: &D, report: &Report, inbox: Receiver<(Seq, Job)>) {
-    while let Ok(mut next) = inbox.recv() {
-        while let Ok(newer) = inbox.try_recv() {
-            next = newer;
+    while let Ok(first) = inbox.recv() {
+        let (mut search, mut page) = (None, None);
+        for (seq, job) in std::iter::once(first).chain(inbox.try_iter()) {
+            match job {
+                Job::Find(q) => search = Some((seq, q)),
+                Job::Todo(want) => page = Some((seq, want)),
+                _ => {}
+            }
         }
-        let (seq, Job::Find(q)) = next else {
-            continue;
-        };
-        match catch_unwind(AssertUnwindSafe(|| block_on(find(deps.store(), &q)))) {
-            Ok(Ok(found)) => report(Event::Found(seq, Box::new(found))),
-            Ok(Err(e)) => report(Event::Failed(Some(seq), JobError::Store(e))),
-            Err(_) => report(Event::Failed(Some(seq), JobError::Panicked)),
+        // The search first: the person is typing.
+        if let Some((seq, q)) = search {
+            match catch_unwind(AssertUnwindSafe(|| block_on(find(deps.store(), &q)))) {
+                Ok(Ok(found)) => report(Event::Found(seq, Box::new(found))),
+                Ok(Err(e)) => report(Event::Failed(Some(seq), JobError::Store(e))),
+                Err(_) => report(Event::Failed(Some(seq), JobError::Panicked)),
+            }
+        }
+        if let Some((seq, want)) = page {
+            let read = catch_unwind(AssertUnwindSafe(|| block_on(todo(deps.store(), &want))));
+            report(Event::Todo(seq, read.ok().and_then(Result::ok)));
         }
     }
 }

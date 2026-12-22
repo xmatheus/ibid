@@ -182,6 +182,7 @@ pub fn rows(p: &Palette, s: &State, tr: &T) -> Vec<(Option<String>, Row)> {
             tr.section_go().into(),
             vec![
                 Row::Go(Dest::Chat, tr.chat().into()),
+                Row::Go(Dest::Todo, tr.todo_place().into()),
                 Row::Go(Dest::Inbox, tr.inbox().into()),
                 Row::Go(Dest::Settings, tr.settings().into()),
                 Row::Go(Dest::NewProject, tr.new_project().into()),
@@ -638,6 +639,7 @@ mod tests {
             go,
             [
                 Row::Go(Dest::Chat, "Chat".into()),
+                Row::Go(Dest::Todo, "Pendências".into()),
                 Row::Go(Dest::Inbox, "Notas sem projeto".into()),
                 Row::Go(Dest::Settings, "Configurações".into()),
                 Row::Go(Dest::NewProject, "Novo projeto".into()),

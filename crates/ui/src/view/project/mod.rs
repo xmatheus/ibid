@@ -6,7 +6,7 @@ pub(crate) mod head;
 mod host;
 pub(crate) mod issue_menu;
 pub(crate) mod row;
-mod sections;
+pub(crate) mod sections;
 pub(crate) mod sent;
 #[cfg(test)]
 mod tests_big;
@@ -25,12 +25,12 @@ use crate::screens::project::{ProjectScreen, RowKey, refresh, rows};
 use crate::state::State;
 use crate::theme::{Theme, size, space, type_};
 
-pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
+pub(crate) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> El {
     let mut column = col()
         .key("page-col")
         .w_full()
         .max_w(crate::screens::width::content(&s.chat.shell))
-        .child(head::view(s, p, t, tr, narrow));
+        .child(head::view(s, p, t, tr));
     if p.failed {
         column = column.child(
             error_row(
@@ -229,6 +229,10 @@ pub(crate) fn hints(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<E
         Some(RowKey::Host(_)) => &[
             (tr.enter(), tr.hint_citing()),
             (tr.ctrl_enter(), tr.hint_browser()),
+        ],
+        Some(RowKey::Item(id)) if crate::screens::project::open_task(p, id) => &[
+            (tr.enter(), tr.hint_open()),
+            (tr.space_key(), tr.hint_complete()),
         ],
         _ => &[(tr.up_down(), tr.hint_walk()), (tr.enter(), tr.hint_open())],
     };

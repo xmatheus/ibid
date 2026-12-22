@@ -6,6 +6,7 @@ pub(crate) mod attach;
 pub(crate) mod banner;
 pub(crate) mod button;
 pub(crate) mod color;
+pub(crate) mod complete;
 pub(crate) mod composer;
 pub(crate) mod deleted;
 pub(crate) mod dialog;
@@ -33,6 +34,7 @@ mod tests_history;
 mod tests_sidebar_hide;
 #[cfg(test)]
 mod tests_width;
+pub(crate) mod todo;
 pub(crate) mod viewer;
 pub(crate) mod width;
 
@@ -77,7 +79,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             shell::frame(s, &t, &tr, cx, main)
         }
         Screen::Project(p) => {
-            let main = project::view(s, p, &t, &tr, narrow);
+            let main = project::view(s, p, &t, &tr);
             shell::frame(s, &t, &tr, cx, main)
         }
         Screen::Settings(p) => {
@@ -86,6 +88,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         }
         Screen::Deleted(p) => {
             let main = deleted::view(s, p, &t, &tr);
+            shell::frame(s, &t, &tr, cx, main)
+        }
+        Screen::Todo(p) => {
+            let main = todo::view(s, p, &t, &tr);
             shell::frame(s, &t, &tr, cx, main)
         }
     };
@@ -99,7 +105,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if s.screen.live() {
         let chat = &s.chat;
         if chat.shell.drawer && narrow {
-            root = root.child(sidebar::drawer(&t, &tr, s, cx.window_size().1));
+            root = root.child(sidebar::drawer(&t, &tr, s));
         }
         if let Some(d) = &chat.stream.purge {
             root = root.child(dialog::layers(chat, d, &t, &tr));
@@ -495,7 +501,7 @@ mod tests {
             click(&mut rt, "drawer-open");
             crate::testing::tab_to(&mut rt, "host-retry");
             let side = el(&rt, "sidebar").rect;
-            for k in ["host-status", "host-retry", "host-detail"] {
+            for k in ["host-status", "host-retry", "host-details"] {
                 let r = el(&rt, k).rect;
                 assert!(
                     r[1] + r[3] <= side[3] + 0.5 && r[0] + r[2] <= side[2] + 0.5,

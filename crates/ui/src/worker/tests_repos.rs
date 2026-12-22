@@ -75,7 +75,7 @@ fn issue(at: &str) -> HostItem {
 #[test]
 fn without_gh_the_list_says_so() {
     let (worker, events) = with(store(), None);
-    worker.send(Job::Repos(None)).unwrap();
+    worker.send(Job::Repos(None, None)).unwrap();
     assert_eq!(listed(&events), Err(ReposError::NoGh));
 }
 
@@ -88,7 +88,7 @@ fn the_list_says_why_each_taken_row_is_taken_and_reads_only_the_list() {
         repo("cooperativa-sul/reforma-da-sede"),
     ]));
     let (worker, events) = with(store, Some(host.clone()));
-    worker.send(Job::Repos(None)).unwrap();
+    worker.send(Job::Repos(None, None)).unwrap();
     assert_eq!(
         listed(&events),
         Ok(vec![
@@ -111,7 +111,7 @@ fn the_list_says_why_each_taken_row_is_taken_and_reads_only_the_list() {
 
     let down = TestHost::new(FakeHost::new().unavailable());
     let (worker, events) = with(self::store(), Some(down));
-    worker.send(Job::Repos(None)).unwrap();
+    worker.send(Job::Repos(None, None)).unwrap();
     assert_eq!(
         listed(&events),
         Err(ReposError::Host(HostError::Unavailable, vec![]))
@@ -133,7 +133,7 @@ fn importing_three_where_the_second_fails_makes_two_in_order_and_nothing_for_it(
     );
     let (worker, events) = with(store.clone(), Some(host));
     let seq = worker
-        .send(Job::Import(vec![a.clone(), b.clone(), c.clone()]))
+        .send(Job::Import(vec![a.clone(), b.clone(), c.clone()], vec![]))
         .unwrap();
     let (got, made, not_made) = wait(&events, "Imported", |e| match e {
         Event::Imported {
@@ -162,7 +162,7 @@ fn importing_says_the_projects_exist_before_it_answers() {
     let a = repo("cooperativa-sul/reforma-da-sede");
     let host = TestHost::new(FakeHost::new().with_repos(vec![a.clone()]));
     let (worker, events) = with(store, Some(host));
-    worker.send(Job::Import(vec![a])).unwrap();
+    worker.send(Job::Import(vec![a], vec![])).unwrap();
     let rows = wait(&events, "a barra lateral", |e| match e {
         Event::Sidebar(_, rows) => Some(rows),
         Event::Imported { .. } => panic!("Imported before the sidebar"),
@@ -187,6 +187,7 @@ fn linking_links_and_reads_the_project() {
             project: api,
             repos: vec![r.clone()],
             unlink: vec![],
+            accounts: vec![],
         })
         .unwrap();
     let (got, not_linked) = wait(&events, "Linked", |e| match e {
@@ -209,7 +210,7 @@ fn without_gh_importing_or_linking_says_no_gh_and_makes_nothing() {
     let api = project(&store, "api");
     let a = repo("cooperativa-sul/reforma-da-sede");
     let (worker, events) = with(store.clone(), None);
-    let seq = worker.send(Job::Import(vec![a.clone()])).unwrap();
+    let seq = worker.send(Job::Import(vec![a.clone()], vec![])).unwrap();
     let (got, r) = wait(&events, "Repos", |e| match e {
         Event::Repos(s, r) => Some((s, r)),
         _ => None,
@@ -221,6 +222,7 @@ fn without_gh_importing_or_linking_says_no_gh_and_makes_nothing() {
             project: api,
             repos: vec![a],
             unlink: vec![],
+            accounts: vec![],
         })
         .unwrap();
     let (got, r) = wait(&events, "Repos", |e| match e {
@@ -237,7 +239,7 @@ fn an_import_that_breaks_is_told_as_failed() {
     host.broken = true;
     let (worker, events) = with(store(), Some(host));
     let seq = worker
-        .send(Job::Import(vec![repo("cooperativa-sul/migracao")]))
+        .send(Job::Import(vec![repo("cooperativa-sul/migracao")], vec![]))
         .unwrap();
     let got = wait(&events, "Failed", |e| match e {
         Event::Failed(Some(s), JobError::Panicked) => Some(s),
@@ -256,7 +258,7 @@ fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
     let mut host = TestHost::new(FakeHost::new().with_repos(vec![a.clone()]));
     host.gate = Some(Arc::new(Mutex::new(gate)));
     let (worker, events) = with(store.clone(), Some(host.clone()));
-    worker.send(Job::Import(vec![a.clone()])).unwrap();
+    worker.send(Job::Import(vec![a.clone()], vec![])).unwrap();
     // The first read of the repository is stuck in `gh`.
     let until = std::time::Instant::now() + Duration::from_secs(5);
     while host.fake.calls().is_empty() {
@@ -264,7 +266,7 @@ fn the_jobs_wait_on_the_reader_lane_while_a_note_is_saved_at_once() {
         std::thread::sleep(Duration::from_millis(2));
     }
     worker.send(Job::ReadHost).unwrap();
-    worker.send(Job::Repos(None)).unwrap();
+    worker.send(Job::Repos(None, None)).unwrap();
     send(&worker, "orçamento da reforma: ação para sexta");
     wait(&events, "Captured", |e| {
         matches!(e, Event::Captured(..)).then_some(())
@@ -312,6 +314,7 @@ fn linking_keeps_the_link_and_says_what_was_not_read() {
             project: api,
             repos: vec![r.clone()],
             unlink: vec![],
+            accounts: vec![],
         })
         .unwrap();
     let got = wait(&events, "Linked", |e| match e {
@@ -356,6 +359,7 @@ fn linking_to_a_project_that_is_gone_says_so() {
             project: gone,
             repos: vec![r.clone()],
             unlink: vec![],
+            accounts: vec![],
         })
         .unwrap();
     let got = wait(&events, "Linked", |e| match e {
@@ -384,7 +388,7 @@ fn an_import_that_breaks_after_making_one_shows_it_in_the_sidebar() {
     let mut host = TestHost::new(FakeHost::new().with_repos(vec![a.clone(), b.clone()]));
     host.break_on = Some(b.clone());
     let (worker, events) = with(store.clone(), Some(host));
-    let seq = worker.send(Job::Import(vec![a, b])).unwrap();
+    let seq = worker.send(Job::Import(vec![a, b], vec![])).unwrap();
     let mut sidebar = false;
     let got = wait(&events, "Failed", |e| match e {
         Event::Sidebar(_, rows) => {
@@ -420,6 +424,7 @@ fn unlinking_writes_one_row_and_calls_no_gh() {
             project: api,
             repos: vec![],
             unlink: vec![r.clone()],
+            accounts: vec![],
         })
         .unwrap();
     let got = wait(&events, "Linked", |e| match e {
@@ -454,6 +459,7 @@ fn unlinking_works_without_gh() {
             project: api,
             repos: vec![],
             unlink: vec![r.clone()],
+            accounts: vec![],
         })
         .unwrap();
     let got = wait(&events, "Linked or Repos", |e| match e {
@@ -477,7 +483,7 @@ fn a_sidebar_the_read_thread_read_never_lands_after_a_project_created_meanwhile(
     let mut backend = TestBackend::new(store(), FixedClock::at(AT), None);
     backend.host = Some(TestHost::new(FakeHost::new().with_repos(vec![a.clone()])));
     let (worker, events, held, release) = super::tests::holding_sidebar(backend, "ibid-ler");
-    worker.send(Job::Import(vec![a])).unwrap();
+    worker.send(Job::Import(vec![a], vec![])).unwrap();
     held.recv_timeout(Duration::from_secs(5))
         .expect("the read thread's sidebar");
     worker.send(Job::CreateProject("água viva".into())).unwrap();
@@ -491,4 +497,41 @@ fn a_sidebar_the_read_thread_read_never_lands_after_a_project_created_meanwhile(
             .all(|p| names.iter().any(|n| n == p)),
         "the newest sidebar arrives last: {names:?}"
     );
+}
+
+/// The accounts come before the active one's list, once; each repository is created and read with
+/// its own.
+#[test]
+fn with_two_accounts_each_repository_is_read_with_its_own() {
+    use ibid_core::ports::Repos;
+    let (a, b) = (repo("maria/horta"), repo("coop/folha"));
+    let host = FakeHost::new()
+        .with_account("maria", vec![a.clone()])
+        .with_account("joao-coop", vec![b.clone()]);
+    let store = store();
+    let (worker, events) = with(store.clone(), Some(TestHost::new(host)));
+    worker.send(Job::Repos(None, None)).unwrap();
+    let logins = wait(&events, "as contas", |e| match e {
+        Event::Accounts(_, found) => Some(found.into_iter().map(|f| f.login).collect::<Vec<_>>()),
+        Event::Repos(..) => panic!("the list came before the accounts"),
+        _ => None,
+    });
+    assert_eq!(logins, ["maria", "joao-coop"]);
+    assert_eq!(listed(&events).unwrap()[0].repo, a);
+    let joao = || "joao-coop".to_owned();
+    worker.send(Job::Repos(None, Some(joao()))).unwrap();
+    assert_eq!(listed(&events).unwrap()[0].repo, b);
+    worker
+        .send(Job::Import(
+            vec![a.clone(), b.clone()],
+            vec![(b.clone(), joao())],
+        ))
+        .unwrap();
+    let failed = wait(&events, "os projetos", |e| match e {
+        Event::Imported { made, not_made, .. } => Some((made.len(), not_made)),
+        _ => None,
+    });
+    assert_eq!(failed, (2, vec![]));
+    assert_eq!(block_on(store.repo_account(&a)).unwrap(), None);
+    assert_eq!(block_on(store.repo_account(&b)).unwrap(), Some(joao()));
 }

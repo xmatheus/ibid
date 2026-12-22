@@ -177,11 +177,20 @@ impl T {
     }
 
     /// "até sex 25/12" / "due Fri, Dec 25". The weekday only within the next 7 days, when it helps:
-    /// "até sex 25/12", "até 15/01".
+    /// "até sex 25/12", "até 15/01". Today and tomorrow by name; past, that it is overdue.
     pub fn due(&self, d: NaiveDate, today: NaiveDate) -> String {
         let date = self.date(d, today);
-        let soon = (0..=7).contains(&(d - today).num_days());
-        match (self.0, soon) {
+        let days = (d - today).num_days();
+        match (self.0, days) {
+            (Lang::Pt, ..0) => return format!("venceu em {date}"),
+            (Lang::En, ..0) => return format!("overdue since {date}"),
+            (Lang::Pt, 0) => return "até hoje".into(),
+            (Lang::En, 0) => return "due today".into(),
+            (Lang::Pt, 1) => return "até amanhã".into(),
+            (Lang::En, 1) => return "due tomorrow".into(),
+            _ => {}
+        }
+        match (self.0, days <= 7) {
             (Lang::Pt, true) => format!("até {} {date}", self.weekday(d).to_lowercase()),
             (Lang::Pt, false) => format!("até {date}"),
             (Lang::En, true) => format!("due {}, {date}", self.weekday(d)),
@@ -736,6 +745,9 @@ impl T {
             (Lang::Pt, HostError::Unavailable) => {
                 "o gh está sem login. Rode `gh auth login` e tente de novo.".to_owned()
             }
+            (Lang::Pt, HostError::NoAccount(login)) => format!(
+                "a conta {login} não está mais no gh. Rode `gh auth login` para entrar com ela de novo."
+            ),
             (Lang::Pt, HostError::CannotRun) => {
                 "o gh foi encontrado, mas não pôde ser rodado. Confira a instalação com `gh --version`.".to_owned()
             }
@@ -777,6 +789,9 @@ impl T {
             (Lang::En, HostError::Unavailable) => {
                 "gh is not logged in. Run `gh auth login` and try again.".to_owned()
             }
+            (Lang::En, HostError::NoAccount(login)) => format!(
+                "the account {login} is no longer signed in to gh. Run `gh auth login` to sign in with it again."
+            ),
             (Lang::En, HostError::CannotRun) => {
                 "gh was found but could not be run. Check the installation with `gh --version`.".to_owned()
             }
@@ -873,14 +888,13 @@ impl T {
         }
     }
 
-    /// Under the first sentence of the footer, how many other repositories failed (the `#` list has
-    /// all the sentences).
-    pub fn host_more(&self, n: usize) -> String {
+    /// The sidebar row under Chat, only while the model waits for an answer.
+    pub fn questions_waiting(&self, n: usize) -> String {
         match (self.0, n) {
-            (Lang::Pt, 1) => "e mais 1 repositório".into(),
-            (Lang::Pt, _) => format!("e mais {n} repositórios"),
-            (Lang::En, 1) => "and 1 more repository".into(),
-            (Lang::En, _) => format!("and {n} more repositories"),
+            (Lang::Pt, 1) => "1 pergunta aguardando".into(),
+            (Lang::Pt, _) => format!("{n} perguntas aguardando"),
+            (Lang::En, 1) => "1 question waiting".into(),
+            (Lang::En, _) => format!("{n} questions waiting"),
         }
     }
 
@@ -1110,6 +1124,7 @@ mod deleted;
 mod history;
 mod item;
 mod new_project;
+mod todo;
 pub use item::{Ended, Reopened};
 mod palette;
 mod picker;
@@ -1226,7 +1241,6 @@ strings! {
     open_result: "abrir", "open";
     open_new: "ver a nova", "see the new one";
     undone: "Itens excluídos", "Items deleted";
-    delete_items: "Excluir itens", "Delete items";
     dismiss: "Descartar", "Dismiss";
     answer_placeholder: "Escreva a resposta", "Write your answer";
     answer_send: "Responder", "Send";
@@ -1267,7 +1281,7 @@ strings! {
     host_reading: "Lendo issues e PRs do GitHub", "Reading GitHub issues and PRs";
     host_try: "Tentar de novo", "Try again";
     host_not_read: "Issues e PRs não lidos", "Issues and PRs not read";
-    host_details: "Por que issues e PRs não foram lidos", "Why issues and PRs were not read";
+    host_details: "Ver detalhes", "See details";
     host_broke: "Um erro do ibid interrompeu a leitura. Tente de novo.", "An ibid error interrupted the read. Try again.";
     no_gh_items: "Sem issues e PRs: o gh não está instalado.", "No issues or PRs: gh is not installed.";
     see_settings_github: "Veja em Configurações › GitHub.", "See Settings › GitHub.";
@@ -1438,6 +1452,7 @@ mod tests {
             .chain(viewer::ALL)
             .chain(deleted::ALL)
             .chain(history::ALL)
+            .chain(todo::ALL)
         {
             assert!(
                 !pt.trim().is_empty() && !en.trim().is_empty(),
@@ -1463,6 +1478,7 @@ mod tests {
                     .chain(color::ALL)
                     .chain(viewer::ALL)
                     .chain(history::ALL)
+                    .chain(todo::ALL)
                     .any(|(n, _, _)| n == name),
                 "SAME cites {name}, which does not exist"
             );
@@ -1497,10 +1513,13 @@ mod tests {
         );
         assert_eq!(
             pt.due(d(12, 10), today),
-            "até 10/12",
+            "venceu em 10/12",
             "overdue: only the date"
         );
         assert_eq!(en.due(d(12, 26), today), "due Dec 26");
+        assert_eq!(en.due(d(12, 10), today), "overdue since Dec 10");
+        assert_eq!(pt.due(today, today), "até hoje");
+        assert_eq!(en.due(d(12, 19), today), "due tomorrow");
         assert_eq!(kind_name(Lang::En, ClaimKind::Question), "Open question");
         assert_eq!(
             en.saved_as(ClaimKind::Question),
@@ -1887,7 +1906,13 @@ mod tests {
                 add("host_label", &|t| t.host_label(&failed, 2));
                 add("host_note", &|t| t.host_note(&failed, &[], None));
             }
-            add("host_more", &|t| t.host_more(2));
+            add("questions_waiting", &|t| t.questions_waiting(1));
+            add("todo_count", &|t| t.todo_count(1));
+            add("todo_count", &|t| t.todo_count(2));
+            for g in ibid_core::usecases::TodoGroup::ALL {
+                add("todo_group", &|t| t.todo_group(g).into());
+            }
+            add("questions_waiting", &|t| t.questions_waiting(2));
             for m in [0, 5, 90, 3000] {
                 add("host_read", &|t| t.host_read(m, "ontem"));
                 add("repo_read", &|t| t.repo_read(m, "ontem"));
@@ -2183,6 +2208,7 @@ mod tests {
             .chain(viewer::ALL)
             .chain(deleted::ALL)
             .chain(history::ALL)
+            .chain(todo::ALL)
             .map(|(n, pt, en)| (n.to_string(), pt.to_string(), en.to_string()));
         for (name, pt, en) in fixed.chain(built) {
             // The permanent state is «excluído» / "deleted"; «desfazer» / "undo" names only the
@@ -2409,7 +2435,7 @@ mod tests {
                         tr.host_sentences(&failed),
                         tr.host_label(&failed, 1),
                         tr.host_note(&failed, &[], Some("às 14h18".into())),
-                        tr.host_more(2),
+                        tr.questions_waiting(2),
                     ]
                 })
                 .collect();
@@ -2458,10 +2484,10 @@ mod tests {
             "Não foi possível ler cooperativa-sul/site e cooperativa-sul/app: o GitHub não respondeu. Confira a internet e tente de novo. Não foi possível ler cooperativa-sul/api: o gh está sem login. Rode `gh auth login` e tente de novo."
         );
         assert_eq!(tr.host_label(&mixed, 3), "Issues e PRs não lidos");
-        assert_eq!(tr.host_more(2), "e mais 2 repositórios");
-        assert_eq!(tr.host_more(1), "e mais 1 repositório");
-        assert_eq!(T(Lang::En).host_more(2), "and 2 more repositories");
-        assert_eq!(T(Lang::En).host_more(1), "and 1 more repository");
+        assert_eq!(tr.questions_waiting(2), "2 perguntas aguardando");
+        assert_eq!(tr.questions_waiting(1), "1 pergunta aguardando");
+        assert_eq!(T(Lang::En).questions_waiting(2), "2 questions waiting");
+        assert_eq!(T(Lang::En).questions_waiting(1), "1 question waiting");
         // Renamed and not found: what happened and where to link the new one, in the window («Vincular
         // outro», in the project header). Unlinking does not exist: no sentence says to do that.
         let renamed = [(

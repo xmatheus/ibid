@@ -490,6 +490,82 @@ pub fn board_01() -> Notes {
     n
 }
 
+/// Board `pendencias/01`: tasks in every group by due date, one of two projects, one without a
+/// project, more without a date than a group first shows, and a question that waits for an answer.
+pub fn todo_01() -> Notes {
+    let n = Notes::new();
+    for p in ["notas", "api", SITE, "infra"] {
+        n.project(p);
+    }
+    let task = |text: &str, due: Option<&str>, projects: &[&str], people: &[&str]| {
+        let it = Item {
+            due,
+            people,
+            ..item("task", text, projects)
+        };
+        n.note(text, Some(Ok(reply(&[it], &[], None))));
+    };
+    n.at("2026-12-07T13:00:00Z");
+    task(
+        "Cobrar da Locaweb o orçamento da hospedagem nova",
+        Some("2026-12-10"),
+        &[SITE],
+        &[],
+    );
+    task(
+        "Revisar a política de senhas",
+        Some("2026-12-17"),
+        &["infra"],
+        &["Rafael"],
+    );
+    let maria = &["Maria Fernanda de Albuquerque Santos"][..];
+    task(
+        "Subir a correção do healthcheck na Fly",
+        Some("2026-12-18"),
+        &["api"],
+        maria,
+    );
+    n.at("2026-12-14T13:00:00Z");
+    task(
+        "Rever a migração para SQLite",
+        Some("2026-12-25"),
+        &["notas", "api"],
+        &["João"],
+    );
+    let photos = "Mandar as fotos da assembleia com as autorizações de imagem assinadas por todos os cooperados que aparecem nelas";
+    task(photos, Some("2026-12-25"), &[SITE], &["Maria Fernanda"]);
+    let domain =
+        "Renovar o domínio coopsul.com.br no registro.br (o boleto vai para o email antigo)";
+    task(domain, Some("2027-01-10"), &[SITE], &[]);
+    task("Fechar o contrato de suporte", Some("2027-01-15"), &[], &[]);
+    for text in [
+        "Tirar o WordPress antigo do ar",
+        "Escrever a ação de cobrança do plano anual",
+        "Conferir a acentuação dos relatórios",
+        "Pedir as fotos que faltam",
+        "Medir a busca com 20 mil notas",
+        "Trocar o ícone da bandeja",
+    ] {
+        task(text, None, &["notas"], &[]);
+    }
+    n.at("2026-12-18T13:00:00Z");
+    let asks = Item {
+        pending: true,
+        ..item(
+            "question",
+            "Qual prazo vale para o parecer do jurídico?",
+            &[SITE],
+        )
+    };
+    let question = Some(("O prazo de 15/01 deixa de valer?", &["Sim", "Não"][..]));
+    n.note(
+        "qual prazo vale pro parecer do jurídico?",
+        Some(Ok(reply(&[asks], &[], question))),
+    );
+    n.at("2026-12-18T16:20:00Z");
+    n
+}
+
 /// Board 09: the project list over a result. The newest note became two tasks in "Notas sem
 /// projeto"; before it, a decision in api and another in notas and api.
 pub fn board_09() -> Notes {

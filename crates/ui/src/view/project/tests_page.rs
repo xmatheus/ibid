@@ -772,27 +772,7 @@ fn the_pending_row_says_it_waits_for_an_answer_only_while_the_question_is_open()
     let (mut rt, _) = scene("projeto", SIZE);
     let why = find_key(&rt, |k| k.ends_with("-pending-why"));
     assert_eq!(why.len(), 1);
-    let message = rt
-        .state
-        .chat
-        .stream
-        .cards
-        .iter()
-        .find(|c| c.question.is_some())
-        .map(|c| c.message.id)
-        .expect("the note with the question");
-    rt.update(move |s, _| {
-        for c in s
-            .chat
-            .stream
-            .cards
-            .iter_mut()
-            .filter(|c| c.message.id == message)
-        {
-            c.question = None;
-        }
-        s.chat.stream.stream_rev = s.chat.stream.stream_rev.wrapping_add(1);
-    });
+    rt.update(|s, _| s.chat.shell.questions.clear());
     rt.frame(0.016);
     assert!(find_key(&rt, |k| k.ends_with("-pending-why")).is_empty());
     assert_eq!(
@@ -930,25 +910,146 @@ fn issues_never_read_show_no_number() {
     assert!(rt.find("section-host-head-count").is_none());
 }
 
-/// Board `projeto/cabecalho` A, 720: each repository is a chip on a line of its own, inside the
-/// column (a long name is cut, the whole one is in the hint), and the status line comes after
-/// them, 8 below.
+/// Two repositories share one button, so the head keeps its height; its list leads to each one's
+/// own menu, and Esc closes it.
 #[test]
-fn the_repository_chips_stack_inside_the_column_at_every_width() {
+fn two_repositories_share_a_button_that_lists_them() {
     for size in [MIN_WINDOW, SIZE] {
-        let (rt, _) = scene("projeto-issues", size);
-        let col = el(&rt, "page-col").rect;
-        let (first, second) = (el(&rt, "page-repo-0").rect, el(&rt, "page-repo-1").rect);
-        assert!(second[1] >= first[1] + first[3], "{size:?}: one per line");
-        for r in [first, second] {
-            assert!(
-                r[0] >= col[0] - 0.5 && r[0] + r[2] <= col[0] + col[2] + 0.5,
-                "{size:?}: inside {col:?}: {r:?}"
-            );
-        }
-        let standing = el(&rt, "page-standing").rect[1];
-        assert_eq!(standing, second[1] + second[3] + 8.0, "{size:?}");
+        let (mut rt, _) = scene("projeto", size);
+        assert_eq!(text_of(&rt, "page-repos-all"), "2 repositórios");
+        let (all, standing) = (
+            el(&rt, "page-repos-all").rect,
+            el(&rt, "page-standing").rect,
+        );
+        assert_eq!(standing[1], all[1] + all[3] + 8.0, "{size:?}");
+        click(&mut rt, "page-repos-all");
+        assert!(rt.find("repo-list-1").is_some(), "{size:?}: one row each");
+        press(&mut rt, Key::Escape, Mods::default());
+        assert!(rt.find("repo-list").is_none(), "{size:?}: Esc closes it");
+        click(&mut rt, "page-repos-all");
+        click(&mut rt, "repo-list-1");
+        assert!(rt.find("repo-list").is_none());
+        assert_eq!(page(&rt).head.repo_menu, Some(1));
+        assert!(rt.find("repo-menu-open").is_some());
     }
+}
+
+/// «responder» shows the question's box under the item, in the page; an option answers it there.
+#[test]
+fn a_pending_item_is_answered_on_the_page() {
+    let (mut rt, jobs) = scene("projeto", SIZE);
+    let link = find_key(&rt, |k| k.starts_with("row-") && k.ends_with("-answer"));
+    let link = link[0].key.clone().unwrap();
+    assert_eq!(text_of(&rt, &link), "responder");
+    let q = rt.state.chat.shell.questions[0].clone();
+    click(&mut rt, &link);
+    let option = format!("option-{}-0", q.message.0);
+    assert!(rt.find(&option).is_some());
+    assert_eq!(text_of(&rt, &link), "fechar");
+    click(&mut rt, &option);
+    assert!(
+        jobs.try_iter()
+            .any(|(_, j)| j == Job::Answer(q.id, q.options[0].clone())),
+        "answered without leaving the page"
+    );
+    assert!(matches!(rt.state.screen, Screen::Project(_)));
+}
+
+/// The first task of the page that can be completed, and its row's key.
+fn open_task_row(rt: &Runtime<State>) -> (ibid_core::ids::ClaimId, String) {
+    let id = rows(page(rt))
+        .into_iter()
+        .find_map(|r| match r {
+            RowKey::Item(id) if crate::screens::project::open_task(page(rt), id) => Some(id),
+            _ => None,
+        })
+        .expect("an open task");
+    (id, RowKey::Item(id).key())
+}
+
+/// The box completes the task without opening it; done, the strip offers «Desfazer» (`Ctrl Z`),
+/// which reopens it, and goes away after 8 s. Space on the row does the same.
+#[test]
+fn a_task_is_completed_from_its_row_and_taken_back() {
+    use crate::worker::Event;
+    use ibid_core::item_page::ItemAction;
+    let asked = |jobs: &std::sync::mpsc::Receiver<(Seq, Job)>| {
+        jobs.try_iter()
+            .filter_map(|(seq, j)| match j {
+                Job::ItemAct(id, a) => Some((seq, id, a)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let tell = |rt: &mut Runtime<State>, ev: Event| {
+        rt.update(move |s, tx| crate::events::apply(s, tx, ev));
+        rt.frame(0.016);
+    };
+    let (mut rt, jobs) = scene("projeto", SIZE);
+    let (id, row) = open_task_row(&rt);
+    let check = format!("{row}-check");
+    assert_eq!(el(&rt, &check).role, "checkbox");
+    click_seen(&mut rt, &check);
+    click(&mut rt, &check);
+    let sent = asked(&jobs);
+    assert_eq!(sent.len(), 1, "one request, however many presses");
+    assert_eq!((sent[0].1, sent[0].2), (id, ItemAction::Complete));
+    assert!(rt.state.panel.is_none(), "the item did not open");
+    tell(&mut rt, Event::Done(sent[0].0));
+    assert_eq!(text_of(&rt, "task-strip-what"), "Concluída agora");
+    let now = rt.elements().into_iter().find(|e| e.focused).unwrap();
+    assert_ne!(now.key.as_deref(), Some(check.as_str()), "to the next row");
+    assert!(now.key.unwrap().starts_with("row-"));
+    press(&mut rt, Key::Command('z'), crate::testing::CTRL);
+    let sent = asked(&jobs);
+    assert_eq!((sent[0].1, sent[0].2), (id, ItemAction::Reopen));
+    tell(&mut rt, Event::Done(sent[0].0));
+    assert!(rt.find("task-strip").is_none());
+
+    // By keyboard, and this time it does not work.
+    rt.update(move |s, tx| {
+        if let Screen::Project(p) = &mut s.screen {
+            crate::screens::project::choose(&mut p.selected, tx, RowKey::Item(id));
+        }
+    });
+    rt.frame(0.016);
+    press(&mut rt, Key::Text(" ".into()), Mods::default());
+    let sent = asked(&jobs);
+    assert_eq!((sent[0].1, sent[0].2), (id, ItemAction::Complete));
+    let e = crate::worker::JobError::Item(ibid_core::usecases::ItemError::Store(
+        ibid_core::ports::StoreError::Backend("disco cheio".into()),
+    ));
+    tell(&mut rt, Event::Failed(Some(sent[0].0), e));
+    assert!(text_of(&rt, "task-error-why").ends_with("O item continua aberto."));
+    click(&mut rt, "task-retry");
+    let sent = asked(&jobs);
+    assert_eq!((sent[0].1, sent[0].2), (id, ItemAction::Complete));
+    tell(&mut rt, Event::Done(sent[0].0));
+    assert!(rt.find("task-strip").is_some());
+    rt.frame(8.1);
+    rt.frame(0.016);
+    assert!(rt.find("task-strip").is_none(), "gone after 8 s");
+}
+
+/// A task past its date says so, in the warning ink; a completed one never does.
+#[test]
+fn an_overdue_task_says_so() {
+    let (mut rt, _) = scene("projeto", SIZE);
+    let (id, row) = open_task_row(&rt);
+    let yesterday = rt.state.chat.shell.now.date_naive().pred_opt().unwrap();
+    rt.update(move |s, _| {
+        if let Screen::Project(p) = &mut s.screen {
+            let page = p.page.as_mut().unwrap();
+            for l in page.sections.iter_mut().flat_map(|s| &mut s.listed) {
+                if l.claim.id == id {
+                    l.claim.due = Some(yesterday);
+                }
+            }
+        }
+    });
+    rt.frame(0.016);
+    let meta = text_of(&rt, &format!("{row}-meta"));
+    assert!(meta.starts_with("venceu em 17/12"), "{meta}");
 }
 
 #[test]

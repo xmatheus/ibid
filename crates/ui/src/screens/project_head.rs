@@ -23,6 +23,8 @@ pub const DELETE_CANCEL: &str = "delete-dialog-cancel";
 pub struct Head {
     /// The «⋯» menu is open.
     pub menu: bool,
+    /// The list of the page's repositories is open (more than one: they share a button).
+    pub repo_list: bool,
     /// The repository whose menu is open (its place in the page's list).
     pub repo_menu: Option<usize>,
     pub renaming: Option<Renaming>,
@@ -56,7 +58,7 @@ fn page(s: &mut State) -> Option<&mut ProjectScreen> {
 
 /// Something of the head is open on top: the keys of the page do not act behind it.
 pub fn covers(p: &ProjectScreen) -> bool {
-    p.head.menu || p.head.repo_menu.is_some() || p.head.deleting.is_some()
+    p.head.menu || p.head.repo_list || p.head.repo_menu.is_some() || p.head.deleting.is_some()
 }
 
 /// Opens «⋯» with the focus on its first entry: with the ring when the keyboard opened it.
@@ -70,13 +72,23 @@ pub fn open_menu(s: &mut State, tx: &mut Tx) {
 pub fn close_menus(s: &mut State) {
     if let Screen::Project(p) = &mut s.screen {
         p.head.menu = false;
+        p.head.repo_list = false;
         p.head.repo_menu = None;
+    }
+}
+
+/// «2 repositórios»: the list of them, the focus on the first.
+pub fn open_repo_list(s: &mut State, tx: &mut Tx) {
+    if let Some(p) = page(s) {
+        p.head.repo_list = true;
+        tx.focus_when_shown("repo-list-0", tx.focus_visible());
     }
 }
 
 /// Opens repository `i`'s menu with the focus on «Abrir no GitHub», as `open_menu`.
 pub fn open_repo_menu(s: &mut State, tx: &mut Tx, i: usize) {
     if let Some(p) = page(s) {
+        p.head.repo_list = false;
         p.head.repo_menu = Some(i);
         tx.focus_when_shown("repo-menu-open", tx.focus_visible());
     }
@@ -308,6 +320,7 @@ pub fn unlink(s: &mut State, repo: RepoRef) {
             project,
             repos: Vec::new(),
             unlink: vec![repo],
+            accounts: Vec::new(),
         });
     }
 }

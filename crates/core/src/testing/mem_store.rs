@@ -48,6 +48,7 @@ struct Db {
     settings: Vec<(String, String, DateTime<Utc>)>,
     /// Insert-only log: (project, repository, linked?).
     repo_links: Vec<(EntityId, RepoRef, bool)>,
+    repo_accounts: HashMap<RepoRef, Option<String>>,
     /// Insert-only log: (project, colour).
     colors: Vec<(EntityId, ProjectColor)>,
     /// Insert-only log: (project, name).
@@ -1047,6 +1048,21 @@ impl Repos for MemStore {
 
     async fn linked_repos(&self) -> Result<Vec<RepoRef>, StoreError> {
         Ok(self.db().linked(None))
+    }
+
+    async fn set_repo_account(
+        &self,
+        repo: &RepoRef,
+        login: Option<&str>,
+        _at: DateTime<Utc>,
+    ) -> Result<(), StoreError> {
+        let login = login.map(str::to_owned);
+        self.db().repo_accounts.insert(repo.clone(), login);
+        Ok(())
+    }
+
+    async fn repo_account(&self, repo: &RepoRef) -> Result<Option<String>, StoreError> {
+        Ok(self.db().repo_accounts.get(repo).cloned().flatten())
     }
 
     async fn put_host_items(&self, items: &[HostItem]) -> Result<(), StoreError> {

@@ -18,11 +18,11 @@ use crate::screens::project_head::{self as ph, ACTIONS, DELETE_CANCEL, RENAME_FI
 use crate::state::{Screen, State};
 use crate::theme::{Theme, radius, shadow, size, space, type_};
 use crate::view::parts::{
-    Button, FieldLook, Kind, Size, field_box, icon_button, kbd, key_hints, link, repo_chip, scrim,
-    seg_option, segmented, strong,
+    Button, FieldLook, Kind, Size, field_box, github_chip, icon_button, kbd, key_hints, link,
+    repo_chip, scrim, seg_option, segmented, strong,
 };
 
-pub(super) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool) -> El {
+pub(super) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> El {
     let inbox = p.inbox();
     let name = if inbox {
         tr.inbox().to_owned()
@@ -73,7 +73,7 @@ pub(super) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
             .mt((type_::TITLE.line_height - size::CONTROL_SM) / 2.0)
             .on_press(ph::open_menu)
     });
-    let mut head = col().key("page-head").pt(space::S32).pb(space::S16).child(
+    let mut head = col().key("page-head").pt(space::S32).pb(space::S8).child(
         row()
             .key("page-title")
             .items_start()
@@ -86,7 +86,7 @@ pub(super) fn view(s: &State, p: &ProjectScreen, t: &Theme, tr: &T, narrow: bool
         return head;
     };
     if !inbox {
-        head = head.child(repos(p, page, t, tr, narrow));
+        head = head.child(repos(p, page, t, tr));
     }
     head.child(status(s, page, inbox, t, tr))
 }
@@ -185,7 +185,9 @@ fn opt(t: &Theme, key: &str, ic: &'static rune::Icon, label: &str, cap: Option<&
             text(label.to_owned())
                 .font(type_::SMALL)
                 .color(t.text)
-                .grow(1.0),
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
         )
         .children(cap.map(|c| kbd(t, c)))
 }
@@ -372,10 +374,12 @@ fn repo_url(repo: &RepoRef) -> String {
     format!("https://github.com/{}/{}", repo.owner(), repo.name())
 }
 
-/// One chip per repository (GitHub's mark, `owner/` muted, the name, a chevron); without any, the
-/// bordered button that links one.
-fn repos(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T, narrow: bool) -> El {
-    let _ = narrow;
+/// The key of the repositories' button when there is more than one.
+const ALL_REPOS: &str = "page-repos-all";
+
+/// The linked repository as a chip, or, with more than one, a single «2 repositórios» that lists
+/// them, so the head keeps its height; without any, the bordered button that links one.
+fn repos(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T) -> El {
     let Some(project) = p.id else {
         return col();
     };
@@ -390,22 +394,49 @@ fn repos(p: &ProjectScreen, page: &ProjectPage, t: &Theme, tr: &T, narrow: bool)
                 .el(t),
         );
     }
-    let mut list = col().key("page-repos").mt(space::S8).gap(space::S4);
-    for (i, (repo, _)) in page.repos.iter().enumerate() {
-        let key = repo_key(i);
-        let open = p.head.repo_menu == Some(i);
-        let chip = repo_chip(
+    let open = p.head.repo_list || p.head.repo_menu.is_some();
+    let chip = match page.repos.as_slice() {
+        [(repo, _)] => repo_chip(
             t,
-            &key,
+            &repo_key(0),
             repo.owner(),
             repo.name(),
             format!("{}: {repo}", tr.repo_actions()),
             open,
         )
-        .on_press(move |s: &mut State, tx: &mut Tx| ph::open_repo_menu(s, tx, i));
-        list = list.child(row().child(chip));
-    }
-    list
+        .on_press(|s: &mut State, tx: &mut Tx| ph::open_repo_menu(s, tx, 0)),
+        many => {
+            let says = tr.repos_n(many.len());
+            let words = text(says.clone()).font(type_::SMALL).color(t.text);
+            github_chip(t, ALL_REPOS, says, open, vec![words])
+                .on_press(|s: &mut State, tx: &mut Tx| ph::open_repo_list(s, tx))
+        }
+    };
+    row().key("page-repos").mt(space::S8).child(chip)
+}
+
+/// The list «2 repositórios» opens: each one leads to its own menu, in the same place.
+fn repo_list(page: &ProjectPage, t: &Theme, tr: &T) -> El {
+    let rows = page.repos.iter().enumerate().map(|(i, (repo, _))| {
+        opt(
+            t,
+            &format!("repo-list-{i}"),
+            &icons::GITHUB,
+            &repo.to_string(),
+            None,
+        )
+        .on_press(move |s: &mut State, tx: &mut Tx| ph::open_repo_menu(s, tx, i))
+    });
+    popup(
+        t,
+        "repo-list",
+        &tr.repos_n(page.repos.len()),
+        ALL_REPOS,
+        Align::Start,
+        col().key("repo-list-rows").focus_group().children(rows),
+    )
+    // Wide enough for `owner/name`, as the chip of a single repository shows it.
+    .w(size::REPO_LIST)
 }
 
 /// The open menu of the head («⋯» or a repository's), mounted over the window so the rows under
@@ -417,9 +448,18 @@ pub(crate) fn menus(s: &State, p: &ProjectScreen, t: &Theme, tr: &T) -> Option<E
     if p.head.menu {
         return menu(s, p, t, tr);
     }
+    let page = p.page.as_ref()?;
+    if p.head.repo_list {
+        return Some(repo_list(page, t, tr));
+    }
     let i = p.head.repo_menu?;
-    let (repo, _) = p.page.as_ref()?.repos.get(i)?;
-    Some(repo_menu(s, repo, &repo_key(i), t, tr))
+    let (repo, _) = page.repos.get(i)?;
+    let anchor = if page.repos.len() > 1 {
+        ALL_REPOS.to_owned()
+    } else {
+        repo_key(i)
+    };
+    Some(repo_menu(s, repo, &anchor, t, tr))
 }
 
 /// A repository's menu: open it on GitHub, copy its link, unlink it from this project.
@@ -665,35 +705,13 @@ pub(crate) fn dialog(p: &ProjectScreen, d: &ph::Deleting, t: &Theme, tr: &T) -> 
 /// happened, «Desfazer» (`Ctrl Z`) and that it goes away. It starts where the field starts.
 pub(crate) fn strip(s: &State, t: &Theme, tr: &T) -> Option<El> {
     let g = crate::screens::project_acts::strip(s)?;
-    Some(
-        row()
-            .key("project-strip")
-            .role("status")
-            .w_full()
-            .items_center()
-            .gap(space::S8)
-            .py(space::S8)
-            .mb(space::S8)
-            .child(
-                text(tr.project_deleted(&g.name))
-                    .key("project-strip-what")
-                    .font(type_::SMALL)
-                    .color(t.text)
-                    .min_w(0.0)
-                    .truncate(),
-            )
-            .child(
-                Button::new(crate::screens::project_acts::STRIP_UNDO, tr.undo())
-                    .cap(tr.ctrl_z())
-                    .loading(g.undoing)
-                    .on_press(crate::screens::project_acts::undo_strip)
-                    .el(t),
-            )
-            .child(
-                text(tr.gone_in_8())
-                    .key("project-strip-note")
-                    .font(type_::SMALL)
-                    .color(t.text_muted),
-            ),
-    )
+    Some(crate::view::complete::undo_strip(
+        t,
+        tr,
+        "project-strip",
+        tr.project_deleted(&g.name),
+        Button::new(crate::screens::project_acts::STRIP_UNDO, tr.undo())
+            .loading(g.undoing)
+            .on_press(crate::screens::project_acts::undo_strip),
+    ))
 }

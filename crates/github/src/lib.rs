@@ -9,7 +9,7 @@ mod parse;
 mod run;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use ibid_core::host::{CHANGED_READ_CAP, FIRST_READ_CAP, HostItem, ItemRef, RepoRef};
+use ibid_core::host::{CHANGED_READ_CAP, FIRST_READ_CAP, HostAccount, HostItem, ItemRef, RepoRef};
 use ibid_core::ports::{Cancel, CodeHost, HostError};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -20,6 +20,8 @@ pub struct GhHost {
     program: PathBuf,
     timeout: Duration,
     cancel: Cancel,
+    /// The login the reads go with; None = the active account. Never its token.
+    account: Option<String>,
 }
 
 impl GhHost {
@@ -38,6 +40,7 @@ impl GhHost {
             program,
             timeout: Duration::from_secs(30),
             cancel: Cancel::default(),
+            account: None,
         })
     }
 
@@ -58,10 +61,25 @@ impl GhHost {
         Ok(run::run(
             &self.program,
             &["auth", "status", "--active"],
+            None,
             self.timeout,
             &self.cancel,
         )?
         .ok)
+    }
+
+    /// The token of a chosen account: `gh api` has no option to name one, so its token goes to
+    /// that single call in the environment (`run::run`). Asked again on every call and dropped
+    /// after it: never kept, written, shown or put in an argument or an error.
+    fn token(&self, login: &str) -> Result<String, HostError> {
+        let user = format!("--user={login}");
+        let args = ["auth", "token", "--hostname", GITHUB, &user];
+        let o = run::run(&self.program, &args, None, self.timeout, &self.cancel)?;
+        let token = o.stdout.trim();
+        if !o.ok || token.is_empty() {
+            return Err(HostError::NoAccount(login.to_owned()));
+        }
+        Ok(token.to_owned())
     }
 
     /// `gh api` as GET: parameters only in the URL, never `-f`/`-F`/`--input`/`-X` (they would
@@ -72,7 +90,14 @@ impl GhHost {
         } else {
             &["api", path]
         };
-        let o = run::run(&self.program, args, self.timeout, &self.cancel)?;
+        let token = self.account.as_deref().map(|a| self.token(a)).transpose()?;
+        let o = run::run(
+            &self.program,
+            args,
+            token.as_deref(),
+            self.timeout,
+            &self.cancel,
+        )?;
         if o.ok {
             Ok(o.stdout)
         } else {
@@ -105,10 +130,37 @@ impl GhHost {
     }
 }
 
+/// The host of the accounts one can choose between. shortcut: accounts of a GitHub Enterprise host
+/// are not offered (the active one is used); take the host from `gh` when someone needs it.
+pub(crate) const GITHUB: &str = "github.com";
+
 /// `per_page` of the paged reads (GitHub's maximum).
 const PER_PAGE: usize = 100;
 
 impl CodeHost for GhHost {
+    /// `gh auth status --json hosts`, which never prints a token. A `gh` too old for `--json`
+    /// gives no accounts: the active one is used, as before.
+    async fn accounts(&self) -> Result<Vec<HostAccount>, HostError> {
+        if std::env::var_os("GH_HOST").is_some_and(|h| h != GITHUB) {
+            return Ok(Vec::new());
+        }
+        let args = ["auth", "status", "--json", "hosts"];
+        let o = run::run(&self.program, &args, None, self.timeout, &self.cancel)?;
+        Ok(parse::accounts(&o.stdout).unwrap_or_default())
+    }
+
+    fn account(&self) -> Option<&str> {
+        self.account.as_deref()
+    }
+
+    fn as_account(&self, login: Option<&str>) -> Self {
+        let account = login.map(str::to_owned);
+        Self {
+            account,
+            ..self.clone()
+        }
+    }
+
     async fn repos(&self) -> Result<Vec<RepoRef>, HostError> {
         parse::repos(&self.api("user/repos?per_page=100&sort=pushed", true)?)
     }

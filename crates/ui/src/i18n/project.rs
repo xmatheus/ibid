@@ -26,7 +26,8 @@ strings! {
     show_less: "Mostrar menos", "Show less";
     pending_tag: "Aguardando resposta", "Awaiting answer";
     pending_why: "espera sua resposta a uma pergunta", "waiting for your answer to a question";
-    answer_in_chat: "responder no chat", "answer in chat";
+    answer_here: "responder", "answer";
+    answer_later: "fechar", "close";
     completed_by_you: "por você", "by you";
     see_in_chat_lc: "ver no chat", "see in chat";
     see: "ver", "see";
@@ -40,6 +41,7 @@ strings! {
     ctrl_enter: "Ctrl ↵", "Ctrl ↵";
     hint_walk: "navegar", "navigate";
     hint_open: "abrir", "open";
+    hint_complete: "concluir", "complete";
     hint_citing: "citar ou abrir", "mention or open";
     hint_browser: "abrir no navegador", "open in the browser";
     page_rows: "Itens do projeto", "Project items";
@@ -501,10 +503,7 @@ mod tests {
                     "waiting for your answer to a question",
                 ),
             ),
-            (
-                both(&|t| t.answer_in_chat().into()),
-                ("responder no chat", "answer in chat"),
-            ),
+            (both(&|t| t.answer_here().into()), ("responder", "answer")),
             (
                 both(&|t| t.superseded_on(ibid_core::model::ClaimKind::Decision, on(18), today)),
                 ("Substituída em 18/12", "Replaced on Dec 18"),

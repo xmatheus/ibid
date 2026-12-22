@@ -987,3 +987,76 @@ fn the_group_is_killed_by_absolute_path_with_a_trap_kill_first_in_path() {
         fs::read_to_string(&log)
     );
 }
+
+const ACCOUNTS: &str = r#"{"hosts":{"github.com":[
+  {"state":"success","active":true,"host":"github.com","login":"maria","tokenSource":"keyring"},
+  {"state":"success","active":false,"host":"github.com","login":"joao-coop","tokenSource":"keyring"}],
+ "github.acme.com":[{"active":true,"host":"github.acme.com","login":"outra","tokenSource":"keyring"}]}}"#;
+
+#[test]
+fn the_accounts_are_those_of_github_and_none_with_a_token_in_the_environment() {
+    let logins = |json: &str| {
+        let found = parse::accounts(json).unwrap_or_default();
+        found
+            .into_iter()
+            .map(|a| (a.login, a.active))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        logins(ACCOUNTS),
+        [("maria".to_owned(), true), ("joao-coop".to_owned(), false)]
+    );
+    assert_eq!(logins(&ACCOUNTS.replacen("keyring", "GH_TOKEN", 1)), []);
+    // An older `gh`, or no account.
+    assert_eq!(logins("unknown flag: --json"), []);
+    assert_eq!(logins(r#"{"hosts":{}}"#), []);
+}
+
+/// A chosen account's token goes to that call only, in the environment: never in an argument, in
+/// the adapter or in an error. Without one, `gh` runs as it did.
+#[test]
+fn a_chosen_account_reads_with_its_own_token_and_never_shows_it() {
+    let _g = lock();
+    let dir = tempfile::tempdir().unwrap();
+    let gh = fake_gh(
+        dir.path(),
+        r#"echo "$* | $GH_TOKEN | $GH_HOST" >> '{D}/calls'
+case "$*" in
+  *--user=joao-coop) echo segredo-do-joao ;;
+  auth*) echo "no oauth token found" >&2; exit 1 ;;
+  *issues*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *) cat '{F}/repos-page1.json' ;;
+esac"#,
+    );
+    let calls = || {
+        let all = fs::read_to_string(dir.path().join("calls")).unwrap();
+        fs::remove_file(dir.path().join("calls")).unwrap();
+        all.lines().map(String::from).collect::<Vec<_>>()
+    };
+    let joao = gh.as_account(Some("joao-coop"));
+    assert_eq!(block_on(joao.repos()).unwrap().len(), 2);
+    let got = calls();
+    assert!(got[0].starts_with("auth token --hostname github.com --user=joao-coop | "));
+    assert_eq!(
+        got[1],
+        "api --paginate user/repos?per_page=100&sort=pushed | segredo-do-joao | github.com"
+    );
+    let failed = block_on(joao.open_items(&site())).unwrap_err();
+    assert_eq!(failed, HostError::NotFound);
+    assert!(!format!("{joao:?} {failed:?}").contains("segredo"));
+    calls();
+
+    // Back to the active one: no token asked for or passed.
+    block_on(joao.as_account(None).repos()).unwrap();
+    let got = calls();
+    assert_eq!(got.len(), 1);
+    assert!(!got[0].contains("segredo"), "{got:?}");
+
+    // Signed out of `gh`: no read is tried with another account.
+    let gone = gh.as_account(Some("saiu"));
+    assert_eq!(
+        block_on(gone.repos()),
+        Err(HostError::NoAccount("saiu".into()))
+    );
+    assert_eq!(calls().len(), 1);
+}

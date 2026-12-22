@@ -109,7 +109,7 @@ fn glyph(sec: Section) -> &'static rune::Icon {
     match sec {
         Section::Model => &icons::CPU,
         Section::Guidance => &icons::LINES,
-        Section::GitHub => &icons::BOOK,
+        Section::GitHub => &icons::GITHUB,
         Section::Appearance => &icons::PANEL,
         Section::Data => &icons::DATABASE,
     }

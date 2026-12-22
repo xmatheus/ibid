@@ -71,7 +71,7 @@ pub fn undo_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let target = match &s.screen {
         Screen::Chat => undo_target(c),
         Screen::Project(p) => undo_target(c).filter(|k| Some(k.message.id) == p.sent_here),
-        Screen::Fatal(_) | Screen::Settings(_) | Screen::Deleted(_) => None,
+        Screen::Fatal(_) | Screen::Settings(_) | Screen::Deleted(_) | Screen::Todo(_) => None,
     };
     let Some(card) = target else {
         return false;
