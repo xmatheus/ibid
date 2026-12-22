@@ -285,11 +285,12 @@ fn each_program_has_its_mark_in_the_same_slot() {
         (ProviderKind::Claude, &crate::icons::CLAUDE),
         (ProviderKind::OpenCode, &crate::icons::OPENCODE),
         (ProviderKind::Cursor, &crate::icons::CURSOR),
+        (ProviderKind::Antigravity, &crate::icons::ANTIGRAVITY),
     ] {
         assert_eq!(super::model::mark(kind).name, mark.name, "{kind:?}");
     }
     let (rt, _) = scene_at("ajustes-modelo", SIZE);
-    let slots: Vec<[f32; 4]> = ["claude", "opencode", "cursor"]
+    let slots: Vec<[f32; 4]> = ["claude", "opencode", "cursor", "antigravity"]
         .iter()
         .map(|p| el(&rt, &format!("program-{p}-mark")).rect)
         .collect();

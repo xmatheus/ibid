@@ -128,6 +128,7 @@ mod tests {
                 "ajustes-sem-gh",
                 "ajustes-sem-conta",
                 "modelo-menu",
+                "ajustes-modelo-longa",
                 "modelo-menu-organizando",
                 "modelo-sem-programa",
                 "primeira-abertura",

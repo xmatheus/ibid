@@ -108,21 +108,78 @@ fn board_ajustes_01() {
 }
 
 #[test]
-fn an_unusable_program_cannot_be_selected_and_says_why() {
+fn a_missing_program_cannot_be_chosen() {
     let (mut rt, inbox) = scene("ajustes-modelo");
-    let opencode = el(&rt, "program-opencode");
-    assert!(opencode.disabled && !opencode.focusable);
-    assert_eq!(
-        text_of(&rt, "program-opencode-why"),
-        "ainda sem suporte no ibid"
-    );
-    click(&mut rt, "program-opencode");
+    let missing = el(&rt, "program-antigravity");
+    assert!(missing.disabled && !missing.focusable);
+    click(&mut rt, "program-antigravity");
     assert!(
         !jobs(&inbox)
             .iter()
             .any(|(_, j)| matches!(j, Job::SaveProvider(_))),
         "nothing saved"
     );
+}
+
+/// A program whose models depend on the account: chosen with «Automático», and its hundreds of
+/// models open in the menu, which the field filters.
+#[test]
+fn a_program_with_many_models_filters_them_in_the_menu() {
+    let (mut rt, inbox) = scene("ajustes-modelo");
+    click(&mut rt, "program-cursor");
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .any(|(_, j)| *j == Job::SaveProvider("cursor".into()))
+    );
+    assert_eq!(text_of(&rt, "settings-model-button"), "Automático");
+    click(&mut rt, "settings-model-button");
+    assert_eq!(rt.state.settings.model_menu, Some(MenuFrom::Settings));
+    assert!(rt.find("model-opt-auto-current").is_some());
+    assert_eq!(
+        text_of(&rt, "model-menu-more"),
+        "Mais 61: escreva para filtrar."
+    );
+    assert!(el(&rt, "model-filter").focused);
+    typ(&mut rt, "5.117");
+    rt.frame(0.016);
+    assert!(rt.find("model-menu-more").is_none());
+    press(&mut rt, Key::Enter, Mods::default());
+    assert_eq!(rt.state.settings.model_menu, None);
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .any(|(_, j)| *j == Job::SaveModel("gpt-5.117-codex-high-fast".into()))
+    );
+    // Nothing matches: said, and Enter chooses nothing.
+    click(&mut rt, "settings-model-button");
+    typ(&mut rt, "água");
+    rt.frame(0.016);
+    assert!(rt.find("model-menu-none").is_some());
+    press(&mut rt, Key::Enter, Mods::default());
+    assert!(
+        jobs(&inbox)
+            .iter()
+            .all(|(_, j)| !matches!(j, Job::SaveModel(_)))
+    );
+}
+
+/// The menu opened before the programs were looked up: it asks for the list and says it waits.
+#[test]
+fn the_menu_asks_for_the_models_it_does_not_have() {
+    let (mut rt, inbox) = scene("modelo-menu");
+    rt.update(|s, _| {
+        s.settings.model_menu = None;
+        s.settings.installed = None;
+        s.settings.data.as_mut().unwrap().provider = Some("opencode".into());
+        s.settings.data.as_mut().unwrap().model = Some("auto".into());
+    });
+    rt.frame(0.016);
+    click(&mut rt, "model-button");
+    assert!(jobs(&inbox).iter().any(|(_, j)| *j == Job::Detect));
+    assert!(rt.find("model-menu-looking").is_some());
+    tell(&mut rt, Event::Installed(crate::sample::programs(true)));
+    assert!(rt.find("model-opt-opencode/big-pickle").is_some());
 }
 
 #[test]
@@ -648,7 +705,7 @@ fn board_11_first_run_none_installed() {
     let (mut rt, inbox) = scene("primeira-abertura-nenhum");
     assert_eq!(
         text_of(&rt, "first-run-text"),
-        "O Claude Code não está instalado. As notas são salvas, mas só são organizadas depois que ele for instalado."
+        "Nenhum programa de modelo está instalado. As notas são salvas, mas só são organizadas depois que um for instalado."
     );
     assert_eq!(el(&rt, "first-run-tag").fill, theme(false).warn_bg);
     click(&mut rt, "first-run-again");

@@ -1,6 +1,6 @@
-use crate::{ProviderKind, cli};
+use crate::{ProviderKind, agents, cli, known_models};
 use ibid_core::ports::Cancel;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -10,24 +10,20 @@ pub struct Detected {
     pub version: String,
 }
 
-/// Looks on the PATH for the enabled providers (today only `claude`).
+/// Looks on the PATH for the known programs.
 pub fn detect() -> Vec<Detected> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     detect_in(&std::env::split_paths(&path).collect::<Vec<_>>())
 }
 
 pub fn detect_in(dirs: &[PathBuf]) -> Vec<Detected> {
-    [
-        ProviderKind::Claude,
-        ProviderKind::OpenCode,
-        ProviderKind::Cursor,
-    ]
-    .into_iter()
-    .filter_map(|kind| detect_kind_in(dirs, kind))
-    .collect()
+    ProviderKind::ALL
+        .into_iter()
+        .filter_map(|kind| detect_kind_in(dirs, kind))
+        .collect()
 }
 
-/// Only the provider `kind`, if enabled: runs its `--version` and no other's.
+/// Only the provider `kind`: runs its `--version` and no other's.
 pub fn detect_kind_in(dirs: &[PathBuf], kind: ProviderKind) -> Option<Detected> {
     detect_kind_in_cancellable(dirs, kind, &Cancel::default())
 }
@@ -38,9 +34,6 @@ pub fn detect_kind_in_cancellable(
     kind: ProviderKind,
     cancel: &Cancel,
 ) -> Option<Detected> {
-    if kind.unsupported_reason().is_some() {
-        return None;
-    }
     let found = dirs
         .iter()
         .map(|d| d.join(kind.program()))
@@ -58,4 +51,19 @@ pub fn detect_kind_in_cancellable(
         path: found,
         version: version.trim().to_string(),
     })
+}
+
+/// The models `path` offers to this account; Claude Code's are known without running it. None if
+/// the program did not say.
+pub fn list_models(kind: ProviderKind, path: &Path, cancel: &Cancel) -> Option<Vec<String>> {
+    if let Some(known) = known_models(kind) {
+        return Some(known);
+    }
+    let place = agents::place(kind).ok()?;
+    let args = agents::models_args(kind);
+    let limit = Duration::from_secs(20);
+    let o = cli::run_raw(path, &args, "", limit, cancel, &place.cwd, &place.env).ok()?;
+    let list = agents::parse_models(kind, &o.stdout);
+    // Only «automatic»: nothing was read.
+    (o.ok && list.len() > 1).then_some(list)
 }

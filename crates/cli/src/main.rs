@@ -10,6 +10,7 @@ use ibid_core::host::{HostItem, HostItemKind, HostState, RepoRef};
 use ibid_core::ids::{ClaimId, EntityId, MessageId, QuestionId};
 use ibid_core::image::{ImageError, MAX_IMAGE, image_mime};
 use ibid_core::model::{Claim, EntityKind, INBOX_NAME, Message, MessageState};
+use ibid_core::ports::Cancel;
 use ibid_core::ports::{Clock, CodeHost, HostError, Repos, Store, StoreError};
 use ibid_core::project_view::load_project;
 use ibid_core::state::Standing;
@@ -17,7 +18,9 @@ use ibid_core::usecases::{
     self, GuidanceError, ImportError, RepoError, StructureOutcome, card_of, timeline,
 };
 use ibid_github::GhHost;
-use ibid_providers::{ChoiceError, ProviderKind, detect, model_choice, provider_choice};
+use ibid_providers::{
+    ChoiceError, ProviderKind, default_model, detect, list_models, model_choice, provider_choice,
+};
 use ibid_store_sqlite::SqliteStore;
 use model::Model;
 use std::collections::HashMap;
@@ -194,7 +197,7 @@ enum ProjectAction {
 
 #[derive(Subcommand)]
 enum ConfigKey {
-    /// Escolhe o provedor de modelo (claude)
+    /// Escolhe o provedor de modelo (claude, opencode, cursor ou antigravity)
     Provider {
         /// Nome do provedor
         #[arg(value_name = "PROVEDOR")]
@@ -1174,14 +1177,8 @@ async fn purge(s: &SqliteStore, given: &str, yes: bool) -> Res<u8> {
 
 async fn providers(s: &SqliteStore) -> Res<u8> {
     let found = detect();
-    for kind in [
-        ProviderKind::Claude,
-        ProviderKind::OpenCode,
-        ProviderKind::Cursor,
-    ] {
-        if kind.unsupported_reason().is_some() {
-            say!("{}", messages::provider_unsupported(kind.program()));
-        } else if let Some(d) = found.iter().find(|d| d.kind == kind) {
+    for kind in ProviderKind::ALL {
+        if let Some(d) = found.iter().find(|d| d.kind == kind) {
             say!(
                 "{}",
                 messages::provider_found(kind.name(), &d.version, &d.path.display().to_string())
@@ -1216,7 +1213,7 @@ async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
     let said = match what {
         ConfigKey::Provider { value } => {
             let kind = provider_choice(&value).map_err(|e| choice_err(e, &value, None))?;
-            usecases::save_provider(s, &clock, kind.name())
+            usecases::switch_provider(s, &clock, kind.name(), default_model(kind))
                 .await
                 .map_err(store_err)?;
             messages::provider_saved(kind.name())
@@ -1228,6 +1225,13 @@ async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
                 .and_then(model::kind_named)
                 .unwrap_or(ProviderKind::Claude);
             model_choice(kind, &value).map_err(|e| choice_err(e, &value, Some(kind)))?;
+            // A program that answers with its models has the last word; one that is missing or
+            // does not answer leaves the name as typed.
+            let found = detect().into_iter().find(|d| d.kind == kind);
+            let listed = found.and_then(|d| list_models(kind, &d.path, &Cancel::default()));
+            if let Some(valid) = listed.filter(|v| !v.contains(&value)) {
+                return Err(messages::unknown_model(&value, kind.name(), &valid));
+            }
             usecases::save_model(s, &clock, &value)
                 .await
                 .map_err(store_err)?;
@@ -1257,7 +1261,6 @@ async fn config(s: &SqliteStore, what: Option<ConfigKey>) -> Res<u8> {
 fn choice_err(e: ChoiceError, value: &str, of: Option<ProviderKind>) -> String {
     match e {
         ChoiceError::Unknown => messages::unknown_provider(value),
-        ChoiceError::Unsupported(kind) => messages::refused_provider(kind.program()),
         ChoiceError::UnknownModel { valid } => {
             let program = of.map_or("", |k| k.name());
             messages::unknown_model(value, program, &valid)

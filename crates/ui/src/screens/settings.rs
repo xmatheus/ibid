@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Utc};
 use ibid_core::host::RepoRef;
 use ibid_core::prompt::DEFAULT_GUIDANCE;
-use ibid_providers::{DEFAULT_MODEL, Installed};
+use ibid_providers::{Installed, default_model, kind_named, known_models};
 use rune::{KeyEvent, Tx};
 
 use crate::state::{FirstRun, Guidance, GuidanceStatus, Screen, State};
@@ -19,7 +19,7 @@ use crate::worker::{Job, Seq, Setting};
 pub struct SettingsData {
     /// The stored program (`claude`); `None` if none was chosen.
     pub provider: Option<String>,
-    /// The stored model; `None`: the default (`DEFAULT_MODEL`).
+    /// The stored model; `None`: the program's default (`default_model`).
     pub model: Option<String>,
     /// The stored guidelines; `None`: ibid's own.
     pub guidance: Option<String>,
@@ -30,9 +30,16 @@ pub struct SettingsData {
 }
 
 impl SettingsData {
+    fn default_model(&self) -> &'static str {
+        let kind = self.provider.as_deref().and_then(kind_named);
+        default_model(kind.unwrap_or(ibid_providers::ProviderKind::Claude))
+    }
+
     /// The model the next note uses: the stored one, or the default.
     pub fn model_now(&self) -> &str {
-        self.model.as_deref().unwrap_or(DEFAULT_MODEL)
+        self.model
+            .as_deref()
+            .unwrap_or_else(|| self.default_model())
     }
 }
 
@@ -43,10 +50,12 @@ pub struct SettingsScreen {
     pub failed: bool,
 }
 
-/// Where the model menu was opened from: the composer field (settings have the toggle instead).
+/// Where the model menu was opened from: the composer field or, for a program whose models do not
+/// fit the toggle, the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuFrom {
     Field,
+    Settings,
 }
 
 /// The section the settings show (board `ajustes/01`): one at a time, remembered while the app is
@@ -105,6 +114,8 @@ pub struct Settings {
     pub guidance: Guidance,
     /// The open model menu, and where from.
     pub model_menu: Option<MenuFrom>,
+    /// What filters a long list of models in that menu.
+    pub model_filter: rune::TextEdit,
     /// The first opening of this session.
     pub first_run: Option<FirstRun>,
     /// «Verificar de novo» of the first-opening card, still without an answer.
@@ -319,13 +330,14 @@ pub fn choose_provider(s: &mut State, name: &str) {
     }
     data.provider = Some(name.to_owned());
     let no_model = data.model.is_none();
-    if no_model {
-        data.model = Some(DEFAULT_MODEL.into());
-    }
+    // Another program: the worker stores its default model along with it (`switch_provider`).
+    data.model = None;
+    let model = data.default_model();
+    data.model = Some(model.into());
     s.settings.failed = None;
     let seq = save(s, Job::SaveProvider(name.to_owned()), Setting::Provider);
     // The model is checked against the stored program: only after it is stored.
-    s.settings.model_after = seq.filter(|_| no_model).map(|q| (q, DEFAULT_MODEL.into()));
+    s.settings.model_after = seq.filter(|_| no_model).map(|q| (q, model.into()));
 }
 
 /// Chooses the model, in the composer's menu or the settings: stores it right away.
@@ -395,6 +407,27 @@ pub fn choose_theme(s: &mut State, tx: &mut rune::Tx, choice: ibid_core::usecase
 pub fn toggle_menu(s: &mut State, from: MenuFrom) {
     let m = &mut s.settings.model_menu;
     *m = if *m == Some(from) { None } else { Some(from) };
+    s.settings.model_filter = rune::TextEdit::new("");
+    // The list may not have been read yet: only the settings ask for it on opening.
+    if s.settings.model_menu.is_some() && models_of(s).is_none() {
+        detect(s);
+    }
+}
+
+/// The stored program's models, in its own order; `None` while they are not known. The model in
+/// use is always one of them.
+pub fn models_of(s: &State) -> Option<Vec<String>> {
+    let data = s.settings.data.as_ref()?;
+    let kind = kind_named(data.provider.as_deref()?)?;
+    let mut list = known_models(kind).or_else(|| {
+        let i = s.settings.installed.as_ref()?;
+        let i = i.iter().find(|i| i.kind == kind)?;
+        (!i.models.is_empty()).then(|| i.models.clone())
+    })?;
+    if !list.iter().any(|m| m == data.model_now()) && known_models(kind).is_none() {
+        list.insert(0, data.model_now().to_owned());
+    }
+    Some(list)
 }
 
 pub fn close_menu(s: &mut State) {

@@ -18,16 +18,16 @@ use crate::testing::{Scripted, TestBackend};
 
 /// The three programs, as `installed_in` counts them: only Claude Code found, if `claude`.
 pub(crate) fn programs(claude: bool) -> Vec<Installed> {
-    let row = |kind, found: bool, usable: bool| Installed {
+    let row = |kind, found: bool| Installed {
         kind,
         found,
-        usable,
-        version: (found && usable).then(|| "2.1.4 (Claude Code)".into()),
+        models: vec![],
+        version: found.then(|| "2.1.4 (Claude Code)".into()),
     };
     vec![
-        row(ProviderKind::Claude, claude, true),
-        row(ProviderKind::OpenCode, false, false),
-        row(ProviderKind::Cursor, false, false),
+        row(ProviderKind::Claude, claude),
+        row(ProviderKind::OpenCode, false),
+        row(ProviderKind::Cursor, false),
     ]
 }
 
@@ -108,9 +108,9 @@ fn looking_for_the_programs_does_not_delay_storing_a_note() {
 }
 
 #[test]
-fn a_program_the_ibid_cannot_use_is_refused_and_nothing_is_written() {
+fn an_unknown_program_or_model_is_refused_and_nothing_is_written() {
     let r = rig_on(store());
-    let seq = r.worker.send(Job::SaveProvider("opencode".into())).unwrap();
+    let seq = r.worker.send(Job::SaveProvider("gemini".into())).unwrap();
     match r.next() {
         Event::Failed(Some(s), e) => {
             assert_eq!(s, seq);
@@ -396,4 +396,34 @@ fn a_program_chosen_during_the_first_run_search_is_kept() {
         block_on(settings::model(&*store)).unwrap().as_deref(),
         Some("opus")
     );
+}
+
+/// Another program takes its own default model before the organizer hears of it; the same one
+/// again keeps the model.
+#[test]
+fn changing_the_program_changes_the_model_with_it() {
+    let r = rig_on(store());
+    let clock = FixedClock::at(AT);
+    block_on(settings::save_provider(&*r.store, &clock, "claude")).unwrap();
+    block_on(settings::save_model(&*r.store, &clock, "opus")).unwrap();
+    let model = || block_on(settings::model(&*r.store)).unwrap().unwrap();
+    let seq = r.worker.send(Job::SaveProvider("claude".into())).unwrap();
+    saved(&r, Setting::Provider, seq);
+    assert_eq!(model(), "opus");
+    let seq = r.worker.send(Job::SaveProvider("cursor".into())).unwrap();
+    saved(&r, Setting::Provider, seq);
+    assert_eq!(model(), "auto");
+}
+
+/// Without Claude Code, the first start takes the next program installed, with its default model.
+#[test]
+fn the_first_run_takes_another_program_when_claude_code_is_missing() {
+    let mut list = programs(false);
+    list[2].found = true;
+    let r = first_run(list, store());
+    r.worker.send(Job::FirstRun).unwrap();
+    assert!(matches!(
+        r.next(),
+        Event::FirstRun(FirstRun::Chosen { provider, model }) if provider == "cursor" && model == "auto"
+    ));
 }

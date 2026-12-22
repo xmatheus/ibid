@@ -167,6 +167,8 @@ pub(crate) const SCENES: &[Scene] = &[
     #[cfg(any(test, feature = "scenes"))]
     ("modelo-menu", modelo_menu),
     #[cfg(any(test, feature = "scenes"))]
+    ("ajustes-modelo-longa", ajustes_modelo_longa),
+    #[cfg(any(test, feature = "scenes"))]
     ("modelo-menu-organizando", modelo_menu_organizando),
     #[cfg(any(test, feature = "scenes"))]
     ("modelo-sem-programa", modelo_sem_programa),
@@ -1452,7 +1454,19 @@ fn ajustes(s: &mut State, section: crate::screens::settings::Section) {
 }
 
 #[cfg(any(test, feature = "scenes"))]
-/// Board `ajustes/01` › Modelo: Claude Code chosen; OpenCode and Cursor cannot be chosen.
+/// Cursor chosen: its models depend on the account and are too many for the toggle, so the button
+/// opens the menu with a filter.
+fn ajustes_modelo_longa(s: &mut State) {
+    ajustes(s, crate::screens::settings::Section::Model);
+    if let Some(d) = &mut s.settings.data {
+        d.provider = Some("cursor".into());
+        d.model = Some("auto".into());
+    }
+    s.settings.model_menu = Some(crate::screens::settings::MenuFrom::Settings);
+}
+
+#[cfg(any(test, feature = "scenes"))]
+/// Board `ajustes/01` › Modelo: Claude Code chosen; Antigravity, missing, cannot be chosen.
 fn ajustes_modelo(s: &mut State) {
     ajustes(s, crate::screens::settings::Section::Model);
 }

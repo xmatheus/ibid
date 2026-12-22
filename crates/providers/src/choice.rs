@@ -1,42 +1,31 @@
 //! Which model program and which model the person can choose, and which are installed.
 
-use crate::{ProviderKind, detect_kind_in, kind_named, models};
+use crate::{ProviderKind, agents, detect_kind_in, kind_named, known_models};
 use std::path::PathBuf;
-
-const KINDS: [ProviderKind; 3] = [
-    ProviderKind::Claude,
-    ProviderKind::OpenCode,
-    ProviderKind::Cursor,
-];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChoiceError {
     /// No known program with that name.
     Unknown,
-    /// Known, but with no way to turn the tools off (`ProviderKind::unsupported_reason`).
-    Unsupported(ProviderKind),
-    UnknownModel {
-        valid: Vec<String>,
-    },
+    /// `valid`: the models known without asking the program; empty when it has to be asked.
+    UnknownModel { valid: Vec<String> },
 }
 
-/// The program by its configuration name (`claude`) or program name (`cursor-agent`), if it can
-/// be used.
+/// The program by its configuration name (`claude`) or program name (`cursor-agent`).
 pub fn provider_choice(name: &str) -> Result<ProviderKind, ChoiceError> {
-    let kind = kind_named(name).ok_or(ChoiceError::Unknown)?;
-    match kind.unsupported_reason() {
-        Some(_) => Err(ChoiceError::Unsupported(kind)),
-        None => Ok(kind),
-    }
+    kind_named(name).ok_or(ChoiceError::Unknown)
 }
 
+/// Runs nothing: a program whose models depend on the account only has the name's shape checked.
 pub fn model_choice(kind: ProviderKind, model: &str) -> Result<(), ChoiceError> {
-    let valid = models(kind).map_err(|_| ChoiceError::Unsupported(kind))?;
-    if valid.iter().any(|m| m == model) {
-        Ok(())
-    } else {
-        Err(ChoiceError::UnknownModel { valid })
-    }
+    let valid = known_models(kind);
+    let ok = match &valid {
+        Some(v) => v.iter().any(|m| m == model),
+        None => agents::is_model_id(model),
+    };
+    ok.then_some(()).ok_or(ChoiceError::UnknownModel {
+        valid: valid.unwrap_or_default(),
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,28 +33,22 @@ pub struct Installed {
     pub kind: ProviderKind,
     /// The program is in one of the folders.
     pub found: bool,
-    pub usable: bool,
     /// The answer to `--version`; None if it was not run or failed.
     pub version: Option<String>,
+    /// What it offers, in its own order; empty if not found or not asked (`list_models`).
+    pub models: Vec<String>,
 }
 
-/// The three known programs, always three rows, in this order. Runs `--version` only for a
-/// program that can be used and was found.
+/// The known programs, always one row each, in the order of `ProviderKind::ALL`. Runs `--version`
+/// only for a program that was found.
 pub fn installed_in(dirs: &[PathBuf]) -> Vec<Installed> {
-    KINDS
+    ProviderKind::ALL
         .into_iter()
-        .map(|kind| {
-            let found = dirs.iter().any(|d| d.join(kind.program()).is_file());
-            let usable = kind.unsupported_reason().is_none();
-            let version = (found && usable)
-                .then(|| detect_kind_in(dirs, kind).map(|d| d.version))
-                .flatten();
-            Installed {
-                kind,
-                found,
-                usable,
-                version,
-            }
+        .map(|kind| Installed {
+            kind,
+            found: dirs.iter().any(|d| d.join(kind.program()).is_file()),
+            version: detect_kind_in(dirs, kind).map(|d| d.version),
+            models: vec![],
         })
         .collect()
 }
@@ -77,16 +60,11 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn only_a_usable_known_program_can_be_chosen() {
-        assert_eq!(provider_choice("claude"), Ok(ProviderKind::Claude));
-        assert_eq!(
-            provider_choice("opencode"),
-            Err(ChoiceError::Unsupported(ProviderKind::OpenCode))
-        );
-        assert_eq!(
-            provider_choice("cursor-agent"),
-            Err(ChoiceError::Unsupported(ProviderKind::Cursor))
-        );
+    fn a_program_is_chosen_by_either_name() {
+        for kind in ProviderKind::ALL {
+            assert_eq!(provider_choice(kind.name()), Ok(kind));
+            assert_eq!(provider_choice(kind.program()), Ok(kind));
+        }
         assert_eq!(provider_choice("x"), Err(ChoiceError::Unknown));
     }
 
@@ -99,53 +77,34 @@ mod tests {
                 valid: ["haiku", "sonnet", "opus"].map(String::from).to_vec()
             })
         );
-        assert_eq!(
-            model_choice(ProviderKind::OpenCode, "sonnet"),
-            Err(ChoiceError::Unsupported(ProviderKind::OpenCode))
-        );
+        let open = |m| model_choice(ProviderKind::OpenCode, m).is_ok();
+        assert!(open("auto") && open("opencode-go/glm-5.3-flash"));
+        // Never something the program would read as another option, or as two words.
+        assert!(!open("") && !open("--auto") && !open("a b") && !open("a\nb"));
     }
 
     #[test]
-    fn installed_has_three_rows_and_runs_only_a_usable_program() {
+    fn installed_has_a_row_for_each_program_and_runs_only_what_it_found() {
         let _g = crate::tests::lock();
         let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("chamadas de migração.log");
-        for name in ["claude", "opencode"] {
+        for name in ["claude", "agy"] {
             let p = dir.path().join(name);
-            fs::write(
-                &p,
-                format!(
-                    "#!/bin/sh\necho \"{name} $*\" >> '{}'\necho '9.9 (não é o de verdade)'\n",
-                    log.display()
-                ),
-            )
-            .unwrap();
+            fs::write(&p, "#!/bin/sh\necho \"9.9 $*\"\n").unwrap();
             fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
         }
         let rows = installed_in(&[dir.path().to_path_buf()]);
-        let row = |kind, found, usable, version: Option<&str>| Installed {
-            kind,
-            found,
-            usable,
-            version: version.map(String::from),
-        };
+        let got: Vec<_> = rows
+            .iter()
+            .map(|r| (r.kind, r.found, r.version.as_deref()))
+            .collect();
         assert_eq!(
-            rows,
+            got,
             [
-                row(
-                    ProviderKind::Claude,
-                    true,
-                    true,
-                    Some("9.9 (não é o de verdade)")
-                ),
-                row(ProviderKind::OpenCode, true, false, None),
-                row(ProviderKind::Cursor, false, false, None),
+                (ProviderKind::Claude, true, Some("9.9 --version")),
+                (ProviderKind::OpenCode, false, None),
+                (ProviderKind::Cursor, false, None),
+                (ProviderKind::Antigravity, true, Some("9.9 --version")),
             ]
         );
-        assert_eq!(fs::read_to_string(&log).unwrap(), "claude --version\n");
-        let empty = tempfile::tempdir().unwrap();
-        let rows = installed_in(&[empty.path().to_path_buf()]);
-        assert_eq!(rows.len(), 3);
-        assert!(rows.iter().all(|r| !r.found && r.version.is_none()));
     }
 }

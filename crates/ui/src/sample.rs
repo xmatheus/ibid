@@ -1094,28 +1094,36 @@ pub fn attach(
     p.answered = true;
 }
 
-/// The three model programs, as the search counts them on a machine with Claude Code and OpenCode
-/// installed (board `ajustes/01`).
+/// The model programs, as the search counts them on a machine without Antigravity (board `ajustes/01`).
 pub fn programs(claude: bool) -> Vec<ibid_providers::Installed> {
     use ibid_providers::{Installed, ProviderKind};
     vec![
         Installed {
             kind: ProviderKind::Claude,
             found: claude,
-            usable: true,
             version: claude.then(|| "2.1.4 (Claude Code)".into()),
+            models: vec![],
         },
         Installed {
             kind: ProviderKind::OpenCode,
             found: claude,
-            usable: false,
-            version: None,
+            version: claude.then(|| "opencode v2.5.1".into()),
+            models: vec!["auto".into(), "opencode/big-pickle".into()],
         },
         Installed {
             kind: ProviderKind::Cursor,
+            found: claude,
+            version: claude.then(|| "2026.12.15".into()),
+            // More than the menu draws at once, as the real one.
+            models: std::iter::once("auto".to_owned())
+                .chain((1..=120).map(|n| format!("gpt-5.{n}-codex-high-fast")))
+                .collect(),
+        },
+        Installed {
+            kind: ProviderKind::Antigravity,
             found: false,
-            usable: false,
             version: None,
+            models: vec![],
         },
     ]
 }

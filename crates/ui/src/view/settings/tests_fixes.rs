@@ -281,7 +281,7 @@ fn the_toggle_follows_the_providers_order_with_the_full_name_as_help() {
         .filter(|k| k.starts_with("model-seg-"))
         .map(|k| k.trim_start_matches("model-seg-").to_owned())
         .collect();
-    let want = ibid_providers::models(ibid_providers::ProviderKind::Claude).unwrap();
+    let want = ibid_providers::known_models(ibid_providers::ProviderKind::Claude).unwrap();
     assert_eq!(order, want);
     // The option is named in full; its help shows only while the label is cut (`help_when_truncated`).
     assert_eq!(el(&rt, "model-seg-opus").label.as_deref(), Some("Opus"));
@@ -347,7 +347,7 @@ fn a_program_that_cannot_be_chosen_has_a_muted_mark() {
     let (rt, _) = scene("ajustes-modelo");
     let t = theme(false);
     assert_eq!(
-        el(&rt, "program-opencode-mark").text_color,
+        el(&rt, "program-antigravity-mark").text_color,
         Some(t.text_muted)
     );
     assert_eq!(el(&rt, "program-claude-mark").text_color, Some(t.text));

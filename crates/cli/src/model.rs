@@ -3,8 +3,8 @@
 use crate::messages;
 use ibid_core::ports::Store;
 use ibid_core::usecases as settings;
-use ibid_providers::{CliStructurer, detect};
-pub use ibid_providers::{DEFAULT_MODEL, Model, kind_named};
+use ibid_providers::{CliStructurer, ProviderKind, default_model, detect};
+pub use ibid_providers::{Model, kind_named};
 
 /// The model to use, or the reason (in pt-BR) why there is none.
 pub async fn load<S: Store>(store: &S) -> Result<Model, String> {
@@ -34,5 +34,12 @@ pub async fn configured_model<S: Store>(store: &S) -> Result<String, String> {
     let m = settings::model(store)
         .await
         .map_err(|e| messages::store(&e))?;
-    Ok(m.unwrap_or_else(|| DEFAULT_MODEL.into()))
+    if let Some(m) = m {
+        return Ok(m);
+    }
+    let name = settings::provider(store)
+        .await
+        .map_err(|e| messages::store(&e))?;
+    let kind = name.as_deref().and_then(kind_named);
+    Ok(default_model(kind.unwrap_or(ProviderKind::Claude)).into())
 }

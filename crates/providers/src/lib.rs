@@ -1,7 +1,7 @@
-//! Adapters of the `Structurer` port that call the already-installed model CLI.
-//!
-//! Only Claude Code is enabled (see `ProviderKind::unsupported_reason`).
+//! Adapters of the `Structurer` port that call the already-installed model CLI, always with its
+//! tools off (`claude`, `agents`).
 
+mod agents;
 mod choice;
 mod claude;
 mod cli;
@@ -13,22 +13,34 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub use choice::{ChoiceError, Installed, installed_in, model_choice, provider_choice};
-pub use detect::{Detected, detect, detect_in, detect_kind_in, detect_kind_in_cancellable};
-pub use model::{DEFAULT_MODEL, Model, kind_named};
+pub use detect::{
+    Detected, detect, detect_in, detect_kind_in, detect_kind_in_cancellable, list_models,
+};
+pub use model::{AUTO_MODEL, DEFAULT_MODEL, Model, default_model, kind_named};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     Claude,
     OpenCode,
     Cursor,
+    Antigravity,
 }
 
 impl ProviderKind {
+    /// In the order the lists show them, which is also the order the first start picks from.
+    pub const ALL: [ProviderKind; 4] = [
+        Self::Claude,
+        Self::OpenCode,
+        Self::Cursor,
+        Self::Antigravity,
+    ];
+
     pub fn program(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::OpenCode => "opencode",
             Self::Cursor => "cursor-agent",
+            Self::Antigravity => "agy",
         }
     }
 
@@ -37,31 +49,15 @@ impl ProviderKind {
             Self::Claude => "claude",
             Self::OpenCode => "opencode",
             Self::Cursor => "cursor",
-        }
-    }
-
-    /// `None` = can be used; `Some(reason)` = not used because there is no way to turn the tools
-    /// off.
-    pub fn unsupported_reason(self) -> Option<&'static str> {
-        match self {
-            Self::Claude => None,
-            Self::OpenCode => Some(
-                "`opencode run --help` não tem opção para desligar ferramentas (só --agent e --auto)",
-            ),
-            Self::Cursor => Some(
-                "`cursor-agent -p` \"has access to all tools, including write and shell\"; --mode ask é só leitura e o prompt por stdin não está documentado",
-            ),
+            Self::Antigravity => "antigravity",
         }
     }
 }
 
-/// Models offered. Claude: fixed list; the others have no enabled adapter (`Unavailable`).
-pub fn models(kind: ProviderKind) -> Result<Vec<String>, StructurerError> {
-    match kind {
-        // From the smallest to the largest: the order the window shows them in.
-        ProviderKind::Claude => Ok(["haiku", "sonnet", "opus"].map(String::from).to_vec()),
-        _ => Err(StructurerError::Unavailable),
-    }
+/// The models ibid knows without asking: only Claude Code's, from the smallest to the largest (the
+/// order the window shows them in). The others' depend on the account: `list_models` asks.
+pub fn known_models(kind: ProviderKind) -> Option<Vec<String>> {
+    (kind == ProviderKind::Claude).then(|| ["haiku", "sonnet", "opus"].map(String::from).to_vec())
 }
 
 pub struct CliStructurer {
@@ -106,28 +102,33 @@ impl CliStructurer {
 
 impl Structurer for CliStructurer {
     async fn complete(&self, prompt: &str, _images: &[Vec<u8>]) -> Result<String, StructurerError> {
-        if self.kind.unsupported_reason().is_some() {
-            return Err(StructurerError::Unavailable);
-        }
-        let args = claude::claude_args(&self.model);
+        let place = agents::place(self.kind)?;
         let o = cli::run_raw(
             &self.program,
-            &args,
-            prompt,
+            &agents::args(self.kind, &self.model),
+            &agents::stdin(self.kind, prompt),
             self.timeout,
             &self.cancel,
-            &cli::isolated_dir()?,
-            &[],
+            &place.cwd,
+            &place.env,
         )?;
-        if o.ok {
-            return claude::claude_text(&o.stdout);
-        }
         // Exit code ≠ 0: the envelope on stdout carries the reason (read as on exit 0); without
         // it, stderr.
-        if claude::claude_error_reason(&o.stdout).is_some() {
-            return claude::claude_text(&o.stdout);
+        if !o.ok && self.kind == ProviderKind::Claude {
+            return match claude::claude_error_reason(&o.stdout) {
+                Some(_) => claude::claude_text(&o.stdout),
+                None => Err(cli::classify_failure(&o.stderr)),
+            };
         }
-        Err(cli::classify_failure(&o.stderr))
+        match agents::answer(self.kind, &o.stdout) {
+            Some(Ok(text)) if o.ok => Ok(text),
+            Some(Err(e)) => Err(e),
+            _ if !o.stderr.trim().is_empty() => Err(cli::classify_failure(&o.stderr)),
+            _ => Err(StructurerError::Failed(format!(
+                "{}: no answer in the output",
+                self.kind.name()
+            ))),
+        }
     }
 
     fn identity(&self) -> (String, String) {

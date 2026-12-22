@@ -40,12 +40,18 @@ pub(crate) fn isolated_dir() -> Result<PathBuf, StructurerError> {
 /// Variables that must not reach the CLI: the product uses the subscription login, and an
 /// inherited API key would move the billing; the `CLAUDE*` ones describe the session that
 /// called us.
-fn is_stripped(name: &str) -> bool {
+pub(crate) fn is_stripped(name: &str) -> bool {
     // CLAUDE_CODE_OAUTH_TOKEN is the subscription token: it stays.
     name.starts_with("CLAUDECODE")
         || (name.starts_with("CLAUDE_CODE_") && name != "CLAUDE_CODE_OAUTH_TOKEN")
         || name == "ANTHROPIC_API_KEY"
         || name == "ANTHROPIC_AUTH_TOKEN"
+        // The other programs' own switches (server, configuration, API key); OpenCode's key stays,
+        // because it is a login of its own.
+        || (name.starts_with("OPENCODE_") && name != "OPENCODE_API_KEY")
+        || ["CURSOR_", "GROK_BUILD_", "ANTIGRAVITY_", "AGY_", "GEMINI_API_KEY"]
+            .iter()
+            .any(|p| name.starts_with(p))
 }
 
 /// Runs and returns only stdout; an exit code ≠ 0 becomes an error with the stderr.
@@ -75,7 +81,7 @@ pub(crate) fn run_until(
     }
 }
 
-/// `extra_env`: variables to add before the cleanup (exists so tests can prove the cleanup).
+/// `env`: what this program needs, set after the cleanup.
 pub(crate) fn run_raw(
     program: &Path,
     args: &[String],
@@ -83,7 +89,7 @@ pub(crate) fn run_raw(
     timeout: Duration,
     cancel: &Cancel,
     cwd: &Path,
-    extra_env: &[(&str, &str)],
+    env: &[(&str, OsString)],
 ) -> Result<Output, StructurerError> {
     let mut cmd = Command::new(program);
     cmd.args(args)
@@ -94,18 +100,12 @@ pub(crate) fn run_raw(
         // shortcut: a child in its own group does not receive the terminal's Ctrl-C, and a
         // grandchild with `setsid` escapes the group kill; move up to cgroup/job if that matters.
         .process_group(0);
-    for (k, v) in extra_env {
-        cmd.env(k, v);
-    }
-    let names: Vec<OsString> = std::env::vars_os()
-        .map(|(k, _)| k)
-        .chain(extra_env.iter().map(|(k, _)| OsString::from(k)))
-        .collect();
-    for k in names {
+    for (k, _) in std::env::vars_os() {
         if k.to_str().is_some_and(is_stripped) {
             cmd.env_remove(k);
         }
     }
+    cmd.envs(env.iter().map(|(k, v)| (k, v)));
     let mut child = cmd.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
             StructurerError::Unavailable

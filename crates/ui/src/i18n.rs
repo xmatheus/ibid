@@ -98,6 +98,7 @@ fn provider_name(provider: &str) -> &str {
         "claude" => "Claude Code",
         "opencode" => "OpenCode",
         "cursor" => "Cursor",
+        "antigravity" => "Antigravity",
         other => other,
     }
 }
@@ -2118,6 +2119,7 @@ mod tests {
         add("link_to", &|t| t.link_to("api"));
         add("copy_command", &|t| t.copy_command("gh auth login"));
         add("model_of", &|t| t.model_of("claude"));
+        add("models_more", &|t| t.models_more(342));
         for n in [1, 2] {
             add("repos_not_read", &|t| t.repos_not_read(n));
         }

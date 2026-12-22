@@ -11,8 +11,8 @@ use ibid_core::ports::{Cancel, Clock, StoreError};
 use ibid_core::usecases as settings;
 use ibid_github::GhHost;
 use ibid_providers::{
-    CliStructurer, DEFAULT_MODEL, Detected, Installed, Model, ProviderKind,
-    detect_kind_in_cancellable, installed_in, kind_named,
+    CliStructurer, Detected, Installed, Model, ProviderKind, default_model,
+    detect_kind_in_cancellable, installed_in, kind_named, list_models,
 };
 use ibid_store_sqlite::SqliteStore;
 use pollster::block_on;
@@ -129,6 +129,8 @@ pub struct AppBackend {
     /// organizer asking at the same start share one run of each. Held while a program runs, so a
     /// second asker waits for that answer instead of running it again.
     answered: Mutex<Vec<(Detected, Instant)>>,
+    /// The models each program offers, and when it said so (`models_of`).
+    listed: Mutex<Vec<(ProviderKind, Vec<String>, Instant)>>,
 }
 
 /// How long an answer to `--version` is shared between the automatic searches; «Verificar de novo»
@@ -155,6 +157,7 @@ impl AppBackend {
                 fake_error: debug("IBID_FAKE_ERROR"),
             },
             answered: Mutex::default(),
+            listed: Mutex::default(),
         }
     }
 
@@ -175,6 +178,34 @@ impl AppBackend {
         answered.retain(|(d, _)| d.kind != kind);
         answered.push((found.clone(), Instant::now()));
         Some(found)
+    }
+
+    /// The models of each program found, asked side by side (one or two seconds each) and shared
+    /// like the versions. A program that did not say is asked again next time.
+    fn models_of(
+        &self,
+        dirs: &[PathBuf],
+        found: &[ProviderKind],
+    ) -> Vec<(ProviderKind, Vec<String>)> {
+        let mut listed = self.listed.lock().unwrap_or_else(|e| e.into_inner());
+        listed.retain(|(k, _, at)| found.contains(k) && at.elapsed() < SHARED_FOR);
+        let new: Vec<_> = std::thread::scope(|scope| {
+            let asked: Vec<_> = found
+                .iter()
+                .filter(|k| !listed.iter().any(|(l, _, _)| l == *k))
+                .filter_map(|&k| {
+                    let at = dirs.iter().map(|d| d.join(k.program()));
+                    let path = at.into_iter().find(|p| p.is_file())?;
+                    Some(scope.spawn(move || Some((k, list_models(k, &path, &Cancel::default())?))))
+                })
+                .collect();
+            asked
+                .into_iter()
+                .filter_map(|h| h.join().ok().flatten())
+                .collect()
+        });
+        listed.extend(new.into_iter().map(|(k, m)| (k, m, Instant::now())));
+        listed.iter().map(|(k, m, _)| (*k, m.clone())).collect()
     }
 
     fn dirs(&self) -> Vec<PathBuf> {
@@ -222,20 +253,32 @@ impl Backend for AppBackend {
     }
     fn installed(&self) -> Vec<Installed> {
         let dirs = self.dirs();
-        // The three rows in order, without running anything (no folder); then each one here.
-        installed_in(&[])
+        // The rows in order, without running anything (no folder); then each one here.
+        let mut rows: Vec<Installed> = installed_in(&[])
             .into_iter()
             .map(|mut i| {
                 i.found = dirs.iter().any(|d| d.join(i.kind.program()).is_file());
-                i.version = (i.found && i.usable)
+                i.version = i
+                    .found
                     .then(|| self.detected(&dirs, i.kind, &Cancel::default()))
                     .flatten()
                     .and_then(|d| one_line(&d.version));
                 i
             })
-            .collect()
+            .collect();
+        let found: Vec<_> = rows.iter().filter(|i| i.found).map(|i| i.kind).collect();
+        for (kind, models) in self.models_of(&dirs, &found) {
+            if let Some(i) = rows.iter_mut().find(|i| i.kind == kind) {
+                i.models = models;
+            }
+        }
+        rows
     }
     fn forget_versions(&self) {
+        self.listed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         self.answered
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -271,7 +314,7 @@ fn load_model(backend: &AppBackend, cancel: &Cancel) -> Option<Model> {
     let model = block_on(settings::model(store))
         .ok()
         .flatten()
-        .unwrap_or_else(|| DEFAULT_MODEL.into());
+        .unwrap_or_else(|| default_model(kind).into());
     Some(Model::Cli(CliStructurer::from_detected(&found, &model)))
 }
 
@@ -366,7 +409,7 @@ mod tests {
         let env = move |k: &str| (k == "PATH").then(|| path.clone());
         assert_eq!(
             model_with(&env, Some("claude")),
-            Some(("claude".into(), DEFAULT_MODEL.into()))
+            Some(("claude".into(), ibid_providers::DEFAULT_MODEL.into()))
         );
         assert_eq!(model_with(&env, None), None, "no provider configured, none");
     }
@@ -398,7 +441,7 @@ mod tests {
             backend
                 .find_model(&Default::default())
                 .map(|m| m.identity()),
-            Some(("claude".into(), DEFAULT_MODEL.into())),
+            Some(("claude".into(), ibid_providers::DEFAULT_MODEL.into())),
             "configured with the app open, found without reopening"
         );
     }
@@ -539,8 +582,21 @@ mod tests {
                 Err(e) => panic!("the start did not finish: {e}"),
             }
         }
-        // Only Claude Code is usable: the other two are never run.
-        assert_eq!(std::fs::read_to_string(&log).unwrap(), "claude --version\n");
+        // Each one's version once and, of the two whose models depend on the account, their list.
+        let ran = std::fs::read_to_string(&log).unwrap();
+        let mut ran: Vec<&str> = ran.lines().collect();
+        ran.sort_unstable();
+        ran.dedup_by(|a, b| a == b && a.contains("models"));
+        assert_eq!(
+            ran,
+            [
+                "claude --version",
+                "cursor-agent --version",
+                "cursor-agent models",
+                "opencode --version",
+                "opencode models --standalone",
+            ]
+        );
     }
 
     /// «Verificar de novo» really runs `--version` again inside the 60 s the answers are shared; the

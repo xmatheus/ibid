@@ -56,6 +56,11 @@ assistant you already have installed and signed in to, with its tools turned off
 | Claude Code | `claude` |
 | OpenCode | `opencode` |
 | Cursor | `cursor-agent` |
+| Antigravity | `agy` |
+
+OpenCode and Antigravity run without any tool; Cursor has no such switch, so ibid runs it in
+read-only mode with every permission denied. None of them loads your hooks, plugins or MCP
+servers when ibid calls it. OpenCode keeps the calls in its own history, as archived sessions.
 
 You choose the provider and the model in Settings. Without one, notes are still saved
 and wait as «Not organized».

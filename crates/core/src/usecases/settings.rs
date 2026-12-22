@@ -190,6 +190,21 @@ pub async fn save_provider<S: Store, C: Clock>(
     store.set_setting(PROVIDER, name, clock.now()).await
 }
 
+/// Stores the program and, when it is another one, its `default_model` first: a model of the
+/// program before means nothing to this one.
+pub async fn switch_provider<S: Store, C: Clock>(
+    store: &S,
+    clock: &C,
+    name: &str,
+    default_model: &str,
+) -> Result<(), StoreError> {
+    let before = provider(store).await?;
+    if before.as_deref().is_some_and(|p| p != name) {
+        save_model(store, clock, default_model).await?;
+    }
+    save_provider(store, clock, name).await
+}
+
 pub async fn save_model<S: Store, C: Clock>(
     store: &S,
     clock: &C,
