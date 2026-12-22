@@ -45,27 +45,34 @@ impl Viewer {
     }
 }
 
-/// Opens image `at` of the note `id`. Never over another overlay.
+/// Opens image `at` of the note `id`, from its thumbnail in the chat.
 pub fn open(s: &mut State, tx: &mut Tx, id: MessageId, at: usize) {
+    let Some(card) = s.chat.stream.cards.iter().find(|c| c.message.id == id) else {
+        return;
+    };
+    let all = &card.message.attachments;
+    let images = all.iter().map(|a| a.sha256.clone()).collect();
+    open_from(s, tx, id, images, at, thumb_key(id, at));
+}
+
+/// Opens image `at` of `images`, those of the note `id`, which may not be loaded in the chat; the
+/// focus returns to `back_to`. Never over another overlay.
+pub fn open_from(
+    s: &mut State,
+    tx: &mut Tx,
+    id: MessageId,
+    images: Vec<String>,
+    at: usize,
+    back_to: String,
+) {
     if !s.screen.live()
         || s.viewer.is_some()
         || s.new_project.is_some()
         || s.picker.is_some()
         || s.palette.is_some()
         || s.chat.stream.purge.is_some()
+        || at >= images.len()
     {
-        return;
-    }
-    let Some(card) = s.chat.stream.cards.iter().find(|c| c.message.id == id) else {
-        return;
-    };
-    let images: Vec<String> = card
-        .message
-        .attachments
-        .iter()
-        .map(|a| a.sha256.clone())
-        .collect();
-    if at >= images.len() {
         return;
     }
     s.viewer = Some(Viewer {
@@ -73,7 +80,7 @@ pub fn open(s: &mut State, tx: &mut Tx, id: MessageId, at: usize) {
         images,
         at,
         pics: HashMap::new(),
-        back_to: thumb_key(id, at),
+        back_to,
     });
     ask(s);
     tx.focus_when_shown(CLOSE, false);

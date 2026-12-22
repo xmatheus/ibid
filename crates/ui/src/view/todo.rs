@@ -9,7 +9,7 @@ use ibid_core::usecases::{TodoGroup, TodoSection};
 use rune::{El, ScrollSpec, Span, Tx, col, icon, rich, row, text};
 
 use super::parts::{Button, Tag, error_row, link, outside_tab, skeleton_row, tag};
-use super::project::row::with_chips;
+use super::project::row::{shots, shown_text, with_chips};
 use super::project::sections::{aside, focusable, group_head};
 use crate::i18n::T;
 use crate::icons;
@@ -316,7 +316,7 @@ fn one(s: &State, p: &TodoScreen, sec: &TodoSection, line: &CardLine, t: &Theme,
                         .children(lead),
                 )
                 .child(
-                    with_chips(t, &c.text)
+                    with_chips(t, shown_text(line))
                         .key(part("text"))
                         .font(type_::BODY)
                         .color(t.text)
@@ -324,7 +324,8 @@ fn one(s: &State, p: &TodoScreen, sec: &TodoSection, line: &CardLine, t: &Theme,
                         .grow(1.0)
                         .min_w(0.0),
                 )
-                .children(due),
+                .children(due)
+                .children(shots(s, t, tr, &key, line)),
         )
         .child(under);
     let item = if p.selected.as_ref() == Some(&at) {

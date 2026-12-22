@@ -1,6 +1,7 @@
 //! The message card: what a note became once structured, as pure data.
 
-use crate::ids::{ClaimId, EntityId, RetractionId};
+use crate::ids::{ClaimId, EntityId, MessageId, RetractionId};
+use crate::image::cited;
 use crate::model::{Claim, Entity, EntityKind, Message, MessageState, Question, Relation};
 use crate::model::{RelationKind, Retraction, RetractionTarget};
 use crate::ports::{AskedQuestion, Resolution};
@@ -68,6 +69,9 @@ pub struct CardLine {
     /// When it stopped being current: the relation that superseded or concluded it (by hand too),
     /// or the retraction in force that undid it. `None` while it is current or waiting.
     pub ended_at: Option<DateTime<Utc>>,
+    /// The sha256 of every image of the item's note, in order, when its text cites one
+    /// (`[imagem N]` is the N-th); empty otherwise.
+    pub images: Vec<String>,
 }
 
 impl CardLine {
@@ -100,6 +104,8 @@ pub struct CardParts {
     pub survivors: Vec<(EntityId, EntityId)>,
     /// Retractions written by a project exclusion still in force (`held_by_exclusions`).
     pub held: std::collections::HashSet<RetractionId>,
+    /// The sha256 of the images of each note whose items cite one.
+    pub images: std::collections::HashMap<MessageId, Vec<String>>,
 }
 
 /// One row for each item of `parts.claims`, in the same order, retracted ones too: the state of
@@ -181,6 +187,10 @@ pub fn card_lines(parts: &CardParts) -> Vec<CardLine> {
                 _ => None,
             },
             ended_at: ended(c),
+            images: match parts.images.get(&c.message) {
+                Some(all) if !cited(&c.text, all.len()).is_empty() => all.clone(),
+                _ => Vec::new(),
+            },
         })
         .collect()
 }

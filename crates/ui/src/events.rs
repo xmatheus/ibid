@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use chrono::Utc;
-use ibid_core::card::Card;
+use ibid_core::card::{Card, CardLine};
 use ibid_core::model::MessageState;
 use rune::{AppHandle, LiveRegion, QuitCleanup, QuitReason, QuitResponse, Tx};
 
@@ -106,6 +106,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         Event::Item(seq, page) => {
             s.page_asks.remove(&seq);
             crate::screens::item::landed(s, tx, seq, page.map(|p| *p));
+            ask_thumbs(s);
             return;
         }
         // An action of the item's panel: only the panel changes (and what it changed arrives as
@@ -124,6 +125,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         Event::Project(seq, page) => {
             s.page_asks.remove(&seq);
             crate::screens::project::landed(s, seq, page.map(|p| *p));
+            ask_thumbs(s);
             return;
         }
         Event::Deleted(seq, rows) => {
@@ -133,6 +135,7 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
         }
         Event::Todo(seq, read) => {
             crate::screens::todo::landed(s, seq, read);
+            ask_thumbs(s);
             return;
         }
         // «Novo projeto» and «Vincular repositórios»: only the dialog changes; an answer to a request
@@ -359,13 +362,11 @@ pub fn apply(s: &mut State, tx: &mut Tx, ev: Event) {
             let _ = w.send(Job::FirstRun);
         }
     }
+    ask_thumbs(s);
     let c = &mut s.chat;
-    if let Some(w) = &s.worker {
-        ask_thumbs(c, w);
-        if relink {
-            let tagged = crate::view::composer::tagged_projects(&crate::view::composer::note_of(c));
-            let _ = w.send(Job::LoadSource(tagged));
-        }
+    if relink && let Some(w) = &s.worker {
+        let tagged = crate::view::composer::tagged_projects(&crate::view::composer::note_of(c));
+        let _ = w.send(Job::LoadSource(tagged));
     }
 }
 
@@ -446,13 +447,41 @@ fn purge_failed(c: &Chat) -> bool {
         .is_some_and(|d| matches!(d.error, Some((Job::Purge(_), _))))
 }
 
-/// The images of the messages on show that have no thumbnail nor request yet: one request only.
-fn ask_thumbs(c: &mut Chat, w: &crate::worker::Worker) {
+/// The images on show (the messages, the open page's rows and the panel's item) that have no
+/// thumbnail nor request yet: one request only.
+fn ask_thumbs(s: &mut State) {
+    let Some(w) = &s.worker else { return };
+    let mut lines: Vec<&CardLine> = Vec::new();
+    match &s.screen {
+        Screen::Project(p) => {
+            if let Some(page) = &p.page {
+                let kinds = page
+                    .sections
+                    .iter()
+                    .flat_map(|x| x.listed.iter().chain(&x.past));
+                lines.extend(kinds.chain(&page.dated).chain(&page.inactive));
+            }
+        }
+        Screen::Todo(p) => lines.extend(p.sections.iter().flatten().flat_map(|x| &x.rows)),
+        _ => {}
+    }
+    lines.extend(
+        s.panel
+            .iter()
+            .filter_map(|p| p.page.as_ref())
+            .map(|p| &p.line),
+    );
+    let stream = &mut s.chat.stream;
+    let sent = stream.cards.iter().flat_map(|k| &k.message.attachments);
     let mut missing = Vec::new();
-    for a in c.stream.cards.iter().flat_map(|k| &k.message.attachments) {
-        if !c.stream.thumbs.contains_key(&a.sha256) {
-            c.stream.thumbs.insert(a.sha256.clone(), None);
-            missing.push(a.sha256.clone());
+    for sha in lines
+        .into_iter()
+        .flat_map(|l| &l.images)
+        .chain(sent.map(|a| &a.sha256))
+    {
+        if !stream.thumbs.contains_key(sha) {
+            stream.thumbs.insert(sha.clone(), None);
+            missing.push(sha.clone());
         }
     }
     if !missing.is_empty() {

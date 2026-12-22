@@ -70,6 +70,7 @@ pub(crate) fn big_page(items: usize, issues: usize) -> ProjectPage {
                 replaced_by: None,
                 concluded_by: None,
                 ended_at: None,
+                images: vec![],
             }
         })
         .collect();

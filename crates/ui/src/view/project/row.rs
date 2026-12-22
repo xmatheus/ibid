@@ -5,6 +5,7 @@
 use chrono::{FixedOffset, NaiveDate};
 use ibid_core::card::CardLine;
 use ibid_core::ids::MessageId;
+use ibid_core::image::{cited, without_trailing_markers};
 use ibid_core::model::{Claim, ClaimKind};
 use ibid_core::state::Standing;
 use ibid_core::tags::{TagKind, tag_spans};
@@ -14,7 +15,7 @@ use crate::i18n::{Ended, T};
 use crate::state::State;
 use crate::theme::{Theme, radius, size, space, type_};
 use crate::view::complete::check;
-use crate::view::parts::{Tag, chip, kind_tag, link, tag};
+use crate::view::parts::{Tag, chip, kind_tag, link, tag, thumb_button};
 
 /// How the row appears.
 pub(crate) struct RowLook {
@@ -33,6 +34,8 @@ pub(crate) struct RowLook {
     pub busy: bool,
     /// «Por data»: the row starts with its kind as a tag (the groups by kind already say it).
     pub kind: bool,
+    /// The thumbnails of the images the text cites (`shots`).
+    pub shots: Option<El>,
 }
 
 impl RowLook {
@@ -74,12 +77,55 @@ pub(crate) fn with_chips(t: &Theme, body: &str) -> El {
     text(body.to_owned()).pills(pills)
 }
 
+/// The images the text of `line` cites, as small thumbnails that open the viewer; `key` starts
+/// their keys. None when it cites none.
+pub(crate) fn shots(s: &State, t: &Theme, tr: &T, key: &str, line: &CardLine) -> Option<El> {
+    let note = line.claim.message;
+    let total = line.images.len();
+    let at = cited(&line.claim.text, total);
+    if at.is_empty() {
+        return None;
+    }
+    let each = at.into_iter().map(|i| {
+        let key = format!("{key}-shot-{i}");
+        let (images, back) = (line.images.clone(), key.clone());
+        let px = s.chat.stream.thumbs.get(&line.images[i]);
+        thumb_button(
+            t,
+            &key,
+            &tr.open_image(i + 1, total),
+            px.and_then(Option::as_ref),
+            move |s: &mut State, tx: &mut Tx| {
+                crate::screens::viewer::open_from(s, tx, note, images.clone(), i, back.clone());
+            },
+        )
+        .w(size::SHOT_W)
+        .h(size::SHOT_H)
+    });
+    // Three a line: a note with many images does not squeeze the text.
+    Some(
+        row()
+            .key(format!("{key}-shots"))
+            .flex_wrap()
+            .justify_end()
+            .gap(space::S8)
+            .max_w(3.0 * size::SHOT_W + 2.0 * space::S8)
+            .children(each),
+    )
+}
+
+/// The text of `line` as a row shows it: the images it ends with are thumbnails beside it.
+pub(crate) fn shown_text(line: &CardLine) -> &str {
+    without_trailing_markers(&line.claim.text, line.images.len())
+}
+
 /// The row of item `line`, with key `key`; the parts have key `{key}-<parte>`.
-pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowLook) -> El {
+pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, mut look: RowLook) -> El {
     let part = |p: &str| format!("{key}-{p}");
     let c = &line.claim;
     let undone = look.past && line.standing == Standing::Retracted;
-    let mut words = with_chips(t, &c.text)
+    let body = shown_text(line);
+    let mut words = with_chips(t, body)
         .key(part("text"))
         .font(type_::BODY)
         .color(if look.past { t.text_muted } else { t.text })
@@ -87,7 +133,7 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
         .grow(1.0)
         .min_w(0.0);
     if undone {
-        words = words.strike(0, c.text.len(), Some(t.border_hover));
+        words = words.strike(0, body.len(), Some(t.border_hover));
     }
     let due = tr.due_of(line, look.today);
     // The date a task is overdue since stands out from the rest of the line.
@@ -158,7 +204,8 @@ pub(crate) fn item_row(t: &Theme, tr: &T, key: &str, line: &CardLine, look: RowL
                 .color(t.text_muted)
                 .max_w_frac(size::ITEM_META)
                 .truncate()
-        }));
+        }))
+        .children(look.shots.take());
     let mut item = col()
         .key(key)
         .min_h(size::ROW)

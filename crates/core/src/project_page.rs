@@ -354,6 +354,7 @@ mod tests {
             replaced_by: None,
             concluded_by: None,
             ended_at: None,
+            images: vec![],
         }
     }
 

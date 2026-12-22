@@ -23,6 +23,8 @@ may change behaviour.
 - OpenCode, Cursor and Antigravity can organize the notes, each with its tools off. Their models
   come from your account, with a filter for long lists; "Automatic" leaves the choice to the
   program.
+- An item that cites an image (`[imagem 1]`) shows its thumbnail on the project's page, in "To do"
+  and in the item's panel; a click opens the whole image.
 
 ### Changed
 

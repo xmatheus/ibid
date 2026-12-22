@@ -165,6 +165,7 @@ pub(super) fn page_row(
         asks: question.map(|q| (q.message, p.answering == Some(q.message))),
         busy: crate::screens::complete::busy(s, line.claim.id),
         kind: p.order == ibid_core::usecases::PageOrder::ByDate,
+        shots: super::row::shots(s, t, tr, &key, line),
     };
     let label = line.claim.text.clone();
     let row = focusable(item_row(t, tr, &key, line, look), at, label);

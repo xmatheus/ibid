@@ -4,9 +4,11 @@
 use super::entities::{excluded_ids, live_project};
 use crate::card::{CardLine, CardParts, card_lines};
 use crate::ids::ClaimId;
+use crate::image::markers;
 use crate::model::{Claim, EntityKind, Retraction};
 use crate::ports::{Store, StoreError};
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 /// The lines `card_of` builds, for the given items, in the same order.
 pub async fn item_lines<S: Store>(
@@ -68,6 +70,13 @@ pub(super) async fn parts_of<S: Store>(
             sources.extend(store.claims_of_message(r.message).await?);
         }
     }
+    let mut images = HashMap::new();
+    for c in claims.iter().filter(|c| !markers(&c.text).is_empty()) {
+        if let Entry::Vacant(slot) = images.entry(c.message) {
+            let note = store.message(c.message).await?;
+            slot.insert(note.attachments.into_iter().map(|a| a.sha256).collect());
+        }
+    }
     let judged: HashSet<ClaimId> = claims
         .iter()
         .chain(&targets)
@@ -86,5 +95,6 @@ pub(super) async fn parts_of<S: Store>(
         questions: Vec::new(),
         survivors,
         held: HashSet::new(),
+        images,
     })
 }
